@@ -1,0 +1,31 @@
+import { createSession, ensureInitialAdmin, getDb, normalizeUsername, verifyPassword } from "@/lib/server-auth";
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json() as { username?: string; password?: string };
+    const username = body.username?.trim() ?? "";
+    const password = body.password ?? "";
+    if (!username || !password) return Response.json({ error: "Username and password are required." }, { status: 400 });
+    await ensureInitialAdmin(username, password);
+    const account = await getDb().prepare(
+      "SELECT id, username, password_hash, password_salt, role, status, teacher_id, session_version FROM accounts WHERE username_normalized = ? LIMIT 1",
+    ).bind(normalizeUsername(username)).first<Record<string, unknown>>();
+    const valid = account && account.status === "ACTIVE" && await verifyPassword(password, String(account.password_salt), String(account.password_hash));
+    if (!valid) return Response.json({ error: "Incorrect username or password." }, { status: 401 });
+    if (account.role === "TEACHER" && account.teacher_id) {
+      await getDb().batch([
+        getDb().prepare("UPDATE teachers SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(account.teacher_id),
+        getDb().prepare(`UPDATE classes SET teacher_id=?, previous_teacher_id=NULL, updated_at=CURRENT_TIMESTAMP
+          WHERE status='ACTIVE' AND teacher_id IS NULL AND previous_teacher_id=?`).bind(account.teacher_id, account.teacher_id),
+        getDb().prepare(`UPDATE classes SET teacher_id=?, updated_at=CURRENT_TIMESTAMP
+          WHERE status='ACTIVE' AND teacher_id IS NULL AND previous_teacher_id IS NULL
+          AND updated_at < (SELECT updated_at FROM accounts WHERE id=? LIMIT 1)
+          AND EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.class_id=classes.id AND s.teacher_id=?)`).bind(account.teacher_id, account.id, account.teacher_id),
+      ]);
+    }
+    const cookie = await createSession({ id: String(account.id), session_version: Number(account.session_version) });
+    return Response.json({ user: { username: account.username, role: account.role, teacherId: account.teacher_id } }, { headers: { "Set-Cookie": cookie } });
+  } catch (error) {
+    return Response.json({ error: error instanceof Error ? error.message : "Unable to sign in." }, { status: 500 });
+  }
+}

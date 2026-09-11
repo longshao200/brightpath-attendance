@@ -1,0 +1,199 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  date,
+  index,
+  integer,
+  pgSchema,
+  text,
+  time,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+export const brightpath = pgSchema("brightpath");
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+};
+
+export const teachers = brightpath.table("teachers", {
+  id: text("id").primaryKey(),
+  englishName: text("english_name").notNull(),
+  chineseName: text("chinese_name"),
+  email: text("email").notNull(),
+  phone: text("phone"),
+  status: text("status").notNull().default("PENDING"),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("teachers_email_unique").on(table.email),
+  check("teachers_status_check", sql`${table.status} in ('PENDING', 'ACTIVE', 'DISABLED')`),
+]);
+
+export const accounts = brightpath.table("accounts", {
+  id: text("id").primaryKey(),
+  username: text("username").notNull(),
+  usernameNormalized: text("username_normalized").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  passwordSalt: text("password_salt").notNull(),
+  role: text("role").notNull(),
+  status: text("status").notNull().default("ACTIVE"),
+  teacherId: text("teacher_id").references(() => teachers.id),
+  sessionVersion: integer("session_version").notNull().default(1),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("accounts_username_unique").on(table.usernameNormalized),
+  uniqueIndex("accounts_teacher_unique").on(table.teacherId),
+  check("accounts_role_check", sql`${table.role} in ('MAIN_ADMIN', 'TEACHER')`),
+  check("accounts_status_check", sql`${table.status} in ('ACTIVE', 'DISABLED')`),
+  check("accounts_session_version_check", sql`${table.sessionVersion} >= 1`),
+]);
+
+export const authSessions = brightpath.table("auth_sessions", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull().references(() => accounts.id),
+  tokenHash: text("token_hash").notNull(),
+  sessionVersion: integer("session_version").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("auth_sessions_token_unique").on(table.tokenHash),
+  index("auth_sessions_account_idx").on(table.accountId),
+  check("auth_sessions_version_check", sql`${table.sessionVersion} >= 1`),
+]);
+
+export const activationTokens = brightpath.table("activation_tokens", {
+  id: text("id").primaryKey(),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true, mode: "string" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("activation_tokens_token_unique").on(table.tokenHash),
+  index("activation_tokens_teacher_idx").on(table.teacherId),
+]);
+
+export const students = brightpath.table("students", {
+  id: text("id").primaryKey(),
+  englishFullName: text("english_full_name").notNull(),
+  normalizedEnglishName: text("normalized_english_name").notNull(),
+  preferredName: text("preferred_name"),
+  phone: text("phone"),
+  guardianName: text("guardian_name"),
+  guardianContact: text("guardian_contact"),
+  school: text("school"),
+  level: text("level"),
+  notes: text("notes"),
+  createdByAccountId: text("created_by_account_id").references(() => accounts.id),
+  status: text("status").notNull().default("ACTIVE"),
+  ...timestamps,
+}, (table) => [
+  index("students_name_idx").on(table.normalizedEnglishName),
+  index("students_creator_idx").on(table.createdByAccountId),
+  check("students_status_check", sql`${table.status} in ('ACTIVE', 'ARCHIVED')`),
+]);
+
+export const classes = brightpath.table("classes", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  subject: text("subject").notNull(),
+  teacherId: text("teacher_id").references(() => teachers.id),
+  previousTeacherId: text("previous_teacher_id").references(() => teachers.id),
+  weeklyDay: integer("weekly_day").notNull(),
+  startDate: date("start_date", { mode: "string" }).notNull(),
+  startTime: time("start_time", { withTimezone: false }).notNull(),
+  endTime: time("end_time", { withTimezone: false }).notNull(),
+  location: text("location"),
+  notes: text("notes"),
+  status: text("status").notNull().default("ACTIVE"),
+  ...timestamps,
+}, (table) => [
+  index("classes_teacher_idx").on(table.teacherId),
+  index("classes_previous_teacher_idx").on(table.previousTeacherId),
+  check("classes_weekly_day_check", sql`${table.weeklyDay} between 0 and 6`),
+  check("classes_status_check", sql`${table.status} in ('ACTIVE', 'REMOVED', 'ARCHIVED')`),
+]);
+
+export const enrolments = brightpath.table("enrolments", {
+  id: text("id").primaryKey(),
+  classId: text("class_id").notNull().references(() => classes.id),
+  studentId: text("student_id").notNull().references(() => students.id),
+  status: text("status").notNull().default("ACTIVE"),
+  enrolledAt: timestamp("enrolled_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  endedAt: timestamp("ended_at", { withTimezone: true, mode: "string" }),
+}, (table) => [
+  uniqueIndex("enrolments_class_student_unique").on(table.classId, table.studentId),
+  index("enrolments_student_idx").on(table.studentId),
+  check("enrolments_status_check", sql`${table.status} in ('ACTIVE', 'INACTIVE')`),
+]);
+
+export const lessonInstances = brightpath.table("lesson_instances", {
+  id: text("id").primaryKey(),
+  classId: text("class_id").notNull().references(() => classes.id),
+  teacherId: text("teacher_id").references(() => teachers.id),
+  type: text("type").notNull(),
+  status: text("status").notNull().default("ACTIVE"),
+  lessonDate: date("lesson_date", { mode: "string" }).notNull(),
+  startTime: time("start_time", { withTimezone: false }).notNull(),
+  endTime: time("end_time", { withTimezone: false }).notNull(),
+  originalOccurrenceDate: date("original_occurrence_date", { mode: "string" }),
+  replacesLessonId: text("replaces_lesson_id"),
+  reason: text("reason"),
+  ...timestamps,
+}, (table) => [
+  index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),
+  index("lesson_instances_replacement_idx").on(table.classId, table.originalOccurrenceDate),
+  index("lesson_instances_teacher_idx").on(table.teacherId),
+  check("lesson_instances_type_check", sql`${table.type} in ('REGULAR', 'REPLACEMENT', 'EXTRA')`),
+  check("lesson_instances_status_check", sql`${table.status} in ('ACTIVE', 'REPLACED', 'COMPLETED', 'CANCELLED')`),
+]);
+
+export const attendanceSessions = brightpath.table("attendance_sessions", {
+  id: text("id").primaryKey(),
+  lessonInstanceId: text("lesson_instance_id").notNull().references(() => lessonInstances.id),
+  classId: text("class_id").notNull().references(() => classes.id),
+  teacherId: text("teacher_id").references(() => teachers.id),
+  qrTokenHash: text("qr_token_hash").notNull(),
+  qrAccessCode: text("qr_access_code").notNull(),
+  status: text("status").notNull().default("OPEN"),
+  lessonNote: text("lesson_note"),
+  openedAt: timestamp("opened_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  closedAt: timestamp("closed_at", { withTimezone: true, mode: "string" }),
+}, (table) => [
+  uniqueIndex("attendance_sessions_lesson_unique").on(table.lessonInstanceId),
+  uniqueIndex("attendance_sessions_qr_unique").on(table.qrTokenHash),
+  index("attendance_sessions_class_idx").on(table.classId),
+  index("attendance_sessions_teacher_idx").on(table.teacherId),
+  check("attendance_sessions_status_check", sql`${table.status} in ('OPEN', 'CLOSED', 'VOID')`),
+]);
+
+export const attendanceRecords = brightpath.table("attendance_records", {
+  id: text("id").primaryKey(),
+  attendanceSessionId: text("attendance_session_id").notNull().references(() => attendanceSessions.id),
+  studentId: text("student_id").notNull().references(() => students.id),
+  classId: text("class_id").notNull().references(() => classes.id),
+  studentNameSnapshot: text("student_name_snapshot").notNull(),
+  status: text("status").notNull().default("PENDING"),
+  method: text("method"),
+  checkInTime: timestamp("check_in_time", { withTimezone: true, mode: "string" }),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("attendance_records_session_student_unique").on(table.attendanceSessionId, table.studentId),
+  index("attendance_records_student_idx").on(table.studentId),
+  index("attendance_records_class_idx").on(table.classId),
+  check("attendance_records_status_check", sql`${table.status} in ('PENDING', 'PRESENT', 'ABSENT', 'LEAVE', 'LATE')`),
+  check("attendance_records_method_check", sql`${table.method} is null or ${table.method} in ('QR', 'MANUAL_CORRECTION', 'FINALIZED')`),
+]);
+
+export const auditLogs = brightpath.table("audit_logs", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").references(() => accounts.id),
+  action: text("action").notNull(),
+  entityType: text("entity_type"),
+  entityId: text("entity_id"),
+  metadata: text("metadata"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [index("audit_logs_account_idx").on(table.accountId)]);

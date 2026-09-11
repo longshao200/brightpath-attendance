@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1787970497432,
+      "tag": "0000_calm_sphinx",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1788014661044,
+      "tag": "0001_elite_nocturne",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1788016549180,
+      "tag": "0002_colorful_dagger",
+      "breakpoints": true
+    }
+  ]
+}

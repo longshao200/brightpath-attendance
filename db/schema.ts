@@ -1,0 +1,161 @@
+import { sql } from "drizzle-orm";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+const timestamps = {
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+};
+
+export const teachers = sqliteTable("teachers", {
+  id: text("id").primaryKey(),
+  englishName: text("english_name").notNull(),
+  chineseName: text("chinese_name"),
+  email: text("email").notNull(),
+  phone: text("phone"),
+  status: text("status", { enum: ["PENDING", "ACTIVE", "DISABLED"] }).notNull().default("PENDING"),
+  ...timestamps,
+}, (table) => [uniqueIndex("teachers_email_unique").on(table.email)]);
+
+export const accounts = sqliteTable("accounts", {
+  id: text("id").primaryKey(),
+  username: text("username").notNull(),
+  usernameNormalized: text("username_normalized").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  passwordSalt: text("password_salt").notNull(),
+  role: text("role", { enum: ["MAIN_ADMIN", "TEACHER"] }).notNull(),
+  status: text("status", { enum: ["ACTIVE", "DISABLED"] }).notNull().default("ACTIVE"),
+  teacherId: text("teacher_id").references(() => teachers.id),
+  sessionVersion: integer("session_version").notNull().default(1),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("accounts_username_unique").on(table.usernameNormalized),
+  uniqueIndex("accounts_teacher_unique").on(table.teacherId),
+]);
+
+export const authSessions = sqliteTable("auth_sessions", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull().references(() => accounts.id),
+  tokenHash: text("token_hash").notNull(),
+  sessionVersion: integer("session_version").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  uniqueIndex("auth_sessions_token_unique").on(table.tokenHash),
+  index("auth_sessions_account_idx").on(table.accountId),
+]);
+
+export const activationTokens = sqliteTable("activation_tokens", {
+  id: text("id").primaryKey(),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  usedAt: text("used_at"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [uniqueIndex("activation_tokens_token_unique").on(table.tokenHash)]);
+
+export const students = sqliteTable("students", {
+  id: text("id").primaryKey(),
+  englishFullName: text("english_full_name").notNull(),
+  normalizedEnglishName: text("normalized_english_name").notNull(),
+  preferredName: text("preferred_name"),
+  phone: text("phone"),
+  guardianName: text("guardian_name"),
+  guardianContact: text("guardian_contact"),
+  school: text("school"),
+  level: text("level"),
+  notes: text("notes"),
+  createdByAccountId: text("created_by_account_id").references(() => accounts.id),
+  status: text("status", { enum: ["ACTIVE", "ARCHIVED"] }).notNull().default("ACTIVE"),
+  ...timestamps,
+}, (table) => [
+  index("students_name_idx").on(table.normalizedEnglishName),
+  index("students_creator_idx").on(table.createdByAccountId),
+]);
+
+export const classes = sqliteTable("classes", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  subject: text("subject").notNull(),
+  teacherId: text("teacher_id").references(() => teachers.id),
+  previousTeacherId: text("previous_teacher_id").references(() => teachers.id),
+  weeklyDay: integer("weekly_day").notNull(),
+  startDate: text("start_date").notNull(),
+  startTime: text("start_time").notNull(),
+  endTime: text("end_time").notNull(),
+  location: text("location"),
+  notes: text("notes"),
+  status: text("status", { enum: ["ACTIVE", "REMOVED", "ARCHIVED"] }).notNull().default("ACTIVE"),
+  ...timestamps,
+}, (table) => [
+  index("classes_teacher_idx").on(table.teacherId),
+  index("classes_previous_teacher_idx").on(table.previousTeacherId),
+]);
+
+export const enrolments = sqliteTable("enrolments", {
+  id: text("id").primaryKey(),
+  classId: text("class_id").notNull().references(() => classes.id),
+  studentId: text("student_id").notNull().references(() => students.id),
+  status: text("status", { enum: ["ACTIVE", "INACTIVE"] }).notNull().default("ACTIVE"),
+  enrolledAt: text("enrolled_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  endedAt: text("ended_at"),
+}, (table) => [
+  uniqueIndex("enrolments_class_student_unique").on(table.classId, table.studentId),
+  index("enrolments_student_idx").on(table.studentId),
+]);
+
+export const lessonInstances = sqliteTable("lesson_instances", {
+  id: text("id").primaryKey(),
+  classId: text("class_id").notNull().references(() => classes.id),
+  teacherId: text("teacher_id").references(() => teachers.id),
+  type: text("type", { enum: ["REGULAR", "REPLACEMENT", "EXTRA"] }).notNull(),
+  status: text("status", { enum: ["ACTIVE", "REPLACED", "COMPLETED", "CANCELLED"] }).notNull().default("ACTIVE"),
+  lessonDate: text("lesson_date").notNull(),
+  startTime: text("start_time").notNull(),
+  endTime: text("end_time").notNull(),
+  originalOccurrenceDate: text("original_occurrence_date"),
+  replacesLessonId: text("replaces_lesson_id"),
+  reason: text("reason"),
+  ...timestamps,
+}, (table) => [index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate)]);
+
+export const attendanceSessions = sqliteTable("attendance_sessions", {
+  id: text("id").primaryKey(),
+  lessonInstanceId: text("lesson_instance_id").notNull().references(() => lessonInstances.id),
+  classId: text("class_id").notNull().references(() => classes.id),
+  teacherId: text("teacher_id").references(() => teachers.id),
+  qrTokenHash: text("qr_token_hash").notNull(),
+  qrAccessCode: text("qr_access_code").notNull(),
+  status: text("status", { enum: ["OPEN", "CLOSED", "VOID"] }).notNull().default("OPEN"),
+  lessonNote: text("lesson_note"),
+  openedAt: text("opened_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  expiresAt: text("expires_at").notNull(),
+  closedAt: text("closed_at"),
+}, (table) => [
+  uniqueIndex("attendance_sessions_lesson_unique").on(table.lessonInstanceId),
+  uniqueIndex("attendance_sessions_qr_unique").on(table.qrTokenHash),
+]);
+
+export const attendanceRecords = sqliteTable("attendance_records", {
+  id: text("id").primaryKey(),
+  attendanceSessionId: text("attendance_session_id").notNull().references(() => attendanceSessions.id),
+  studentId: text("student_id").notNull().references(() => students.id),
+  classId: text("class_id").notNull().references(() => classes.id),
+  studentNameSnapshot: text("student_name_snapshot").notNull(),
+  status: text("status", { enum: ["PENDING", "PRESENT", "ABSENT", "LEAVE", "LATE"] }).notNull().default("PENDING"),
+  method: text("method", { enum: ["QR", "MANUAL_CORRECTION", "FINALIZED"] }),
+  checkInTime: text("check_in_time"),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("attendance_records_session_student_unique").on(table.attendanceSessionId, table.studentId),
+  index("attendance_records_student_idx").on(table.studentId),
+]);
+
+export const auditLogs = sqliteTable("audit_logs", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").references(() => accounts.id),
+  action: text("action").notNull(),
+  entityType: text("entity_type"),
+  entityId: text("entity_id"),
+  metadata: text("metadata"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
