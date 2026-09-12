@@ -142,9 +142,18 @@ export class PostgresD1Database implements ApplicationDatabase {
     });
   }
 
-  private async configure(client: Client) {
-    await client.query("SET search_path TO brightpath, public");
-    await client.query("SET TIME ZONE 'UTC'");
+  private async beginTransaction(client: Client) {
+    // Hyperdrive may reuse PostgreSQL server connections, so session-level SET
+    // state is not a safe boundary. A transaction pins these settings to the
+    // same transaction as every application statement sent through this adapter.
+    await client.query("BEGIN");
+    try {
+      await client.query("SET LOCAL search_path TO brightpath, public");
+      await client.query("SET LOCAL TIME ZONE 'UTC'");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    }
   }
 
   private async query<T extends DatabaseRow>(client: Client, statement: PostgresPreparedStatement) {
@@ -155,11 +164,16 @@ export class PostgresD1Database implements ApplicationDatabase {
 
   async execute<T extends DatabaseRow = DatabaseRow>(statement: PostgresPreparedStatement) {
     const client = this.createClient();
+    let transactionStarted = false;
     try {
       await client.connect();
-      await this.configure(client);
-      return await this.query<T>(client, statement);
+      await this.beginTransaction(client);
+      transactionStarted = true;
+      const result = await this.query<T>(client, statement);
+      await client.query("COMMIT");
+      return result;
     } catch (error) {
+      if (transactionStarted) await client.query("ROLLBACK").catch(() => undefined);
       throw normalizePostgresError(error);
     } finally {
       await client.end().catch(() => undefined);
@@ -168,10 +182,11 @@ export class PostgresD1Database implements ApplicationDatabase {
 
   async batch(statements: DatabasePreparedStatement[]) {
     const client = this.createClient();
+    let transactionStarted = false;
     try {
       await client.connect();
-      await this.configure(client);
-      await client.query("BEGIN");
+      await this.beginTransaction(client);
+      transactionStarted = true;
       const results: DatabaseResult[] = [];
       for (const statement of statements) {
         if (!(statement instanceof PostgresPreparedStatement)) {
@@ -182,7 +197,7 @@ export class PostgresD1Database implements ApplicationDatabase {
       await client.query("COMMIT");
       return results;
     } catch (error) {
-      await client.query("ROLLBACK").catch(() => undefined);
+      if (transactionStarted) await client.query("ROLLBACK").catch(() => undefined);
       throw normalizePostgresError(error);
     } finally {
       await client.end().catch(() => undefined);
