@@ -40,6 +40,7 @@ export const accounts = brightpath.table("accounts", {
   role: text("role").notNull(),
   status: text("status").notNull().default("ACTIVE"),
   teacherId: text("teacher_id").references(() => teachers.id),
+  recoveryEmail: text("recovery_email"),
   sessionVersion: integer("session_version").notNull().default(1),
   ...timestamps,
 }, (table) => [
@@ -73,6 +74,18 @@ export const activationTokens = brightpath.table("activation_tokens", {
 }, (table) => [
   uniqueIndex("activation_tokens_token_unique").on(table.tokenHash),
   index("activation_tokens_teacher_idx").on(table.teacherId),
+]);
+
+export const passwordResetTokens = brightpath.table("password_reset_tokens", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull().references(() => accounts.id),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true, mode: "string" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("password_reset_tokens_token_unique").on(table.tokenHash),
+  index("password_reset_tokens_account_idx").on(table.accountId),
 ]);
 
 export const students = brightpath.table("students", {
