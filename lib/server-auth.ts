@@ -1,5 +1,8 @@
 import { env } from "cloudflare:workers";
 import { getDatabase } from "@/lib/database";
+import { hashPassword, randomToken, sha256 } from "@/lib/password-security.mjs";
+
+export { hashPassword, randomToken, sha256, verifyPassword } from "@/lib/password-security.mjs";
 
 export type AppUser = {
   id: string;
@@ -8,7 +11,6 @@ export type AppUser = {
   teacherId: string | null;
 };
 
-const enc = new TextEncoder();
 const SESSION_COOKIE = "brightpath_session";
 
 export function normalizeUsername(value: string) {
@@ -17,42 +19,6 @@ export function normalizeUsername(value: string) {
 
 export function normalizeStudentName(value: string) {
   return value.trim().replace(/\s+/g, " ").toUpperCase();
-}
-
-function bytesToHex(bytes: Uint8Array) {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function hexToBytes(value: string) {
-  return new Uint8Array(value.match(/.{1,2}/g)?.map((byte) => Number.parseInt(byte, 16)) ?? []);
-}
-
-export function randomToken(size = 32) {
-  const bytes = crypto.getRandomValues(new Uint8Array(size));
-  return bytesToHex(bytes);
-}
-
-export async function sha256(value: string) {
-  return bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(value))));
-}
-
-export async function hashPassword(password: string, saltHex?: string) {
-  const salt = saltHex ? hexToBytes(saltHex) : crypto.getRandomValues(new Uint8Array(16));
-  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt, iterations: 100_000 },
-    key,
-    256,
-  );
-  return { hash: bytesToHex(new Uint8Array(bits)), salt: bytesToHex(salt) };
-}
-
-export async function verifyPassword(password: string, salt: string, expected: string) {
-  const actual = (await hashPassword(password, salt)).hash;
-  if (actual.length !== expected.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < actual.length; i += 1) mismatch |= actual.charCodeAt(i) ^ expected.charCodeAt(i);
-  return mismatch === 0;
 }
 
 function getDb() {
