@@ -38,7 +38,19 @@ test("PostgreSQL adapter preserves prepared statements and atomic batches", () =
   assert.match(adapter, /await client\.query\("BEGIN"\)/);
   assert.match(adapter, /await client\.query\("COMMIT"\)/);
   assert.match(adapter, /await client\.query\("ROLLBACK"\)/);
-  assert.match(adapter, /SET search_path TO brightpath, public/);
+  assert.match(adapter, /SET LOCAL search_path TO brightpath, public/);
+});
+
+test("every PostgreSQL operation resolves tables in brightpath inside its transaction", () => {
+  assert.doesNotMatch(adapter, /client\.query\("SET search_path/);
+  assert.match(adapter, /beginTransaction[\s\S]*?"BEGIN"[\s\S]*?"SET LOCAL search_path TO brightpath, public"/);
+  const execute = adapter.match(/async execute<[\s\S]*?\n  async batch/)?.[0] ?? "";
+  const batch = adapter.match(/async batch\(statements[\s\S]*?\n  }\n}/)?.[0] ?? "";
+  for (const operation of [execute, batch]) {
+    assert.ok(operation.indexOf("beginTransaction(client)") < operation.indexOf("this.query"));
+    assert.match(operation, /client\.query\("COMMIT"\)/);
+    assert.match(operation, /client\.query\("ROLLBACK"\)/);
+  }
 });
 
 test("PostgreSQL schema contains every current BrightPath table", () => {
@@ -47,6 +59,7 @@ test("PostgreSQL schema contains every current BrightPath table", () => {
     "accounts",
     "auth_sessions",
     "activation_tokens",
+    "password_reset_tokens",
     "students",
     "classes",
     "enrolments",

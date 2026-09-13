@@ -157,6 +157,7 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [recovery, setRecovery] = useState(false);
+  const [recoveryMessage, setRecoveryMessage] = useState("");
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -177,6 +178,24 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
       setBusy(false);
     }
   }
+  async function requestReset(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setRecoveryMessage("");
+    const form = new FormData(event.currentTarget);
+    try {
+      const result = await api("/api/auth/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ email: form.get("email") }),
+      });
+      setRecoveryMessage(String(result.message));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to send reset link.");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <main className="grid min-h-screen place-items-center bg-[#f4f8fb] px-5 py-10">
       <section className="w-full max-w-md rounded-[2rem] bg-white p-7 shadow-[0_24px_80px_rgba(15,47,73,.12)] sm:p-10">
@@ -184,8 +203,24 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
           <div className="grid size-12 place-items-center rounded-2xl bg-[#0e3a5a] text-white"><GraduationCap /></div>
           <span className="text-xl font-semibold">BrightPath</span>
         </div>
-        <h1 className="text-center text-3xl font-semibold tracking-tight">Sign in to BrightPath</h1>
-        <form onSubmit={submit} className="mt-8 space-y-5">
+        <h1 className="text-center text-3xl font-semibold tracking-tight">{recovery ? "Forgot Password" : "Sign in to BrightPath"}</h1>
+        {recovery ? (
+          <form onSubmit={requestReset} className="mt-8 space-y-5">
+            <label className="block text-sm font-medium text-slate-700">
+              Email
+              <Input name="email" type="email" autoComplete="email" className="mt-2 h-12 rounded-xl" required />
+            </label>
+            {recoveryMessage && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{recoveryMessage}</p>}
+            {error && <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
+            <Button type="submit" className="h-12 w-full rounded-xl bg-[#0e3a5a] hover:bg-[#0a304b]" disabled={busy}>
+              {busy ? "Sending…" : "Send Reset Link"}
+            </Button>
+            <button type="button" onClick={() => { setRecovery(false); setError(""); setRecoveryMessage(""); }} className="w-full text-center text-sm font-medium text-sky-700 hover:underline">
+              Back to Sign In
+            </button>
+          </form>
+        ) : (
+        <><form onSubmit={submit} className="mt-8 space-y-5">
               <label className="block text-sm font-medium text-slate-700">
                 Username
                 <Input name="username" type="text" autoComplete="username" className="mt-2 h-12 rounded-xl" placeholder="Enter your username" required />
@@ -206,7 +241,8 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
         <button onClick={() => setRecovery(true)} className="mt-5 w-full text-center text-sm font-medium text-sky-700 hover:underline">
           Forgot Password?
         </button>
-        {recovery && <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50 p-4 text-sm text-slate-600">Contact the Main Admin to reset your password.</div>}
+        </>
+        )}
       </section>
     </main>
   );
