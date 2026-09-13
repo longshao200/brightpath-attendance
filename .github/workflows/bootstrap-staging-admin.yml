@@ -1,0 +1,36 @@
+name: Bootstrap staging Main Admin
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap-staging-main-admin:
+    name: Bootstrap staging Main Admin
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Bootstrap Main Admin
+        run: npm run bootstrap:staging-admin
+        env:
+          ENVIRONMENT: staging
+          BRIGHTPATH_DATABASE: postgres
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_MAIN_ADMIN_PASSWORD: ${{ secrets.STAGING_MAIN_ADMIN_PASSWORD }}
+          STAGING_MAIN_ADMIN_RECOVERY_EMAIL: ${{ secrets.STAGING_MAIN_ADMIN_RECOVERY_EMAIL }}

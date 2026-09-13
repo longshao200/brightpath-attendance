@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertStagingBootstrapEnvironment, bootstrapMainAdmin } from "../scripts/bootstrap-staging-admin.mjs";
+import {
+  assertStagingBootstrapEnvironment,
+  bootstrapMainAdmin,
+  readBootstrapCredentials,
+  redactBootstrapError,
+} from "../scripts/bootstrap-staging-admin.mjs";
 
 test("bootstrap rejects production and non-PostgreSQL environments", () => {
   assert.throws(
@@ -45,4 +50,50 @@ test("bootstrap serializes creation and stores only the derived password values"
   assert.equal(insertion.values.includes(password), false);
   assert.equal(insertion.values[1], "HO SHAOLONG");
   assert.equal(insertion.values[5], "admin@example.com");
+});
+
+test("non-interactive credentials come from the environment without prompting", async () => {
+  let prompts = 0;
+  const credentials = await readBootstrapCredentials(
+    {
+      STAGING_MAIN_ADMIN_PASSWORD: "secret-password",
+      STAGING_MAIN_ADMIN_RECOVERY_EMAIL: " Admin@Example.com ",
+    },
+    {
+      readVisible: async () => { prompts += 1; },
+      readSecret: async () => { prompts += 1; },
+    },
+  );
+  assert.deepEqual(credentials, { password: "secret-password", recoveryEmail: "admin@example.com" });
+  assert.equal(prompts, 0);
+});
+
+test("interactive mode uses the visible email and two hidden password prompts", async () => {
+  const visiblePrompts = [];
+  const secretPrompts = [];
+  const credentials = await readBootstrapCredentials({}, {
+    readVisible: async (prompt) => { visiblePrompts.push(prompt); return "Admin@Example.com"; },
+    readSecret: async (prompt) => { secretPrompts.push(prompt); return "secret-password"; },
+  });
+  assert.deepEqual(credentials, { password: "secret-password", recoveryEmail: "admin@example.com" });
+  assert.deepEqual(visiblePrompts, ["Main Admin recovery email: "]);
+  assert.deepEqual(secretPrompts, ["Main Admin password (input hidden): ", "Confirm password (input hidden): "]);
+});
+
+test("readline uses the promise interface while hidden input retains keypress support", async () => {
+  const source = await import("node:fs/promises").then(({ readFile }) => readFile(new URL("../scripts/bootstrap-staging-admin.mjs", import.meta.url), "utf8"));
+  assert.match(source, /import \{ emitKeypressEvents \} from "node:readline"/);
+  assert.match(source, /import \{ createInterface \} from "node:readline\/promises"/);
+  assert.match(source, /input\.question\(prompt\)\.finally/);
+});
+
+test("reported failures redact every credential", () => {
+  const environment = {
+    STAGING_DATABASE_URL: "postgres://secret-host/database",
+    STAGING_MAIN_ADMIN_PASSWORD: "secret-password",
+    STAGING_MAIN_ADMIN_RECOVERY_EMAIL: "admin@example.com",
+  };
+  const message = redactBootstrapError(new Error(Object.values(environment).join(" ")), environment);
+  for (const secret of Object.values(environment)) assert.doesNotMatch(message, new RegExp(secret.replaceAll("/", "\\/")));
+  assert.equal(message, "[REDACTED] [REDACTED] [REDACTED]");
 });
