@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 import { randomUUID } from "node:crypto";
-import { createInterface, emitKeypressEvents } from "node:readline";
+import { emitKeypressEvents } from "node:readline";
+import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { Client } from "pg";
 import { hashPassword } from "../lib/password-security.mjs";
@@ -41,12 +42,12 @@ export async function bootstrapMainAdmin(client, { password, recoveryEmail }) {
   }
 }
 
-function readVisible(prompt) {
+export function readVisible(prompt) {
   const input = createInterface({ input: process.stdin, output: process.stderr });
   return input.question(prompt).finally(() => input.close());
 }
 
-function readSecret(prompt) {
+export function readSecret(prompt) {
   if (!process.stdin.isTTY) throw new Error("An interactive terminal is required for the password prompt.");
   return new Promise((resolve, reject) => {
     let value = "";
@@ -71,14 +72,50 @@ function readSecret(prompt) {
   });
 }
 
+function validateCredentials(recoveryEmail, password) {
+  if (!/^\S+@\S+\.\S+$/.test(recoveryEmail)) throw new Error("A valid recovery email is required.");
+  if (password.length < 6) throw new Error("Password must be at least 6 characters.");
+}
+
+export async function readBootstrapCredentials(
+  environment,
+  prompts = { readVisible, readSecret },
+) {
+  const hasPassword = environment.STAGING_MAIN_ADMIN_PASSWORD !== undefined;
+  const hasRecoveryEmail = environment.STAGING_MAIN_ADMIN_RECOVERY_EMAIL !== undefined;
+  if (hasPassword || hasRecoveryEmail) {
+    if (!hasPassword || !hasRecoveryEmail) {
+      throw new Error("Both staging Main Admin credential secrets are required in non-interactive mode.");
+    }
+    const password = environment.STAGING_MAIN_ADMIN_PASSWORD;
+    const recoveryEmail = environment.STAGING_MAIN_ADMIN_RECOVERY_EMAIL.trim().toLowerCase();
+    validateCredentials(recoveryEmail, password);
+    return { password, recoveryEmail };
+  }
+
+  const recoveryEmail = (await prompts.readVisible("Main Admin recovery email: ")).trim().toLowerCase();
+  const password = await prompts.readSecret("Main Admin password (input hidden): ");
+  const confirmation = await prompts.readSecret("Confirm password (input hidden): ");
+  validateCredentials(recoveryEmail, password);
+  if (password !== confirmation) throw new Error("Passwords do not match.");
+  return { password, recoveryEmail };
+}
+
+export function redactBootstrapError(error, environment) {
+  let message = error instanceof Error ? error.message : "Bootstrap failed.";
+  for (const secret of [
+    environment.STAGING_DATABASE_URL,
+    environment.STAGING_MAIN_ADMIN_PASSWORD,
+    environment.STAGING_MAIN_ADMIN_RECOVERY_EMAIL,
+  ]) {
+    if (secret) message = message.replaceAll(secret, "[REDACTED]");
+  }
+  return message;
+}
+
 async function main() {
   assertStagingBootstrapEnvironment(process.env);
-  const recoveryEmail = (await readVisible("Main Admin recovery email: ")).trim().toLowerCase();
-  if (!/^\S+@\S+\.\S+$/.test(recoveryEmail)) throw new Error("A valid recovery email is required.");
-  const password = await readSecret("Main Admin password (input hidden): ");
-  const confirmation = await readSecret("Confirm password (input hidden): ");
-  if (password.length < 6) throw new Error("Password must be at least 6 characters.");
-  if (password !== confirmation) throw new Error("Passwords do not match.");
+  const { password, recoveryEmail } = await readBootstrapCredentials(process.env);
 
   const client = new Client({ connectionString: process.env.STAGING_DATABASE_URL });
   try {
@@ -92,7 +129,7 @@ async function main() {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   main().catch((error) => {
-    process.stderr.write(`${error instanceof Error ? error.message : "Bootstrap failed."}\n`);
+    process.stderr.write(`${redactBootstrapError(error, process.env)}\n`);
     process.exitCode = 1;
   });
 }
