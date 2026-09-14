@@ -66,13 +66,14 @@ test("Permanent Delete Student blocks relationships and deletes only an unrelate
   assert.doesNotMatch(dialog, /Active Enrolments|All Enrolments|Attendance Records/);
 });
 
-test("Class Permanent Delete is blocked by operational and historical relationships", () => {
+test("Class Permanent Delete blocks Attendance history but cleans safe relationships", () => {
   const action = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
   assert.match(action, /attendance_records/);
   assert.match(action, /attendance_sessions/);
   assert.match(action, /lesson_instances/);
   assert.match(action, /enrolments/);
   assert.match(action, /Cannot permanently delete this Class/);
-  assert.match(action, /Use Remove Class instead/);
-  assert.doesNotMatch(action, /DELETE FROM enrolments WHERE class_id=\?/);
+  assert.match(action, /preserve Attendance History/);
+  assert.match(action, /DELETE FROM enrolments WHERE class_id=\?/);
+  assert.doesNotMatch(action, /DELETE FROM students/);
 });
