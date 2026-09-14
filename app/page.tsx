@@ -608,7 +608,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
   }, [session.lesson_date, session.start_time, session.end_time]);
   const qrUrl = typeof window === "undefined" ? "" : `${window.location.origin}/qr?token=${session.qr_access_code}`;
   const qrAvailable = Boolean(Number(session.qr_available ?? 1)) && sessionLive && qrTimeValid;
-  const pendingCount = roster.filter((row) => row.status === "PENDING").length;
+  const pendingCount = roster.filter((row) => (row.status === "PENDING" || row.status === "PENDING_ACTIVATION")).length;
   const qrCheckedInCount = roster.filter(
     (row) => row.method === "QR" && (row.status === "PRESENT" || row.status === "LATE"),
   ).length;
@@ -720,7 +720,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
                 </TableHeader>
                 <TableBody>
                   {roster.map((row) => (
-                    <TableRow key={String(row.id)} className={row.status === "PENDING" ? "bg-amber-50/50" : ""}>
+                    <TableRow key={String(row.id)} className={(row.status === "PENDING" || row.status === "PENDING_ACTIVATION") ? "bg-amber-50/50" : ""}>
                       <TableCell>
                         <Checkbox checked={selected.includes(String(row.id))} onCheckedChange={(v) => setSelected((current) => (v ? [...current, String(row.id)] : current.filter((id) => id !== String(row.id))))} />
                       </TableCell>
@@ -1428,7 +1428,7 @@ function PermanentDeleteTeacherDialog({ teacher, submit, close }: { teacher: Rec
   );
 }
 
-function TeacherDetail({ teacher, data, close, edit, copyActivationLink, activationLinkBusy, resetPassword, passwordResetBusy, remove, restore, openClass }: { teacher: Record<string, unknown>; data: Data; close: () => void; edit: () => void; copyActivationLink: () => void; activationLinkBusy: boolean; resetPassword: () => void; passwordResetBusy: boolean; remove: () => void; restore: () => void; openClass: (classRow: Record<string, unknown>) => void }) {
+function TeacherDetail({ teacher, data, close, edit, copyActivationLink, resendActivationEmail, activationLinkBusy, resetPassword, passwordResetBusy, remove, restore, openClass }: { teacher: Record<string, unknown>; data: Data; close: () => void; edit: () => void; copyActivationLink: () => void; resendActivationEmail: () => void; activationLinkBusy: boolean; resetPassword: () => void; passwordResetBusy: boolean; remove: () => void; restore: () => void; openClass: (classRow: Record<string, unknown>) => void }) {
   const classes = data.classes.filter((row) => row.teacher_id === teacher.id);
   const activity = data.history.filter((row) => row.teacher_id === teacher.id).slice(0, 5);
   const inactive = teacher.status === "DISABLED";
@@ -1443,10 +1443,8 @@ function TeacherDetail({ teacher, data, close, edit, copyActivationLink, activat
           <Button variant="outline" onClick={edit}>
             <Pencil /> Edit Teacher
           </Button>
-          {teacher.status === "PENDING" && (
-            <Button variant="outline" disabled={activationLinkBusy} onClick={copyActivationLink}>
-              <Copy /> {activationLinkBusy ? "Copying…" : "Copy Activation Link"}
-            </Button>
+          {(teacher.status === "PENDING" || teacher.status === "PENDING_ACTIVATION") && (
+            <><Button variant="outline" disabled={activationLinkBusy} onClick={copyActivationLink}><Copy /> {activationLinkBusy ? "Working…" : "Copy / Regenerate Link"}</Button><Button variant="outline" disabled={activationLinkBusy} onClick={resendActivationEmail}>Resend Activation Email</Button></>
           )}
           {teacher.status === "ACTIVE" && (
             <Button variant="outline" disabled={passwordResetBusy} onClick={resetPassword}>
@@ -2289,6 +2287,17 @@ export default function Home() {
       setActivationLinkBusy("");
     }
   }
+  async function resendActivationEmail(teacher: Record<string, unknown>) {
+    setActivationLinkBusy(String(teacher.id));
+    try {
+      await post({ action: "resend_activation_email", teacherId: teacher.id });
+      showNotice("Activation email sent.");
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : "Unable to send the activation email.", "error");
+    } finally {
+      setActivationLinkBusy("");
+    }
+  }
   async function resetTeacherPassword(teacher: Record<string, unknown>) {
     setPasswordResetBusy(String(teacher.id));
     try {
@@ -2649,10 +2658,8 @@ export default function Home() {
                                 <Button size="sm" variant="ghost" aria-label="Edit teacher" onClick={() => setEditTeacher(t)}>
                                   <Pencil /> Edit
                                 </Button>
-                                {t.status === "PENDING" && (
-                                  <Button size="sm" variant="ghost" className="text-sky-700" aria-label="Copy Activation Link" disabled={activationLinkBusy === String(t.id)} onClick={() => void copyActivationLink(t)}>
-                                    <Copy /> {activationLinkBusy === String(t.id) ? "Copying…" : "Copy Activation Link"}
-                                  </Button>
+                                {(t.status === "PENDING" || t.status === "PENDING_ACTIVATION") && (
+                                  <><Button size="sm" variant="ghost" className="text-sky-700" aria-label="Copy Activation Link" disabled={activationLinkBusy === String(t.id)} onClick={() => void copyActivationLink(t)}><Copy /> {activationLinkBusy === String(t.id) ? "Working…" : "Copy / Regenerate Link"}</Button><Button size="sm" variant="ghost" className="text-sky-700" disabled={activationLinkBusy === String(t.id)} onClick={() => void resendActivationEmail(t)}>Resend Email</Button></>
                                 )}
                                 {t.status === "ACTIVE" && (
                                   <Button size="sm" variant="ghost" className="text-sky-700" aria-label="Reset Password" disabled={passwordResetBusy === String(t.id)} onClick={() => void resetTeacherPassword(t)}>
@@ -2958,6 +2965,7 @@ export default function Home() {
             setSelectedTeacher(null);
           }}
           copyActivationLink={() => void copyActivationLink(selectedTeacher)}
+          resendActivationEmail={() => void resendActivationEmail(selectedTeacher)}
           activationLinkBusy={activationLinkBusy === String(selectedTeacher.id)}
           resetPassword={() => void resetTeacherPassword(selectedTeacher)}
           passwordResetBusy={passwordResetBusy === String(selectedTeacher.id)}

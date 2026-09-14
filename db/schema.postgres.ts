@@ -24,12 +24,16 @@ export const teachers = brightpath.table("teachers", {
   chineseName: text("chinese_name"),
   email: text("email").notNull(),
   phone: text("phone"),
-  status: text("status").notNull().default("PENDING"),
+  status: text("status").notNull().default("PENDING_ACTIVATION"),
   ...timestamps,
 }, (table) => [
   uniqueIndex("teachers_email_unique").on(table.email),
-  check("teachers_status_check", sql`${table.status} in ('PENDING', 'ACTIVE', 'DISABLED')`),
+  check("teachers_status_check", sql`${table.status} in ('PENDING_ACTIVATION', 'ACTIVE', 'DISABLED')`),
 ]);
+
+export const emailDeliveries = brightpath.table("email_deliveries", {
+  id: text("id").primaryKey(), occurrenceKey: text("occurrence_key").notNull(), reminderType: text("reminder_type").notNull(), recipientEmail: text("recipient_email").notNull(), status: text("status").notNull(), scheduledFor: timestamp("scheduled_for", { withTimezone: true, mode: "string" }).notNull(), attemptCount: integer("attempt_count").notNull().default(1), lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(), sentAt: timestamp("sent_at", { withTimezone: true, mode: "string" }), providerMessageId: text("provider_message_id"), errorMessage: text("error_message"), createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [uniqueIndex("email_deliveries_occurrence_reminder_unique").on(table.occurrenceKey, table.reminderType), index("email_deliveries_retry_idx").on(table.status, table.scheduledFor)]);
 
 export const accounts = brightpath.table("accounts", {
   id: text("id").primaryKey(),
