@@ -1682,6 +1682,7 @@ function ManageEnrolmentDialog({ classRow, data, post, refreshApp, close, addStu
   async function enrol(studentId: unknown) {
     setBusy(String(studentId));
     try {
+      // One mutation returns the authoritative roster; never serialize this behind a full /api/app refresh.
       const result = await post({ action: "enrol_student", classId: classRow.id, studentId }, false);
       if (Array.isArray(result.roster)) setCurrent(result.roster as Record<string, unknown>[]);
       void refreshApp();

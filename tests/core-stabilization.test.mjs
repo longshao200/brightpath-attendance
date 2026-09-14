@@ -43,8 +43,13 @@ test("central Students render immediately and search only filters; enrolment rel
   assert.match(manager, /Central Student Database/);
   assert.match(manager, /Enrolled/);
   assert.match(manager, /await post\(\{ action: "enrol_student"/);
+  assert.equal((manager.match(/action: "enrol_student"/g) ?? []).length, 1);
+  const enrolFlow = manager.match(/async function enrol[\s\S]*?async function remove/)?.[0] ?? "";
+  assert.match(enrolFlow, /post\([\s\S]*?, false\)/);
+  assert.doesNotMatch(enrolFlow, /await refreshRoster\(\)/);
   assert.match(page, /name="classId" value=\{studentClassId\}/);
   assert.match(manager, /Array\.isArray\(result\.roster\)[\s\S]*setCurrent/);
+  assert.match(enrolFlow, /void refreshApp\(\)/);
   assert.match(page, /await load\(\);[\s\S]*return result/);
 });
 
