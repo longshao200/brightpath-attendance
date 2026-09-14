@@ -651,9 +651,17 @@ export async function POST(request: Request) {
         const classId = id();
         const assignedTeacherId = user.role === "TEACHER" ? user.teacherId : text(body.teacherId) || null;
         if (user.role === "TEACHER" && !assignedTeacherId) throw new Response(JSON.stringify({ error: "Your Teacher profile is not active." }), { status: 403 });
+        const className = required(body.name, "Class Name");
+        const subject = required(body.subject, "Subject");
+        const startDate = required(body.startDate, "Start Date");
+        const startTime = required(body.startTime, "Start Time");
+        const endTime = required(body.endTime, "End Time");
+        const weeklyDay = Number(body.weeklyDay ?? 1);
+        const duplicate = await db.prepare(`SELECT id, name FROM classes WHERE status='ACTIVE' AND lower(name)=lower(?) AND lower(subject)=lower(?) AND COALESCE(teacher_id,'')=COALESCE(?,'') AND start_date=? AND weekly_day=? AND start_time=? AND end_time=? LIMIT 1`).bind(className, subject, assignedTeacherId, startDate, weeklyDay, startTime, endTime).first<Record<string, unknown>>();
+        if (duplicate && body.allowDuplicate !== true) return Response.json({ error: "An identical active Class already exists.", code: "EXACT_DUPLICATE_CLASS", existingClass: duplicate }, { status: 409 });
         await db
           .prepare("INSERT INTO classes (id, name, subject, teacher_id, weekly_day, start_date, start_time, end_time, location, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .bind(classId, required(body.name, "Class Name"), required(body.subject, "Subject"), assignedTeacherId, Number(body.weeklyDay ?? 1), required(body.startDate, "Start Date"), required(body.startTime, "Start Time"), required(body.endTime, "End Time"), text(body.location) || null, text(body.notes) || null)
+          .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, text(body.location) || null, text(body.notes) || null)
           .run();
         return Response.json({ ok: true, id: classId }, { status: 201 });
       }
@@ -731,7 +739,8 @@ export async function POST(request: Request) {
         const student = await db.prepare("SELECT id FROM students WHERE id=? AND status='ACTIVE' LIMIT 1").bind(studentId).first();
         if (!student) return Response.json({ error: "Active Student not found." }, { status: 404 });
         await db.prepare("INSERT INTO enrolments (id, class_id, student_id, status) VALUES (?, ?, ?, 'ACTIVE') ON CONFLICT(class_id, student_id) DO UPDATE SET status='ACTIVE', ended_at=NULL").bind(id(), classId, studentId).run();
-        return Response.json({ ok: true });
+        const roster = await loadActiveClassRoster(db, user, classId);
+        return Response.json({ ok: true, roster: roster.results });
       }
       case "remove_enrolment": {
         const classId = required(body.classId, "Class");
@@ -741,7 +750,8 @@ export async function POST(request: Request) {
           db.prepare("UPDATE enrolments SET status='INACTIVE', ended_at=COALESCE(ended_at, CURRENT_TIMESTAMP) WHERE class_id=? AND student_id=? AND status='ACTIVE'").bind(classId, studentId),
           db.prepare("DELETE FROM attendance_records WHERE class_id=? AND student_id=? AND status='PENDING' AND method IS NULL AND check_in_time IS NULL AND attendance_session_id IN (SELECT id FROM attendance_sessions WHERE status='OPEN')").bind(classId, studentId),
         ]);
-        return Response.json({ ok: true });
+        const roster = await loadActiveClassRoster(db, user, classId);
+        return Response.json({ ok: true, roster: roster.results });
       }
       case "class_roster": {
         const classId = required(body.classId, "Class");

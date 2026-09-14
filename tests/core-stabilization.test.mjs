@@ -8,6 +8,10 @@ const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), 
 const lessonTimeSource = await readFile(new URL("../lib/lesson-time.ts", import.meta.url), "utf8");
 const lessonTimeJs = ts.transpileModule(lessonTimeSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const lessonTime = await import(`data:text/javascript;base64,${Buffer.from(lessonTimeJs).toString("base64")}`);
+const adapterSource = await readFile(new URL("../lib/postgres-d1-adapter.ts", import.meta.url), "utf8");
+const normalizerSource = adapterSource.slice(adapterSource.indexOf("export function normalizePostgresRow"), adapterSource.indexOf("function asDatabaseResult"));
+const normalizerJs = ts.transpileModule(`${normalizerSource}\nexport { normalizePostgresRow };`, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+const { normalizePostgresRow } = await import(`data:text/javascript;base64,${Buffer.from(normalizerJs).toString("base64")}`);
 
 test("Monday 14 Sep 2026 PostgreSQL time is current and AVAILABLE during its Malaysia lesson window", () => {
   const now = Date.parse("2026-09-14T21:30:00+08:00");
@@ -19,13 +23,35 @@ test("Monday 14 Sep 2026 PostgreSQL time is current and AVAILABLE during its Mal
   assert.match(api, /attendanceState = session\?\.status === "CLOSED"[\s\S]*timing\.active \? "AVAILABLE"/);
 });
 
+test("lesson boundaries and overnight windows use Malaysia calendar time", () => {
+  assert.equal(lessonTime.malaysiaLessonTiming("2026-09-14", "21:10:00", "23:00:00", Date.parse("2026-09-14T21:09:00+08:00")).before, true);
+  assert.equal(lessonTime.malaysiaLessonTiming("2026-09-14", "21:10:00", "23:00:00", Date.parse("2026-09-14T21:10:00+08:00")).active, true);
+  assert.equal(lessonTime.malaysiaLessonTiming("2026-09-14", "21:10:00", "23:00:00", Date.parse("2026-09-14T23:00:00+08:00")).ended, true);
+  assert.equal(lessonTime.malaysiaLessonTiming("2026-09-14", "23:30:00", "00:30:00", Date.parse("2026-09-15T00:10:00+08:00")).active, true);
+});
+
+test("PostgreSQL DATE columns retain a canonical date-only JSON contract", () => {
+  const row = normalizePostgresRow({ lesson_date: new Date("2026-09-14T00:00:00.000Z"), original_occurrence_date: "2026-09-22T00:00:00.000Z", created_at: new Date("2026-09-14T10:00:00.000Z") });
+  assert.equal(row.lesson_date, "2026-09-14");
+  assert.equal(row.original_occurrence_date, "2026-09-22");
+  assert.equal(row.created_at, "2026-09-14T10:00:00.000Z");
+});
+
 test("central Students render immediately and search only filters; enrolment reloads all shared views", () => {
   const manager = page.match(/function ManageEnrolmentDialog[\s\S]*?function EditSessionDialog/)?.[0] ?? "";
   assert.match(manager, /const results = data\.students/);
   assert.match(manager, /Central Student Database/);
   assert.match(manager, /Enrolled/);
   assert.match(manager, /await post\(\{ action: "enrol_student"/);
+  assert.match(page, /name="classId" value=\{studentClassId\}/);
+  assert.match(manager, /Array\.isArray\(result\.roster\)[\s\S]*setCurrent/);
   assert.match(page, /await load\(\);[\s\S]*return result/);
+});
+
+test("exact duplicate Classes require an explicit Create Anyway decision", () => {
+  assert.match(api, /code: "EXACT_DUPLICATE_CLASS"/);
+  assert.match(api, /body\.allowDuplicate !== true/);
+  assert.match(page, /duplicateClassPayload[\s\S]*allowDuplicate: true/);
 });
 
 test("safe Class cleanup is owner-scoped, removes enrolments, and preserves Student identities", () => {
