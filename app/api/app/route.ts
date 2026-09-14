@@ -1,5 +1,7 @@
 import { getDb, normalizeStudentName, randomToken, requireUser, sha256 } from "@/lib/server-auth";
 import { addIsoDays as addDays, malaysiaLessonTiming, malaysiaLessonWindow } from "@/lib/lesson-time";
+import { env } from "cloudflare:workers";
+import { sendTeacherActivationEmail, stagingEmailConfiguration } from "@/lib/email-notifications";
 
 type Payload = Record<string, unknown> & { action?: string };
 
@@ -178,7 +180,7 @@ export async function GET(request: Request) {
     const db = getDb();
     if (user.role === "TEACHER" && user.teacherId) {
       await db.batch([
-        db.prepare("UPDATE teachers SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(user.teacherId),
+        db.prepare("UPDATE teachers SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING_ACTIVATION'").bind(user.teacherId),
         db
           .prepare(
             `UPDATE classes SET teacher_id=?, previous_teacher_id=NULL, updated_at=CURRENT_TIMESTAMP
@@ -500,16 +502,24 @@ export async function POST(request: Request) {
         const teacherId = id();
         const token = randomToken();
         const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-        await db.batch([db.prepare("INSERT INTO teachers (id, english_name, chinese_name, email, phone, status) VALUES (?, ?, ?, ?, ?, 'PENDING')").bind(teacherId, required(body.englishName, "English Name"), text(body.chineseName) || null, email, text(body.phone) || null), db.prepare("INSERT INTO activation_tokens (id, teacher_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(id(), teacherId, await sha256(token), expires)]);
-        const url = new URL(request.url);
-        return Response.json({ ok: true, activationUrl: `${url.origin}/activate?token=${token}` }, { status: 201 });
+        await db.batch([db.prepare("INSERT INTO teachers (id, english_name, chinese_name, email, phone, status) VALUES (?, ?, ?, ?, ?, 'PENDING_ACTIVATION')").bind(teacherId, required(body.englishName, "English Name"), text(body.chineseName) || null, email, text(body.phone) || null), db.prepare("INSERT INTO activation_tokens (id, teacher_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(id(), teacherId, await sha256(token), expires)]);
+        const configuration = stagingEmailConfiguration(env as unknown as Record<string, unknown>);
+        const activationUrl = new URL(`/activate?token=${encodeURIComponent(token)}`, configuration.baseUrl).toString();
+        let activationEmailSent = true;
+        try {
+          await sendTeacherActivationEmail(configuration, { name: required(body.englishName, "English Name"), email }, activationUrl);
+        } catch {
+          // Creation is durable; Admin can safely use Copy Link or Resend Email without creating a duplicate identity.
+          activationEmailSent = false;
+        }
+        return Response.json({ ok: true, activationUrl, activationEmailSent }, { status: 201 });
       }
       case "copy_activation_link": {
         if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
         const teacherId = required(body.teacherId, "Teacher");
         const teacher = await db.prepare("SELECT id, status FROM teachers WHERE id=? LIMIT 1").bind(teacherId).first<Record<string, unknown>>();
         if (!teacher) return Response.json({ error: "Teacher not found." }, { status: 404 });
-        if (teacher.status !== "PENDING") return Response.json({ error: "Activation links are available only for Teachers pending activation." }, { status: 409 });
+        if (teacher.status !== "PENDING_ACTIVATION" && teacher.status !== "PENDING") return Response.json({ error: "Activation links are available only for Teachers pending activation." }, { status: 409 });
         const token = randomToken();
         const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
         await db.batch([
@@ -518,6 +528,23 @@ export async function POST(request: Request) {
         ]);
         const url = new URL(request.url);
         return Response.json({ ok: true, activationUrl: `${url.origin}/activate?token=${token}`, activationRecovered: true });
+      }
+      case "resend_activation_email": {
+        if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
+        const teacherId = required(body.teacherId, "Teacher");
+        const teacher = await db.prepare("SELECT id, english_name, email, status FROM teachers WHERE id=? LIMIT 1").bind(teacherId).first<Record<string, unknown>>();
+        if (!teacher) return Response.json({ error: "Teacher not found." }, { status: 404 });
+        if (teacher.status !== "PENDING_ACTIVATION" && teacher.status !== "PENDING") return Response.json({ error: "Active Teachers cannot receive activation emails." }, { status: 409 });
+        const token = randomToken();
+        const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+        await db.batch([
+          db.prepare("UPDATE activation_tokens SET used_at=CURRENT_TIMESTAMP WHERE teacher_id=? AND used_at IS NULL").bind(teacherId),
+          db.prepare("INSERT INTO activation_tokens (id, teacher_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(id(), teacherId, await sha256(token), expires),
+        ]);
+        const configuration = stagingEmailConfiguration(env as unknown as Record<string, unknown>);
+        const activationUrl = new URL(`/activate?token=${encodeURIComponent(token)}`, configuration.baseUrl).toString();
+        await sendTeacherActivationEmail(configuration, { name: String(teacher.english_name), email: String(teacher.email) }, activationUrl);
+        return Response.json({ ok: true, activationEmailSent: true });
       }
       case "reset_teacher_password": {
         if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
@@ -561,7 +588,7 @@ export async function POST(request: Request) {
         if (!teacher) return Response.json({ error: "Inactive teacher not found." }, { status: 404 });
         const token = randomToken();
         const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-        await db.batch([db.prepare("UPDATE teachers SET status='PENDING', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(teacherId), db.prepare("UPDATE activation_tokens SET used_at=CURRENT_TIMESTAMP WHERE teacher_id=? AND used_at IS NULL").bind(teacherId), db.prepare("INSERT INTO activation_tokens (id, teacher_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(id(), teacherId, await sha256(token), expires)]);
+        await db.batch([db.prepare("UPDATE teachers SET status='PENDING_ACTIVATION', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(teacherId), db.prepare("UPDATE activation_tokens SET used_at=CURRENT_TIMESTAMP WHERE teacher_id=? AND used_at IS NULL").bind(teacherId), db.prepare("INSERT INTO activation_tokens (id, teacher_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(id(), teacherId, await sha256(token), expires)]);
         const url = new URL(request.url);
         return Response.json({
           ok: true,
@@ -673,25 +700,28 @@ export async function POST(request: Request) {
         return Response.json({ ok: true, restored: true });
       }
       case "permanent_delete_class": {
-        if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
         const classId = required(body.classId, "Class");
-        const classRow = await db.prepare("SELECT id, name, status FROM classes WHERE id=? LIMIT 1").bind(classId).first<Record<string, unknown>>();
-        if (!classRow) return Response.json({ error: "Class not found." }, { status: 404 });
+        const classRow = await ensureClassLifecycleAccess(user, classId);
         if (!["ACTIVE", "REMOVED", "ARCHIVED"].includes(String(classRow.status))) return Response.json({ error: "This Class cannot be permanently deleted from its current state." }, { status: 409 });
         const dependencies = await db.prepare(`SELECT
-          (SELECT COUNT(*) FROM attendance_records WHERE class_id=?) AS attendance_records,
-          (SELECT COUNT(*) FROM attendance_sessions WHERE class_id=?) AS attendance_sessions,
+          (SELECT COUNT(*) FROM attendance_records WHERE class_id=? AND (status!='PENDING' OR method IS NOT NULL OR check_in_time IS NOT NULL)) AS attendance_records,
+          (SELECT COUNT(*) FROM attendance_sessions WHERE class_id=? AND status='OPEN') AS open_sessions,
+          (SELECT COUNT(*) FROM attendance_sessions WHERE class_id=? AND status='CLOSED') AS closed_sessions,
           (SELECT COUNT(*) FROM lesson_instances WHERE class_id=?) AS lessons,
           (SELECT COUNT(*) FROM enrolments WHERE class_id=?) AS enrolments`)
-          .bind(classId, classId, classId, classId)
+          .bind(classId, classId, classId, classId, classId)
           .first<Record<string, unknown>>();
-        if (Number(dependencies?.attendance_records ?? 0) > 0 || Number(dependencies?.attendance_sessions ?? 0) > 0)
-          return Response.json({ error: "Cannot permanently delete this Class.\nReason: This Class has Attendance History.\nUse Remove Class instead." }, { status: 409 });
-        if (Number(dependencies?.enrolments ?? 0) > 0)
-          return Response.json({ error: "Cannot permanently delete this Class.\nReason: This Class has Student enrolment history.\nUse Remove Class instead." }, { status: 409 });
-        if (Number(dependencies?.lessons ?? 0) > 0)
-          return Response.json({ error: "Cannot permanently delete this Class.\nReason: This Class has Lesson records.\nUse Remove Class instead." }, { status: 409 });
-        await db.prepare("DELETE FROM classes WHERE id=? AND status IN ('ACTIVE','REMOVED','ARCHIVED')").bind(classId).run();
+        if (Number(dependencies?.open_sessions ?? 0) > 0)
+          return Response.json({ error: "Cannot permanently delete this Class.\nReason: This Class has an OPEN Attendance Session.\nClose or discard the OPEN session first." }, { status: 409 });
+        if (Number(dependencies?.closed_sessions ?? 0) > 0 || Number(dependencies?.attendance_records ?? 0) > 0)
+          return Response.json({ error: "Cannot permanently delete this Class.\nReason: This Class has historical Attendance.\nUse Remove Class to preserve Attendance History and Reports." }, { status: 409 });
+        await db.batch([
+          db.prepare("DELETE FROM attendance_records WHERE class_id=?").bind(classId),
+          db.prepare("DELETE FROM attendance_sessions WHERE class_id=? AND status='VOID'").bind(classId),
+          db.prepare("DELETE FROM lesson_instances WHERE class_id=?").bind(classId),
+          db.prepare("DELETE FROM enrolments WHERE class_id=?").bind(classId),
+          db.prepare("DELETE FROM classes WHERE id=? AND status IN ('ACTIVE','REMOVED','ARCHIVED')").bind(classId),
+        ]);
         return Response.json({ ok: true, permanentlyDeleted: true });
       }
       case "enrol_student": {
@@ -725,17 +755,13 @@ export async function POST(request: Request) {
       case "search_students": {
         const classId = required(body.classId, "Class");
         await ensureClassAccess(user, classId);
-        const query = required(body.query, "Student search");
+        const query = text(body.query);
         const studentSearch = `SELECT s.id, s.english_full_name, s.preferred_name, s.level
           FROM students s
           WHERE s.status='ACTIVE'
-          AND NOT EXISTS (
-            SELECT 1 FROM enrolments e
-            WHERE e.student_id=s.id AND e.class_id=? AND e.status='ACTIVE'
-          )
-          AND (s.normalized_english_name LIKE ? OR s.phone=?)
-          ORDER BY s.english_full_name LIMIT 10`;
-        const rows = await db.prepare(studentSearch).bind(classId, `%${normalizeStudentName(query)}%`, query).all();
+          AND (?='' OR s.normalized_english_name LIKE ? OR s.phone=?)
+          ORDER BY s.english_full_name LIMIT 100`;
+        const rows = await db.prepare(studentSearch).bind(query, `%${normalizeStudentName(query)}%`, query).all();
         return Response.json({ students: rows.results });
       }
       case "schedule_lesson": {

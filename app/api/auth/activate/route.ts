@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     const record = await db.prepare(
       `SELECT at.id, at.teacher_id FROM activation_tokens at
        JOIN teachers t ON t.id = at.teacher_id
-       WHERE at.token_hash = ? AND at.used_at IS NULL AND at.expires_at > CURRENT_TIMESTAMP AND t.status = 'PENDING' LIMIT 1`,
+       WHERE at.token_hash = ? AND at.used_at IS NULL AND at.expires_at > CURRENT_TIMESTAMP AND t.status = 'PENDING_ACTIVATION' LIMIT 1`,
     ).bind(await sha256(token)).first<Record<string, unknown>>();
     if (!record) return Response.json({ error: "This activation link is invalid or expired." }, { status: 400 });
     const normalized = normalizeUsername(username);
