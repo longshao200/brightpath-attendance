@@ -14,9 +14,13 @@ export function addIsoDays(date: string, days: number) {
 export function malaysiaLessonWindow(lessonDate: string, startTime: string, endTime: string) {
   const crossesMidnight = timeMinutes(endTime) < timeMinutes(startTime);
   const endDate = crossesMidnight ? addIsoDays(lessonDate, 1) : lessonDate;
+  // PostgreSQL TIME values are returned as HH:mm:ss while form-created/D1 values
+  // may be HH:mm. Appending seconds unconditionally produced invalid timestamps
+  // such as 21:10:00:00 and made an active occurrence look like a future lesson.
+  const localDateTime = (date: string, time: string) => `${date}T${time.slice(0, 8)}${time.length >= 8 ? "" : ":00"}${MALAYSIA_OFFSET}`;
   return {
-    start: new Date(`${lessonDate}T${startTime}:00${MALAYSIA_OFFSET}`),
-    end: new Date(`${endDate}T${endTime}:00${MALAYSIA_OFFSET}`),
+    start: new Date(localDateTime(lessonDate, startTime)),
+    end: new Date(localDateTime(endDate, endTime)),
     crossesMidnight,
   };
 }
