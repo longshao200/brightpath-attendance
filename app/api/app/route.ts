@@ -423,7 +423,9 @@ export async function POST(request: Request) {
         const statements = [db.prepare("INSERT INTO students (id, english_full_name, normalized_english_name, preferred_name, phone, guardian_name, guardian_contact, school, level, notes, created_by_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(studentId, name, normalizeStudentName(name), text(body.preferredName) || null, phone || null, text(body.guardianName) || null, guardianContact || null, text(body.school) || null, text(body.level) || null, text(body.notes) || null, user.id)];
         if (classId) statements.push(db.prepare("INSERT INTO enrolments (id, class_id, student_id, status) VALUES (?, ?, ?, 'ACTIVE') ON CONFLICT(class_id, student_id) DO UPDATE SET status='ACTIVE', ended_at=NULL").bind(id(), classId, studentId));
         await db.batch(statements);
-        return Response.json({ ok: true, id: studentId }, { status: 201 });
+        const student = await db.prepare("SELECT * FROM students WHERE id=? LIMIT 1").bind(studentId).first<Record<string, unknown>>();
+        const roster = classId ? await loadActiveClassRoster(db, user, classId) : null;
+        return Response.json({ ok: true, id: studentId, student, classId: classId || null, roster: roster?.results }, { status: 201 });
       }
       case "archive_student": {
         if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
@@ -663,7 +665,7 @@ export async function POST(request: Request) {
           .prepare("INSERT INTO classes (id, name, subject, teacher_id, weekly_day, start_date, start_time, end_time, location, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, text(body.location) || null, text(body.notes) || null)
           .run();
-        return Response.json({ ok: true, id: classId }, { status: 201 });
+        return Response.json({ ok: true, id: classId, class: { id: classId, name: className, subject, teacher_id: assignedTeacherId, weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: text(body.location) || null, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0 } }, { status: 201 });
       }
       case "edit_class": {
         const classId = required(body.classId, "Class");
@@ -953,11 +955,12 @@ export async function POST(request: Request) {
         const sessionId = id();
         const qrToken = randomToken();
         const expiry = malaysiaLessonWindow(lessonDate, startTime, endTime).end.toISOString();
+        const roster = await loadActiveClassRoster(db, user, classId);
         const statements = [db.prepare("INSERT INTO attendance_sessions (id, lesson_instance_id, class_id, teacher_id, qr_token_hash, qr_access_code, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?)").bind(sessionId, lessonId, classId, classRow.teacher_id, await sha256(qrToken), qrToken, expiry)];
         if (createLesson) statements.unshift(db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, lesson_date, start_time, end_time) VALUES (?, ?, ?, 'REGULAR', ?, ?, ?)").bind(lessonId, classId, classRow.teacher_id, lessonDate, startTime, endTime));
         await db.batch(statements);
         const url = new URL(request.url);
-        return Response.json({ ok: true, sessionId, qrUrl: `${url.origin}/qr?token=${qrToken}` }, { status: 201 });
+        return Response.json({ ok: true, sessionId, qrUrl: `${url.origin}/qr?token=${qrToken}`, session: { id: sessionId, lesson_instance_id: lessonId, class_id: classId, teacher_id: classRow.teacher_id, status: "OPEN", display_status: "OPEN", qr_access_code: qrToken, qr_available: attendanceMode === "QR" ? 1 : 0, class_name: classRow.name, type: lessonType, lesson_date: lessonDate, start_time: startTime, end_time: endTime, present_count: 0, roster_count: Number(roster.results.length) } }, { status: 201 });
       }
       case "edit_session": {
         const sessionId = required(body.sessionId, "Session");
@@ -1119,7 +1122,17 @@ export async function POST(request: Request) {
             .bind(id(), sessionId, studentId, session.class_id, student.english_full_name, status, status)
             .run();
         }
-        return Response.json({ ok: true });
+        const activeRoster = await loadActiveClassRoster(db, user, String(session.class_id));
+        const attendance = await db.prepare("SELECT student_id, status, method, check_in_time FROM attendance_records WHERE attendance_session_id=?").bind(sessionId).all<Record<string, unknown>>();
+        const attendanceByStudent = new Map(attendance.results.map((row) => [String(row.student_id), row]));
+        const roster = activeRoster.results.map((student) => ({
+          id: student.student_id,
+          english_full_name: student.english_full_name,
+          status: attendanceByStudent.get(String(student.student_id))?.status ?? "PENDING",
+          method: attendanceByStudent.get(String(student.student_id))?.method ?? null,
+          check_in_time: attendanceByStudent.get(String(student.student_id))?.check_in_time ?? null,
+        }));
+        return Response.json({ ok: true, roster });
       }
       case "close_session": {
         const sessionId = required(body.sessionId, "Session");

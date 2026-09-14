@@ -5,6 +5,8 @@ import ts from "typescript";
 
 const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+const publicQr = await readFile(new URL("../app/qr/page.tsx", import.meta.url), "utf8");
+const malaysiaFormatting = await readFile(new URL("../lib/malaysia-date-time.ts", import.meta.url), "utf8");
 const lessonTimeSource = await readFile(new URL("../lib/lesson-time.ts", import.meta.url), "utf8");
 const lessonTimeJs = ts.transpileModule(lessonTimeSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const lessonTime = await import(`data:text/javascript;base64,${Buffer.from(lessonTimeJs).toString("base64")}`);
@@ -50,7 +52,7 @@ test("central Students render immediately and search only filters; enrolment rel
   assert.match(page, /name="classId" value=\{studentClassId\}/);
   assert.match(manager, /Array\.isArray\(result\.roster\)[\s\S]*setCurrent/);
   assert.match(enrolFlow, /void refreshApp\(\)/);
-  assert.match(page, /await load\(\);[\s\S]*return result/);
+  assert.match(page, /if \(version !== dataVersion\.current\) return/);
 });
 
 test("exact duplicate Classes require an explicit Create Anyway decision", () => {
@@ -73,4 +75,34 @@ test("full application payload has no runaway interval and reminders stay outsid
   assert.doesNotMatch(homePolling, /setInterval/);
   assert.match(page, /action: "session_roster"/);
   assert.doesNotMatch(api, /processDueReminders/);
+});
+
+test("fast mutations reconcile local projections before version-guarded background loading", () => {
+  const postFlow = page.match(/async function post[\s\S]*?async function removeTeacher/)?.[0] ?? "";
+  assert.match(postFlow, /backgroundActions = new Set\(\["add_student", "add_class", "enrol_student", "remove_enrolment", "start_session"\]\)/);
+  assert.match(postFlow, /applyAuthoritativeRoster/);
+  assert.match(postFlow, /result\.student[\s\S]*result\.class[\s\S]*result\.session/);
+  assert.match(postFlow, /else if \(refresh\) void load\(version\)/);
+  assert.match(page, /if \(version !== dataVersion\.current\) return/);
+  assert.match(api, /case "enrol_student"[\s\S]*roster: roster\.results/);
+  assert.match(api, /case "remove_enrolment"[\s\S]*roster: roster\.results/);
+});
+
+test("Live Attendance loads authoritatively and prevents older polls from replacing newer writes", () => {
+  const live = page.match(/function LiveSession[\s\S]*?function HistoryDetail/)?.[0] ?? "";
+  assert.match(live, /rosterLoading/);
+  assert.match(live, /Loading current roster/);
+  assert.doesNotMatch(live, /rosterLoading \? "0 \/ 0/);
+  assert.match(live, /version >= appliedVersion\.current/);
+  assert.match(live, /"roster" in result[\s\S]*appliedVersion\.current = version[\s\S]*setRoster/);
+  assert.doesNotMatch(live.match(/async function mark[\s\S]*?async function finish/)?.[0] ?? "", /await refresh\(\)/);
+  assert.match(api, /case "set_attendance"[\s\S]*return Response\.json\(\{ ok: true, roster \}\)/);
+});
+
+test("operational and public QR surfaces share Malaysia-facing date formatting", () => {
+  assert.match(malaysiaFormatting, /export function formatMalaysiaDate/);
+  assert.match(page, /formatMalaysiaDate\(session\.lesson_date\)/);
+  assert.match(page, /formatMalaysiaDate\(s\.lesson_date\)/);
+  assert.match(publicQr, /formatMalaysiaDate\(session\.lessonDate\)/);
+  assert.doesNotMatch(publicQr, /String\(session\.lessonDate\)/);
 });

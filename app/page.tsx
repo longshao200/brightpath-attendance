@@ -1,7 +1,7 @@
 "use client";
-/* eslint-disable @next/next/no-img-element */
+/* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { malaysiaLessonTiming } from "@/lib/lesson-time";
-import { formatMalaysiaDateTime } from "@/lib/malaysia-date-time";
+import { formatMalaysiaDate, formatMalaysiaDateTime } from "@/lib/malaysia-date-time";
 
 type User = {
   id: string;
@@ -586,6 +586,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
 
 function LiveSession({ session, close, post }: { session: Record<string, unknown>; close: () => void; post: (payload: Record<string, unknown>) => Promise<unknown> }) {
   const [roster, setRoster] = useState<Record<string, unknown>[]>([]);
+  const [rosterLoading, setRosterLoading] = useState(true);
   const [selected, setSelected] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -593,7 +594,10 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
   const [enlargedQr, setEnlargedQr] = useState(false);
   const [sessionLive, setSessionLive] = useState(true);
   const [qrTimeValid, setQrTimeValid] = useState(true);
+  const requestVersion = useRef(0);
+  const appliedVersion = useRef(0);
   const refresh = useCallback(async () => {
+    const version = ++requestVersion.current;
     try {
       const result = await api("/api/app", {
         method: "POST",
@@ -602,7 +606,11 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
           sessionId: session.id,
         }),
       });
-      setRoster(result.roster);
+      if (version >= appliedVersion.current) {
+        appliedVersion.current = version;
+        setRoster(result.roster);
+        setRosterLoading(false);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unable to refresh attendance.";
       if (message.includes("Open session not found")) setSessionLive(false);
@@ -633,14 +641,18 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
     if (!ids.length) return;
     setBusy(true);
     try {
-      await post({
+      const version = ++requestVersion.current;
+      const result = await post({
         action: "set_attendance",
         sessionId: session.id,
         studentIds: ids,
         status,
       });
+      if (result && typeof result === "object" && "roster" in result && Array.isArray(result.roster)) {
+        appliedVersion.current = version;
+        setRoster(result.roster as Record<string, unknown>[]);
+      }
       setSelected([]);
-      await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update attendance.");
     } finally {
@@ -669,7 +681,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
         <DialogHeader>
           <DialogTitle>{String(session.class_name)} · Live Attendance</DialogTitle>
           <DialogDescription>
-            {String(session.type)} · {String(session.lesson_date)} · {String(session.start_time)}–{String(session.end_time)}
+            {String(session.type)} · {formatMalaysiaDate(session.lesson_date)} · {String(session.start_time)}–{String(session.end_time)}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
@@ -694,9 +706,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
             <div className="mt-4">
               <StatusPill value="OPEN" />
             </div>
-            <p className="mt-3 text-sm font-semibold">
-              {qrCheckedInCount} / {roster.length} checked in
-            </p>
+            <p className="mt-3 text-sm font-semibold">{rosterLoading ? "Loading current roster…" : `${qrCheckedInCount} / ${roster.length} checked in`}</p>
           </div>
           <div>
             {pendingCount > 0 && (
@@ -711,7 +721,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
                 </p>
               </div>
             )}
-            <div className="mb-3 flex flex-wrap gap-2">
+            {rosterLoading ? <div role="status" className="rounded-xl border border-sky-100 bg-sky-50 p-6 text-center text-sm text-sky-800">Loading current Class roster…</div> : <><div className="mb-3 flex flex-wrap gap-2">
               <Button size="sm" variant="outline" disabled={busy || !selected.length} onClick={() => mark("PRESENT")}>
                 Bulk Present
               </Button>
@@ -761,6 +771,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
                 </TableBody>
               </Table>
             </div>
+            </>}
           </div>
         </div>
         <label className="block text-sm font-medium text-slate-700">
@@ -776,7 +787,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
         <Dialog open={enlargedQr} onOpenChange={setEnlargedQr}>
           <DialogContent className="max-h-[96vh] overflow-y-auto rounded-2xl sm:max-w-3xl">
             <DialogHeader><DialogTitle className="text-center text-2xl">{String(session.class_name)}</DialogTitle><DialogDescription className="text-center">Scan to Check In</DialogDescription></DialogHeader>
-            {qrAvailable ? <div className="text-center"><div className="mx-auto grid aspect-square w-full max-w-[min(68vh,620px)] place-items-center rounded-3xl bg-white p-5 shadow-[0_20px_70px_rgba(15,47,73,.15)]"><img alt="Enlarged QR attendance code" className="h-full w-full" src={`https://quickchart.io/qr?size=900&margin=1&text=${encodeURIComponent(qrUrl)}`}/></div><div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm text-slate-600"><span>{String(session.lesson_date)}</span><span>{String(session.start_time)}–{String(session.end_time)}</span><StatusPill value="OPEN"/></div></div> : <div className="rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center text-amber-900"><AlertCircle className="mx-auto size-8"/><h3 className="mt-3 font-semibold">Student QR is no longer available</h3><p className="mt-2 text-sm">This Session was closed or the lesson check-in period has ended.</p></div>}
+            {qrAvailable ? <div className="text-center"><div className="mx-auto grid aspect-square w-full max-w-[min(68vh,620px)] place-items-center rounded-3xl bg-white p-5 shadow-[0_20px_70px_rgba(15,47,73,.15)]"><img alt="Enlarged QR attendance code" className="h-full w-full" src={`https://quickchart.io/qr?size=900&margin=1&text=${encodeURIComponent(qrUrl)}`}/></div><div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm text-slate-600"><span>{formatMalaysiaDate(session.lesson_date)}</span><span>{String(session.start_time)}–{String(session.end_time)}</span><StatusPill value="OPEN"/></div></div> : <div className="rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center text-amber-900"><AlertCircle className="mx-auto size-8"/><h3 className="mt-3 font-semibold">Student QR is no longer available</h3><p className="mt-2 text-sm">This Session was closed or the lesson check-in period has ended.</p></div>}
           </DialogContent>
         </Dialog>
       </DialogContent>
@@ -792,7 +803,7 @@ function HistoryDetail({ session, records, close }: { session: Record<string, un
         <DialogHeader>
           <DialogTitle>{String(session.class_name)} · Attendance History</DialogTitle>
           <DialogDescription>
-            {String(session.lesson_date)} · {String(session.start_time)}–{String(session.end_time)} · {String(session.teacher_name??"Unassigned Teacher")}
+            {formatMalaysiaDate(session.lesson_date)} · {String(session.start_time)}–{String(session.end_time)} · {String(session.teacher_name??"Unassigned Teacher")}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap gap-2"><StatusPill value={session.type}/><StatusPill value="COMPLETED"/><span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">Finalized when the Session closed</span></div>
@@ -1835,7 +1846,7 @@ function EditSessionDialog({ session, data, post, close }: { session: Record<str
         <DialogHeader>
           <DialogTitle>Edit Attendance Session</DialogTitle>
           <DialogDescription>
-            OPEN Session · {String(session.class_name)} · {String(session.type)} · {String(session.lesson_date)} · {String(session.start_time)}–{String(session.end_time)}
+            OPEN Session · {String(session.class_name)} · {String(session.type)} · {formatMalaysiaDate(session.lesson_date)} · {String(session.start_time)}–{String(session.end_time)}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2">
@@ -2181,9 +2192,11 @@ export default function Home() {
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState<"success" | "error">("success");
   const [search, setSearch] = useState("");
-  const load = useCallback(async () => {
+  const dataVersion = useRef(0);
+  const load = useCallback(async (version = dataVersion.current) => {
     try {
       const result = await api(`/api/app?weekStart=${encodeURIComponent(dashboardWeekStart)}`);
+      if (version !== dataVersion.current) return;
       setData(result);
       setUser(result.user);
     } catch (err) {
@@ -2236,7 +2249,18 @@ export default function Home() {
     setReturnClassId(null);
     setSelectedClass(classRow);
   }
+  function applyAuthoritativeRoster(classId: string, roster: Record<string, unknown>[]) {
+    setData((current) => current ? {
+      ...current,
+      classStudents: [...current.classStudents.filter((row) => String(row.class_id) !== classId), ...roster.map((row) => ({ ...row, class_id: classId, student_id: row.student_id ?? row.id }))],
+      classes: current.classes.map((row) => String(row.id) === classId ? { ...row, student_count: roster.length, active_enrolment_count: roster.length } : row),
+      removedClasses: current.removedClasses.map((row) => String(row.id) === classId ? { ...row, student_count: roster.length, active_enrolment_count: roster.length } : row),
+      sessions: current.sessions.map((row) => String(row.class_id) === classId ? { ...row, roster_count: roster.length } : row),
+    } : current);
+    setSelectedClass((current) => current && String(current.id) === classId ? { ...current, student_count: roster.length, active_enrolment_count: roster.length } : current);
+  }
   async function post(payload: Record<string, unknown>, refresh = true) {
+    const version = ++dataVersion.current;
     const result = await api("/api/app", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -2255,7 +2279,13 @@ export default function Home() {
     else if (Number(result.voidedSessions ?? 0)) showNotice(`${Number(result.voidedSessions)} empty Attendance Session${Number(result.voidedSessions) === 1 ? " was" : "s were"} voided. You can retry the Class action now.`);
     else if (result.existing) showNotice("Existing Attendance Session opened. No duplicate was created.");
     else showNotice("Saved successfully.");
-    if (refresh) await load();
+    if (result.roster && payload.classId) applyAuthoritativeRoster(String(payload.classId), result.roster as Record<string, unknown>[]);
+    if (result.student) setData((current) => current ? { ...current, students: [result.student as Record<string, unknown>, ...current.students.filter((row) => row.id !== (result.student as Record<string, unknown>).id)], summary: { ...current.summary, students: current.summary.students + 1 } } : current);
+    if (result.class) setData((current) => current ? { ...current, classes: [...current.classes, result.class as Record<string, unknown>], summary: { ...current.summary, classes: current.summary.classes + 1 } } : current);
+    if (result.session) setData((current) => current ? { ...current, sessions: [result.session as Record<string, unknown>, ...current.sessions.filter((row) => row.id !== (result.session as Record<string, unknown>).id)] } : current);
+    const backgroundActions = new Set(["add_student", "add_class", "enrol_student", "remove_enrolment", "start_session"]);
+    if (refresh && !backgroundActions.has(String(payload.action))) await load(version);
+    else if (refresh) void load(version);
     return result as Record<string, unknown>;
   }
   async function removeTeacher(teacher: Record<string, unknown>) {
@@ -2302,9 +2332,9 @@ export default function Home() {
     setTeacherFilter("active");
   }
   async function logout() {
-    await api("/api/auth/logout", { method: "POST", body: "{}" });
     setUser(null);
     setData(null);
+    await api("/api/auth/logout", { method: "POST", body: "{}" });
   }
   if (loading)
     return (
@@ -2750,7 +2780,7 @@ export default function Home() {
                           <div>
                             <div className="font-semibold">{String(s.class_name)}</div>
                             <p className="mt-1 text-sm text-slate-500">
-                              {String(s.type)} · {String(s.lesson_date)} · {String(s.start_time)}–{String(s.end_time)}
+                              {String(s.type)} · {formatMalaysiaDate(s.lesson_date)} · {String(s.start_time)}–{String(s.end_time)}
                             </p>
                           </div>
                           <StatusPill value={status} />
