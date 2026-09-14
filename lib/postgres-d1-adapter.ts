@@ -63,15 +63,22 @@ export function translateSqlForPostgres(source: string) {
   return replaceQuestionParameters(portableAggregates);
 }
 
-function normalizeRow<T extends QueryResultRow>(row: T) {
+export function normalizePostgresRow<T extends QueryResultRow>(row: T) {
+  const dateOnlyColumns = new Set(["start_date", "lesson_date", "original_occurrence_date"]);
   return Object.fromEntries(
-    Object.entries(row).map(([key, value]) => [key, value instanceof Date ? value.toISOString() : value]),
+    Object.entries(row).map(([key, value]) => {
+      if (dateOnlyColumns.has(key)) {
+        if (value instanceof Date) return [key, value.toISOString().slice(0, 10)];
+        if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value)) return [key, value.slice(0, 10)];
+      }
+      return [key, value instanceof Date ? value.toISOString() : value];
+    }),
   ) as T;
 }
 
 function asDatabaseResult<T extends DatabaseRow>(result: QueryResult<QueryResultRow>): DatabaseResult<T> {
   return {
-    results: result.rows.map((row) => normalizeRow(row) as T),
+    results: result.rows.map((row) => normalizePostgresRow(row) as T),
     success: true,
     meta: { changes: result.rowCount ?? 0 },
   };
