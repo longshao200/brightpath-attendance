@@ -41,11 +41,18 @@ test("Teacher UI exposes labeled self-service and safe Session actions", () => {
   assert.match(page, /View History/);
 });
 
-test("Admin and Teacher workspaces refresh shared data without a full-page reload", () => {
+test("shared data refreshes intentionally while Live Attendance uses targeted polling", () => {
   assert.match(page, /cache: init\?\.cache \?\? "no-store"/);
-  assert.match(page, /window\.setInterval\(\(\) => \{/);
-  assert.match(page, /document\.visibilityState === "visible"/);
-  assert.match(page, /3000/);
+  const applicationLoading = page.match(/const load = useCallback[\s\S]*?function showNotice/)?.[0] ?? "";
+  const liveAttendance = page.match(/function LiveSession[\s\S]*?function HistoryDetail/)?.[0] ?? "";
+  assert.doesNotMatch(applicationLoading, /setInterval/);
+  assert.match(applicationLoading, /setTimeout\(\(\) => void load\(\), 0\)/);
+  assert.match(applicationLoading, /window\.addEventListener\("focus", refresh\)/);
+  assert.match(applicationLoading, /document\.addEventListener\("visibilitychange", refresh\)/);
+  assert.match(page, /if \(version !== dataVersion\.current\) return/);
+  assert.match(page, /else if \(refresh\) void load\(version\)/);
+  assert.match(liveAttendance, /action: "session_roster"/);
+  assert.match(liveAttendance, /window\.setInterval\(refresh, 5000\)/);
 });
 
 test("Teacher Dashboard and Students page count the same accessible Students", () => {

@@ -29,9 +29,9 @@ test("Enrol Student refetches the authorized active roster whenever it opens", (
   assert.match(page, /useEffect\(\(\) => \{[\s\S]*setTimeout\(\(\) => void refreshRoster\(\), 0\)[\s\S]*\}, \[refreshRoster\]\)/);
 });
 
-test("Student search is only for Students outside the active roster", () => {
-  assert.match(api, /case "search_students"[\s\S]*NOT EXISTS \([\s\S]*e\.class_id=\? AND e\.status='ACTIVE'/);
-  assert.doesNotMatch(api.match(/case "search_students"[\s\S]*?case "schedule_lesson"/)?.[0] ?? "", /AS enrolled/);
+test("Central Student list can load without requiring a search term", () => {
+  assert.match(api, /case "search_students"[\s\S]*const query = text\(body\.query\)/);
+  assert.match(api, /\?='' OR s\.normalized_english_name LIKE/);
 });
 
 test("OPEN Attendance uses the same active roster loader", () => {
