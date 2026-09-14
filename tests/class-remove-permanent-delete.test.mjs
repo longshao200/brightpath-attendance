@@ -38,7 +38,7 @@ test("removed Classes are excluded from active operation and retained for histor
 test("Permanent Delete supports managed Classes with one clear confirmation", () => {
   const action = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
   const dialog = page.match(/function PermanentDeleteClassDialog[\s\S]*?function PermanentDeleteStudentDialog/)?.[0] ?? "";
-  assert.match(action, /user\.role !== "MAIN_ADMIN"/);
+  assert.match(action, /ensureClassLifecycleAccess\(user, classId\)/);
   assert.match(action, /\["ACTIVE", "REMOVED", "ARCHIVED"\]/);
   assert.doesNotMatch(action, /confirmationText|const expected = "DELETE"/);
   assert.match(dialog, /Permanent Delete Class\?/);
@@ -58,17 +58,18 @@ test("Classes page owns lifecycle filters and the compact More Actions menu", ()
   assert.match(page, /Open Class Detail/);
 });
 
-test("Permanent Delete preserves related Class data by blocking destructive cascades", () => {
+test("Permanent Delete cleans safe Class links but preserves historical Attendance", () => {
   const action = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
   assert.match(action, /AS attendance_records/);
-  assert.match(action, /AS attendance_sessions/);
+  assert.match(action, /AS open_sessions/);
+  assert.match(action, /AS closed_sessions/);
   assert.match(action, /AS lessons/);
   assert.match(action, /AS enrolments/);
-  assert.match(action, /Use Remove Class instead/);
-  assert.doesNotMatch(action, /DELETE FROM attendance_records/);
-  assert.doesNotMatch(action, /DELETE FROM attendance_sessions/);
-  assert.doesNotMatch(action, /DELETE FROM lesson_instances/);
-  assert.doesNotMatch(action, /DELETE FROM enrolments/);
+  assert.match(action, /preserve Attendance History/);
+  assert.match(action, /DELETE FROM attendance_records/);
+  assert.match(action, /DELETE FROM attendance_sessions WHERE class_id=\? AND status='VOID'/);
+  assert.match(action, /DELETE FROM lesson_instances/);
+  assert.match(action, /DELETE FROM enrolments/);
   assert.match(action, /DELETE FROM classes/);
 });
 
