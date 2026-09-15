@@ -35,8 +35,8 @@ test("Central Student list can load without requiring a search term", () => {
 });
 
 test("OPEN Attendance uses the same active roster loader", () => {
-  assert.match(api, /case "session_roster"[\s\S]*loadActiveClassRoster\(db, user, String\(session\.class_id\)\)/);
-  assert.match(api, /attendanceByStudent/);
+  assert.match(api, /case "session_roster"[\s\S]*sessionRosterStatement/);
+  assert.match(api, /LEFT JOIN attendance_records ar/);
 });
 
 test("an empty active Class clearly shows zero and its next action", () => {

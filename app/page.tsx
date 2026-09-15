@@ -585,10 +585,12 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
 }
 
 function LiveSession({ session, close, post }: { session: Record<string, unknown>; close: () => void; post: (payload: Record<string, unknown>) => Promise<unknown> }) {
-  const [roster, setRoster] = useState<Record<string, unknown>[]>([]);
-  const [rosterLoading, setRosterLoading] = useState(true);
+  const initialRoster = Array.isArray(session.roster) ? session.roster as Record<string, unknown>[] : null;
+  const hasInitialRoster = initialRoster !== null;
+  const [roster, setRoster] = useState<Record<string, unknown>[]>(initialRoster ?? []);
+  const [rosterLoading, setRosterLoading] = useState(!initialRoster);
   const [selected, setSelected] = useState<string[]>([]);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(String(session.lesson_note ?? ""));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [enlargedQr, setEnlargedQr] = useState(false);
@@ -596,6 +598,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
   const [qrTimeValid, setQrTimeValid] = useState(true);
   const requestVersion = useRef(0);
   const appliedVersion = useRef(0);
+  const noteDirty = useRef(false);
   const refresh = useCallback(async () => {
     const version = ++requestVersion.current;
     try {
@@ -610,6 +613,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
         appliedVersion.current = version;
         setRoster(result.roster);
         setRosterLoading(false);
+        if (!noteDirty.current && typeof result.lessonNote === "string") setNote(result.lessonNote);
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unable to refresh attendance.";
@@ -618,13 +622,26 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
     }
   }, [session.id]);
   useEffect(() => {
-    const kickoff = window.setTimeout(() => void refresh(), 0);
-    const timer = window.setInterval(refresh, 5000);
-    return () => {
-      window.clearTimeout(kickoff);
-      window.clearInterval(timer);
+    let stopped = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      await refresh();
+      if (!stopped) timer = window.setTimeout(poll, 5000);
     };
-  }, [refresh]);
+    timer = window.setTimeout(poll, hasInitialRoster ? 5000 : 0);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [refresh, hasInitialRoster]);
+  useEffect(() => {
+    if (!noteDirty.current) return;
+    const timer = window.setTimeout(() => {
+      void api("/api/app", { method: "POST", body: JSON.stringify({ action: "save_lesson_note", sessionId: session.id, lessonNote: note }) })
+        .catch((err) => setError(err instanceof Error ? err.message : "Unable to save Lesson Note draft."));
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [note, session.id]);
   useEffect(() => {
     const check = () => setQrTimeValid(malaysiaLessonTiming(String(session.lesson_date), String(session.start_time), String(session.end_time)).active);
     check();
@@ -676,7 +693,12 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
     }
   }
   return (
-    <Dialog open onOpenChange={(value) => !value && close()}>
+    <Dialog open onOpenChange={(value) => {
+      if (!value) {
+        if (noteDirty.current) void api("/api/app", { method: "POST", body: JSON.stringify({ action: "save_lesson_note", sessionId: session.id, lessonNote: note }) });
+        close();
+      }
+    }}>
       <DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>{String(session.class_name)} · Live Attendance</DialogTitle>
@@ -776,7 +798,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
         </div>
         <label className="block text-sm font-medium text-slate-700">
           Lesson Note *
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} className="mt-2 min-h-24 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none focus:border-sky-500 focus:ring-3 focus:ring-sky-100" placeholder="What was covered in this lesson?" />
+          <textarea value={note} onChange={(e) => { noteDirty.current = true; setNote(e.target.value); }} className="mt-2 min-h-24 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none focus:border-sky-500 focus:ring-3 focus:ring-sky-100" placeholder="What was covered in this lesson?" />
         </label>
         {error && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
         <div className="flex justify-end">
@@ -1658,7 +1680,7 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
   );
 }
 
-function ManageEnrolmentDialog({ classRow, data, post, refreshApp, close, addStudent }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; refreshApp: () => Promise<void>; close: () => void; addStudent: () => void }) {
+function ManageEnrolmentDialog({ classRow, data, post, close, addStudent }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; close: () => void; addStudent: () => void }) {
   const [current, setCurrent] = useState<Record<string, unknown>[]>(() => activeRosterForClass(data, classRow.id));
   const [rosterLoading, setRosterLoading] = useState(true);
   const [query, setQuery] = useState("");
@@ -1696,7 +1718,6 @@ function ManageEnrolmentDialog({ classRow, data, post, refreshApp, close, addStu
       // One mutation returns the authoritative roster; never serialize this behind a full /api/app refresh.
       const result = await post({ action: "enrol_student", classId: classRow.id, studentId }, false);
       if (Array.isArray(result.roster)) setCurrent(result.roster as Record<string, unknown>[]);
-      void refreshApp();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to enrol Student.");
     } finally {
@@ -1712,7 +1733,6 @@ function ManageEnrolmentDialog({ classRow, data, post, refreshApp, close, addStu
         studentId,
       }, false);
       if (Array.isArray(result.roster)) setCurrent(result.roster as Record<string, unknown>[]);
-      void refreshApp();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to remove Student.");
     } finally {
@@ -2025,9 +2045,8 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
         else openLive(existing);
         return;
       }
-      const token = String(result.qrUrl ?? "").split("token=")[1] ?? "";
       close();
-      openLive({ ...row, id: result.sessionId, class_name: classRow.name, status: "OPEN", display_status: "OPEN", qr_access_code: decodeURIComponent(token), qr_available: mode === "QR" ? 1 : 0, present_count: 0, roster_count: students.length });
+      openLive(result.session as Record<string, unknown>);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to start Attendance.");
     } finally {
@@ -2283,9 +2302,11 @@ export default function Home() {
     if (result.student) setData((current) => current ? { ...current, students: [result.student as Record<string, unknown>, ...current.students.filter((row) => row.id !== (result.student as Record<string, unknown>).id)], summary: { ...current.summary, students: current.summary.students + 1 } } : current);
     if (result.class) setData((current) => current ? { ...current, classes: [...current.classes, result.class as Record<string, unknown>], summary: { ...current.summary, classes: current.summary.classes + 1 } } : current);
     if (result.session) setData((current) => current ? { ...current, sessions: [result.session as Record<string, unknown>, ...current.sessions.filter((row) => row.id !== (result.session as Record<string, unknown>).id)] } : current);
-    const backgroundActions = new Set(["add_student", "add_class", "enrol_student", "remove_enrolment", "start_session"]);
-    if (refresh && !backgroundActions.has(String(payload.action))) await load(version);
-    else if (refresh) void load(version);
+    const targetedActions = new Set(["add_student", "add_class", "enrol_student", "remove_enrolment", "start_session", "set_attendance", "save_lesson_note"]);
+    if (payload.action === "close_session" && result.session) {
+      setData((current) => current ? { ...current, sessions: current.sessions.filter((row) => row.id !== (result.session as Record<string, unknown>).id) } : current);
+      if (refresh) void load(version);
+    } else if (refresh && !targetedActions.has(String(payload.action))) await load(version);
     return result as Record<string, unknown>;
   }
   async function removeTeacher(teacher: Record<string, unknown>) {
@@ -3133,7 +3154,7 @@ export default function Home() {
       }} />}
       {restoreClassTarget && <RestoreClassDialog classRow={restoreClassTarget} submit={post} close={() => setRestoreClassTarget(null)} />}
       {deleteClassTarget && <PermanentDeleteClassDialog classRow={deleteClassTarget} submit={post} close={() => setDeleteClassTarget(null)} />}
-      {manageClass && <ManageEnrolmentDialog classRow={manageClass} data={data} post={post} refreshApp={load} addStudent={() => {
+      {manageClass && <ManageEnrolmentDialog classRow={manageClass} data={data} post={post} addStudent={() => {
         setManageClass(null);
         setDialog("student");
       }} close={() => {

@@ -50,9 +50,9 @@ test("shared data refreshes intentionally while Live Attendance uses targeted po
   assert.match(applicationLoading, /window\.addEventListener\("focus", refresh\)/);
   assert.match(applicationLoading, /document\.addEventListener\("visibilitychange", refresh\)/);
   assert.match(page, /if \(version !== dataVersion\.current\) return/);
-  assert.match(page, /else if \(refresh\) void load\(version\)/);
+  assert.match(page, /targetedActions = new Set/);
   assert.match(liveAttendance, /action: "session_roster"/);
-  assert.match(liveAttendance, /window\.setInterval\(refresh, 5000\)/);
+  assert.match(liveAttendance, /window\.setTimeout\(poll, hasInitialRoster \? 5000 : 0\)/);
 });
 
 test("Teacher Dashboard and Students page count the same accessible Students", () => {
