@@ -21,6 +21,9 @@
     "BRIGHTPATH_DATABASE": "postgres",
     "ENVIRONMENT": "staging"
   },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
   "observability": {
     "enabled": true
   },

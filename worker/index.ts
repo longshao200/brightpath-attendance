@@ -1,6 +1,8 @@
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
+import { PostgresD1Database } from "../lib/postgres-d1-adapter";
+import { processDueReminders, stagingEmailConfiguration } from "../lib/email-notifications";
 
 interface Env {
   ASSETS: Fetcher;
@@ -10,6 +12,10 @@ interface Env {
   };
   BRIGHTPATH_DATABASE?: "d1" | "postgres";
   ENVIRONMENT?: "staging" | "production";
+  RESEND_API_KEY?: string;
+  PASSWORD_RESET_FROM_EMAIL?: string;
+  NOTIFICATION_FROM_EMAIL?: string;
+  APP_BASE_URL?: string;
   IMAGES: {
     input(stream: ReadableStream): {
       transform(options: Record<string, unknown>): {
@@ -46,6 +52,10 @@ const worker = {
     }
 
     return handler.fetch(request, env, ctx);
+  },
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (env.ENVIRONMENT !== "staging" || env.BRIGHTPATH_DATABASE !== "postgres" || !env.HYPERDRIVE?.connectionString) return;
+    ctx.waitUntil(processDueReminders(new PostgresD1Database(env.HYPERDRIVE.connectionString), stagingEmailConfiguration(env as unknown as Record<string, unknown>)));
   },
 };
 
