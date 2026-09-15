@@ -39,7 +39,7 @@ test("PostgreSQL DATE columns retain a canonical date-only JSON contract", () =>
   assert.equal(row.created_at, "2026-09-14T10:00:00.000Z");
 });
 
-test("central Students render immediately and search only filters; enrolment reloads all shared views", () => {
+test("central Students render immediately and enrolment projects its authoritative roster", () => {
   const manager = page.match(/function ManageEnrolmentDialog[\s\S]*?function EditSessionDialog/)?.[0] ?? "";
   assert.match(manager, /const results = data\.students/);
   assert.match(manager, /Central Student Database/);
@@ -51,7 +51,7 @@ test("central Students render immediately and search only filters; enrolment rel
   assert.doesNotMatch(enrolFlow, /await refreshRoster\(\)/);
   assert.match(page, /name="classId" value=\{studentClassId\}/);
   assert.match(manager, /Array\.isArray\(result\.roster\)[\s\S]*setCurrent/);
-  assert.match(enrolFlow, /void refreshApp\(\)/);
+  assert.doesNotMatch(enrolFlow, /refreshApp|await load|void load/);
   assert.match(page, /if \(version !== dataVersion\.current\) return/);
 });
 
@@ -79,13 +79,13 @@ test("full application payload has no runaway interval and reminders stay outsid
 
 test("fast mutations reconcile local projections before version-guarded background loading", () => {
   const postFlow = page.match(/async function post[\s\S]*?async function removeTeacher/)?.[0] ?? "";
-  assert.match(postFlow, /backgroundActions = new Set\(\["add_student", "add_class", "enrol_student", "remove_enrolment", "start_session"\]\)/);
+  assert.match(postFlow, /targetedActions = new Set/);
   assert.match(postFlow, /applyAuthoritativeRoster/);
   assert.match(postFlow, /result\.student[\s\S]*result\.class[\s\S]*result\.session/);
-  assert.match(postFlow, /else if \(refresh\) void load\(version\)/);
+  assert.match(postFlow, /payload\.action === "close_session"[\s\S]*void load\(version\)/);
   assert.match(page, /if \(version !== dataVersion\.current\) return/);
-  assert.match(api, /case "enrol_student"[\s\S]*roster: roster\.results/);
-  assert.match(api, /case "remove_enrolment"[\s\S]*roster: roster\.results/);
+  assert.match(api, /case "enrol_student"[\s\S]*roster: results\[1\]\.results/);
+  assert.match(api, /case "remove_enrolment"[\s\S]*roster: results\[2\]\.results/);
 });
 
 test("Live Attendance loads authoritatively and prevents older polls from replacing newer writes", () => {
@@ -96,7 +96,7 @@ test("Live Attendance loads authoritatively and prevents older polls from replac
   assert.match(live, /version >= appliedVersion\.current/);
   assert.match(live, /"roster" in result[\s\S]*appliedVersion\.current = version[\s\S]*setRoster/);
   assert.doesNotMatch(live.match(/async function mark[\s\S]*?async function finish/)?.[0] ?? "", /await refresh\(\)/);
-  assert.match(api, /case "set_attendance"[\s\S]*return Response\.json\(\{ ok: true, roster \}\)/);
+  assert.match(api, /case "set_attendance"[\s\S]*roster: projectSessionRoster\(rosterRows\)/);
 });
 
 test("operational and public QR surfaces share Malaysia-facing date formatting", () => {

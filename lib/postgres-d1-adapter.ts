@@ -45,6 +45,7 @@ function replaceQuestionParameters(sql: string) {
 
 export function translateSqlForPostgres(source: string) {
   const portableAggregates = source
+    .replace(/lower\(hex\(randomblob\(16\)\)\)/gi, "gen_random_uuid()::text")
     .replace(
       /GROUP_CONCAT\(\s*DISTINCT\s+([a-zA-Z0-9_.]+)\s*\)/gi,
       "STRING_AGG(DISTINCT $1::text, ', ')",

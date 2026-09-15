@@ -64,6 +64,32 @@ async function loadActiveClassRoster(
     .all<Record<string, unknown>>();
 }
 
+const sessionRosterSql = `SELECT s.id AS session_id, s.class_id, s.lesson_note,
+  st.id AS student_id, st.english_full_name,
+  ar.status AS attendance_status, ar.method, ar.check_in_time
+  FROM attendance_sessions s
+  JOIN classes c ON c.id=s.class_id AND c.status='ACTIVE'
+  LEFT JOIN enrolments e ON e.class_id=s.class_id AND e.status='ACTIVE'
+  LEFT JOIN students st ON st.id=e.student_id AND st.status='ACTIVE'
+  LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id AND ar.student_id=st.id
+  WHERE s.id=? AND s.status='OPEN'
+  AND (?='MAIN_ADMIN' OR c.teacher_id=?)
+  ORDER BY st.english_full_name`;
+
+function sessionRosterStatement(db: ReturnType<typeof getDb>, user: Awaited<ReturnType<typeof requireUser>>, sessionId: string) {
+  return db.prepare(sessionRosterSql).bind(sessionId, user.role, user.teacherId);
+}
+
+function projectSessionRoster(rows: Record<string, unknown>[]) {
+  return rows.filter((row) => row.student_id).map((row) => ({
+    id: row.student_id,
+    english_full_name: row.english_full_name,
+    status: row.attendance_status ?? "PENDING",
+    method: row.method ?? null,
+    check_in_time: row.check_in_time ?? null,
+  }));
+}
+
 async function lessonCancellationConflict(lessonInstanceId: string) {
   const activity = await getDb()
     .prepare(
@@ -420,12 +446,18 @@ export async function POST(request: Request) {
             },
             { status: 409 },
           );
-        const statements = [db.prepare("INSERT INTO students (id, english_full_name, normalized_english_name, preferred_name, phone, guardian_name, guardian_contact, school, level, notes, created_by_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(studentId, name, normalizeStudentName(name), text(body.preferredName) || null, phone || null, text(body.guardianName) || null, guardianContact || null, text(body.school) || null, text(body.level) || null, text(body.notes) || null, user.id)];
+        const statements = [db.prepare("INSERT INTO students (id, english_full_name, normalized_english_name, preferred_name, phone, guardian_name, guardian_contact, school, level, notes, created_by_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(studentId, name, normalizeStudentName(name), text(body.preferredName) || null, phone || null, text(body.guardianName) || null, text(body.school) || null, text(body.level) || null, text(body.notes) || null, user.id)];
         if (classId) statements.push(db.prepare("INSERT INTO enrolments (id, class_id, student_id, status) VALUES (?, ?, ?, 'ACTIVE') ON CONFLICT(class_id, student_id) DO UPDATE SET status='ACTIVE', ended_at=NULL").bind(id(), classId, studentId));
-        await db.batch(statements);
-        const student = await db.prepare("SELECT * FROM students WHERE id=? LIMIT 1").bind(studentId).first<Record<string, unknown>>();
-        const roster = classId ? await loadActiveClassRoster(db, user, classId) : null;
-        return Response.json({ ok: true, id: studentId, student, classId: classId || null, roster: roster?.results }, { status: 201 });
+        statements.push(db.prepare("SELECT * FROM students WHERE id=? LIMIT 1").bind(studentId));
+        if (classId) statements.push(db.prepare(`SELECT e.class_id, e.student_id, e.status AS enrolment_status, e.enrolled_at, e.ended_at,
+          st.status AS student_status, st.english_full_name, st.preferred_name, st.level
+          FROM enrolments e JOIN students st ON st.id=e.student_id
+          WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' ORDER BY st.english_full_name`).bind(classId));
+        const results = await db.batch(statements);
+        const studentResultIndex = classId ? 2 : 1;
+        const student = results[studentResultIndex].results[0];
+        const roster = classId ? results[3].results : undefined;
+        return Response.json({ ok: true, id: studentId, student, classId: classId || null, roster, rosterCount: roster?.length }, { status: 201 });
       }
       case "archive_student": {
         if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
@@ -736,24 +768,32 @@ export async function POST(request: Request) {
       }
       case "enrol_student": {
         const classId = required(body.classId, "Class");
-        await ensureClassAccess(user, classId);
         const studentId = required(body.studentId, "Student");
-        const student = await db.prepare("SELECT id FROM students WHERE id=? AND status='ACTIVE' LIMIT 1").bind(studentId).first();
-        if (!student) return Response.json({ error: "Active Student not found." }, { status: 404 });
-        await db.prepare("INSERT INTO enrolments (id, class_id, student_id, status) VALUES (?, ?, ?, 'ACTIVE') ON CONFLICT(class_id, student_id) DO UPDATE SET status='ACTIVE', ended_at=NULL").bind(id(), classId, studentId).run();
-        const roster = await loadActiveClassRoster(db, user, classId);
-        return Response.json({ ok: true, roster: roster.results });
+        const permitted = await db.prepare(`SELECT c.id FROM classes c JOIN students s ON s.id=? AND s.status='ACTIVE'
+          WHERE c.id=? AND c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=?) LIMIT 1`).bind(studentId, classId, user.role, user.teacherId).first();
+        if (!permitted) return Response.json({ error: "Class or active Student not found, or access denied." }, { status: 404 });
+        const results = await db.batch([
+          db.prepare("INSERT INTO enrolments (id, class_id, student_id, status) VALUES (?, ?, ?, 'ACTIVE') ON CONFLICT(class_id, student_id) DO UPDATE SET status='ACTIVE', ended_at=NULL").bind(id(), classId, studentId),
+          db.prepare(`SELECT e.class_id, e.student_id, e.status AS enrolment_status, e.enrolled_at, e.ended_at,
+            st.status AS student_status, st.english_full_name, st.preferred_name, st.level
+            FROM enrolments e JOIN students st ON st.id=e.student_id
+            WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' ORDER BY st.english_full_name`).bind(classId),
+        ]);
+        return Response.json({ ok: true, roster: results[1].results, rosterCount: results[1].results.length });
       }
       case "remove_enrolment": {
         const classId = required(body.classId, "Class");
         await ensureClassAccess(user, classId);
         const studentId = required(body.studentId, "Student");
-        await db.batch([
+        const results = await db.batch([
           db.prepare("UPDATE enrolments SET status='INACTIVE', ended_at=COALESCE(ended_at, CURRENT_TIMESTAMP) WHERE class_id=? AND student_id=? AND status='ACTIVE'").bind(classId, studentId),
           db.prepare("DELETE FROM attendance_records WHERE class_id=? AND student_id=? AND status='PENDING' AND method IS NULL AND check_in_time IS NULL AND attendance_session_id IN (SELECT id FROM attendance_sessions WHERE status='OPEN')").bind(classId, studentId),
+          db.prepare(`SELECT e.class_id, e.student_id, e.status AS enrolment_status, e.enrolled_at, e.ended_at,
+            st.status AS student_status, st.english_full_name, st.preferred_name, st.level
+            FROM enrolments e JOIN students st ON st.id=e.student_id
+            WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' ORDER BY st.english_full_name`).bind(classId),
         ]);
-        const roster = await loadActiveClassRoster(db, user, classId);
-        return Response.json({ ok: true, roster: roster.results });
+        return Response.json({ ok: true, roster: results[2].results, rosterCount: results[2].results.length });
       }
       case "class_roster": {
         const classId = required(body.classId, "Class");
@@ -899,8 +939,8 @@ export async function POST(request: Request) {
           createLesson = false;
         } else {
           classRow = await ensureClassAccess(user, classId);
-          const schedule = await db.prepare("SELECT weekly_day, start_date, start_time, end_time FROM classes WHERE id=? LIMIT 1").bind(classId).first<Record<string, unknown>>();
-          if (!schedule || lessonDate < String(schedule.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(schedule.weekly_day)) return Response.json({ error: "This date is not a valid Regular lesson occurrence." }, { status: 400 });
+          const schedule = classRow;
+          if (lessonDate < String(schedule.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(schedule.weekly_day)) return Response.json({ error: "This date is not a valid Regular lesson occurrence." }, { status: 400 });
           const replacement = await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND type='REPLACEMENT' AND original_occurrence_date=? AND status='ACTIVE' LIMIT 1").bind(classId, lessonDate).first();
           if (replacement)
             return Response.json(
@@ -960,7 +1000,8 @@ export async function POST(request: Request) {
         if (createLesson) statements.unshift(db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, lesson_date, start_time, end_time) VALUES (?, ?, ?, 'REGULAR', ?, ?, ?)").bind(lessonId, classId, classRow.teacher_id, lessonDate, startTime, endTime));
         await db.batch(statements);
         const url = new URL(request.url);
-        return Response.json({ ok: true, sessionId, qrUrl: `${url.origin}/qr?token=${qrToken}`, session: { id: sessionId, lesson_instance_id: lessonId, class_id: classId, teacher_id: classRow.teacher_id, status: "OPEN", display_status: "OPEN", qr_access_code: qrToken, qr_available: attendanceMode === "QR" ? 1 : 0, class_name: classRow.name, type: lessonType, lesson_date: lessonDate, start_time: startTime, end_time: endTime, present_count: 0, roster_count: Number(roster.results.length) } }, { status: 201 });
+        const projectedRoster = roster.results.map((student) => ({ id: student.student_id, english_full_name: student.english_full_name, status: "PENDING", method: null, check_in_time: null }));
+        return Response.json({ ok: true, sessionId, qrUrl: `${url.origin}/qr?token=${qrToken}`, roster: projectedRoster, session: { id: sessionId, lesson_instance_id: lessonId, class_id: classId, teacher_id: classRow.teacher_id, status: "OPEN", display_status: "OPEN", lesson_note: null, qr_access_code: qrToken, qr_available: attendanceMode === "QR" ? 1 : 0, class_name: classRow.name, type: lessonType, lesson_date: lessonDate, start_time: startTime, end_time: endTime, present_count: 0, roster_count: Number(roster.results.length), roster: projectedRoster } }, { status: 201 });
       }
       case "edit_session": {
         const sessionId = required(body.sessionId, "Session");
@@ -1083,56 +1124,40 @@ export async function POST(request: Request) {
       }
       case "session_roster": {
         const sessionId = required(body.sessionId, "Session");
-        const session = await db.prepare("SELECT class_id FROM attendance_sessions WHERE id=? AND status='OPEN'").bind(sessionId).first<Record<string, unknown>>();
-        if (!session) return Response.json({ error: "Open session not found." }, { status: 404 });
-        await ensureClassAccess(user, String(session.class_id));
-        const [activeRoster, attendance] = await Promise.all([
-          loadActiveClassRoster(db, user, String(session.class_id)),
-          db
-            .prepare("SELECT student_id, status, method, check_in_time FROM attendance_records WHERE attendance_session_id=?")
-            .bind(sessionId)
-            .all<Record<string, unknown>>(),
-        ]);
-        const attendanceByStudent = new Map(attendance.results.map((row) => [String(row.student_id), row]));
-        const roster = activeRoster.results.map((student) => ({
-          id: student.student_id,
-          english_full_name: student.english_full_name,
-          status: attendanceByStudent.get(String(student.student_id))?.status ?? "PENDING",
-          method: attendanceByStudent.get(String(student.student_id))?.method ?? null,
-          check_in_time: attendanceByStudent.get(String(student.student_id))?.check_in_time ?? null,
-        }));
-        return Response.json({ roster });
+        const result = await sessionRosterStatement(db, user, sessionId).all<Record<string, unknown>>();
+        if (!result.results.length) return Response.json({ error: "Open session not found or access denied." }, { status: 404 });
+        return Response.json({ roster: projectSessionRoster(result.results), lessonNote: result.results[0].lesson_note ?? "" });
       }
       case "set_attendance": {
         const sessionId = required(body.sessionId, "Session");
-        const session = await db.prepare("SELECT class_id FROM attendance_sessions WHERE id=? AND status='OPEN'").bind(sessionId).first<Record<string, unknown>>();
-        if (!session) return Response.json({ error: "Open session not found." }, { status: 404 });
-        await ensureClassAccess(user, String(session.class_id));
         const status = ["PRESENT", "ABSENT", "LEAVE", "LATE", "PENDING"].includes(String(body.status)) ? String(body.status) : "PENDING";
         const studentIds = Array.isArray(body.studentIds) ? body.studentIds.map(String) : [required(body.studentId, "Student")];
-        for (const studentId of studentIds) {
-          const student = await db.prepare("SELECT s.english_full_name FROM students s JOIN enrolments e ON e.student_id=s.id WHERE s.id=? AND e.class_id=? AND e.status='ACTIVE' AND s.status='ACTIVE' LIMIT 1").bind(studentId, session.class_id).first<Record<string, unknown>>();
-          if (!student) continue;
-          await db
-            .prepare(
-              `INSERT INTO attendance_records (id, attendance_session_id, student_id, class_id, student_name_snapshot, status, method, check_in_time)
-            VALUES (?, ?, ?, ?, ?, ?, 'MANUAL_CORRECTION', CASE WHEN ? IN ('PRESENT','LATE') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END)
-            ON CONFLICT(attendance_session_id, student_id) DO UPDATE SET status=excluded.status, method='MANUAL_CORRECTION', check_in_time=excluded.check_in_time, updated_at=CURRENT_TIMESTAMP`,
-            )
-            .bind(id(), sessionId, studentId, session.class_id, student.english_full_name, status, status)
-            .run();
-        }
-        const activeRoster = await loadActiveClassRoster(db, user, String(session.class_id));
-        const attendance = await db.prepare("SELECT student_id, status, method, check_in_time FROM attendance_records WHERE attendance_session_id=?").bind(sessionId).all<Record<string, unknown>>();
-        const attendanceByStudent = new Map(attendance.results.map((row) => [String(row.student_id), row]));
-        const roster = activeRoster.results.map((student) => ({
-          id: student.student_id,
-          english_full_name: student.english_full_name,
-          status: attendanceByStudent.get(String(student.student_id))?.status ?? "PENDING",
-          method: attendanceByStudent.get(String(student.student_id))?.method ?? null,
-          check_in_time: attendanceByStudent.get(String(student.student_id))?.check_in_time ?? null,
-        }));
-        return Response.json({ ok: true, roster });
+        const statements = studentIds.map((studentId) => db.prepare(
+          `INSERT INTO attendance_records (id, attendance_session_id, student_id, class_id, student_name_snapshot, status, method, check_in_time)
+          SELECT ?, ats.id, st.id, ats.class_id, st.english_full_name, ?, 'MANUAL_CORRECTION',
+            CASE WHEN ? IN ('PRESENT','LATE') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END
+          FROM attendance_sessions ats
+          JOIN classes c ON c.id=ats.class_id AND c.status='ACTIVE'
+          JOIN enrolments e ON e.class_id=ats.class_id AND e.student_id=? AND e.status='ACTIVE'
+          JOIN students st ON st.id=e.student_id AND st.status='ACTIVE'
+          WHERE ats.id=? AND ats.status='OPEN' AND (?='MAIN_ADMIN' OR c.teacher_id=?)
+          ON CONFLICT(attendance_session_id, student_id) DO UPDATE SET status=excluded.status, method='MANUAL_CORRECTION', check_in_time=excluded.check_in_time, updated_at=CURRENT_TIMESTAMP`,
+        ).bind(id(), status, status, studentId, sessionId, user.role, user.teacherId));
+        statements.push(sessionRosterStatement(db, user, sessionId));
+        const results = await db.batch(statements);
+        const rosterRows = results.at(-1)?.results as Record<string, unknown>[];
+        if (!rosterRows.length) return Response.json({ error: "Open session not found or access denied." }, { status: 404 });
+        return Response.json({ ok: true, roster: projectSessionRoster(rosterRows) });
+      }
+      case "save_lesson_note": {
+        const sessionId = required(body.sessionId, "Session");
+        const note = text(body.lessonNote);
+        const updated = await db.prepare(`UPDATE attendance_sessions SET lesson_note=?
+          WHERE id=? AND status='OPEN' AND EXISTS (
+            SELECT 1 FROM classes c WHERE c.id=attendance_sessions.class_id AND c.status='ACTIVE'
+            AND (?='MAIN_ADMIN' OR c.teacher_id=?))`).bind(note || null, sessionId, user.role, user.teacherId).run();
+        if (!updated.meta.changes) return Response.json({ error: "Open session not found or access denied." }, { status: 404 });
+        return Response.json({ ok: true, lessonNote: note });
       }
       case "close_session": {
         const sessionId = required(body.sessionId, "Session");
@@ -1140,10 +1165,24 @@ export async function POST(request: Request) {
         const session = await db.prepare("SELECT class_id, lesson_instance_id FROM attendance_sessions WHERE id=? AND status='OPEN'").bind(sessionId).first<Record<string, unknown>>();
         if (!session) return Response.json({ error: "Open session not found." }, { status: 404 });
         await ensureClassAccess(user, String(session.class_id));
-        const roster = await db.prepare("SELECT s.id, s.english_full_name FROM students s JOIN enrolments e ON e.student_id=s.id WHERE e.class_id=? AND e.status='ACTIVE' AND s.status='ACTIVE'").bind(session.class_id).all<Record<string, unknown>>();
-        const finalRows = roster.results.map((student: Record<string, unknown>) => db.prepare("INSERT INTO attendance_records (id, attendance_session_id, student_id, class_id, student_name_snapshot, status, method) VALUES (?, ?, ?, ?, ?, 'ABSENT', 'FINALIZED') ON CONFLICT(attendance_session_id, student_id) DO NOTHING").bind(id(), sessionId, student.id, session.class_id, student.english_full_name));
-        await db.batch([...finalRows, db.prepare("UPDATE attendance_records SET status='ABSENT', method=COALESCE(method, 'FINALIZED'), updated_at=CURRENT_TIMESTAMP WHERE attendance_session_id=? AND status='PENDING'").bind(sessionId), db.prepare("UPDATE attendance_sessions SET lesson_note=?, status='CLOSED', closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='OPEN'").bind(note, sessionId), db.prepare("UPDATE lesson_instances SET status='COMPLETED', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(session.lesson_instance_id)]);
-        return Response.json({ ok: true });
+        const results = await db.batch([
+          db.prepare(`INSERT INTO attendance_records (id, attendance_session_id, student_id, class_id, student_name_snapshot, status, method)
+            SELECT lower(hex(randomblob(16))), ?, st.id, ?, st.english_full_name, 'ABSENT', 'FINALIZED'
+            FROM students st JOIN enrolments e ON e.student_id=st.id
+            WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE'
+            ON CONFLICT(attendance_session_id, student_id) DO NOTHING`).bind(sessionId, session.class_id, session.class_id),
+          db.prepare("UPDATE attendance_records SET status='ABSENT', method=COALESCE(method, 'FINALIZED'), updated_at=CURRENT_TIMESTAMP WHERE attendance_session_id=? AND status='PENDING'").bind(sessionId),
+          db.prepare("UPDATE attendance_sessions SET lesson_note=?, status='CLOSED', closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='OPEN'").bind(note, sessionId),
+          db.prepare("UPDATE lesson_instances SET status='COMPLETED', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(session.lesson_instance_id),
+          db.prepare(`SELECT s.id, s.class_id, s.lesson_instance_id, s.status, s.lesson_note, s.closed_at,
+            SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
+            SUM(CASE WHEN ar.status='ABSENT' THEN 1 ELSE 0 END) AS absent_count,
+            SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,
+            COUNT(ar.id) AS total_count
+            FROM attendance_sessions s LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id
+            WHERE s.id=? GROUP BY s.id`).bind(sessionId),
+        ]);
+        return Response.json({ ok: true, session: results[4].results[0], lessonNote: note });
       }
       default:
         return Response.json({ error: "Unknown action." }, { status: 400 });

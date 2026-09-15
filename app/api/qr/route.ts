@@ -89,18 +89,17 @@ export async function POST(request: Request) {
         { status: 409 },
       );
     const student = matches.results[0];
-    const existing = await getDb().prepare("SELECT status FROM attendance_records WHERE attendance_session_id=? AND student_id=? LIMIT 1").bind(session.id, student.id).first();
-    if (existing) return Response.json({ error: "Attendance has already been recorded." }, { status: 409 });
     const now = new Date().toISOString();
     const inserted = await getDb()
       .prepare(
         `INSERT INTO attendance_records (id, attendance_session_id, student_id, class_id, student_name_snapshot, status, method, check_in_time)
       SELECT ?, ?, ?, ?, ?, 'PRESENT', 'QR', ?
-      WHERE EXISTS (SELECT 1 FROM attendance_sessions WHERE id=? AND status='OPEN')`,
+      WHERE EXISTS (SELECT 1 FROM attendance_sessions WHERE id=? AND status='OPEN')
+      ON CONFLICT(attendance_session_id, student_id) DO NOTHING`,
       )
       .bind(crypto.randomUUID(), session.id, student.id, session.class_id, student.english_full_name, now, session.id)
       .run();
-    if (!inserted.meta.changes) return Response.json({ error: "This attendance session is closed or expired." }, { status: 410 });
+    if (!inserted.meta.changes) return Response.json({ error: "Attendance has already been recorded." }, { status: 409 });
     return Response.json(
       {
         success: true,
