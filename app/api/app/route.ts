@@ -17,6 +17,21 @@ function id() {
   return crypto.randomUUID();
 }
 
+function validateClassWeekday(startDate: string, weeklyDayValue: unknown, allowMismatch: unknown) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) throw new Error("Select a valid Start Date.");
+  const weeklyDay = Number(weeklyDayValue);
+  if (!Number.isInteger(weeklyDay) || weeklyDay < 0 || weeklyDay > 6) throw new Error("Select a valid Weekly Day.");
+  const startWeekday = new Date(`${startDate}T00:00:00Z`).getUTCDay();
+  if (weeklyDay !== startWeekday && allowMismatch !== true && allowMismatch !== "true") {
+    const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    throw new Response(JSON.stringify({
+      error: `Start Date is ${days[startWeekday]}, but the recurring day is ${days[weeklyDay]}. Confirm this deliberate exception to continue.`,
+      code: "WEEKDAY_MISMATCH",
+    }), { status: 409, headers: { "content-type": "application/json" } });
+  }
+  return weeklyDay;
+}
+
 async function ensureClassAccess(user: Awaited<ReturnType<typeof requireUser>>, classId: string) {
   const row = await getDb().prepare("SELECT * FROM classes WHERE id = ? AND status = 'ACTIVE' LIMIT 1").bind(classId).first<Record<string, unknown>>();
   if (!row || (user.role === "TEACHER" && row.teacher_id !== user.teacherId)) throw new Response(JSON.stringify({ error: "Class not found or access denied." }), { status: 403, headers: { "content-type": "application/json" } });
@@ -446,7 +461,7 @@ export async function POST(request: Request) {
             },
             { status: 409 },
           );
-        const statements = [db.prepare("INSERT INTO students (id, english_full_name, normalized_english_name, preferred_name, phone, guardian_name, guardian_contact, school, level, notes, created_by_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(studentId, name, normalizeStudentName(name), text(body.preferredName) || null, phone || null, text(body.guardianName) || null, text(body.school) || null, text(body.level) || null, text(body.notes) || null, user.id)];
+        const statements = [db.prepare("INSERT INTO students (id, english_full_name, normalized_english_name, preferred_name, phone, guardian_name, guardian_contact, school, level, notes, created_by_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(studentId, name, normalizeStudentName(name), text(body.preferredName) || null, phone || null, text(body.guardianName) || null, guardianContact || null, text(body.school) || null, text(body.level) || null, text(body.notes) || null, user.id)];
         if (classId) statements.push(db.prepare("INSERT INTO enrolments (id, class_id, student_id, status) VALUES (?, ?, ?, 'ACTIVE') ON CONFLICT(class_id, student_id) DO UPDATE SET status='ACTIVE', ended_at=NULL").bind(id(), classId, studentId));
         statements.push(db.prepare("SELECT * FROM students WHERE id=? LIMIT 1").bind(studentId));
         if (classId) statements.push(db.prepare(`SELECT e.class_id, e.student_id, e.status AS enrolment_status, e.enrolled_at, e.ended_at,
@@ -690,7 +705,7 @@ export async function POST(request: Request) {
         const startDate = required(body.startDate, "Start Date");
         const startTime = required(body.startTime, "Start Time");
         const endTime = required(body.endTime, "End Time");
-        const weeklyDay = Number(body.weeklyDay ?? 1);
+        const weeklyDay = validateClassWeekday(startDate, body.weeklyDay, body.allowWeekdayMismatch);
         const duplicate = await db.prepare(`SELECT id, name FROM classes WHERE status='ACTIVE' AND lower(name)=lower(?) AND lower(subject)=lower(?) AND COALESCE(teacher_id,'')=COALESCE(?,'') AND start_date=? AND weekly_day=? AND start_time=? AND end_time=? LIMIT 1`).bind(className, subject, assignedTeacherId, startDate, weeklyDay, startTime, endTime).first<Record<string, unknown>>();
         if (duplicate && body.allowDuplicate !== true) return Response.json({ error: "An identical active Class already exists.", code: "EXACT_DUPLICATE_CLASS", existingClass: duplicate }, { status: 409 });
         await db
@@ -703,10 +718,11 @@ export async function POST(request: Request) {
         const classId = required(body.classId, "Class");
         const currentClass = await ensureClassAccess(user, classId);
         const assignedTeacherId = user.role === "TEACHER" ? user.teacherId : body.teacherId === "__unassigned" ? null : text(body.teacherId) || null;
-        const startDate = user.role === "TEACHER" ? String((await db.prepare("SELECT start_date FROM classes WHERE id=?").bind(classId).first<Record<string, unknown>>())?.start_date) : required(body.startDate, "Start Date");
+        const startDate = user.role === "TEACHER" ? String(currentClass.start_date) : required(body.startDate, "Start Date");
+        const weeklyDay = validateClassWeekday(startDate, body.weeklyDay, body.allowWeekdayMismatch);
         await db
           .prepare("UPDATE classes SET name=?, subject=?, teacher_id=?, previous_teacher_id=NULL, weekly_day=?, start_date=?, start_time=?, end_time=?, location=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
-          .bind(required(body.name, "Class Name"), required(body.subject, "Subject"), assignedTeacherId ?? currentClass.teacher_id ?? null, Number(body.weeklyDay), startDate, required(body.startTime, "Start Time"), required(body.endTime, "End Time"), text(body.location) || null, text(body.notes) || null, classId)
+          .bind(required(body.name, "Class Name"), required(body.subject, "Subject"), assignedTeacherId ?? currentClass.teacher_id ?? null, weeklyDay, startDate, required(body.startTime, "Start Time"), required(body.endTime, "End Time"), text(body.location) || null, text(body.notes) || null, classId)
           .run();
         return Response.json({ ok: true });
       }
@@ -1190,9 +1206,12 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof Response) return error;
     const message = error instanceof Error ? error.message : "Unable to complete the action.";
+    const safeMessage = /constraint|bind message|prepared statement|postgres|foreign key|syntax error/i.test(message)
+      ? "Unable to save this change. Please check the details and try again."
+      : message;
     return Response.json(
       {
-        error: message.includes("UNIQUE") ? "That record already exists." : message,
+        error: message.includes("UNIQUE") ? "That record already exists." : safeMessage,
       },
       { status: 400 },
     );

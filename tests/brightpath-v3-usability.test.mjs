@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+const adapter = await readFile(new URL("../lib/postgres-d1-adapter.ts", import.meta.url), "utf8");
+const reminders = await readFile(new URL("../lib/email-notifications.ts", import.meta.url), "utf8");
+const pdf = await readFile(new URL("../app/api/reports/pdf/route.ts", import.meta.url), "utf8");
+
+test("Student insert binds all eleven columns and create-plus-enrol is atomic", () => {
+  const creation = api.match(/case "add_student"[\s\S]*?case "archive_student"/)?.[0] ?? "";
+  const insert = creation.match(/INSERT INTO students[\s\S]*?user\.id\)/)?.[0] ?? "";
+  assert.equal((insert.match(/\?/g) ?? []).length, 11);
+  assert.match(insert, /guardianContact \|\| null/);
+  assert.match(creation, /db\.batch\(statements\)/);
+  assert.match(adapter, /async batch[\s\S]*?beginTransaction\(client\)[\s\S]*?COMMIT[\s\S]*?ROLLBACK/);
+  assert.match(creation, /DUPLICATE_STUDENT/);
+  assert.match(api, /Unable to save this change\. Please check the details and try again\./);
+});
+
+test("Class dates synchronize in create and edit UI and API requires explicit mismatch confirmation", () => {
+  for (const day of ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]) assert.match(page, new RegExp(day));
+  assert.match(page, /setClassWeeklyDay\(String\(new Date/);
+  assert.match(page, /setWeeklyDay\(String\(new Date/);
+  assert.match(page, /Confirm this deliberate exception/);
+  assert.match(api, /validateClassWeekday\(startDate, body\.weeklyDay, body\.allowWeekdayMismatch\)/);
+  assert.match(api, /code: "WEEKDAY_MISMATCH"/);
+});
+
+test("Reports are role-aware, compact and drill down without enterprise selectors", () => {
+  assert.match(page, /data\.user\.role === "TEACHER" \? "week" : "month"/);
+  assert.match(page, /Reports Overview/);
+  assert.match(page, /Needs Attention/);
+  assert.match(page, /This Week/);
+  assert.match(page, /This Month/);
+  assert.match(page, /setDetail\(\{type:"class"/);
+  assert.match(page, /setDetail\(\{type:"student"/);
+  assert.doesNotMatch(page, /General Attendance Report|Attendance Distribution|Required Records|Teacher Report selector/);
+});
+
+test("PDF uses a downloadable blob backed by a real contextual PDF response", () => {
+  assert.match(page, /fetch\(`\/api\/reports\/pdf/);
+  assert.match(page, /URL\.createObjectURL/);
+  assert.match(page, /link\.download/);
+  assert.match(pdf, /Content-Type": "application\/pdf"/);
+  assert.match(pdf, /Centre Attendance Summary/);
+  assert.match(pdf, /Class Attendance Report/);
+  assert.match(pdf, /Student Attendance Report/);
+  assert.match(pdf, /filename=/);
+});
+
+test("Reminder delivery is T-30, T-5 and end-10 while retaining the durable identifier", () => {
+  assert.match(reminders, /CLASS_END_5_MIN/);
+  assert.match(reminders, /: -10/);
+  assert.match(reminders, /Class starts in 30 minutes/);
+  assert.match(reminders, /Class starts in 5 minutes/);
+  assert.match(reminders, /Class ends in 10 minutes/);
+  assert.match(reminders, /ON CONFLICT \(occurrence_key, reminder_type\)/);
+});

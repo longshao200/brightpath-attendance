@@ -15,7 +15,7 @@ function pdfText(value: unknown) {
   return String(value ?? "").normalize("NFKD").replace(/[^\x20-\x7E]/g, "?").replace(/([\\()])/g, "\\$1");
 }
 
-function makePdf(title: string, type: string, rows: AttendanceRow[]) {
+function makePdf(title: string, period: string, type: string, rows: AttendanceRow[]) {
   const attended = rows.filter((row) => row.status === "PRESENT" || row.status === "LATE").length;
   const absent = rows.filter((row) => row.status === "ABSENT").length;
   const leave = rows.filter((row) => row.status === "LEAVE").length;
@@ -35,11 +35,14 @@ function makePdf(title: string, type: string, rows: AttendanceRow[]) {
   }, new Map<string, { name: string; records: number; attended: number; absent: number; leave: number }>()).values()).sort((a, b) => a.name.localeCompare(b.name));
   const lines = [
     title,
+    `Reporting period: ${period}`,
     `Completed lessons: ${sessions} | Students: ${students} | Attendance rate: ${rate}%`,
     `Present/Late: ${attended} | Absent: ${absent} | Leave: ${leave} | Finalized records: ${rows.length}`,
     "",
-    `${type === "student" ? "Student" : type === "teacher" ? "Teacher" : "Class"} | Required Records | Present | Absent | Leave | Rate`,
+    `${type === "student" ? "Student" : type === "teacher" ? "Teacher" : "Class"} | Attendance entries | Present | Absent | Leave | Rate`,
     ...breakdown.map((row) => `${row.name} | ${row.records} | ${row.attended} | ${row.absent} | ${row.leave} | ${row.records ? Math.round(row.attended / row.records * 100) : 0}%`),
+    "",
+    `Generated: ${new Date().toISOString().slice(0, 10)}`,
   ];
   const pages = Array.from({ length: Math.max(1, Math.ceil(lines.length / 42)) }, (_, page) => lines.slice(page * 42, page * 42 + 42));
   const objects: string[] = [];
@@ -74,6 +77,8 @@ export async function GET(request: Request) {
     const type = params.get("type") ?? "general";
     const selectedId = params.get("id") ?? "all";
     const month = params.get("month") ?? "all";
+    const start = params.get("start");
+    const end = params.get("end");
     if (!["general", "class", "student", "teacher"].includes(type)) return Response.json({ error: "Invalid report type." }, { status: 400 });
     const conditions = ["s.status='CLOSED'"];
     const values: string[] = [];
@@ -88,7 +93,11 @@ export async function GET(request: Request) {
       else if (type === "teacher" && selectedId !== String(user.teacherId)) return Response.json({ error: "Access denied." }, { status: 403 });
       else if (type === "general") return Response.json({ error: "Invalid report scope." }, { status: 400 });
     }
-    if (month !== "all") {
+    if (start || end) {
+      if (!start || !end || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) return Response.json({ error: "Invalid report period." }, { status: 400 });
+      conditions.push("li.lesson_date>=? AND li.lesson_date<=?");
+      values.push(start, end);
+    } else if (month !== "all") {
       if (!/^\d{4}-\d{2}$/.test(month)) return Response.json({ error: "Invalid report period." }, { status: 400 });
       conditions.push("substr(li.lesson_date, 1, 7)=?");
       values.push(month);
@@ -104,9 +113,12 @@ export async function GET(request: Request) {
       ORDER BY li.lesson_date DESC, c.name, ar.student_name_snapshot`).bind(...values).all<AttendanceRow>();
     const first = result.results[0];
     const subject = selectedId === "all" ? "All" : type === "class" ? first?.class_name : type === "student" ? first?.student_name : first?.teacher_name;
-    const title = `BrightPath ${type[0].toUpperCase()}${type.slice(1)} Attendance Report - ${subject ?? "No records"} - ${month === "all" ? "All Periods" : month}`;
-    const pdf = makePdf(title, type, result.results);
-    return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="brightpath-${type}-attendance-report.pdf"`, "Cache-Control": "private, no-store" } });
+    const reportName = type === "general" ? "Centre Attendance Summary" : type === "class" ? "Class Attendance Report" : type === "student" ? "Student Attendance Report" : "Teacher Attendance Report";
+    const period = start && end ? `${start} to ${end}` : month === "all" ? "All Periods" : month;
+    const title = `BrightPath ${reportName} - ${subject ?? "No records"}`;
+    const pdf = makePdf(title, period, type, result.results);
+    const filename = `brightpath-${type === "general" ? "centre-summary" : `${type}-attendance-report`}-${(start ?? month).replace(/[^0-9-]/g, "") || "all"}.pdf`;
+    return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${filename}"`, "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof Response) return error;
     return Response.json({ error: "Unable to generate this PDF report." }, { status: 500 });

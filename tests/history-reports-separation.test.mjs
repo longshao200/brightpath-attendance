@@ -17,23 +17,20 @@ test("Attendance History remains Session-oriented and filterable", () => {
   assert.match(page, /View Attendance/);
 });
 
-test("Reports provide analysis instead of duplicating raw History", () => {
-  assert.match(page, /General Attendance Report/);
+test("Reports provide a role-aware overview and contextual drill-down", () => {
+  assert.match(page, /Reports Overview/);
   assert.match(page, /Completed Lessons/);
-  assert.match(page, /Attendance Distribution/);
-  assert.match(page, /Student Attendance Summary/);
-  assert.match(page, /Teacher Attendance Summary/);
-  assert.match(page, /Class Performance Summary/);
-  assert.match(page, /type === "student" \? "student_id" : type === "teacher" \? "teacher_id" : "class_id"/);
+  assert.match(page, /Needs Attention/);
+  assert.match(page, /setDetail\(\{type:"student"/);
+  assert.match(page, /setDetail\(\{type:"class"/);
   assert.match(pdf, /type === "student" \? "student_name" : type === "teacher" \? "teacher_name" : "class_name"/);
-  assert.doesNotMatch(page, /Supporting Attendance Records/);
+  assert.doesNotMatch(page, /Attendance Distribution|Required Records/);
 });
 
-test("Report drill-down carries analytical scope into History", () => {
-  assert.match(page, /View Attendance History/);
-  assert.match(page, /type === "class" && selected !== "all"/);
-  assert.match(page, /type === "student" && selected !== "all"/);
-  assert.match(page, /type === "teacher" && selected !== "all"/);
+test("Report drill-down carries period and entity scope into History", () => {
+  assert.match(page, /View Details/);
+  assert.match(page, /classId" : "studentId"/);
+  assert.match(page, /startDate:range.start,endDate:range.end/);
   assert.match(page, /setHistoryStartDate/);
   assert.match(page, /setHistoryEndDate/);
 });
