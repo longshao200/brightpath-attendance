@@ -40,17 +40,21 @@ export async function sendTeacherActivationEmail(configuration: EmailConfigurati
 }
 
 type Occurrence = { occurrence_key: string; class_name: string; lesson_date: string; start_time: string; end_time: string; lesson_type: string; teacher_name: string; teacher_email: string };
-const reminderOffset = (type: ReminderType) => type === "CLASS_30_MIN" ? -30 : type === "CLASS_5_MIN" ? -5 : -5;
+// Keep CLASS_END_5_MIN as the durable database identifier for compatibility;
+// its user-facing schedule is now ten minutes before the lesson ends.
+const reminderOffset = (type: ReminderType) => type === "CLASS_30_MIN" ? -30 : type === "CLASS_5_MIN" ? -5 : -10;
 const targetTime = (row: Occurrence, type: ReminderType) => {
   const window = malaysiaLessonWindow(row.lesson_date, row.start_time, row.end_time);
   return new Date((type === "CLASS_END_5_MIN" ? window.end : window.start).getTime() + reminderOffset(type) * 60_000);
 };
 
-export function reminderMessage(row: Occurrence, type: ReminderType) {
-  const lead = type === "CLASS_30_MIN" ? `Your ${row.class_name} lesson starts in 30 minutes.` : type === "CLASS_5_MIN" ? `${row.class_name} starts in 5 minutes. Prepare your QR attendance.` : `${row.class_name} is ending soon. Please complete attendance and Lesson Note, then close the Attendance Session.`;
+export function reminderMessage(row: Occurrence, type: ReminderType, baseUrl = new URL("https://brightpath.invalid")) {
   const typeLabel = row.lesson_type === "REGULAR" ? "" : ` · ${row.lesson_type}`;
   const details = `${row.lesson_date} · ${row.start_time.slice(0, 5)}–${row.end_time.slice(0, 5)}${typeLabel}`;
-  return { subject: lead, text: `Hello ${row.teacher_name},\n\n${lead}\n${details}`, html: shell(lead, `<p>${escapeHtml(details)}</p>`) };
+  const url = new URL("/", baseUrl);
+  if (type === "CLASS_30_MIN") return { subject: "BrightPath — Class starts in 30 minutes", text: `${row.class_name}\n${details}\n\nYour class starts in 30 minutes.\n\nPrepare your attendance session.`, html: shell("Class starts in 30 minutes", `<p><strong>${escapeHtml(row.class_name)}</strong><br>${escapeHtml(details)}</p><p>Your class starts in 30 minutes.</p><p>Prepare your attendance session.</p>`, { label: "Open BrightPath", url: url.href }) };
+  if (type === "CLASS_5_MIN") return { subject: "BrightPath — Class starts in 5 minutes", text: `${row.class_name}\n${details}\n\nOpen QR Attendance when you are ready.`, html: shell("Class starts in 5 minutes", `<p><strong>${escapeHtml(row.class_name)}</strong><br>${escapeHtml(details)}</p><p>Open QR Attendance when you are ready.</p>`, { label: "Open BrightPath", url: url.href }) };
+  return { subject: "BrightPath — Class ends in 10 minutes", text: `${row.class_name}\n\nBefore finishing:\n\nReview attendance\nComplete Lesson Note\nClose Attendance`, html: shell("Class ends in 10 minutes", `<p><strong>${escapeHtml(row.class_name)}</strong></p><p>Before finishing:</p><ul><li>Review attendance</li><li>Complete Lesson Note</li><li>Close Attendance</li></ul>`, { label: "Open Live Attendance", url: url.href }) };
 }
 
 export async function processDueReminders(db: ApplicationDatabase, configuration: EmailConfiguration, now = new Date()) {
@@ -68,7 +72,7 @@ export async function processDueReminders(db: ApplicationDatabase, configuration
     if (!claim.results.length) continue;
     const id = String(claim.results[0].id);
     try {
-      const response = await deliverEmail(configuration, { to: row.teacher_email, ...reminderMessage(row, type) });
+      const response = await deliverEmail(configuration, { to: row.teacher_email, ...reminderMessage(row, type, configuration.baseUrl) });
       await db.prepare("UPDATE email_deliveries SET status='SENT', provider_message_id=?, sent_at=CURRENT_TIMESTAMP, error_message=NULL WHERE id=?").bind(response.id ?? null, id).run();
       sent++;
     } catch (error) {
