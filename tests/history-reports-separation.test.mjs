@@ -17,29 +17,27 @@ test("Attendance History remains Session-oriented and filterable", () => {
   assert.match(page, /View Attendance/);
 });
 
-test("Reports provide a role-aware overview and contextual drill-down", () => {
-  assert.match(page, /Reports Overview/);
-  assert.match(page, /Completed Lessons/);
-  assert.match(page, /Needs Attention/);
-  assert.match(page, /setDetail\(\{type:"student"/);
-  assert.match(page, /setDetail\(\{type:"class"/);
-  assert.match(pdf, /type === "student" \? "student_name" : type === "teacher" \? "teacher_name" : "class_name"/);
+test("Reports provide role-aware Teacher, Class and Student tables", () => {
+  assert.match(page, /Choose a report, date and record to view/);
+  assert.match(page, /Attendance Completed/);
+  assert.match(page, /headers=\{\["Student","Present","Absent","Leave"\]\}/);
+  assert.match(page, /Recent Lessons/);
+  assert.match(page, /Search Student/);
   assert.doesNotMatch(page, /Attendance Distribution|Required Records/);
 });
 
-test("Report drill-down carries period and entity scope into History", () => {
-  assert.match(page, /View Details/);
-  assert.match(page, /classId" : "studentId"/);
-  assert.match(page, /startDate:range.start,endDate:range.end/);
+test("Report actions carry period and entity scope into History", () => {
+  assert.match(page, /openHistory\(\{classId:/);
+  assert.match(page, /startDate:String\(row\.lesson_date\)/);
   assert.match(page, /setHistoryStartDate/);
   assert.match(page, /setHistoryEndDate/);
 });
 
-test("PDF is a real analytical report using the same finalized records", () => {
+test("PDF is a structured report using authoritative finalized records", () => {
   assert.match(pdf, /s\.status='CLOSED'/);
-  assert.match(pdf, /Completed lessons:/);
-  assert.match(pdf, /Attendance rate:/);
-  assert.match(pdf, /Content-Type": "application\/pdf"/);
-  assert.doesNotMatch(pdf, /Method \| Teacher/);
+  assert.match(pdf, /Student attendance summary/);
+  assert.match(pdf, /Recent completed lessons/);
+  assert.match(pdf, /"Content-Type":"application\/pdf"/);
+  assert.match(pdf, /function wrap/);
   assert.doesNotMatch(pdf, /window\.print/);
 });

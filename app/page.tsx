@@ -339,7 +339,6 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
   const defaults = getMalaysiaDefaults();
   const [classStartDate, setClassStartDate] = useState(defaults.date);
   const [classWeeklyDay, setClassWeeklyDay] = useState(String(new Date(`${defaults.date}T00:00:00Z`).getUTCDay()));
-  const [allowWeekdayMismatch, setAllowWeekdayMismatch] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [duplicate, setDuplicate] = useState<Record<string, unknown> | null>(null);
@@ -451,7 +450,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
           {kind === "class" && (
             <>
               <input type="hidden" name="action" value="add_class" />
-              <input type="hidden" name="allowWeekdayMismatch" value={allowWeekdayMismatch ? "true" : "false"} />
+              <input type="hidden" name="weeklyDay" value={classWeeklyDay} />
               <Field label="Class Name *" name="name" required />
               <Field label="Subject *" name="subject" required />
               {data.user.role === "MAIN_ADMIN" ? (
@@ -475,23 +474,8 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
               ) : (
                 <div className="rounded-xl bg-sky-50 p-3 text-sm text-sky-800">Assigned automatically to your Teacher account.</div>
               )}
-              <label className="block text-sm font-medium text-slate-700">
-                Weekly Day *
-                <Select name="weeklyDay" value={classWeeklyDay} onValueChange={(value) => { setClassWeeklyDay(value); setAllowWeekdayMismatch(false); }}>
-                  <SelectTrigger className="mt-2 h-11 w-full rounded-xl">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d, i) => (
-                      <SelectItem key={d} value={String(i)}>
-                        {d}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </label>
-              <label className="block text-sm font-medium text-slate-700">Start Date *<Input name="startDate" type="date" required value={classStartDate} onChange={(event) => { const value = event.target.value; setClassStartDate(value); if (value) setClassWeeklyDay(String(new Date(`${value}T00:00:00Z`).getUTCDay())); setAllowWeekdayMismatch(false); }} className="mt-2 h-11 rounded-xl" /></label>
-              {classStartDate && Number(classWeeklyDay) !== new Date(`${classStartDate}T00:00:00Z`).getUTCDay() && <label className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 sm:col-span-2"><span>Start Date is {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(`${classStartDate}T00:00:00Z`).getUTCDay()]}, but the recurring day is {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][Number(classWeeklyDay)]}.</span><span className="mt-2 flex items-center gap-2"><Checkbox checked={allowWeekdayMismatch} onCheckedChange={(checked) => setAllowWeekdayMismatch(checked === true)} /> Confirm this deliberate exception</span></label>}
+              <label className="block text-sm font-medium text-slate-700">Start Date *<Input name="startDate" type="date" required value={classStartDate} onChange={(event) => { const value = event.target.value; setClassStartDate(value); if (value) setClassWeeklyDay(String(new Date(`${value}T00:00:00Z`).getUTCDay())); }} className="mt-2 h-11 rounded-xl" /></label>
+              <label className="block text-sm font-medium text-slate-700">Weekly Day<Input readOnly aria-readonly value={["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][Number(classWeeklyDay)]} className="mt-2 h-11 rounded-xl bg-slate-50" /></label>
               <Field label="Start Time *" name="startTime" type="time" required defaultValue={defaults.start} />
               <Field label="End Time *" name="endTime" type="time" required defaultValue={defaults.end} />
               <Field label="Platform / Location" name="location" />
@@ -656,9 +640,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
   const qrUrl = typeof window === "undefined" ? "" : `${window.location.origin}/qr?token=${session.qr_access_code}`;
   const qrAvailable = Boolean(Number(session.qr_available ?? 1)) && sessionLive && qrTimeValid;
   const pendingCount = roster.filter((row) => (row.status === "PENDING" || row.status === "PENDING_ACTIVATION")).length;
-  const qrCheckedInCount = roster.filter(
-    (row) => row.method === "QR" && (row.status === "PRESENT" || row.status === "LATE"),
-  ).length;
+  const qrCheckedInCount = roster.filter((row) => row.method === "QR" && row.check_in_time).length;
   async function mark(status: string, ids = selected) {
     if (!ids.length) return;
     setBusy(true);
@@ -822,7 +804,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
   );
 }
 
-function HistoryDetail({ session, records, close }: { session: Record<string, unknown>; records: Record<string, unknown>[]; close: () => void }) {
+function HistoryDetail({ session, records, close, edit }: { session: Record<string, unknown>; records: Record<string, unknown>[]; close: () => void; edit: () => void }) {
   const rows = records.filter((record) => record.session_id === session.id);
   return (
     <Dialog open onOpenChange={(value) => !value && close()}>
@@ -833,7 +815,7 @@ function HistoryDetail({ session, records, close }: { session: Record<string, un
             {formatMalaysiaDate(session.lesson_date)} · {String(session.start_time)}–{String(session.end_time)} · {String(session.teacher_name??"Unassigned Teacher")}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-wrap gap-2"><StatusPill value={session.type}/><StatusPill value="COMPLETED"/><span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">Finalized when the Session closed</span></div>
+        <div className="flex flex-wrap items-center gap-2"><StatusPill value={session.type}/><StatusPill value="COMPLETED"/><span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">Session remains closed</span><Button className="ml-auto" size="sm" variant="outline" onClick={edit}><Pencil/> Edit Attendance</Button></div>
         <div className="grid gap-3 sm:grid-cols-4">
           <div className="rounded-xl bg-sky-50 p-4">
             <div className="text-xs text-slate-500">Present / Late</div>
@@ -873,7 +855,7 @@ function HistoryDetail({ session, records, close }: { session: Record<string, un
                   <TableCell>
                     <StatusPill value={row.status} />
                   </TableCell>
-                  <TableCell>{String(row.method ?? "—").replaceAll("_", " ")}</TableCell>
+                  <TableCell>{row.method === "MANUAL_CORRECTION" ? "Teacher Update" : String(row.method ?? "—").replaceAll("_", " ")}</TableCell>
                   <TableCell>{formatMalaysiaDateTime(row.check_in_time)}</TableCell>
                 </TableRow>
               ))}
@@ -883,6 +865,23 @@ function HistoryDetail({ session, records, close }: { session: Record<string, un
       </DialogContent>
     </Dialog>
   );
+}
+
+function EditClosedAttendanceDialog({ session, records, save, close }: { session: Record<string, unknown>; records: Record<string, unknown>[]; save: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
+  const rows = records.filter((record) => record.session_id === session.id);
+  const [statuses, setStatuses] = useState<Record<string, string>>(() => Object.fromEntries(rows.map((row) => [String(row.student_id), String(row.status)])));
+  const [note, setNote] = useState(String(session.lesson_note ?? ""));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit() {
+    setBusy(true); setError("");
+    try {
+      await save({ action: "edit_closed_attendance", sessionId: session.id, lessonNote: note, records: rows.map((row) => ({ studentId: row.student_id, status: statuses[String(row.student_id)] })) });
+      close();
+    } catch (err) { setError(err instanceof Error ? err.message : "Unable to save Attendance correction."); }
+    finally { setBusy(false); }
+  }
+  return <Dialog open onOpenChange={(value)=>!value&&close()}><DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl sm:max-w-3xl"><DialogHeader><DialogTitle>Edit Attendance</DialogTitle><DialogDescription>{String(session.class_name)} · {formatMalaysiaDate(session.lesson_date)} · Session remains CLOSED</DialogDescription></DialogHeader><div className="space-y-3">{rows.map((row)=><div key={String(row.id)} className="flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between"><span className="font-medium">{String(row.student_name)}</span><Select value={statuses[String(row.student_id)]} onValueChange={(value)=>setStatuses((current)=>({...current,[String(row.student_id)]:value}))}><SelectTrigger className="w-full sm:w-44"><SelectValue/></SelectTrigger><SelectContent>{["PRESENT","ABSENT","LEAVE","LATE"].map((value)=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></div>)}</div><label className="text-sm font-medium text-slate-700">Lesson Note<Textarea value={note} onChange={(event)=>setNote(event.target.value)} className="mt-2"/></label>{error&&<p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}<div className="flex justify-end gap-2"><Button variant="outline" onClick={close}>Cancel</Button><Button disabled={busy} onClick={submit}>{busy?"Saving…":"Save Changes"}</Button></div></DialogContent></Dialog>;
 }
 
 function TeacherEditDialog({ teacher, submit, close }: { teacher: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
@@ -1206,8 +1205,6 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
   const [error, setError] = useState("");
   const [startDate, setStartDate] = useState(String(classRow.start_date));
   const [weeklyDay, setWeeklyDay] = useState(String(classRow.weekly_day));
-  const [allowWeekdayMismatch, setAllowWeekdayMismatch] = useState(false);
-  const startWeekday = new Date(`${startDate}T00:00:00Z`).getUTCDay();
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -1233,7 +1230,7 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
           <DialogDescription>Changes apply to future lessons.</DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
-          <input type="hidden" name="allowWeekdayMismatch" value={allowWeekdayMismatch ? "true" : "false"} />
+          <input type="hidden" name="weeklyDay" value={weeklyDay} />
           <Field label="Class Name *" name="name" required defaultValue={String(classRow.name)} />
           <Field label="Subject *" name="subject" required defaultValue={String(classRow.subject)} />
           {data.user.role === "MAIN_ADMIN" && (
@@ -1256,23 +1253,8 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
               </Select>
             </label>
           )}
-          <label className="text-sm font-medium text-slate-700">
-            Weekly Day
-            <Select name="weeklyDay" value={weeklyDay} onValueChange={(value) => { setWeeklyDay(value); setAllowWeekdayMismatch(false); }}>
-              <SelectTrigger className="mt-2 h-11 w-full rounded-xl">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((day, index) => (
-                  <SelectItem key={day} value={String(index)}>
-                    {day}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </label>
-          {data.user.role === "MAIN_ADMIN" && <label className="text-sm font-medium text-slate-700">Start Date *<Input name="startDate" type="date" required value={startDate} onChange={(event) => { const value = event.target.value; setStartDate(value); if (value) setWeeklyDay(String(new Date(`${value}T00:00:00Z`).getUTCDay())); setAllowWeekdayMismatch(false); }} className="mt-2 h-11 rounded-xl" /></label>}
-          {startDate && Number(weeklyDay) !== startWeekday && <label className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 sm:col-span-2"><span>Start Date is {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][startWeekday]}, but the recurring day is {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][Number(weeklyDay)]}.</span><span className="mt-2 flex items-center gap-2"><Checkbox checked={allowWeekdayMismatch} onCheckedChange={(checked) => setAllowWeekdayMismatch(checked === true)} /> Confirm this deliberate exception</span></label>}
+          {data.user.role === "MAIN_ADMIN" && <label className="text-sm font-medium text-slate-700">Start Date *<Input name="startDate" type="date" required value={startDate} onChange={(event) => { const value = event.target.value; setStartDate(value); if (value) setWeeklyDay(String(new Date(`${value}T00:00:00Z`).getUTCDay())); }} className="mt-2 h-11 rounded-xl" /></label>}
+          <label className="text-sm font-medium text-slate-700">Weekly Day<Input readOnly aria-readonly value={["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][Number(weeklyDay)]} className="mt-2 h-11 rounded-xl bg-slate-50" /></label>
           <Field label="Start Time *" name="startTime" type="time" required defaultValue={String(classRow.start_time)} />
           <Field label="End Time *" name="endTime" type="time" required defaultValue={String(classRow.end_time)} />
           <Field label="Platform / Location" name="location" defaultValue={String(classRow.location ?? "")} />
@@ -2106,64 +2088,53 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
 
 function ReportsPanel({ data, openHistory }: { data: Data; openHistory: (filters: { classId?: string; teacherId?: string; studentId?: string; startDate?: string; endDate?: string }) => void }) {
   const today = getMalaysiaDefaults().date;
-  const defaultPeriod = data.user.role === "TEACHER" ? "week" : "month";
-  const [period, setPeriod] = useState(defaultPeriod);
+  const [reportType, setReportType] = useState<"teacher" | "class" | "student">("class");
+  const [period, setPeriod] = useState<"week" | "month" | "custom">("month");
   const [customStart, setCustomStart] = useState(today);
   const [customEnd, setCustomEnd] = useState(today);
-  const [detail, setDetail] = useState<{ type: "class" | "student"; id: string } | null>(null);
+  const [dateOpen, setDateOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState("all");
+  const [search, setSearch] = useState("");
   const [downloading, setDownloading] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
-  const [teacherFilter, setTeacherFilter] = useState("all");
-  const [classFilter, setClassFilter] = useState("all");
-  const range = period === "week" ? weekForDate(today) : period === "month" ? { start: `${today.slice(0, 7)}-01`, end: addIsoDays(`${today.slice(0, 7)}-01`, 31).slice(0, 7) === today.slice(0, 7) ? addIsoDays(`${today.slice(0, 7)}-01`, 30) : addIsoDays(`${today.slice(0, 7)}-01`, new Date(Date.UTC(Number(today.slice(0,4)), Number(today.slice(5,7)), 0)).getUTCDate()-1) } : { start: customStart, end: customEnd };
-  const records = data.historyRecords.filter((row) => String(row.lesson_date) >= range.start && String(row.lesson_date) <= range.end && (teacherFilter === "all" || String(row.teacher_id) === teacherFilter) && (classFilter === "all" || String(row.class_id) === classFilter));
-  const visible = detail ? records.filter((row) => String(row[`${detail.type}_id`]) === detail.id) : records;
-  const attended = visible.filter((row) => row.status === "PRESENT" || row.status === "LATE").length;
-  const absent = visible.filter((row) => row.status === "ABSENT").length;
-  const leave = visible.filter((row) => row.status === "LEAVE").length;
-  const completed = new Set(visible.map((row) => String(row.session_id))).size;
-  const rate = visible.length ? Math.round(attended / visible.length * 100) : null;
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const range = period === "week" ? weekForDate(today) : period === "month" ? { start: monthStart, end: addIsoDays(monthStart, new Date(Date.UTC(Number(today.slice(0,4)), Number(today.slice(5,7)), 0)).getUTCDate()-1) } : { start: customStart, end: customEnd };
+  const periodLabel = period === "week" ? `This Week · ${formatWeekRange(range.start, range.end)}` : period === "month" ? new Date(`${monthStart}T00:00:00Z`).toLocaleDateString("en-MY", { month: "long", year: "numeric", timeZone: "UTC" }) : formatWeekRange(range.start, range.end);
+  const records = data.historyRecords.filter((row) => String(row.lesson_date) >= range.start && String(row.lesson_date) <= range.end);
   const summarize = (kind: "class" | "student") => Array.from(records.reduce((map, row) => {
     const id = String(row[`${kind}_id`]);
-    const current = map.get(id) ?? { id, name: String(row[`${kind}_name`]), teacher: String(row.teacher_name ?? "Unassigned"), classes: new Set<string>(), sessions: new Set<string>(), present: 0, absent: 0, leave: 0, total: 0 };
-    current.total++; current.sessions.add(String(row.session_id)); current.classes.add(String(row.class_name));
-    if (row.status === "PRESENT" || row.status === "LATE") current.present++;
-    if (row.status === "ABSENT") current.absent++;
-    if (row.status === "LEAVE") current.leave++;
+    const current = map.get(id) ?? { id, name: String(row[`${kind}_name`]), teacher: String(row.teacher_name ?? "Unassigned"), classes: new Set<string>(), sessions: new Set<string>(), present: 0, absent: 0, leave: 0 };
+    current.sessions.add(String(row.session_id)); current.classes.add(String(row.class_name));
+    if (row.status === "PRESENT" || row.status === "LATE") current.present++; else if (row.status === "ABSENT") current.absent++; else if (row.status === "LEAVE") current.leave++;
     map.set(id, current); return map;
-  }, new Map<string, { id: string; name: string; teacher: string; classes: Set<string>; sessions: Set<string>; present: number; absent: number; leave: number; total: number }>()).values()).sort((a,b) => (b.absent / Math.max(b.total, 1)) - (a.absent / Math.max(a.total, 1)) || a.name.localeCompare(b.name));
+  }, new Map<string, { id:string; name:string; teacher:string; classes:Set<string>; sessions:Set<string>; present:number; absent:number; leave:number }>()).values()).sort((a,b)=>a.name.localeCompare(b.name));
   const classRows = summarize("class");
   const studentRows = summarize("student");
-  const detailRow = detail ? (detail.type === "class" ? classRows : studentRows).find((row) => row.id === detail.id) : null;
-  const attention = [
-    ...data.sessions.slice(0, 5).map((session) => ({ label: `${String(session.class_name ?? "Class")} attendance is unfinished`, type: "class" as const, id: String(session.class_id) })),
-    ...studentRows.filter((row) => row.absent >= 2).map((row) => ({ label: `${row.name} has ${row.absent} recent absences`, type: "student" as const, id: row.id })),
-    ...classRows.filter((row) => row.total && row.present / row.total < .8).map((row) => ({ label: `${row.name} attendance is below 80%`, type: "class" as const, id: row.id })),
-  ].slice(0, 5);
-  async function downloadPdf() {
-    setDownloading(true);
-    try {
-      const type = detail?.type ?? "general";
-      const id = detail?.id ?? "all";
-      const response = await fetch(`/api/reports/pdf?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}&start=${range.start}&end=${range.end}`);
-      if (!response.ok || response.headers.get("content-type") !== "application/pdf") throw new Error("PDF could not be generated.");
-      const blobUrl = URL.createObjectURL(await response.blob());
-      const link = document.createElement("a"); link.href = blobUrl;
-      link.download = response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1] ?? "brightpath-attendance-report.pdf";
-      document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(blobUrl);
-    } finally { setDownloading(false); }
-  }
-  return <section>
-    <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><h2 className="text-xl font-semibold">{detailRow ? `${detailRow.name} Attendance` : "Reports Overview"}</h2><p className="mt-1 text-sm text-slate-500">What happened, and what needs attention.</p></div><div className="flex flex-col gap-2 sm:flex-row">{detail && <Button variant="outline" onClick={()=>setDetail(null)}>Overview</Button>}<Button disabled={!visible.length || downloading} onClick={downloadPdf}><Download/>{downloading ? "Preparing…" : detail?.type === "class" ? "Class Report PDF" : detail?.type === "student" ? "Student Report PDF" : "Centre Summary PDF"}</Button></div></div>
-    <div className="mb-6 flex flex-wrap gap-2" aria-label="Reporting period">{([['week','This Week'],['month','This Month'],['custom','Custom']] as const).map(([value,label])=><Button key={value} variant={period===value?"default":"outline"} onClick={()=>setPeriod(value)}>{label}</Button>)}{data.user.role === "MAIN_ADMIN" && <Button variant="outline" onClick={()=>setShowFilters((value)=>!value)}>More Filters</Button>}</div>
-    {showFilters && data.user.role === "MAIN_ADMIN" && <div className="mb-6 grid gap-3 rounded-2xl border bg-white p-4 sm:grid-cols-2"><label className="text-sm font-medium">Teacher<Select value={teacherFilter} onValueChange={setTeacherFilter}><SelectTrigger className="mt-2"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Teachers</SelectItem>{data.teachers.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_name)}</SelectItem>)}</SelectContent></Select></label><label className="text-sm font-medium">Class<Select value={classFilter} onValueChange={setClassFilter}><SelectTrigger className="mt-2"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Classes</SelectItem>{data.classes.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.name)}</SelectItem>)}</SelectContent></Select></label></div>}
-    {period === "custom" && <div className="mb-6 grid gap-3 rounded-2xl border bg-white p-4 sm:grid-cols-2"><label className="text-sm font-medium">From<Input type="date" value={customStart} onChange={(e)=>setCustomStart(e.target.value)} className="mt-2"/></label><label className="text-sm font-medium">To<Input type="date" value={customEnd} onChange={(e)=>setCustomEnd(e.target.value)} className="mt-2"/></label></div>}
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5"><article className="rounded-2xl bg-[#0e3a5a] p-5 text-white"><p className="text-sm text-sky-200">Attendance Rate</p><p className="mt-2 text-3xl font-semibold">{rate===null?"—":`${rate}%`}</p></article>{([['Completed Lessons',completed],['Present',attended],['Absent',absent],['Leave',leave]] as const).map(([label,value])=><article key={label} className="rounded-2xl border bg-white p-5"><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-3xl font-semibold">{value}</p></article>)}</div>
-    {!detail && attention.length > 0 && <section className="mt-6 rounded-2xl border bg-white p-5"><h3 className="font-semibold">Needs Attention</h3><div className="mt-3 divide-y">{attention.map((item,index)=><div key={`${item.type}-${item.id}-${index}`} className="flex items-center justify-between gap-3 py-3"><span className="text-sm">{item.label}</span><Button size="sm" variant="outline" onClick={()=>setDetail({type:item.type,id:item.id})}>View</Button></div>)}</div></section>}
-    {detailRow && detail ? <section className="mt-6 rounded-2xl border bg-white p-5"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><p className="text-xs text-slate-500">Period</p><p>{range.start} – {range.end}</p></div>{detail.type === "class" && <div><p className="text-xs text-slate-500">Teacher</p><p>{detailRow.teacher}</p></div>}<div><p className="text-xs text-slate-500">{detail.type === "class" ? "Current Students" : "Classes"}</p><p>{detail.type === "class" ? activeRosterForClass(data, detail.id).length : Array.from(detailRow.classes).join(", ")}</p></div></div><Button className="mt-5 w-full sm:w-auto" variant="outline" onClick={()=>openHistory({[detail.type === "class" ? "classId" : "studentId"]:detail.id,startDate:range.start,endDate:range.end})}><History/>View Details</Button></section> : <section className="mt-6"><h3 className="mb-3 font-semibold">Classes</h3><div className="grid gap-3 md:hidden">{classRows.map((row)=><article key={row.id} className="rounded-2xl border bg-white p-4"><div className="flex justify-between gap-3"><div><p className="font-medium">{row.name}</p>{data.user.role === "MAIN_ADMIN" && <p className="text-sm text-slate-500">{row.teacher}</p>}</div><strong>{row.total?Math.round(row.present/row.total*100):0}%</strong></div><p className="mt-3 text-sm text-slate-600">{row.sessions.size} lessons · {row.present} present · {row.absent} absent · {row.leave} leave</p><Button className="mt-3 w-full" variant="outline" onClick={()=>setDetail({type:"class",id:row.id})}>View</Button></article>)}</div><div className="hidden overflow-x-auto rounded-2xl border bg-white md:block"><Table><TableHeader><TableRow><TableHead>Class</TableHead>{data.user.role === "MAIN_ADMIN" && <TableHead>Teacher</TableHead>}<TableHead>Completed Lessons</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Leave</TableHead><TableHead>Attendance Rate</TableHead><TableHead/></TableRow></TableHeader><TableBody>{classRows.map((row)=><TableRow key={row.id}><TableCell className="font-medium">{row.name}</TableCell>{data.user.role === "MAIN_ADMIN" && <TableCell>{row.teacher}</TableCell>}<TableCell>{row.sessions.size}</TableCell><TableCell>{row.present}</TableCell><TableCell>{row.absent}</TableCell><TableCell>{row.leave}</TableCell><TableCell>{row.total?Math.round(row.present/row.total*100):0}%</TableCell><TableCell><Button size="sm" variant="outline" onClick={()=>setDetail({type:"class",id:row.id})}>View</Button></TableCell></TableRow>)}</TableBody></Table></div><h3 className="mb-3 mt-6 font-semibold">Students</h3><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{studentRows.map((row)=><button key={row.id} onClick={()=>setDetail({type:"student",id:row.id})} className="rounded-2xl border bg-white p-4 text-left hover:border-sky-400"><span className="font-medium">{row.name}</span><span className="mt-2 block text-sm text-slate-500">{row.sessions.size} lessons · {row.absent} absent · {row.total?Math.round(row.present/row.total*100):0}%</span></button>)}</div></section>}
-    {!visible.length && <div className="mt-6"><EmptyState icon={BarChart3} title="No attendance data yet" detail="Complete Attendance for this period to create a report."/></div>}
+  const teachers = data.user.role === "MAIN_ADMIN" ? data.teachers.filter((row)=>row.status !== "DISABLED") : [{ id: data.user.teacherId, english_name: "My Attendance" }];
+  const teacherRows = teachers.map((teacher)=>{
+    const teacherId=String(teacher.id); const lessons=data.attendanceLessons.filter((row)=>String(row.teacher_id)===teacherId&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end);
+    return { id:teacherId,name:String(teacher.english_name),classes:new Set(lessons.map((row)=>String(row.class_id))).size,lessons:lessons.length,completed:lessons.filter((row)=>row.attendance_state==="CLOSED").length,notCompleted:lessons.filter((row)=>row.attendance_state==="NOT_RECORDED"||row.attendance_state==="OPEN").length };
+  });
+  const chosenRecords = selectedId === "all" ? records : records.filter((row)=>String(row[`${reportType}_id`])===selectedId);
+  const chosenClass = classRows.find((row)=>row.id===selectedId);
+  const chosenStudent = studentRows.find((row)=>row.id===selectedId);
+  const chosenTeacher = teacherRows.find((row)=>row.id===selectedId);
+  const studentSummary = chosenClass ? Array.from(chosenRecords.reduce((map,row)=>{const id=String(row.student_id);const item=map.get(id)??{id,name:String(row.student_name),present:0,absent:0,leave:0};if(row.status==="PRESENT"||row.status==="LATE")item.present++;else if(row.status==="ABSENT")item.absent++;else if(row.status==="LEAVE")item.leave++;map.set(id,item);return map;},new Map<string,{id:string;name:string;present:number;absent:number;leave:number}>()).values()) : [];
+  const searchableStudents=studentRows.filter((row)=>row.name.toLowerCase().includes(search.toLowerCase()));
+  async function downloadPdf(){setDownloading(true);try{const response=await fetch(`/api/reports/pdf?type=${reportType}&id=${encodeURIComponent(selectedId)}&start=${range.start}&end=${range.end}`);if(!response.ok)throw new Error("PDF could not be generated.");const url=URL.createObjectURL(await response.blob());const link=document.createElement("a");link.href=url;link.download=response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]??"brightpath-report.pdf";link.click();URL.revokeObjectURL(url);}finally{setDownloading(false)}}
+  function chooseType(type: "teacher"|"class"|"student"){setReportType(type);setSelectedId(type==="teacher"&&data.user.role==="TEACHER"?String(data.user.teacherId):"all");}
+  return <section><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Reports</h2><p className="mt-1 text-sm text-slate-500">Choose a report, date and record to view.</p></div><Button variant="outline" onClick={()=>setDateOpen((value)=>!value)} aria-label="Choose report date"><CalendarDays/> {periodLabel}</Button></div>
+    <div className="mb-6 grid grid-cols-3 gap-2" aria-label="Report type">{([['teacher','Teacher'],['class','Class'],['student','Student']] as const).map(([type,label])=><Button key={type} variant={reportType===type?"default":"outline"} onClick={()=>chooseType(type)}>{label}</Button>)}</div>
+    {dateOpen&&<div className="mb-6 rounded-2xl border bg-white p-4"><p className="mb-3 font-semibold">Date Range</p><div className="flex flex-wrap gap-2"><Button size="sm" variant={period==="week"?"default":"outline"} onClick={()=>setPeriod("week")}>This Week</Button><Button size="sm" variant={period==="month"?"default":"outline"} onClick={()=>setPeriod("month")}>This Month</Button><Button size="sm" variant={period==="custom"?"default":"outline"} onClick={()=>setPeriod("custom")}>Custom</Button></div>{period==="custom"&&<div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">From<Input type="date" value={customStart} onChange={(e)=>setCustomStart(e.target.value)}/></label><label className="text-sm">To<Input type="date" value={customEnd} onChange={(e)=>setCustomEnd(e.target.value)}/></label></div>}</div>}
+    <div className="mb-5 flex flex-col gap-3 rounded-2xl border bg-white p-4 sm:flex-row sm:items-end sm:justify-between"><label className="text-sm font-medium">{reportType==="teacher"?"Teacher":reportType==="class"?"Class":"Student"}{reportType==="student"?<Input className="mt-2" placeholder="Search Student" value={search} onChange={(e)=>setSearch(e.target.value)}/>:<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-w-64"><SelectValue/></SelectTrigger><SelectContent>{data.user.role==="MAIN_ADMIN"&&<SelectItem value="all">All {reportType==="teacher"?"Teachers":"Classes"}</SelectItem>}{reportType==="teacher"?teacherRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>):classRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>}</label><div className="flex items-center gap-3"><span className="text-sm text-slate-600">{periodLabel}</span><Button disabled={downloading||selectedId==="all"&&reportType==="student"} onClick={downloadPdf}><Download/>{downloading?"Preparing…":reportType==="teacher"&&data.user.role==="TEACHER"?"My Attendance Summary PDF":`${reportType[0].toUpperCase()+reportType.slice(1)} Report PDF`}</Button></div></div>
+    {reportType==="teacher"&&(selectedId==="all"?<ReportTable headers={["Teacher","Classes","Lessons","Attendance Completed","Not Completed"]} rows={teacherRows.map((row)=>[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.classes,row.lessons,row.completed,row.notCompleted])}/>:chosenTeacher&&<><h3 className="mb-3 text-lg font-semibold">{chosenTeacher.name}</h3><ReportTable headers={["Class","Lessons","Completed","Not Completed"]} rows={data.classes.filter((row)=>String(row.teacher_id)===chosenTeacher.id).map((classRow)=>{const lessons=data.attendanceLessons.filter((row)=>String(row.class_id)===String(classRow.id)&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end);return [String(classRow.name),lessons.length,lessons.filter((row)=>row.attendance_state==="CLOSED").length,lessons.filter((row)=>row.attendance_state==="NOT_RECORDED"||row.attendance_state==="OPEN").length]})}/><h3 className="mb-3 mt-6 font-semibold">Lesson completion</h3><ReportTable headers={["Date","Class","Status","Action"]} rows={data.attendanceLessons.filter((row)=>String(row.teacher_id)===chosenTeacher.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end).map((row)=>[String(row.lesson_date),String(row.class_name),row.attendance_state==="CLOSED"?"Completed":row.attendance_state==="OPEN"?"Still Open":"Not Completed",<Button key="action" size="sm" variant="outline" onClick={()=>openHistory({classId:String(row.class_id),startDate:String(row.lesson_date),endDate:String(row.lesson_date)})}>{row.attendance_state==="OPEN"?"Continue Attendance":"Complete Attendance"}</Button>])}/></>)}
+    {reportType==="class"&&(selectedId==="all"?<ReportTable headers={data.user.role==="MAIN_ADMIN"?["Class","Teacher","Lessons","Present","Absent","Leave"]:["Class","Lessons","Present","Absent","Leave"]} rows={classRows.map((row)=>data.user.role==="MAIN_ADMIN"?[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.teacher,row.sessions.size,row.present,row.absent,row.leave]:[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.sessions.size,row.present,row.absent,row.leave])}/>:chosenClass&&<><h3 className="text-lg font-semibold">{chosenClass.name}</h3><p className="mb-4 text-sm text-slate-600">Teacher: {chosenClass.teacher} · Period: {periodLabel}</p><ReportTable headers={["Student","Present","Absent","Leave"]} rows={studentSummary.map((row)=>[row.name,row.present,row.absent,row.leave])}/><h3 className="mb-3 mt-6 font-semibold">Recent Lessons</h3><ReportTable headers={["Date","Time","Present","Absent","Leave","View"]} rows={data.history.filter((row)=>String(row.class_id)===chosenClass.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end).map((row)=>[String(row.lesson_date),`${row.start_time}–${row.end_time}`,String(row.present_count),String(row.absent_count),String(row.leave_count),<Button key="action" size="sm" variant="outline" onClick={()=>openHistory({classId:chosenClass.id,startDate:String(row.lesson_date),endDate:String(row.lesson_date)})}>View</Button>])}/></>)}
+    {reportType==="student"&&(selectedId==="all"?<><div className="mb-3 text-sm text-slate-500">Select a Student to see attendance dates.</div><ReportTable headers={["Student","Classes","Present","Absent","Leave"]} rows={searchableStudents.map((row)=>[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.classes.size,row.present,row.absent,row.leave])}/></>:chosenStudent&&<><h3 className="text-lg font-semibold">{chosenStudent.name}</h3><p className="mb-4 text-sm text-slate-600">Period: {periodLabel} · {chosenRecords.length} Lessons · {chosenStudent.present} Present · {chosenStudent.absent} Absent · {chosenStudent.leave} Leave</p><ReportTable headers={["Date","Class","Status"]} rows={chosenRecords.map((row)=>[String(row.lesson_date),String(row.class_name),<StatusPill key="status" value={row.status}/>])}/></>)}
+    {((reportType==="class"&&!classRows.length)||(reportType==="student"&&!studentRows.length))&&<EmptyState icon={BarChart3} title="No attendance data yet" detail="Complete Attendance for this period to create a report."/>}
   </section>;
 }
+
+function ReportTable({headers,rows}:{headers:string[];rows:React.ReactNode[][]}){return <div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow>{headers.map((header)=><TableHead key={header}>{header}</TableHead>)}</TableRow></TableHeader><TableBody>{rows.map((row,index)=><TableRow key={index}>{row.map((cell,cellIndex)=><TableCell key={cellIndex}>{cell}</TableCell>)}</TableRow>)}</TableBody></Table></div>}
+
 export default function Home() {
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<Data | null>(null);
@@ -2174,6 +2145,7 @@ export default function Home() {
   const [activeSession, setActiveSession] = useState<Record<string, unknown> | null>(null);
   const [editSession, setEditSession] = useState<Record<string, unknown> | null>(null);
   const [historySession, setHistorySession] = useState<Record<string, unknown> | null>(null);
+  const [closedAttendanceEdit, setClosedAttendanceEdit] = useState<Record<string, unknown> | null>(null);
   const [editTeacher, setEditTeacher] = useState<Record<string, unknown> | null>(null);
   const [selectedTeacher, setSelectedTeacher] = useState<Record<string, unknown> | null>(null);
   const [teacherActionTarget, setTeacherActionTarget] = useState<{ teacher: Record<string, unknown>; action: "remove" | "restore" } | null>(null);
@@ -2930,7 +2902,8 @@ export default function Home() {
           }}
         />
       )}
-      {editSession && <EditSessionDialog session={editSession} data={data} post={post} close={() => { setEditSession(null); restoreClassContext(); }} />} {historySession && <HistoryDetail session={historySession} records={data.historyRecords} close={() => { setHistorySession(null); restoreClassContext(); }} />}
+      {editSession && <EditSessionDialog session={editSession} data={data} post={post} close={() => { setEditSession(null); restoreClassContext(); }} />} {historySession && <HistoryDetail session={historySession} records={data.historyRecords} edit={()=>{setClosedAttendanceEdit(historySession);setHistorySession(null);}} close={() => { setHistorySession(null); restoreClassContext(); }} />}
+      {closedAttendanceEdit && <EditClosedAttendanceDialog session={closedAttendanceEdit} records={data.historyRecords} save={post} close={()=>{setClosedAttendanceEdit(null);}}/>}
       {editTeacher && (
         <TeacherEditDialog
           teacher={editTeacher}

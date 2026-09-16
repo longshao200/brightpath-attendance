@@ -17,19 +17,11 @@ function id() {
   return crypto.randomUUID();
 }
 
-function validateClassWeekday(startDate: string, weeklyDayValue: unknown, allowMismatch: unknown) {
+export function deriveClassWeekday(startDate: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) throw new Error("Select a valid Start Date.");
-  const weeklyDay = Number(weeklyDayValue);
-  if (!Number.isInteger(weeklyDay) || weeklyDay < 0 || weeklyDay > 6) throw new Error("Select a valid Weekly Day.");
-  const startWeekday = new Date(`${startDate}T00:00:00Z`).getUTCDay();
-  if (weeklyDay !== startWeekday && allowMismatch !== true && allowMismatch !== "true") {
-    const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    throw new Response(JSON.stringify({
-      error: `Start Date is ${days[startWeekday]}, but the recurring day is ${days[weeklyDay]}. Confirm this deliberate exception to continue.`,
-      code: "WEEKDAY_MISMATCH",
-    }), { status: 409, headers: { "content-type": "application/json" } });
-  }
-  return weeklyDay;
+  const parsed = new Date(`${startDate}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== startDate) throw new Error("Select a valid Start Date.");
+  return parsed.getUTCDay();
 }
 
 async function ensureClassAccess(user: Awaited<ReturnType<typeof requireUser>>, classId: string) {
@@ -432,9 +424,15 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const startedAt = performance.now();
+  let operation = "unknown";
+  let authMs = 0;
   try {
+    const authStartedAt = performance.now();
     const user = await requireUser(request);
+    authMs = performance.now() - authStartedAt;
     const body = (await request.json()) as Payload;
+    operation = String(body.action ?? "unknown");
     const db = getDb();
     switch (body.action) {
       case "add_student": {
@@ -705,21 +703,22 @@ export async function POST(request: Request) {
         const startDate = required(body.startDate, "Start Date");
         const startTime = required(body.startTime, "Start Time");
         const endTime = required(body.endTime, "End Time");
-        const weeklyDay = validateClassWeekday(startDate, body.weeklyDay, body.allowWeekdayMismatch);
+        const weeklyDay = deriveClassWeekday(startDate);
         const duplicate = await db.prepare(`SELECT id, name FROM classes WHERE status='ACTIVE' AND lower(name)=lower(?) AND lower(subject)=lower(?) AND COALESCE(teacher_id,'')=COALESCE(?,'') AND start_date=? AND weekly_day=? AND start_time=? AND end_time=? LIMIT 1`).bind(className, subject, assignedTeacherId, startDate, weeklyDay, startTime, endTime).first<Record<string, unknown>>();
         if (duplicate && body.allowDuplicate !== true) return Response.json({ error: "An identical active Class already exists.", code: "EXACT_DUPLICATE_CLASS", existingClass: duplicate }, { status: 409 });
         await db
           .prepare("INSERT INTO classes (id, name, subject, teacher_id, weekly_day, start_date, start_time, end_time, location, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, text(body.location) || null, text(body.notes) || null)
           .run();
-        return Response.json({ ok: true, id: classId, class: { id: classId, name: className, subject, teacher_id: assignedTeacherId, weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: text(body.location) || null, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0 } }, { status: 201 });
+        const teacher = assignedTeacherId ? await db.prepare("SELECT english_name FROM teachers WHERE id=? LIMIT 1").bind(assignedTeacherId).first<Record<string, unknown>>() : null;
+        return Response.json({ ok: true, id: classId, class: { id: classId, name: className, subject, teacher_id: assignedTeacherId, teacher_name: teacher?.english_name ?? null, weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: text(body.location) || null, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0 } }, { status: 201 });
       }
       case "edit_class": {
         const classId = required(body.classId, "Class");
         const currentClass = await ensureClassAccess(user, classId);
         const assignedTeacherId = user.role === "TEACHER" ? user.teacherId : body.teacherId === "__unassigned" ? null : text(body.teacherId) || null;
         const startDate = user.role === "TEACHER" ? String(currentClass.start_date) : required(body.startDate, "Start Date");
-        const weeklyDay = validateClassWeekday(startDate, body.weeklyDay, body.allowWeekdayMismatch);
+        const weeklyDay = deriveClassWeekday(startDate);
         await db
           .prepare("UPDATE classes SET name=?, subject=?, teacher_id=?, previous_teacher_id=NULL, weekly_day=?, start_date=?, start_time=?, end_time=?, location=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
           .bind(required(body.name, "Class Name"), required(body.subject, "Subject"), assignedTeacherId ?? currentClass.teacher_id ?? null, weeklyDay, startDate, required(body.startTime, "Start Time"), required(body.endTime, "End Time"), text(body.location) || null, text(body.notes) || null, classId)
@@ -1157,7 +1156,11 @@ export async function POST(request: Request) {
           JOIN enrolments e ON e.class_id=ats.class_id AND e.student_id=? AND e.status='ACTIVE'
           JOIN students st ON st.id=e.student_id AND st.status='ACTIVE'
           WHERE ats.id=? AND ats.status='OPEN' AND (?='MAIN_ADMIN' OR c.teacher_id=?)
-          ON CONFLICT(attendance_session_id, student_id) DO UPDATE SET status=excluded.status, method='MANUAL_CORRECTION', check_in_time=excluded.check_in_time, updated_at=CURRENT_TIMESTAMP`,
+          ON CONFLICT(attendance_session_id, student_id) DO UPDATE SET
+            status=excluded.status,
+            method=CASE WHEN attendance_records.method='QR' THEN attendance_records.method ELSE 'MANUAL_CORRECTION' END,
+            check_in_time=CASE WHEN attendance_records.method='QR' THEN attendance_records.check_in_time ELSE excluded.check_in_time END,
+            updated_at=CURRENT_TIMESTAMP`,
         ).bind(id(), status, status, studentId, sessionId, user.role, user.teacherId));
         statements.push(sessionRosterStatement(db, user, sessionId));
         const results = await db.batch(statements);
@@ -1174,6 +1177,26 @@ export async function POST(request: Request) {
             AND (?='MAIN_ADMIN' OR c.teacher_id=?))`).bind(note || null, sessionId, user.role, user.teacherId).run();
         if (!updated.meta.changes) return Response.json({ error: "Open session not found or access denied." }, { status: 404 });
         return Response.json({ ok: true, lessonNote: note });
+      }
+      case "edit_closed_attendance": {
+        const sessionId = required(body.sessionId, "Session");
+        const session = await db.prepare("SELECT id, class_id, status FROM attendance_sessions WHERE id=? LIMIT 1").bind(sessionId).first<Record<string, unknown>>();
+        if (!session || session.status !== "CLOSED") return Response.json({ error: "Finalized Attendance was not found." }, { status: 404 });
+        await ensureClassLifecycleAccess(user, String(session.class_id));
+        const updates = Array.isArray(body.records) ? body.records as Record<string, unknown>[] : [];
+        if (!updates.length) return Response.json({ error: "At least one Student attendance status is required." }, { status: 400 });
+        const validStatuses = new Set(["PRESENT", "ABSENT", "LEAVE", "LATE"]);
+        if (updates.some((row) => !text(row.studentId) || !validStatuses.has(String(row.status)))) return Response.json({ error: "A Student attendance status is invalid." }, { status: 400 });
+        const statements = updates.map((row) => db.prepare(`UPDATE attendance_records SET status=?, updated_at=CURRENT_TIMESTAMP
+          WHERE attendance_session_id=? AND student_id=?`).bind(String(row.status), sessionId, String(row.studentId)));
+        statements.push(db.prepare("UPDATE attendance_sessions SET lesson_note=? WHERE id=? AND status='CLOSED'").bind(text(body.lessonNote) || null, sessionId));
+        statements.push(db.prepare(`SELECT s.id, s.status, s.lesson_note,
+          SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
+          SUM(CASE WHEN ar.status='ABSENT' THEN 1 ELSE 0 END) AS absent_count,
+          SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count, COUNT(ar.id) AS total_count
+          FROM attendance_sessions s LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id WHERE s.id=? GROUP BY s.id`).bind(sessionId));
+        const results = await db.batch(statements);
+        return Response.json({ ok: true, session: results.at(-1)?.results[0] });
       }
       case "close_session": {
         const sessionId = required(body.sessionId, "Session");
@@ -1215,5 +1238,8 @@ export async function POST(request: Request) {
       },
       { status: 400 },
     );
+  } finally {
+    const measured = new Set(["add_student", "enrol_student", "remove_enrolment", "add_class", "add_extra_lesson", "start_session", "session_roster", "qr_checkin", "set_attendance", "close_session", "edit_closed_attendance"]);
+    if (measured.has(operation)) console.info("brightpath_operation_timing", { operation, auth_ms: Math.round(authMs), total_ms: Math.round(performance.now() - startedAt) });
   }
 }

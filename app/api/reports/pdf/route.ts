@@ -1,126 +1,16 @@
 import { getDb, requireUser } from "@/lib/server-auth";
 
-type AttendanceRow = {
-  session_id: string;
-  class_id: string;
-  student_id: string;
-  lesson_date: string;
-  class_name: string;
-  teacher_name: string | null;
-  student_name: string;
-  status: string;
-};
-
-function pdfText(value: unknown) {
-  return String(value ?? "").normalize("NFKD").replace(/[^\x20-\x7E]/g, "?").replace(/([\\()])/g, "\\$1");
+type AttendanceRow = { session_id:string; class_id:string; student_id:string; lesson_date:string; start_time:string; end_time:string; lesson_note:string|null; class_name:string; teacher_name:string|null; student_name:string; status:string };
+function safe(value:unknown){return String(value??"").normalize("NFKD").replace(/[^\x20-\x7E]/g,"?").replace(/([\\()])/g,"\\$1")}
+function slug(value:string){return value.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,60)||"all"}
+function wrap(value:unknown,width=34){const words=String(value??"").split(/\s+/);const lines:string[]=[];let line="";for(const word of words){if((line+" "+word).trim().length>width&&line){lines.push(line);line=word}else line=(line+" "+word).trim()}if(line)lines.push(line);return lines.length?lines:[""]}
+type Section={heading:string;headers:string[];rows:string[][];widths:number[]};
+function makePdf(title:string,meta:string[],sections:Section[]){
+  const commands:string[]=[];let y=806;const pages:string[][]=[commands];let current=commands;
+  const text=(value:unknown,x:number,size=9,bold=false)=>current.push(`BT /${bold?"F2":"F1"} ${size} Tf ${x} ${y} Td (${safe(value)}) Tj ET`);
+  const newPage=()=>{current=[];pages.push(current);y=806;text("BrightPath Tuition Centre",42,14,true);y-=24};
+  text("BrightPath Tuition Centre",42,14,true);y-=25;text(title,42,16,true);y-=22;for(const line of meta){text(line,42,10);y-=15}y-=8;
+  for(const section of sections){if(y<100)newPage();text(section.heading,42,11,true);y-=18;const drawHeader=()=>{current.push(`0.92 g 42 ${y-4} 511 18 re f 0 g`);let x=46;section.headers.forEach((h,i)=>{text(h,x,8,true);x+=section.widths[i]});y-=22};drawHeader();for(const row of section.rows){const wrapped=row.map((cell,i)=>wrap(cell,Math.max(8,Math.floor(section.widths[i]/5.1))));const height=Math.max(...wrapped.map(v=>v.length))*12+8;if(y-height<42){newPage();text(section.heading+" (continued)",42,10,true);y-=18;drawHeader()}current.push(`0.8 G 42 ${y-height+6} 511 ${height} re S`);let x=46;wrapped.forEach((lines,i)=>{lines.forEach((line,n)=>{const save=y;y-=n*12;text(line,x,8);y=save});x+=section.widths[i]});y-=height}}
+  const objects:string[]=[];const pageIds=pages.map((_,i)=>5+i*2);objects[1]="<< /Type /Catalog /Pages 2 0 R >>";objects[2]=`<< /Type /Pages /Kids [${pageIds.map(id=>`${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`;objects[3]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";objects[4]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>";pages.forEach((page,i)=>{const pid=pageIds[i],cid=pid+1,stream=page.join("\n");objects[pid]=`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${cid} 0 R >>`;objects[cid]=`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`});let pdf="%PDF-1.4\n";const offsets=[0];for(let i=1;i<objects.length;i++){offsets[i]=pdf.length;pdf+=`${i} 0 obj\n${objects[i]}\nendobj\n`}const xref=pdf.length;pdf+=`xref\n0 ${objects.length}\n0000000000 65535 f \n`;for(let i=1;i<objects.length;i++)pdf+=`${String(offsets[i]).padStart(10,"0")} 00000 n \n`;pdf+=`trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;return new TextEncoder().encode(pdf)
 }
-
-function makePdf(title: string, period: string, type: string, rows: AttendanceRow[]) {
-  const attended = rows.filter((row) => row.status === "PRESENT" || row.status === "LATE").length;
-  const absent = rows.filter((row) => row.status === "ABSENT").length;
-  const leave = rows.filter((row) => row.status === "LEAVE").length;
-  const sessions = new Set(rows.map((row) => row.session_id)).size;
-  const students = new Set(rows.map((row) => row.student_id)).size;
-  const rate = rows.length ? Math.round(attended / rows.length * 100) : 0;
-  const breakdownField: "student_name" | "class_name" | "teacher_name" = type === "student" ? "student_name" : type === "teacher" ? "teacher_name" : "class_name";
-  const breakdown = Array.from(rows.reduce((map, row) => {
-    const name = String(row[breakdownField] ?? "Unassigned");
-    const current = map.get(name) ?? { name, records: 0, attended: 0, absent: 0, leave: 0 };
-    current.records += 1;
-    if (row.status === "PRESENT" || row.status === "LATE") current.attended += 1;
-    if (row.status === "ABSENT") current.absent += 1;
-    if (row.status === "LEAVE") current.leave += 1;
-    map.set(name, current);
-    return map;
-  }, new Map<string, { name: string; records: number; attended: number; absent: number; leave: number }>()).values()).sort((a, b) => a.name.localeCompare(b.name));
-  const lines = [
-    title,
-    `Reporting period: ${period}`,
-    `Completed lessons: ${sessions} | Students: ${students} | Attendance rate: ${rate}%`,
-    `Present/Late: ${attended} | Absent: ${absent} | Leave: ${leave} | Finalized records: ${rows.length}`,
-    "",
-    `${type === "student" ? "Student" : type === "teacher" ? "Teacher" : "Class"} | Attendance entries | Present | Absent | Leave | Rate`,
-    ...breakdown.map((row) => `${row.name} | ${row.records} | ${row.attended} | ${row.absent} | ${row.leave} | ${row.records ? Math.round(row.attended / row.records * 100) : 0}%`),
-    "",
-    `Generated: ${new Date().toISOString().slice(0, 10)}`,
-  ];
-  const pages = Array.from({ length: Math.max(1, Math.ceil(lines.length / 42)) }, (_, page) => lines.slice(page * 42, page * 42 + 42));
-  const objects: string[] = [];
-  const pageIds = pages.map((_, index) => 4 + index * 2);
-  objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
-  objects[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`;
-  objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
-  pages.forEach((pageLines, index) => {
-    const pageId = pageIds[index];
-    const contentId = pageId + 1;
-    const content = ["BT", "/F1 9 Tf", "44 800 Td", "12 TL", ...pageLines.map((line, lineIndex) => `${lineIndex ? "T* " : ""}(${pdfText(line).slice(0, 115)}) Tj`), "ET"].join("\n");
-    objects[pageId] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentId} 0 R >>`;
-    objects[contentId] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
-  });
-  let pdf = "%PDF-1.4\n";
-  const offsets = [0];
-  for (let objectId = 1; objectId < objects.length; objectId += 1) {
-    offsets[objectId] = pdf.length;
-    pdf += `${objectId} 0 obj\n${objects[objectId]}\nendobj\n`;
-  }
-  const xref = pdf.length;
-  pdf += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
-  for (let objectId = 1; objectId < objects.length; objectId += 1) pdf += `${String(offsets[objectId]).padStart(10, "0")} 00000 n \n`;
-  pdf += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-  return new TextEncoder().encode(pdf);
-}
-
-export async function GET(request: Request) {
-  try {
-    const user = await requireUser(request);
-    const params = new URL(request.url).searchParams;
-    const type = params.get("type") ?? "general";
-    const selectedId = params.get("id") ?? "all";
-    const month = params.get("month") ?? "all";
-    const start = params.get("start");
-    const end = params.get("end");
-    if (!["general", "class", "student", "teacher"].includes(type)) return Response.json({ error: "Invalid report type." }, { status: 400 });
-    const conditions = ["s.status='CLOSED'"];
-    const values: string[] = [];
-    if (user.role === "TEACHER") {
-      conditions.push("s.teacher_id=?");
-      values.push(String(user.teacherId));
-    }
-    if (selectedId !== "all") {
-      if (type === "class") { conditions.push("s.class_id=?"); values.push(selectedId); }
-      else if (type === "student") { conditions.push("ar.student_id=?"); values.push(selectedId); }
-      else if (type === "teacher" && user.role === "MAIN_ADMIN") { conditions.push("s.teacher_id=?"); values.push(selectedId); }
-      else if (type === "teacher" && selectedId !== String(user.teacherId)) return Response.json({ error: "Access denied." }, { status: 403 });
-      else if (type === "general") return Response.json({ error: "Invalid report scope." }, { status: 400 });
-    }
-    if (start || end) {
-      if (!start || !end || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) return Response.json({ error: "Invalid report period." }, { status: 400 });
-      conditions.push("li.lesson_date>=? AND li.lesson_date<=?");
-      values.push(start, end);
-    } else if (month !== "all") {
-      if (!/^\d{4}-\d{2}$/.test(month)) return Response.json({ error: "Invalid report period." }, { status: 400 });
-      conditions.push("substr(li.lesson_date, 1, 7)=?");
-      values.push(month);
-    }
-    const result = await getDb().prepare(`SELECT s.id AS session_id, s.class_id, ar.student_id, li.lesson_date,
-      c.name AS class_name, t.english_name AS teacher_name, ar.student_name_snapshot AS student_name, ar.status
-      FROM attendance_records ar
-      JOIN attendance_sessions s ON s.id=ar.attendance_session_id
-      JOIN lesson_instances li ON li.id=s.lesson_instance_id
-      JOIN classes c ON c.id=s.class_id
-      LEFT JOIN teachers t ON t.id=s.teacher_id
-      WHERE ${conditions.join(" AND ")}
-      ORDER BY li.lesson_date DESC, c.name, ar.student_name_snapshot`).bind(...values).all<AttendanceRow>();
-    const first = result.results[0];
-    const subject = selectedId === "all" ? "All" : type === "class" ? first?.class_name : type === "student" ? first?.student_name : first?.teacher_name;
-    const reportName = type === "general" ? "Centre Attendance Summary" : type === "class" ? "Class Attendance Report" : type === "student" ? "Student Attendance Report" : "Teacher Attendance Report";
-    const period = start && end ? `${start} to ${end}` : month === "all" ? "All Periods" : month;
-    const title = `BrightPath ${reportName} - ${subject ?? "No records"}`;
-    const pdf = makePdf(title, period, type, result.results);
-    const filename = `brightpath-${type === "general" ? "centre-summary" : `${type}-attendance-report`}-${(start ?? month).replace(/[^0-9-]/g, "") || "all"}.pdf`;
-    return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${filename}"`, "Cache-Control": "private, no-store" } });
-  } catch (error) {
-    if (error instanceof Response) return error;
-    return Response.json({ error: "Unable to generate this PDF report." }, { status: 500 });
-  }
-}
+export async function GET(request:Request){try{const user=await requireUser(request);const p=new URL(request.url).searchParams;const type=p.get("type")??"class",id=p.get("id")??"all",start=p.get("start"),end=p.get("end");if(!["teacher","class","student"].includes(type)||!start||!end||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(start)||start>end)return Response.json({error:"Invalid report request."},{status:400});const conditions=["s.status='CLOSED'","li.lesson_date>=?","li.lesson_date<=?"];const values=[start,end];if(user.role==="TEACHER"){conditions.push("s.teacher_id=?");values.push(String(user.teacherId))}if(id!=="all"){const field=type==="class"?"s.class_id":type==="student"?"ar.student_id":"s.teacher_id";if(type==="teacher"&&user.role==="TEACHER"&&id!==String(user.teacherId))return Response.json({error:"Access denied."},{status:403});conditions.push(`${field}=?`);values.push(id)}const result=await getDb().prepare(`SELECT s.id session_id,s.class_id,ar.student_id,li.lesson_date,li.start_time,li.end_time,s.lesson_note,c.name class_name,t.english_name teacher_name,ar.student_name_snapshot student_name,ar.status FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id LEFT JOIN teachers t ON t.id=s.teacher_id WHERE ${conditions.join(" AND ")} ORDER BY li.lesson_date,c.name,ar.student_name_snapshot`).bind(...values).all<AttendanceRow>();const rows=result.results;const subject=id==="all"?`All ${type[0].toUpperCase()+type.slice(1)}s`:type==="class"?rows[0]?.class_name:type==="student"?rows[0]?.student_name:rows[0]?.teacher_name;const sections:Section[]=[];if(type==="class"){const summary=Array.from(rows.reduce((m,r)=>{const v=m.get(r.student_id)??[r.student_name,"0","0","0"];if(["PRESENT","LATE"].includes(r.status))v[1]=String(+v[1]+1);else if(r.status==="ABSENT")v[2]=String(+v[2]+1);else if(r.status==="LEAVE")v[3]=String(+v[3]+1);m.set(r.student_id,v);return m},new Map<string,string[]>()).values());sections.push({heading:"Student attendance summary",headers:["Student","Present","Absent","Leave"],rows:summary,widths:[300,70,70,71]});const lessons=Array.from(new Map(rows.map(r=>[r.session_id,r])).values());sections.push({heading:"Recent completed lessons",headers:["Date","Time","Lesson Note"],rows:lessons.map(r=>[r.lesson_date,`${r.start_time}-${r.end_time}`,r.lesson_note??"-"]),widths:[90,100,321]})}else if(type==="student")sections.push({heading:"Attendance records",headers:["Date","Class","Status"],rows:rows.map(r=>[r.lesson_date,r.class_name,r.status]),widths:[100,310,101]});else{const classes=Array.from(rows.reduce((m,r)=>{const v=m.get(r.class_id)??[r.class_name,new Set<string>()];(v[1] as Set<string>).add(r.session_id);m.set(r.class_id,v);return m},new Map<string,[string,Set<string>]>() ).values());sections.push({heading:"Class completion",headers:["Class","Completed Lessons","Not Completed"],rows:classes.map(v=>[v[0],String(v[1].size),"0"]),widths:[310,110,91]});sections.push({heading:"Completed lessons",headers:["Date","Class","Status"],rows:Array.from(new Map(rows.map(r=>[r.session_id,r])).values()).map(r=>[r.lesson_date,r.class_name,"Completed"]),widths:[100,310,101]})}const title=`${type[0].toUpperCase()+type.slice(1)} Attendance Report`;const pdf=makePdf(title,[`${type[0].toUpperCase()+type.slice(1)}: ${subject??"No records"}`,`Period: ${start} - ${end}`,...(type==="class"?[`Teacher: ${rows[0]?.teacher_name??"Unassigned"}`]:[])],sections);const filename=`brightpath-${type}-${slug(String(subject??"all"))}-${start.slice(0,7)}.pdf`;return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="${filename}"`,"Cache-Control":"private, no-store"}})}catch(error){if(error instanceof Response)return error;return Response.json({error:"Unable to generate this PDF report."},{status:500})}}

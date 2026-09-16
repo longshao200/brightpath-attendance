@@ -19,35 +19,38 @@ test("Student insert binds all eleven columns and create-plus-enrol is atomic", 
   assert.match(api, /Unable to save this change\. Please check the details and try again\./);
 });
 
-test("Class dates synchronize in create and edit UI and API requires explicit mismatch confirmation", () => {
+test("Class dates derive a readonly weekday in create and edit UI and API", () => {
   for (const day of ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]) assert.match(page, new RegExp(day));
   assert.match(page, /setClassWeeklyDay\(String\(new Date/);
   assert.match(page, /setWeeklyDay\(String\(new Date/);
-  assert.match(page, /Confirm this deliberate exception/);
-  assert.match(api, /validateClassWeekday\(startDate, body\.weeklyDay, body\.allowWeekdayMismatch\)/);
-  assert.match(api, /code: "WEEKDAY_MISMATCH"/);
+  assert.match(page, /readOnly aria-readonly/);
+  assert.doesNotMatch(page, /Confirm this deliberate exception|allowWeekdayMismatch/);
+  assert.match(api, /deriveClassWeekday\(startDate\)/);
+  assert.doesNotMatch(api, /WEEKDAY_MISMATCH|allowWeekdayMismatch/);
 });
 
-test("Reports are role-aware, compact and drill down without enterprise selectors", () => {
-  assert.match(page, /data\.user\.role === "TEACHER" \? "week" : "month"/);
-  assert.match(page, /Reports Overview/);
-  assert.match(page, /Needs Attention/);
+test("Reports are role-aware, compact and table first", () => {
+  assert.match(page, /\[\['teacher','Teacher'\],\['class','Class'\],\['student','Student'\]\]/);
+  assert.match(page, /Choose report date/);
   assert.match(page, /This Week/);
   assert.match(page, /This Month/);
-  assert.match(page, /setDetail\(\{type:"class"/);
-  assert.match(page, /setDetail\(\{type:"student"/);
-  assert.doesNotMatch(page, /General Attendance Report|Attendance Distribution|Required Records|Teacher Report selector/);
+  assert.match(page, /All Teachers/);
+  assert.match(page, /All Classes/);
+  assert.match(page, /Search Student/);
+  assert.match(page, /headers=\{\["Student","Present","Absent","Leave"\]\}/);
+  assert.doesNotMatch(page, /Attendance Distribution|Required Records/);
 });
 
 test("PDF uses a downloadable blob backed by a real contextual PDF response", () => {
   assert.match(page, /fetch\(`\/api\/reports\/pdf/);
   assert.match(page, /URL\.createObjectURL/);
   assert.match(page, /link\.download/);
-  assert.match(pdf, /Content-Type": "application\/pdf"/);
-  assert.match(pdf, /Centre Attendance Summary/);
-  assert.match(pdf, /Class Attendance Report/);
-  assert.match(pdf, /Student Attendance Report/);
+  assert.match(pdf, /"Content-Type":"application\/pdf"/);
+  assert.match(pdf, /Teacher Attendance Report|\$\{type\[0\]\.toUpperCase\(\)\+type\.slice\(1\)\} Attendance Report/);
+  assert.match(pdf, /Attendance Report/);
   assert.match(pdf, /filename=/);
+  assert.match(pdf, /Student attendance summary/);
+  assert.match(pdf, /Recent completed lessons/);
 });
 
 test("Reminder delivery is T-30, T-5 and end-10 while retaining the durable identifier", () => {
