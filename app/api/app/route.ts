@@ -711,13 +711,24 @@ export async function POST(request: Request) {
           .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, text(body.location) || null, text(body.notes) || null)
           .run();
         const teacher = assignedTeacherId ? await db.prepare("SELECT english_name FROM teachers WHERE id=? LIMIT 1").bind(assignedTeacherId).first<Record<string, unknown>>() : null;
-        return Response.json({ ok: true, id: classId, class: { id: classId, name: className, subject, teacher_id: assignedTeacherId, teacher_name: teacher?.english_name ?? null, weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: text(body.location) || null, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0 } }, { status: 201 });
+        const createdClass = { id: classId, name: className, subject, teacher_id: assignedTeacherId, teacher_name: teacher?.english_name ?? null, weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: text(body.location) || null, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0 };
+        // add_class is reconciled locally by the client rather than following the
+        // mutation with the expensive whole-app query. Return the same effective
+        // occurrences used by GET so a class beginning today is immediately
+        // visible in Class Detail, Dashboard and the Start QR path.
+        const malaysia = malaysiaNow();
+        const weekday = new Date(`${malaysia.date}T00:00:00Z`).getUTCDay();
+        const weekStart = addDays(malaysia.date, -((weekday + 6) % 7));
+        const weekEnd = addDays(weekStart, 6);
+        const occurrences = buildEffectiveOccurrences([createdClass], [], malaysia.date, weekStart, weekEnd);
+        const attendanceLessons = buildAttendanceLessons(occurrences, malaysia.date, Date.now(), [], [], weekStart, weekEnd);
+        return Response.json({ ok: true, id: classId, class: createdClass, occurrences, attendanceLessons }, { status: 201 });
       }
       case "edit_class": {
         const classId = required(body.classId, "Class");
         const currentClass = await ensureClassAccess(user, classId);
         const assignedTeacherId = user.role === "TEACHER" ? user.teacherId : body.teacherId === "__unassigned" ? null : text(body.teacherId) || null;
-        const startDate = user.role === "TEACHER" ? String(currentClass.start_date) : required(body.startDate, "Start Date");
+        const startDate = required(body.startDate, "Start Date");
         const weeklyDay = deriveClassWeekday(startDate);
         await db
           .prepare("UPDATE classes SET name=?, subject=?, teacher_id=?, previous_teacher_id=NULL, weekly_day=?, start_date=?, start_time=?, end_time=?, location=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
