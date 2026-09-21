@@ -22,7 +22,7 @@ test("Reports provide role-aware Teacher, Class and Student tables", () => {
   assert.match(page, /Attendance Completed/);
   assert.match(page, /headers=\{\["Student","Present","Absent","Leave"\]\}/);
   assert.match(page, /Recent Lessons/);
-  assert.match(page, /Search Student/);
+  assert.match(page, /All My Students|All Students/);
   assert.doesNotMatch(page, /Attendance Distribution|Required Records/);
 });
 

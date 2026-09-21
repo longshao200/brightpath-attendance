@@ -36,7 +36,7 @@ test("Reports are role-aware, compact and table first", () => {
   assert.match(page, /This Month/);
   assert.match(page, /All Teachers/);
   assert.match(page, /All Classes/);
-  assert.match(page, /Search Student/);
+  assert.match(page, /All My Students|All Students/);
   assert.match(page, /headers=\{\["Student","Present","Absent","Leave"\]\}/);
   assert.doesNotMatch(page, /Attendance Distribution|Required Records/);
 });

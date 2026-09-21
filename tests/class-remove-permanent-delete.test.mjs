@@ -31,7 +31,7 @@ test("removed Classes are excluded from active operation and retained for histor
   assert.match(api, /WHERE c\.status IN \('REMOVED','ARCHIVED'\)/);
   assert.match(api, /removedClasses: syncActiveRosterCount\(removedClasses\.results/);
   assert.match(qr, /c\.status='ACTIVE'/);
-  assert.match(page, /Removed Classes/);
+  assert.match(page, /Archived Classes/);
   assert.match(page, /View History/);
 });
 
@@ -52,7 +52,7 @@ test("Classes page owns lifecycle filters and the compact More Actions menu", ()
   assert.match(page, /\["active", "removed", "all"\]/);
   assert.match(page, /More Actions for/);
   assert.match(page, /DropdownMenuItem[\s\S]*Edit Class/);
-  assert.match(page, /DropdownMenuItem[\s\S]*Remove Class/);
+  assert.match(page, /DropdownMenuItem[\s\S]*Archive Class/);
   assert.match(page, /DropdownMenuItem[\s\S]*Restore Class/);
   assert.match(page, /DropdownMenuItem[\s\S]*Permanent Delete/);
   assert.match(page, /Open Class Detail/);

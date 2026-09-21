@@ -48,7 +48,7 @@ test("Lesson actions follow the shared attendance state", () => {
   assert.match(page, /Attendance Not Recorded/);
   assert.match(page, /Manual Attendance/);
   assert.match(page, /Start QR/);
-  assert.match(page, /Open Live Attendance/);
+  assert.match(page, /Continue Attendance/);
   assert.match(page, /View Attendance/);
   assert.match(page, /setSelectedClass\(classRow\)/);
 });
