@@ -106,7 +106,9 @@ export function buildTeacherReport(
         teacherName: classRow.teacherName,
         classId: classRow.id,
         className: classRow.name,
-        lessons: completed + notCompleted,
+        // Lessons is the complete effective schedule in the selected period. Future
+        // occurrences belong in this total, but are intentionally not incomplete.
+        lessons: occurrences.length,
         completed,
         notCompleted,
       };

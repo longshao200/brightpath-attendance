@@ -482,9 +482,42 @@ export async function POST(request: Request) {
           statements.push(db.prepare("DELETE FROM attendance_records WHERE student_id=? AND status='PENDING' AND method IS NULL AND check_in_time IS NULL AND attendance_session_id IN (SELECT id FROM attendance_sessions WHERE status='OPEN')").bind(studentId));
         }
         await db.batch(statements);
-        return Response.json({ ok: true });
+        return Response.json({ ok: true, studentId, status: nextStatus });
+      }
+      case "bulk_students": {
+        const studentIds = Array.isArray(body.studentIds) ? [...new Set(body.studentIds.map(String).filter(Boolean))] : [];
+        if (!studentIds.length) return Response.json({ error: "Select at least one Student." }, { status: 400 });
+        if (studentIds.length > 200) return Response.json({ error: "Select no more than 200 Students at once." }, { status: 400 });
+        const mode = String(body.mode);
+        const classId = text(body.classId);
+        if (!["enrol", "remove", "archive"].includes(mode)) return Response.json({ error: "Invalid bulk Student action." }, { status: 400 });
+        if (mode === "archive" && user.role !== "MAIN_ADMIN") return Response.json({ error: "Admin access required." }, { status: 403 });
+        if (mode !== "archive") {
+          if (!classId) return Response.json({ error: "Select a Class." }, { status: 400 });
+          await ensureClassAccess(user, classId);
+        }
+        const placeholders = studentIds.map(() => "?").join(",");
+        const allowed = await db.prepare(`SELECT id FROM students WHERE id IN (${placeholders}) AND status='ACTIVE'`).bind(...studentIds).all<Record<string, unknown>>();
+        const allowedIds = allowed.results.map((row) => String(row.id));
+        if (!allowedIds.length) return Response.json({ error: "No eligible active Students were selected." }, { status: 409 });
+        if (mode === "archive") {
+          await db.batch([
+            db.prepare(`UPDATE students SET status='ARCHIVED', updated_at=CURRENT_TIMESTAMP WHERE id IN (${allowedIds.map(() => "?").join(",")})`).bind(...allowedIds),
+            db.prepare(`UPDATE enrolments SET status='INACTIVE', ended_at=COALESCE(ended_at,CURRENT_TIMESTAMP) WHERE student_id IN (${allowedIds.map(() => "?").join(",")}) AND status='ACTIVE'`).bind(...allowedIds),
+            db.prepare(`DELETE FROM attendance_records WHERE student_id IN (${allowedIds.map(() => "?").join(",")}) AND status='PENDING' AND method IS NULL AND check_in_time IS NULL AND attendance_session_id IN (SELECT id FROM attendance_sessions WHERE status='OPEN')`).bind(...allowedIds),
+          ]);
+          return Response.json({ ok: true, mode, studentIds: allowedIds, status: "ARCHIVED" });
+        }
+        const statements = allowedIds.map((studentId) => mode === "enrol"
+          ? db.prepare("INSERT INTO enrolments (id,class_id,student_id,status) VALUES (?,?,?,'ACTIVE') ON CONFLICT(class_id,student_id) DO UPDATE SET status='ACTIVE',ended_at=NULL").bind(id(), classId, studentId)
+          : db.prepare("UPDATE enrolments SET status='INACTIVE',ended_at=CURRENT_TIMESTAMP WHERE class_id=? AND student_id=? AND status='ACTIVE'").bind(classId, studentId));
+        statements.push(db.prepare(`SELECT e.class_id,e.student_id,e.status AS enrolment_status,e.enrolled_at,e.ended_at,st.status AS student_status,st.english_full_name,st.preferred_name,st.level FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' ORDER BY st.english_full_name`).bind(classId));
+        const results = await db.batch(statements);
+        const roster = results.at(-1)?.results ?? [];
+        return Response.json({ ok: true, mode, classId, studentIds: allowedIds, roster, rosterCount: roster.length });
       }
       case "permanent_delete_student": {
+        if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
         const studentId = required(body.studentId, "Student");
         const student = await db.prepare("SELECT id, english_full_name, created_by_account_id FROM students WHERE id=? LIMIT 1").bind(studentId).first<Record<string, unknown>>();
         if (!student) return Response.json({ error: "Student not found." }, { status: 404 });
@@ -1250,7 +1283,7 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   } finally {
-    const measured = new Set(["add_student", "enrol_student", "remove_enrolment", "add_class", "add_extra_lesson", "start_session", "session_roster", "qr_checkin", "set_attendance", "close_session", "edit_closed_attendance"]);
+    const measured = new Set(["add_student", "edit_student", "archive_student", "bulk_students", "enrol_student", "remove_enrolment", "add_class", "edit_class", "add_extra_lesson", "start_session", "session_roster", "qr_checkin", "set_attendance", "save_lesson_note", "close_session", "edit_closed_attendance"]);
     if (measured.has(operation)) console.info("brightpath_operation_timing", { operation, auth_ms: Math.round(authMs), total_ms: Math.round(performance.now() - startedAt) });
   }
 }

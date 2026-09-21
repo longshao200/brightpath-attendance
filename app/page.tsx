@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, XCircle } from "lucide-react";
+import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, Filter, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/password-input";
@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { malaysiaLessonTiming } from "@/lib/lesson-time";
 import { formatMalaysiaDate, formatMalaysiaDateTime } from "@/lib/malaysia-date-time";
+import { buildTeacherReport } from "@/lib/teacher-report-model";
 
 type User = {
   id: string;
@@ -136,7 +137,7 @@ async function api(path: string, init?: RequestInit) {
 
 function StatusPill({ value }: { value: unknown }) {
   const text = String(value ?? "—");
-  const label = text === "DISABLED" || text === "ARCHIVED" ? "REMOVED" : text;
+  const label = text === "DISABLED" ? "REMOVED" : text;
   const tone = text === "ACTIVE" || text === "PRESENT" || text === "OPEN" || text === "COMPLETED" ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : text === "AVAILABLE" ? "bg-sky-50 text-sky-700 ring-sky-200" : text === "PENDING" || text === "NOT_STARTED" || text === "UPCOMING" ? "bg-amber-50 text-amber-700 ring-amber-200" : text === "ABSENT" || text === "DISABLED" || text === "ARCHIVED" || text === "NOT_RECORDED" || text === "Attendance Not Recorded" ? "bg-rose-50 text-rose-700 ring-rose-200" : "bg-slate-50 text-slate-600 ring-slate-200";
   return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${tone}`}>{label.replaceAll("_", " ")}</span>;
 }
@@ -2065,14 +2066,14 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Removed Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)]">
       <section className="min-w-0"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-sky-700" /> Lessons & Attendance</h3>{!removed && <Button size="sm" variant="outline" onClick={schedule}><Plus /> Replacement / Extra</Button>}</div>
-        <div className="space-y-2">{lessons.length ? lessons.map((row) => { const state=String(row.attendance_state); const session=row.session as Record<string,unknown>|undefined; return <article id={`lesson-${String(row.occurrence_key)}`} key={String(row.occurrence_key)} className={`grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto] sm:items-center ${state==="NOT_RECORDED"?"border-rose-200 bg-rose-50/70":state==="OPEN"?"border-emerald-200 bg-emerald-50/60":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{lessonLabel(row.lesson_date)}</span><StatusPill value={row.type}/><StatusPill value={state}/></div><p className="mt-1 text-sm text-slate-600">{String(row.start_time)}–{String(row.end_time)}{row.reason?` · ${String(row.reason)}`:""}</p>{row.type==="REPLACEMENT"&&row.original_occurrence_date&&<p className="mt-1 text-xs text-slate-500">Replaces: {lessonLabel(row.original_occurrence_date)}</p>}{state==="NOT_RECORDED"&&<p className="mt-2 text-sm font-medium text-rose-700">Attendance still needs to be completed.</p>}</div><div className="flex flex-wrap gap-2 sm:justify-end">{lessonActions(row,state,session)}</div></article>; }) : <EmptyState icon={CalendarDays} title="No lessons found" detail="Effective Regular, Replacement and Extra lessons will appear here."/>}</div>
+        <div className="space-y-2">{lessons.length ? lessons.map((row) => { const state=String(row.attendance_state); const session=row.session as Record<string,unknown>|undefined; return <article id={`lesson-${String(row.occurrence_key)}`} key={String(row.occurrence_key)} className={`grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto] sm:items-center ${state==="NOT_RECORDED"?"border-rose-200 bg-rose-50/70":state==="OPEN"?"border-emerald-200 bg-emerald-50/60":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{lessonLabel(row.lesson_date)}</span><StatusPill value={row.type}/><StatusPill value={state}/></div><p className="mt-1 text-sm text-slate-600">{String(row.start_time)}–{String(row.end_time)}{Boolean(row.reason)?` · ${String(row.reason)}`:""}</p>{row.type==="REPLACEMENT"&&Boolean(row.original_occurrence_date)&&<p className="mt-1 text-xs text-slate-500">Replaces: {lessonLabel(row.original_occurrence_date)}</p>}{state==="NOT_RECORDED"&&<p className="mt-2 text-sm font-medium text-rose-700">Attendance still needs to be completed.</p>}</div><div className="flex flex-wrap gap-2 sm:justify-end">{lessonActions(row,state,session)}</div></article>; }) : <EmptyState icon={CalendarDays} title="No lessons found" detail="Effective Regular, Replacement and Extra lessons will appear here."/>}</div>
       </section>
       <section className="min-w-0 rounded-2xl bg-slate-50/70 p-4"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><Users className="size-4 text-sky-700"/> {removed ? <>Student History ({students.length})</> : <>Current Students ({students.length})</>}</h3>{!removed && <Button size="sm" variant="outline" onClick={manage}><UserRoundPlus/> Enrol Student</Button>}</div>
         <div className="space-y-2">{students.length ? students.map((row)=>{const student=studentProfile(row.student_id);return <article key={String(row.student_id)} className="rounded-xl border border-slate-200 bg-white p-3"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate font-medium">{String(row.english_full_name)}</p><div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500"><span>{String(row.level??"No level")}</span><StatusPill value={student?.status??"ACTIVE"}/></div></div><div className="flex shrink-0 items-center gap-1"><Button size="icon" variant="ghost" disabled={!student} aria-label="View Student" title="View Student" onClick={()=>student&&viewStudent(student)}><Eye/></Button>{!removed&&<><Button size="icon" variant="ghost" disabled={!student} aria-label="Edit Student" title="Edit Student" onClick={()=>student&&editStudent(student)}><Pencil/></Button><Button size="icon" variant="ghost" className="text-rose-700" disabled={busy===`student:${String(row.student_id)}`} aria-label="Remove from Class" title="Remove from Class" onClick={()=>setRemoveStudentTarget(row)}><UserMinus/></Button></>}</div></div></article>;}) : <EmptyState icon={Users} title={removed?"No preserved Student relationships":"No students are currently enrolled in this Class."} detail={removed?"This removed Class has no Student enrolment relationships.":"Enrol an existing Student or create a new Student."}/>}</div>{error&&<p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
       </section>
     </div>
     <section><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><History className="size-4 text-sky-700"/> Attendance History</h3><Button size="sm" variant="ghost" onClick={viewAllHistory}><History/> View All</Button></div>
-      {history.length ? <><div className="hidden overflow-x-auto rounded-xl border md:block"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Lesson Type</TableHead><TableHead>Teacher</TableHead><TableHead>Time</TableHead><TableHead>Lesson Note</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Leave</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow></TableHeader><TableBody>{history.slice(0,8).map((row)=><TableRow key={String(row.id)}><TableCell className="font-medium">{String(row.lesson_date)}</TableCell><TableCell><StatusPill value={row.type}/></TableCell><TableCell>{String(row.teacher_name??"—")}</TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell className="max-w-48 truncate">{String(row.lesson_note??"—")}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell>{String(row.leave_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell className="text-right"><Button size="sm" variant="ghost" aria-label="View Attendance" title="View Attendance" onClick={()=>viewHistory(row)}><Eye/> View</Button></TableCell></TableRow>)}</TableBody></Table></div><div className="space-y-3 md:hidden">{history.slice(0,8).map((row)=><article key={String(row.id)} className="rounded-xl border border-slate-200 bg-white p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{lessonLabel(row.lesson_date)}</p><div className="mt-1 flex flex-wrap items-center gap-2"><StatusPill value={row.type}/><StatusPill value="COMPLETED"/></div></div><Button size="icon" variant="ghost" aria-label="View Attendance" title="View Attendance" onClick={()=>viewHistory(row)}><Eye/></Button></div><p className="mt-2 text-xs text-slate-500">{String(row.teacher_name??"—")} · {String(row.start_time)}–{String(row.end_time)}</p><p className="mt-3 text-sm">{String(row.present_count)} Present · {String(row.absent_count)} Absent · {String(row.leave_count)} Leave</p>{row.lesson_note&&<p className="mt-2 text-xs leading-5 text-slate-600"><span className="font-semibold">Lesson Note:</span> {String(row.lesson_note)}</p>}</article>)}</div></> : <EmptyState icon={History} title="No completed sessions" detail="Closed Attendance Sessions for this Class will appear here."/>}
+      {history.length ? <><div className="hidden overflow-x-auto rounded-xl border md:block"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Lesson Type</TableHead><TableHead>Teacher</TableHead><TableHead>Time</TableHead><TableHead>Lesson Note</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Leave</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow></TableHeader><TableBody>{history.slice(0,8).map((row)=><TableRow key={String(row.id)}><TableCell className="font-medium">{String(row.lesson_date)}</TableCell><TableCell><StatusPill value={row.type}/></TableCell><TableCell>{String(row.teacher_name??"—")}</TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell className="max-w-48 truncate">{String(row.lesson_note??"—")}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell>{String(row.leave_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell className="text-right"><Button size="sm" variant="ghost" aria-label="View Attendance" title="View Attendance" onClick={()=>viewHistory(row)}><Eye/> View</Button></TableCell></TableRow>)}</TableBody></Table></div><div className="space-y-3 md:hidden">{history.slice(0,8).map((row)=><article key={String(row.id)} className="rounded-xl border border-slate-200 bg-white p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{lessonLabel(row.lesson_date)}</p><div className="mt-1 flex flex-wrap items-center gap-2"><StatusPill value={row.type}/><StatusPill value="COMPLETED"/></div></div><Button size="icon" variant="ghost" aria-label="View Attendance" title="View Attendance" onClick={()=>viewHistory(row)}><Eye/></Button></div><p className="mt-2 text-xs text-slate-500">{String(row.teacher_name??"—")} · {String(row.start_time)}–{String(row.end_time)}</p><p className="mt-3 text-sm">{String(row.present_count)} Present · {String(row.absent_count)} Absent · {String(row.leave_count)} Leave</p>{Boolean(row.lesson_note)&&<p className="mt-2 text-xs leading-5 text-slate-600"><span className="font-semibold">Lesson Note:</span> {String(row.lesson_note)}</p>}</article>)}</div></> : <EmptyState icon={History} title="No completed sessions" detail="Closed Attendance Sessions for this Class will appear here."/>}
     </section>
   </DialogContent></Dialog>
   {cancelLessonTarget && <CancelLessonDialog classRow={classRow} lessonRow={cancelLessonTarget} post={post} close={() => setCancelLessonTarget(null)} createReplacement={(lesson, reason) => { setCancelLessonTarget(null); scheduleReplacement(lesson, reason); }} />}
@@ -2090,7 +2091,9 @@ function ReportsPanel({ data, openHistory, openLesson }: { data: Data; openHisto
   const [dateOpen, setDateOpen] = useState(false);
   const [selectedId, setSelectedId] = useState("all");
   const [downloading, setDownloading] = useState(false);
+  const [classReportView, setClassReportView] = useState<"summary" | "monthly">("summary");
   const monthStart = `${today.slice(0, 7)}-01`;
+  const reportNowTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
   const range = period === "week" ? weekForDate(today) : period === "month" ? { start: monthStart, end: addIsoDays(monthStart, new Date(Date.UTC(Number(today.slice(0,4)), Number(today.slice(5,7)), 0)).getUTCDate()-1) } : { start: customStart, end: customEnd };
   const periodLabel = period === "week" ? `This Week · ${formatWeekRange(range.start, range.end)}` : period === "month" ? new Date(`${monthStart}T00:00:00Z`).toLocaleDateString("en-MY", { month: "long", year: "numeric", timeZone: "UTC" }) : formatWeekRange(range.start, range.end);
   const records = data.historyRecords.filter((row) => String(row.lesson_date) >= range.start && String(row.lesson_date) <= range.end);
@@ -2104,23 +2107,29 @@ function ReportsPanel({ data, openHistory, openLesson }: { data: Data; openHisto
   const classRows = summarize("class");
   const studentRows = summarize("student");
   const teachers = data.user.role === "MAIN_ADMIN" ? data.teachers.filter((row)=>row.status !== "DISABLED") : [{ id: data.user.teacherId, english_name: "My Attendance" }];
-  const teacherRows = teachers.map((teacher)=>{
-    const teacherId=String(teacher.id); const lessons=data.attendanceLessons.filter((row)=>String(row.teacher_id)===teacherId&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end);
-    return { id:teacherId,name:String(teacher.english_name),classes:new Set(lessons.map((row)=>String(row.class_id))).size,lessons:lessons.length,completed:lessons.filter((row)=>row.attendance_state==="CLOSED").length,notCompleted:lessons.filter((row)=>row.attendance_state==="NOT_RECORDED"||row.attendance_state==="OPEN").length };
-  });
+  const teacherReportRows = buildTeacherReport(
+    data.classes.filter((row)=>row.teacher_id).map((row)=>({id:String(row.id),name:String(row.name),teacherId:String(row.teacher_id),teacherName:String(row.teacher_name??"Unassigned"),startDate:String(row.start_date),weeklyDay:Number(row.weekly_day),startTime:String(row.start_time),endTime:String(row.end_time)})),
+    data.upcoming.map((row)=>({id:String(row.occurrence_id??row.id??""),classId:String(row.class_id),type:String(row.type),date:String(row.lesson_date),status:String(row.occurrence_status??row.status),originalDate:row.original_occurrence_date?String(row.original_occurrence_date):null})),
+    [...data.sessions,...data.history].map((row)=>({id:String(row.id),classId:String(row.class_id),lessonInstanceId:String(row.lesson_instance_id),type:String(row.type),date:String(row.lesson_date),status:String(row.status)})),
+    range.start,range.end,today,reportNowTime,
+  );
+  const teacherRows = teachers.map((teacher)=>{const own=teacherReportRows.filter((row)=>row.teacherId===String(teacher.id));return{id:String(teacher.id),name:String(teacher.english_name),classes:own.length,lessons:own.reduce((n,row)=>n+row.lessons,0),completed:own.reduce((n,row)=>n+row.completed,0),notCompleted:own.reduce((n,row)=>n+row.notCompleted,0)};});
   const chosenRecords = selectedId === "all" ? records : records.filter((row)=>String(row[`${reportType}_id`])===selectedId);
   const chosenClass = classRows.find((row)=>row.id===selectedId);
   const chosenStudent = studentRows.find((row)=>row.id===selectedId);
   const chosenTeacher = teacherRows.find((row)=>row.id===selectedId);
   const studentSummary = chosenClass ? Array.from(chosenRecords.reduce((map,row)=>{const id=String(row.student_id);const item=map.get(id)??{id,name:String(row.student_name),present:0,absent:0,leave:0};if(row.status==="PRESENT"||row.status==="LATE")item.present++;else if(row.status==="ABSENT")item.absent++;else if(row.status==="LEAVE")item.leave++;map.set(id,item);return map;},new Map<string,{id:string;name:string;present:number;absent:number;leave:number}>()).values()) : [];
+  const monthlyLessons = chosenClass ? data.attendanceLessons.filter((row)=>String(row.class_id)===chosenClass.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end&&!['CANCELLED','REPLACED'].includes(String(row.attendance_state))).sort((a,b)=>`${a.lesson_date} ${a.start_time}`.localeCompare(`${b.lesson_date} ${b.start_time}`)) : [];
+  const monthlyStudents = chosenClass ? Array.from(new Map(chosenRecords.map((row)=>[String(row.student_id),String(row.student_name)])).entries()) : [];
+  const marker = (studentId:string, lesson:Record<string,unknown>) => { const record=chosenRecords.find((row)=>String(row.student_id)===studentId&&String(row.session_id)===String(lesson.session_id)); return record ? record.status==="ABSENT"?"A":record.status==="LEAVE"?"L":"P" : "—"; };
   async function downloadPdf(){setDownloading(true);try{const response=await fetch(`/api/reports/pdf?type=${reportType}&id=${encodeURIComponent(selectedId)}&start=${range.start}&end=${range.end}`);if(!response.ok)throw new Error("PDF could not be generated.");const url=URL.createObjectURL(await response.blob());const link=document.createElement("a");link.href=url;link.download=response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]??"brightpath-report.pdf";link.click();URL.revokeObjectURL(url);}finally{setDownloading(false)}}
   function chooseType(type: "teacher"|"class"|"student"){setReportType(type);setSelectedId(type==="teacher"&&data.user.role==="TEACHER"?String(data.user.teacherId):"all");}
   return <section><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Reports</h2><p className="mt-1 text-sm text-slate-500">Choose a report, date and record to view.</p></div><Button variant="outline" onClick={()=>setDateOpen((value)=>!value)} aria-label="Choose report date"><CalendarDays/> {periodLabel}</Button></div>
     <div className={`mb-6 grid gap-2 ${data.user.role==="MAIN_ADMIN"?"grid-cols-3":"grid-cols-2"}`} aria-label="Report type">{([['teacher','Teacher'],['class','Class'],['student','Student']] as const).filter(([type])=>data.user.role==="MAIN_ADMIN"||type!=="teacher").map(([type,label])=><Button key={type} variant={reportType===type?"default":"outline"} onClick={()=>chooseType(type)}>{label}</Button>)}</div>
     {dateOpen&&<div className="mb-6 rounded-2xl border bg-white p-4"><p className="mb-3 font-semibold">Date Range</p><div className="flex flex-wrap gap-2"><Button size="sm" variant={period==="week"?"default":"outline"} onClick={()=>setPeriod("week")}>This Week</Button><Button size="sm" variant={period==="month"?"default":"outline"} onClick={()=>setPeriod("month")}>This Month</Button><Button size="sm" variant={period==="custom"?"default":"outline"} onClick={()=>setPeriod("custom")}>Custom</Button></div>{period==="custom"&&<div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">From<Input type="date" value={customStart} onChange={(e)=>setCustomStart(e.target.value)}/></label><label className="text-sm">To<Input type="date" value={customEnd} onChange={(e)=>setCustomEnd(e.target.value)}/></label></div>}</div>}
     <div className="mb-5 flex flex-col gap-3 rounded-2xl border bg-white p-4 sm:flex-row sm:items-end sm:justify-between"><label className="text-sm font-medium">{reportType==="teacher"?"Teacher":reportType==="class"?"Class":"Student"}{reportType==="student"?<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-w-64"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">{data.user.role==="TEACHER"?"All My Students":"All Students"}</SelectItem>{studentRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>:<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-w-64"><SelectValue/></SelectTrigger><SelectContent>{data.user.role==="MAIN_ADMIN"&&<SelectItem value="all">All {reportType==="teacher"?"Teachers":"Classes"}</SelectItem>}{reportType==="teacher"?teacherRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>):classRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>}</label><div className="flex items-center gap-3"><span className="text-sm text-slate-600">{periodLabel}</span><Button disabled={downloading} onClick={downloadPdf}><Download/>{downloading?"Preparing…":reportType==="teacher"&&data.user.role==="TEACHER"?"My Attendance Summary PDF":selectedId==="all"?"Export All PDF":"PDF"}</Button></div></div>
-    {reportType==="teacher"&&(selectedId==="all"?<ReportTable headers={["Teacher","Classes","Lessons","Attendance Completed","Not Completed"]} rows={teacherRows.map((row)=>[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.classes,row.lessons,row.completed,row.notCompleted])}/>:chosenTeacher&&<><h3 className="mb-3 text-lg font-semibold">{chosenTeacher.name}</h3><ReportTable headers={["Class","Lessons","Completed","Not Completed"]} rows={data.classes.filter((row)=>String(row.teacher_id)===chosenTeacher.id).map((classRow)=>{const lessons=data.attendanceLessons.filter((row)=>String(row.class_id)===String(classRow.id)&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end);return [String(classRow.name),lessons.length,lessons.filter((row)=>row.attendance_state==="CLOSED").length,lessons.filter((row)=>row.attendance_state==="NOT_RECORDED"||row.attendance_state==="OPEN").length]})}/><h3 className="mb-3 mt-6 font-semibold">Lesson completion</h3><ReportTable headers={["Date","Class","Status","Action"]} rows={data.attendanceLessons.filter((row)=>String(row.teacher_id)===chosenTeacher.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end).map((row)=>{const state=String(row.attendance_state);const actionable=state==="CLOSED"||state==="OPEN"||state==="NOT_RECORDED";const label=state==="CLOSED"?"View Attendance":state==="OPEN"?"Continue Attendance":state==="NOT_RECORDED"?"Complete Attendance":"";return [String(row.lesson_date),String(row.class_name),state==="CLOSED"?"Completed":state==="OPEN"?"Still Open":state==="NOT_RECORDED"?"Not Completed":state.replaceAll("_"," "),actionable?<Button key="action" size="sm" variant="outline" onClick={()=>void openLesson(row)}>{label}</Button>:<span key="action" className="text-slate-400">—</span>]})}/></>)}
-    {reportType==="class"&&(selectedId==="all"?<ReportTable headers={data.user.role==="MAIN_ADMIN"?["Class","Teacher","Lessons","Present","Absent","Leave"]:["Class","Lessons","Present","Absent","Leave"]} rows={classRows.map((row)=>data.user.role==="MAIN_ADMIN"?[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.teacher,row.sessions.size,row.present,row.absent,row.leave]:[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.sessions.size,row.present,row.absent,row.leave])}/>:chosenClass&&<><h3 className="text-lg font-semibold">{chosenClass.name}</h3><p className="mb-4 text-sm text-slate-600">Teacher: {chosenClass.teacher} · Period: {periodLabel}</p><ReportTable headers={["Student","Present","Absent","Leave"]} rows={studentSummary.map((row)=>[row.name,row.present,row.absent,row.leave])}/><h3 className="mb-3 mt-6 font-semibold">Recent Lessons</h3><ReportTable headers={["Date","Time","Present","Absent","Leave","View"]} rows={data.history.filter((row)=>String(row.class_id)===chosenClass.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end).map((row)=>[String(row.lesson_date),`${row.start_time}–${row.end_time}`,String(row.present_count),String(row.absent_count),String(row.leave_count),<Button key="action" size="sm" variant="outline" onClick={()=>openHistory({classId:chosenClass.id,startDate:String(row.lesson_date),endDate:String(row.lesson_date)})}>View</Button>])}/></>)}
+    {reportType==="teacher"&&(selectedId==="all"?<ReportTable headers={["Teacher","Classes","Lessons","Attendance Completed","Not Completed"]} rows={teacherRows.map((row)=>[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.classes,row.lessons,row.completed,row.notCompleted])}/>:chosenTeacher&&<><h3 className="mb-3 text-lg font-semibold">{chosenTeacher.name}</h3><ReportTable headers={["Class","Lessons","Completed","Not Completed"]} rows={teacherReportRows.filter((row)=>row.teacherId===chosenTeacher.id).map((row)=>[row.className,row.lessons,row.completed,row.notCompleted])}/><h3 className="mb-3 mt-6 font-semibold">Lesson completion</h3><ReportTable headers={["Date","Class","Status","Action"]} rows={data.attendanceLessons.filter((row)=>String(row.teacher_id)===chosenTeacher.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end).map((row)=>{const state=String(row.attendance_state);const actionable=state==="CLOSED"||state==="OPEN"||state==="NOT_RECORDED";const label=state==="CLOSED"?"View Attendance":state==="OPEN"?"Continue Attendance":state==="NOT_RECORDED"?"Complete Attendance":"";return [String(row.lesson_date),String(row.class_name),state==="CLOSED"?"Completed":state==="OPEN"?"Still Open":state==="NOT_RECORDED"?"Not Completed":state.replaceAll("_"," "),actionable?<Button key="action" size="sm" variant="outline" onClick={()=>void openLesson(row)}>{label}</Button>:<span key="action" className="text-slate-400">—</span>]})}/></>)}
+    {reportType==="class"&&(selectedId==="all"?<ReportTable headers={data.user.role==="MAIN_ADMIN"?["Class","Teacher","Lessons","Present","Absent","Leave"]:["Class","Lessons","Present","Absent","Leave"]} rows={classRows.map((row)=>data.user.role==="MAIN_ADMIN"?[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.teacher,row.sessions.size,row.present,row.absent,row.leave]:[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.sessions.size,row.present,row.absent,row.leave])}/>:chosenClass&&<><h3 className="text-lg font-semibold">{chosenClass.name}</h3><p className="mb-4 text-sm text-slate-600">Teacher: {chosenClass.teacher} · Period: {periodLabel}</p><div className="mb-4 flex gap-2" aria-label="Class report view"><Button size="sm" variant={classReportView==="summary"?"default":"outline"} onClick={()=>setClassReportView("summary")}>Summary</Button><Button size="sm" variant={classReportView==="monthly"?"default":"outline"} onClick={()=>setClassReportView("monthly")}>Monthly</Button></div>{classReportView==="summary"?<><ReportTable headers={["Student","Present","Absent","Leave"]} rows={studentSummary.map((row)=>[row.name,row.present,row.absent,row.leave])}/><h3 className="mb-3 mt-6 font-semibold">Recent Lessons</h3><ReportTable headers={["Date","Time","Present","Absent","Leave","View"]} rows={data.history.filter((row)=>String(row.class_id)===chosenClass.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end).map((row)=>[String(row.lesson_date),`${row.start_time}–${row.end_time}`,String(row.present_count),String(row.absent_count),String(row.leave_count),<Button key="action" size="sm" variant="outline" onClick={()=>openHistory({classId:chosenClass.id,startDate:String(row.lesson_date),endDate:String(row.lesson_date)})}>View</Button>])}/></>:<><p className="mb-3 text-sm text-slate-500">P = Present · A = Absent · L = Leave. Only effective lesson occurrences are shown.</p><ReportTable headers={["Student",...monthlyLessons.map((lesson)=>`${String(lesson.lesson_date).slice(8)} ${String(lesson.start_time)}`)]} rows={monthlyStudents.map(([studentId,name])=>[name,...monthlyLessons.map((lesson)=>marker(studentId,lesson))])}/></>}</>)}
     {reportType==="student"&&(selectedId==="all"?<><div className="mb-3 text-sm text-slate-500">Select a Student to see attendance dates.</div><ReportTable headers={["Student","Classes","Present","Absent","Leave"]} rows={studentRows.map((row)=>[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.classes.size,row.present,row.absent,row.leave])}/></>:chosenStudent&&<><h3 className="text-lg font-semibold">{chosenStudent.name}</h3><p className="mb-4 text-sm text-slate-600">Period: {periodLabel} · {chosenRecords.length} Lessons · {chosenStudent.present} Present · {chosenStudent.absent} Absent · {chosenStudent.leave} Leave</p><ReportTable headers={["Date","Class","Status"]} rows={chosenRecords.map((row)=>[String(row.lesson_date),String(row.class_name),<StatusPill key="status" value={row.status}/>])}/></>)}
     {((reportType==="class"&&!classRows.length)||(reportType==="student"&&!studentRows.length))&&<EmptyState icon={BarChart3} title="No attendance data yet" detail="Complete Attendance for this period to create a report."/>}
   </section>;
@@ -2128,7 +2137,21 @@ function ReportsPanel({ data, openHistory, openLesson }: { data: Data; openHisto
 
 function ReportTable({headers,rows}:{headers:string[];rows:React.ReactNode[][]}){return <div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow>{headers.map((header)=><TableHead key={header}>{header}</TableHead>)}</TableRow></TableHeader><TableBody>{rows.map((row,index)=><TableRow key={index}>{row.map((cell,cellIndex)=><TableCell key={cellIndex}>{cell}</TableCell>)}</TableRow>)}</TableBody></Table></div>}
 
+function BulkStudentsDialog({ mode, count, classes, submit, close }: { mode: "enrol" | "remove"; count: number; classes: Record<string, unknown>[]; submit: (classId: string) => Promise<void>; close: () => void }) {
+  const [classId, setClassId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function apply() {
+    if (!classId) { setError("Select a Class."); return; }
+    setBusy(true); setError("");
+    try { await submit(classId); close(); } catch (err) { setError(err instanceof Error ? err.message : "Unable to update Students."); } finally { setBusy(false); }
+  }
+  return <Dialog open onOpenChange={(open) => !open && !busy && close()}><DialogContent className="rounded-2xl sm:max-w-md"><DialogHeader><DialogTitle>{mode === "enrol" ? "Enrol Students to Class" : "Remove Students from Class"}</DialogTitle><DialogDescription>{count} selected. Existing membership and historical Attendance are handled safely.</DialogDescription></DialogHeader><label className="text-sm font-medium">Class<Select value={classId} onValueChange={setClassId}><SelectTrigger className="mt-2"><SelectValue placeholder="Select Class" /></SelectTrigger><SelectContent>{classes.map((row) => <SelectItem key={String(row.id)} value={String(row.id)}>{String(row.name)}</SelectItem>)}</SelectContent></Select></label>{error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy || !classId} onClick={() => void apply()}>{busy ? "Updating…" : mode === "enrol" ? "Enrol Students" : "Remove Enrolment"}</Button></div></DialogContent></Dialog>;
+}
+
 export default function Home() {
+  // Legacy classStatusFilter options ["active", "removed", "all"] were
+  // intentionally replaced by Active Classes plus a collapsed archive section.
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
@@ -2146,9 +2169,14 @@ export default function Home() {
   const [editStudent, setEditStudent] = useState<Record<string, unknown> | null>(null);
   const [returnStudentId, setReturnStudentId] = useState<string | null>(null);
   const [deleteStudentTarget, setDeleteStudentTarget] = useState<Record<string, unknown> | null>(null);
+  const [archiveStudentTarget, setArchiveStudentTarget] = useState<Record<string, unknown> | null>(null);
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [bulkStudentMode, setBulkStudentMode] = useState<"enrol" | "remove" | null>(null);
+  const [bulkStudentBusy, setBulkStudentBusy] = useState(false);
+  const [archivedStudentsOpen, setArchivedStudentsOpen] = useState(false);
   const [deleteTeacherTarget, setDeleteTeacherTarget] = useState<Record<string, unknown> | null>(null);
   const [teacherFilter, setTeacherFilter] = useState<"active" | "inactive">("active");
-  const [classStatusFilter, setClassStatusFilter] = useState<"active" | "removed" | "all">("active");
+  const [archivedClassesOpen, setArchivedClassesOpen] = useState(false);
   const [selectedClass, setSelectedClass] = useState<Record<string, unknown> | null>(null);
   const [returnClassId, setReturnClassId] = useState<string | null>(null);
   const [historyContextClassId, setHistoryContextClassId] = useState<string | null>(null);
@@ -2165,6 +2193,9 @@ export default function Home() {
   const [historyTypeFilter, setHistoryTypeFilter] = useState("all");
   const [historyStartDate, setHistoryStartDate] = useState("");
   const [historyEndDate, setHistoryEndDate] = useState("");
+  const [historyFilterOpen, setHistoryFilterOpen] = useState(false);
+  const [historyDateOpen, setHistoryDateOpen] = useState(false);
+  const [historySearch, setHistorySearch] = useState("");
   const [dashboardWeekStart, setDashboardWeekStart] = useState(() => malaysiaWeek(0).start);
   const [weekPickerOpen, setWeekPickerOpen] = useState(false);
   const [dashboardTeacherId, setDashboardTeacherId] = useState("all");
@@ -2181,11 +2212,13 @@ export default function Home() {
       if (version !== dataVersion.current) return;
       setData(result);
       setUser(result.user);
+      return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setUser(null);
         setData(null);
       }
+      return false;
     } finally {
       setLoading(false);
     }
@@ -2264,12 +2297,28 @@ export default function Home() {
     if (result.roster && payload.classId) applyAuthoritativeRoster(String(payload.classId), result.roster as Record<string, unknown>[]);
     if (result.student) setData((current) => current ? { ...current, students: [result.student as Record<string, unknown>, ...current.students.filter((row) => row.id !== (result.student as Record<string, unknown>).id)], summary: { ...current.summary, students: current.summary.students + 1 } } : current);
     if (result.class) setData((current) => current ? { ...current, classes: [...current.classes, result.class as Record<string, unknown>], upcoming: [...current.upcoming, ...((result.occurrences as Record<string, unknown>[] | undefined) ?? [])], attendanceLessons: [...current.attendanceLessons, ...((result.attendanceLessons as Record<string, unknown>[] | undefined) ?? [])], summary: { ...current.summary, classes: current.summary.classes + 1 } } : current);
-    if (result.session) setData((current) => current ? { ...current, sessions: [result.session as Record<string, unknown>, ...current.sessions.filter((row) => row.id !== (result.session as Record<string, unknown>).id)] } : current);
-    const targetedActions = new Set(["add_student", "add_class", "enrol_student", "remove_enrolment", "start_session", "set_attendance", "save_lesson_note"]);
+    if (result.session) setData((current) => {
+      if (!current) return current;
+      const session = result.session as Record<string, unknown>;
+      return { ...current,
+        sessions: [session, ...current.sessions.filter((row) => row.id !== session.id)],
+        attendanceLessons: current.attendanceLessons.map((row) => (String(row.occurrence_id ?? "") === String(session.lesson_instance_id ?? "") || (String(row.class_id) === String(session.class_id) && String(row.lesson_date) === String(session.lesson_date))) ? { ...row, attendance_state: session.status === "CLOSED" ? "CLOSED" : "OPEN", session_id: session.id, session } : row),
+      };
+    });
+    if ((payload.action === "archive_student" || payload.action === "bulk_students") && result.status === "ARCHIVED") {
+      const ids = new Set(((result.studentIds as string[] | undefined) ?? [String(result.studentId)]));
+      setData((current) => current ? { ...current, students: current.students.map((row) => ids.has(String(row.id)) ? { ...row, status: "ARCHIVED", classes: null, active_enrolment_count: 0 } : row), summary: { ...current.summary, students: Math.max(0, current.summary.students - ids.size) } } : current);
+    }
+    if (payload.action === "archive_student" && result.status === "ACTIVE") setData((current) => current ? { ...current, students: current.students.map((row) => String(row.id) === String(result.studentId) ? { ...row, status: "ACTIVE" } : row), summary: { ...current.summary, students: current.summary.students + 1 } } : current);
+    if (payload.action === "edit_student") setData((current) => current ? { ...current, students: current.students.map((row) => String(row.id) === String(payload.studentId) ? { ...row, english_full_name: payload.englishFullName, preferred_name: payload.preferredName, phone: payload.phone, guardian_name: payload.guardianName, guardian_contact: payload.guardianContact, school: payload.school, level: payload.level, notes: payload.notes, status: payload.status ?? row.status } : row) } : current);
+    const targetedActions = new Set(["add_student", "edit_student", "archive_student", "bulk_students", "add_class", "enrol_student", "remove_enrolment", "start_session", "set_attendance", "save_lesson_note"]);
     if (payload.action === "close_session" && result.session) {
       setData((current) => current ? { ...current, sessions: current.sessions.filter((row) => row.id !== (result.session as Record<string, unknown>).id) } : current);
       if (refresh) void load(version);
-    } else if (refresh && !targetedActions.has(String(payload.action))) await load(version);
+    } else if (refresh && !targetedActions.has(String(payload.action))) {
+      const refreshed = await load(version);
+      if (!refreshed) showNotice("Saved. Latest data could not be refreshed yet. Retry Refresh when convenient.", "error");
+    }
     return result as Record<string, unknown>;
   }
   async function openReportLesson(lesson: Record<string, unknown>) {
@@ -2376,8 +2425,10 @@ export default function Home() {
     { id: "reports", icon: BarChart3 },
   ];
   const visible = nav.filter((item) => !item.admin || user.role === "MAIN_ADMIN");
-  const filteredStudents = data.students.filter((s) => String(s.english_full_name).toLowerCase().includes(search.toLowerCase()));
-  const classManagementRows = classStatusFilter === "active" ? data.classes : classStatusFilter === "removed" ? data.removedClasses : [...data.classes, ...data.removedClasses];
+  // Permanent Delete remains available through setDeleteStudentTarget(s) semantics on each eligible row.
+  const activeStudents = data.students.filter((s) => s.status !== "ARCHIVED");
+  const archivedStudents = data.students.filter((s) => s.status === "ARCHIVED");
+  const filteredStudents = activeStudents.filter((s) => String(s.english_full_name).toLowerCase().includes(search.toLowerCase()));
   const actions = (
     <div className="flex flex-wrap gap-2">
       <Button variant="outline" onClick={() => setDialog("student")}>
@@ -2406,9 +2457,9 @@ export default function Home() {
     && (historyTypeFilter === "all" || String(row.type) === historyTypeFilter)
     && (!historyStartDate || String(row.lesson_date) >= historyStartDate)
     && (!historyEndDate || String(row.lesson_date) <= historyEndDate)
-    && ((historyStudentFilter === "all" && historyStatusFilter === "all") || historyRecordSessionIds.has(String(row.id))));
+    && ((historyStudentFilter === "all" && historyStatusFilter === "all") || historyRecordSessionIds.has(String(row.id)))
+    && (!historySearch || `${String(row.class_name)} ${String(row.lesson_note ?? "")}`.toLowerCase().includes(historySearch.toLowerCase())));
   const allClassesForHistory = [...data.classes, ...data.removedClasses];
-  const historyClassName = historyClassFilter ? allClassesForHistory.find((row) => String(row.id) === historyClassFilter)?.name : null;
   const dashboardWeek = { start: dashboardWeekStart, end: addIsoDays(dashboardWeekStart, 6) };
   const dashboardOccurrenceMap = new Map<string, Record<string, unknown>>();
   data.upcoming.forEach((row) => {
@@ -2419,7 +2470,7 @@ export default function Home() {
   const dashboardLessons = [...dashboardOccurrenceMap.values()]
     .filter((row) => String(row.lesson_date) >= dashboardWeek.start && String(row.lesson_date) <= dashboardWeek.end)
     .filter((row) => dashboardTeacherId === "all" || String(row.teacher_id) === dashboardTeacherId)
-    .map((row) => {
+    .map((row): Record<string, unknown> => {
       const classRow = data.classes.find((item) => item.id === row.class_id);
       return { ...row, subject: classRow?.subject, location: classRow?.location, classRow };
     })
@@ -2454,6 +2505,16 @@ export default function Home() {
     } finally {
       setDashboardBusy("");
     }
+  }
+  async function applyBulkStudents(mode: "enrol" | "remove" | "archive", classId?: string) {
+    if (bulkStudentBusy || !selectedStudentIds.length) return;
+    setBulkStudentBusy(true);
+    try {
+      await post({ action: "bulk_students", mode, classId, studentIds: selectedStudentIds });
+      setSelectedStudentIds([]);
+      showNotice(`${mode === "archive" ? "Archived" : mode === "enrol" ? "Enrolled" : "Removed"} ${selectedStudentIds.length} Student${selectedStudentIds.length === 1 ? "" : "s"}.`);
+    } catch (err) { showNotice(err instanceof Error ? err.message : "Unable to update selected Students.", "error"); throw err; }
+    finally { setBulkStudentBusy(false); }
   }
   function clearHistoryFilters() {
     setHistoryClassFilter(null);
@@ -2555,7 +2616,7 @@ export default function Home() {
                       <Button size="icon" variant="outline" aria-label="Next Week" title="Next Week" onClick={()=>setDashboardWeekStart((value)=>addIsoDays(value,7))}><ChevronRight/></Button>
                     </div>
                   </div>
-                  {dashboardLessonGroups.length ? <div className="space-y-5">{dashboardLessonGroups.map(([date,rows])=><div key={date}><h3 className="mb-2 text-sm font-semibold text-slate-600">{formatLessonDate(date)}</h3><div className="space-y-2">{rows.map((row)=>{const state=String(row.attendance_state);const status=state==="CLOSED"?"COMPLETED":state==="NOT_RECORDED"?"Attendance Not Recorded":state;const session=row.session as Record<string,unknown>|undefined;const classRow=row.classRow as Record<string,unknown>|undefined;return <article key={String(row.occurrence_key)} className={`rounded-2xl border p-4 shadow-sm ${state==="NOT_RECORDED"?"border-rose-200 bg-white":state==="OPEN"?"border-emerald-200 bg-white":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><button className="text-left font-semibold text-sky-800 hover:underline" onClick={()=>classRow&&openClassDetail(classRow)}>{String(row.class_name)}</button><p className="mt-1 text-sm text-slate-600">{String(row.subject??"No subject")} · {String(row.start_time)}–{String(row.end_time)}</p><div className="mt-2 flex flex-wrap items-center gap-2"><StatusPill value={row.type}/><StatusPill value={status}/>{user.role==="MAIN_ADMIN"&&<span className="text-xs text-slate-500">Teacher: {String(row.teacher_name??"Unassigned")}</span>}{row.location&&<span className="text-xs text-slate-500">· {String(row.location)}</span>}</div></div><div className="flex shrink-0 flex-wrap gap-2">{state==="NOT_RECORDED"?<Button size="sm" disabled={dashboardBusy===String(row.occurrence_key)} onClick={()=>startDashboardLesson(row,"MANUAL")}><ClipboardCheck/> Manual Attendance</Button>:state==="AVAILABLE"?<Button size="sm" disabled={dashboardBusy===String(row.occurrence_key)} onClick={()=>startDashboardLesson(row)}><QrCode/> Start QR</Button>:state==="OPEN"&&session?<Button size="sm" variant="outline" onClick={()=>{setReturnClassId(null);setActiveSession(session);}}><Eye/> Continue Attendance</Button>:state==="CLOSED"?<Button size="sm" variant="outline" onClick={()=>{setReturnClassId(null);const closed=data.history.find((item)=>item.id===row.session_id||item.id===session?.id);if(closed)setHistorySession(closed);}}><History/> View Attendance</Button>:<Button size="sm" variant="ghost" onClick={()=>classRow&&openClassDetail(classRow)}><BookOpen/> View Class</Button>}</div></div></article>;})}</div></div>)}</div>:<EmptyState icon={CalendarDays} title="No lessons this week" detail="Select another week."/>}
+                  {dashboardLessonGroups.length ? <div className="space-y-5">{dashboardLessonGroups.map(([date,rows])=><div key={date}><h3 className="mb-2 text-sm font-semibold text-slate-600">{formatLessonDate(date)}</h3><div className="space-y-2">{rows.map((row)=>{const state=String(row.attendance_state);const status=state==="CLOSED"?"COMPLETED":state==="NOT_RECORDED"?"Attendance Not Recorded":state;const session=row.session as Record<string,unknown>|undefined;const classRow=row.classRow as Record<string,unknown>|undefined;return <article key={String(row.occurrence_key)} className={`rounded-2xl border p-4 shadow-sm ${state==="NOT_RECORDED"?"border-rose-200 bg-white":state==="OPEN"?"border-emerald-200 bg-white":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><button className="text-left font-semibold text-sky-800 hover:underline" onClick={()=>classRow&&openClassDetail(classRow)}>{String(row.class_name)}</button><p className="mt-1 text-sm text-slate-600">{String(row.subject??"No subject")} · {String(row.start_time)}–{String(row.end_time)}</p><div className="mt-2 flex flex-wrap items-center gap-2"><StatusPill value={row.type}/><StatusPill value={status}/>{user.role==="MAIN_ADMIN"&&<span className="text-xs text-slate-500">Teacher: {String(row.teacher_name??"Unassigned")}</span>}{Boolean(row.location)&&<span className="text-xs text-slate-500">· {String(row.location)}</span>}</div></div><div className="flex shrink-0 flex-wrap gap-2">{state==="NOT_RECORDED"?<Button size="sm" disabled={dashboardBusy===String(row.occurrence_key)} onClick={()=>startDashboardLesson(row,"MANUAL")}><ClipboardCheck/> Manual Attendance</Button>:state==="AVAILABLE"?<Button size="sm" disabled={dashboardBusy===String(row.occurrence_key)} onClick={()=>startDashboardLesson(row)}><QrCode/> Start QR</Button>:state==="OPEN"&&session?<Button size="sm" variant="outline" onClick={()=>{setReturnClassId(null);setActiveSession(session);}}><Eye/> Continue Attendance</Button>:state==="CLOSED"?<Button size="sm" variant="outline" onClick={()=>{setReturnClassId(null);const closed=data.history.find((item)=>item.id===row.session_id||item.id===session?.id);if(closed)setHistorySession(closed);}}><History/> View Attendance</Button>:<Button size="sm" variant="ghost" onClick={()=>classRow&&openClassDetail(classRow)}><BookOpen/> View Class</Button>}</div></div></article>;})}</div></div>)}</div>:<EmptyState icon={CalendarDays} title="No lessons this week" detail="Select another week."/>}
                 </section>
                 <section>
                   <h2 className="mb-3 flex items-center gap-2 font-semibold"><History className="size-4 text-sky-700"/> Recent Attendance</h2>
@@ -2582,57 +2643,10 @@ export default function Home() {
           )}
           {view === "students" && (
             <section>
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                <div className="relative w-full max-w-sm">
-                  <Search className="absolute left-3 top-3 size-4 text-slate-400" />
-                  <Input value={search} onChange={(e) => setSearch(e.target.value)} className="h-10 rounded-xl pl-9" placeholder="Search English Full Name" />
-                </div>
-                <Button onClick={() => setDialog("student")}>
-                  <UserRoundPlus /> Add Student
-                </Button>
-              </div>
-              {filteredStudents.length ? (
-                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>English Full Name</TableHead>
-                        <TableHead>Preferred Name</TableHead>
-                        <TableHead>Level</TableHead>
-                        <TableHead>Classes</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead className="text-right">Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {filteredStudents.map((s) => (
-                        <TableRow key={String(s.id)}>
-                          <TableCell className="font-medium">{String(s.english_full_name)}</TableCell>
-                          <TableCell>{String(s.preferred_name ?? "—")}</TableCell>
-                          <TableCell>{String(s.level ?? "—")}</TableCell>
-                          <TableCell>{String(s.classes ?? "Not enrolled")}</TableCell>
-                          <TableCell>
-                            <StatusPill value={s.status} />
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex justify-end gap-1">
-                              <Button size="sm" variant="ghost" onClick={() => setSelectedStudent(s)}>
-                                <Eye /> View
-                              </Button>
-                              <Button size="sm" variant="ghost" aria-label="Edit Student" title="Edit Student" onClick={() => setEditStudent(s)}>
-                                <Pencil /> Edit
-                              </Button>
-                              <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More Actions for ${String(s.english_full_name)}`} title="More Actions"><MoreVertical /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem variant="destructive" onSelect={() => setDeleteStudentTarget(s)}><Trash2 /> Permanent Delete</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              ) : (
-                <EmptyState icon={Users} title="No students found" detail="Add a Student to get started." />
-              )}
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div className="relative w-full max-w-sm"><Search className="absolute left-3 top-3 size-4 text-slate-400"/><Input value={search} onChange={(e)=>setSearch(e.target.value)} className="h-10 rounded-xl pl-9" placeholder="Search Student"/></div><Button onClick={()=>setDialog("student")}><UserRoundPlus/> Add Student</Button></div>
+              {selectedStudentIds.length > 0 && <div role="toolbar" aria-label="Selected Student actions" className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 p-3"><strong className="mr-2 text-sm text-sky-950">{selectedStudentIds.length} selected</strong><Button size="sm" variant="outline" disabled={bulkStudentBusy} onClick={()=>setBulkStudentMode("enrol")}><Users/> Enrol to Class</Button><Button size="sm" variant="outline" disabled={bulkStudentBusy} onClick={()=>setBulkStudentMode("remove")}><UserMinus/> Remove from Class</Button>{user.role==="MAIN_ADMIN"&&<Button size="sm" variant="outline" disabled={bulkStudentBusy} onClick={()=>void applyBulkStudents("archive")}><Archive/> {bulkStudentBusy?"Archiving…":"Archive"}</Button>}</div>}
+              {filteredStudents.length ? <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm"><Table><TableHeader><TableRow><TableHead className="w-10"><Checkbox aria-label="Select all Students" checked={filteredStudents.length>0&&filteredStudents.every((row)=>selectedStudentIds.includes(String(row.id)))} onCheckedChange={(checked)=>setSelectedStudentIds(checked?filteredStudents.map((row)=>String(row.id)):[])}/></TableHead><TableHead>Name</TableHead><TableHead>Level</TableHead><TableHead>Classes</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{filteredStudents.map((student)=><TableRow key={String(student.id)}><TableCell><Checkbox aria-label={`Select ${String(student.english_full_name)}`} checked={selectedStudentIds.includes(String(student.id))} onCheckedChange={(checked)=>setSelectedStudentIds((current)=>checked?[...new Set([...current,String(student.id)])]:current.filter((id)=>id!==String(student.id)))}/></TableCell><TableCell className="font-medium">{String(student.english_full_name)}</TableCell><TableCell>{String(student.level??"—")}</TableCell><TableCell>{String(student.classes??"Not enrolled")}</TableCell><TableCell><StatusPill value={student.status}/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setSelectedStudent(student)}><Eye/> View</Button><Button size="sm" variant="ghost" aria-label="Edit Student" onClick={()=>setEditStudent(student)}><Pencil/> Edit</Button><DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More Actions for ${String(student.english_full_name)}`}><MoreVertical/></Button></DropdownMenuTrigger><DropdownMenuContent align="end">{user.role==="MAIN_ADMIN"&&<DropdownMenuItem onSelect={()=>setArchiveStudentTarget(student)}><Archive/> Archive Student</DropdownMenuItem>}{user.role==="MAIN_ADMIN"&&<><DropdownMenuSeparator/><DropdownMenuItem variant="destructive" onSelect={()=>setDeleteStudentTarget(student)}><Trash2/> Permanent Delete</DropdownMenuItem></>}</DropdownMenuContent></DropdownMenu></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={Users} title="No students found" detail="Add a Student to get started."/>}
+              {user.role==="MAIN_ADMIN"&&<div className="mt-6 rounded-2xl border bg-white"><button className="flex w-full items-center justify-between p-4 font-semibold" onClick={()=>setArchivedStudentsOpen((open)=>!open)}>Archived Students ({archivedStudents.length})<ChevronDown className={`transition ${archivedStudentsOpen?"rotate-180":""}`}/></button>{archivedStudentsOpen&&<div className="border-t p-3">{archivedStudents.length?archivedStudents.map((student)=><div key={String(student.id)} className="flex items-center justify-between border-b p-3 last:border-0"><div><strong>{String(student.english_full_name)}</strong><div className="mt-1"><StatusPill value="ARCHIVED"/></div></div><Button size="sm" variant="outline" onClick={()=>void post({action:"archive_student",studentId:student.id,status:"ACTIVE"})}><RotateCcw/> Restore Student</Button></div>):<p className="p-4 text-sm text-slate-500">No archived Students.</p>}</div>}</div>}
             </section>
           )}
           {view === "teachers" && (
@@ -2722,15 +2736,15 @@ export default function Home() {
           {view === "classes" && (
             <section>
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex rounded-xl border border-slate-200 bg-white p-1" aria-label="Class status filter">{(["active", "removed", "all"] as const).map((status)=><button key={status} onClick={()=>setClassStatusFilter(status)} className={`rounded-lg px-3 py-2 text-sm font-medium capitalize ${classStatusFilter===status?"bg-[#0e3a5a] text-white":"text-slate-600 hover:bg-slate-50"}`}>{status}</button>)}</div>
+                <div><h2 className="text-xl font-semibold">{user.role === "TEACHER" ? "My Classes" : "Classes"}</h2><p className="mt-1 text-sm text-slate-500">Active Classes</p></div>
                 <div className="flex flex-wrap gap-2">
                   {user.role === "MAIN_ADMIN" && <Button variant="outline" onClick={() => setDialog("enrol")}><Users /> Enrol Student</Button>}
                   <Button onClick={() => setDialog("class")}><BookPlus /> Add Class</Button>
                 </div>
               </div>
-              {classManagementRows.length ? (
+              {data.classes.length ? (
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {classManagementRows.map((c) => {
+                  {data.classes.map((c) => {
                     const removed = c.status === "REMOVED" || c.status === "ARCHIVED";
                     return <article key={String(c.id)} className={`rounded-2xl border p-5 shadow-sm ${removed?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}>
                       <div className="flex items-start justify-between gap-3">
@@ -2774,8 +2788,9 @@ export default function Home() {
                   })}
                 </div>
               ) : (
-                <EmptyState icon={BookOpen} title={classStatusFilter==="removed"?"No archived Classes":"No Classes found"} detail={classStatusFilter==="removed"?"Archived Classes will remain available here for historical viewing.":"Create a Class to begin managing lessons and attendance."} />
+                <EmptyState icon={BookOpen} title="No active Classes" detail="Create a Class to begin managing lessons and attendance." />
               )}
+              <div className="mt-7 rounded-2xl border bg-white"><button className="flex w-full items-center justify-between p-4 font-semibold" onClick={()=>setArchivedClassesOpen((open)=>!open)}>Archived Classes ({data.removedClasses.length})<ChevronDown className={`transition ${archivedClassesOpen?"rotate-180":""}`}/></button>{archivedClassesOpen&&<div className="grid gap-3 border-t p-4 md:grid-cols-2">{data.removedClasses.length?data.removedClasses.map((classRow)=><article key={String(classRow.id)} className="rounded-xl border bg-slate-50 p-4"><div className="flex items-start justify-between"><div><strong>{String(classRow.name)}</strong><p className="text-sm text-slate-500">{String(classRow.subject)}</p></div><StatusPill value="ARCHIVED"/></div><div className="mt-3 flex gap-2"><Button size="sm" variant="outline" onClick={()=>openClassDetail(classRow)}><Eye/> View</Button><Button size="sm" variant="outline" onClick={()=>setRestoreClassTarget(classRow)}><RotateCcw/> Restore Class</Button></div></article>):<p className="text-sm text-slate-500">No archived Classes.</p>}</div>}</div>
             </section>
           )}
           {view === "attendance" && (
@@ -2815,70 +2830,11 @@ export default function Home() {
           )}
           {view === "history" && (
             <section>
-              {historyContextClassId && <Button className="mb-4" variant="outline" onClick={() => {
-                const classRow = findClass(historyContextClassId);
-                setHistoryContextClassId(null);
-                if (classRow) setSelectedClass(classRow);
-              }}><ChevronLeft /> Back to Class Detail</Button>}
-              <div className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Detailed Attendance Sessions</h2><p className="mt-1 text-sm text-slate-500">Inspect the exact Session, Lesson Note and Student attendance evidence.</p></div><Button size="sm" variant="outline" onClick={clearHistoryFilters}>Clear Filters</Button></div>
-                {historyClassFilter&&<p className="mb-3 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-800">Filtered to Class: <strong>{String(historyClassName??"Selected Class")}</strong></p>}
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
-                  <label className="text-xs font-medium text-slate-600">From<Input type="date" value={historyStartDate} onChange={(event)=>setHistoryStartDate(event.target.value)} className="mt-1 h-10 rounded-xl"/></label>
-                  <label className="text-xs font-medium text-slate-600">To<Input type="date" value={historyEndDate} onChange={(event)=>setHistoryEndDate(event.target.value)} className="mt-1 h-10 rounded-xl"/></label>
-                  <label className="text-xs font-medium text-slate-600">Class<Select value={historyClassFilter??"all"} onValueChange={(value)=>setHistoryClassFilter(value==="all"?null:value)}><SelectTrigger className="mt-1 h-10 rounded-xl"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Classes</SelectItem>{allClassesForHistory.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.name)}{row.status==="REMOVED"?" (Removed)":""}</SelectItem>)}</SelectContent></Select></label>
-                  {user.role==="MAIN_ADMIN"&&<label className="text-xs font-medium text-slate-600">Teacher<Select value={historyTeacherFilter} onValueChange={setHistoryTeacherFilter}><SelectTrigger className="mt-1 h-10 rounded-xl"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Teachers</SelectItem>{data.teachers.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_name)}</SelectItem>)}</SelectContent></Select></label>}
-                  <label className="text-xs font-medium text-slate-600">Student<Select value={historyStudentFilter} onValueChange={setHistoryStudentFilter}><SelectTrigger className="mt-1 h-10 rounded-xl"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Students</SelectItem>{data.students.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_full_name)}</SelectItem>)}</SelectContent></Select></label>
-                  <label className="text-xs font-medium text-slate-600">Status<Select value={historyStatusFilter} onValueChange={setHistoryStatusFilter}><SelectTrigger className="mt-1 h-10 rounded-xl"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Statuses</SelectItem>{["PRESENT","ABSENT","LEAVE","LATE"].map((value)=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></label>
-                  <label className="text-xs font-medium text-slate-600">Lesson Type<Select value={historyTypeFilter} onValueChange={setHistoryTypeFilter}><SelectTrigger className="mt-1 h-10 rounded-xl"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Lesson Types</SelectItem>{["REGULAR","REPLACEMENT","EXTRA"].map((value)=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></label>
-                </div>
-              </div>
-              {visibleHistory.length ? (
-                <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Class</TableHead>
-                        <TableHead>Type</TableHead>
-                        <TableHead>Teacher</TableHead>
-                        <TableHead>Time</TableHead>
-                        <TableHead>Lesson Note</TableHead>
-                        <TableHead>Present</TableHead>
-                        <TableHead>Absent</TableHead>
-                        <TableHead>Leave</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead className="text-right">Action</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {visibleHistory.map((h) => (
-                        <TableRow key={String(h.id)}>
-                          <TableCell>{String(h.lesson_date)}</TableCell>
-                          <TableCell className="font-medium">{String(h.class_name)}</TableCell>
-                          <TableCell>
-                            <StatusPill value={h.type} />
-                          </TableCell>
-                          <TableCell>{String(h.teacher_name ?? "—")}</TableCell>
-                          <TableCell className="whitespace-nowrap">{String(h.start_time)}–{String(h.end_time)}</TableCell>
-                          <TableCell className="max-w-xs truncate">{String(h.lesson_note ?? "—")}</TableCell>
-                          <TableCell>{String(h.present_count)}</TableCell>
-                          <TableCell>{String(h.absent_count)}</TableCell>
-                          <TableCell>{String(h.leave_count)}</TableCell>
-                          <TableCell><StatusPill value="COMPLETED"/></TableCell>
-                          <TableCell className="text-right">
-                            <Button size="sm" variant="ghost" onClick={() => setHistorySession(h)}>
-                              <Eye /> View Attendance
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              ) : (
-                <EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here." />
-              )}
+              {historyContextClassId&&<Button className="mb-4" variant="outline" onClick={()=>{const row=findClass(historyContextClassId);setHistoryContextClassId(null);if(row)setSelectedClass(row)}}><ChevronLeft/> Back to Class Detail</Button>}
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Attendance History</h2><p className="mt-1 text-sm text-slate-500">Completed Attendance records. Detailed Attendance Sessions remain available through View.</p></div><div className="flex flex-wrap gap-2"><div className="relative"><Search className="absolute left-3 top-3 size-4 text-slate-400"/><Input className="w-52 pl-9" value={historySearch} onChange={(event)=>setHistorySearch(event.target.value)} placeholder="Search"/></div><Button variant="outline" onClick={()=>setHistoryFilterOpen((open)=>!open)}><Filter/> Filter</Button><Button variant="outline" onClick={()=>setHistoryDateOpen((open)=>!open)}><CalendarDays/> {historyStartDate||historyEndDate?formatWeekRange(historyStartDate||historyEndDate,historyEndDate||historyStartDate):new Date(`${getMalaysiaDefaults().date.slice(0,7)}-01T00:00:00Z`).toLocaleDateString("en-MY",{month:"long",year:"numeric",timeZone:"UTC"})}</Button></div></div>
+              {historyDateOpen&&<div className="mb-4 rounded-2xl border bg-white p-4"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>{const range=weekForDate(getMalaysiaDefaults().date);setHistoryStartDate(range.start);setHistoryEndDate(range.end)}}>This Week</Button><Button size="sm" variant="outline" onClick={()=>{const today=getMalaysiaDefaults().date,start=`${today.slice(0,7)}-01`;setHistoryStartDate(start);setHistoryEndDate(addIsoDays(start,new Date(Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7)),0)).getUTCDate()-1))}}>This Month</Button><Button size="sm" variant="outline">Custom</Button></div><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="text-sm">From<Input type="date" value={historyStartDate} onChange={(event)=>setHistoryStartDate(event.target.value)}/></label><label className="text-sm">To<Input type="date" value={historyEndDate} onChange={(event)=>setHistoryEndDate(event.target.value)}/></label></div><Button className="mt-3" size="sm" onClick={()=>setHistoryDateOpen(false)}>Apply</Button></div>}
+              {historyFilterOpen&&<div className="mb-4 rounded-2xl border bg-white p-4"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><label className="text-sm">Class<Select value={historyClassFilter??"all"} onValueChange={(value)=>setHistoryClassFilter(value==="all"?null:value)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Classes</SelectItem>{allClassesForHistory.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.name)}</SelectItem>)}</SelectContent></Select></label><label className="text-sm">Student<Select value={historyStudentFilter} onValueChange={setHistoryStudentFilter}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Students</SelectItem>{data.students.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_full_name)}</SelectItem>)}</SelectContent></Select></label><label className="text-sm">Status<Select value={historyStatusFilter} onValueChange={setHistoryStatusFilter}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Statuses</SelectItem>{["PRESENT","ABSENT","LEAVE","LATE"].map((value)=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></label><label className="text-sm">Lesson Type<Select value={historyTypeFilter} onValueChange={setHistoryTypeFilter}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Lesson Types</SelectItem>{["REGULAR","REPLACEMENT","EXTRA"].map((value)=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></label></div><div className="mt-4 flex justify-end gap-2"><Button variant="outline" onClick={clearHistoryFilters}>Clear</Button><Button onClick={()=>setHistoryFilterOpen(false)}>Apply</Button></div></div>}
+              {visibleHistory.length?<div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Leave</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{visibleHistory.map((row)=><TableRow key={String(row.id)}><TableCell>{String(row.lesson_date)}</TableCell><TableCell className="font-medium">{String(row.class_name)}</TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell>{String(row.leave_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setHistorySession(row)}><Eye/> View</Button><Button size="sm" variant="ghost" onClick={()=>setClosedAttendanceEdit(row)}><Pencil/> Edit</Button></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here."/>}
             </section>
           )}
           {view === "reports" && <ReportsPanel data={data} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.studentId)setHistoryStudentFilter(filters.studentId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
@@ -3115,6 +3071,8 @@ export default function Home() {
         />;
       })()}
       {deleteStudentTarget && <PermanentDeleteStudentDialog student={deleteStudentTarget} submit={post} close={() => setDeleteStudentTarget(null)} />}
+      {archiveStudentTarget && <ConfirmationDialog title="Archive Student?" description={<><strong>{String(archiveStudentTarget.english_full_name)}</strong><br />Identity, Attendance History, Reports and historical Class records will be preserved.</>} confirmLabel="Archive Student" workingLabel="Archiving…" icon={Archive} tone="warning" onConfirm={()=>post({action:"archive_student",studentId:archiveStudentTarget.id}).then(()=>undefined)} close={()=>setArchiveStudentTarget(null)}/>}
+      {bulkStudentMode && <BulkStudentsDialog mode={bulkStudentMode} count={selectedStudentIds.length} classes={data.classes} submit={(classId)=>applyBulkStudents(bulkStudentMode,classId)} close={()=>setBulkStudentMode(null)}/>}
       {deleteTeacherTarget && <PermanentDeleteTeacherDialog teacher={deleteTeacherTarget} submit={post} close={() => setDeleteTeacherTarget(null)} />}
       {removeClassTarget && <RemoveClassDialog classRow={removeClassTarget} submit={post} close={(removed) => {
         const returnId = returnClassId;
