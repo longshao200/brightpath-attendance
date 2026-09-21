@@ -19,7 +19,7 @@ test("timeline actions follow real lesson and Session state", () => {
   assert.match(page, /state\s*===\s*"AVAILABLE"/);
   assert.match(page, /Start QR/);
   assert.match(page, /state\s*===\s*"OPEN"\s*&&\s*session/);
-  assert.match(page, /Open Live Attendance/);
+  assert.match(page, /Continue Attendance/);
   assert.match(page, /attendance_state\) !== "CLOSED"/);
   assert.match(page, /history\.slice\(0,8\)/);
   assert.match(page, /View Attendance/);

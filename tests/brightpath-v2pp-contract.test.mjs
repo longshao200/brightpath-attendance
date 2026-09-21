@@ -36,8 +36,8 @@ test("Teacher UI exposes labeled self-service and safe Session actions", () => {
   assert.match(page, /Add Class/);
   assert.match(page, /Enrol Student/);
   assert.match(page, /aria-label="Edit Attendance Session"/);
-  assert.match(page, /Open Live/);
-  assert.match(page, /Open QR/);
+  assert.match(page, /Continue Attendance/);
+  assert.match(page, /Enlarge QR/);
   assert.match(page, /View History/);
 });
 
