@@ -48,6 +48,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const startedAt = performance.now();
   try {
     const body = (await request.json()) as {
       token?: string;
@@ -116,5 +117,7 @@ export async function POST(request: Request) {
       },
       { status: 500 },
     );
+  } finally {
+    console.info("brightpath_operation_timing", { operation: "qr_checkin", total_ms: Math.round(performance.now() - startedAt) });
   }
 }

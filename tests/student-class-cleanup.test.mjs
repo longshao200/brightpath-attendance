@@ -48,7 +48,7 @@ test("an empty OPEN Session has an explicit safe Void path", () => {
 
 test("Permanent Delete Student blocks relationships and deletes only an unrelated identity", () => {
   const action = api.match(/case "permanent_delete_student"[\s\S]*?case "edit_student"/)?.[0] ?? "";
-  assert.doesNotMatch(action, /user\.role !== "MAIN_ADMIN"/);
+  assert.match(action, /user\.role !== "MAIN_ADMIN"/);
   assert.match(action, /attendance_records/);
   assert.match(action, /AS enrolments/);
   assert.match(action, /Cannot permanently delete this Student/);
