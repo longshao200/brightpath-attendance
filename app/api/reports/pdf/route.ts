@@ -36,15 +36,15 @@ function malaysiaNow(){const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"As
 export async function GET(request:Request) {
   const startedAt=performance.now();
   try {
-    const user=await requireUser(request); const p=new URL(request.url).searchParams; const type=p.get("type")??"class",id=p.get("id")??"all",start=p.get("start"),end=p.get("end");
+    const user=await requireUser(request); const db=getDb(); const p=new URL(request.url).searchParams; const type=p.get("type")??"class",id=p.get("id")??"all",start=p.get("start"),end=p.get("end");
     if(!["teacher","class","student"].includes(type)||!start||!end||!/^\d{4}-\d{2}-\d{2}$/.test(start)||start>end)return Response.json({error:"Invalid report request."},{status:400});
     if(type==="teacher"){
       if(user.role!=="MAIN_ADMIN")return Response.json({error:"Teacher reports are available to Main Admin only."},{status:403});
       const where=id==="all"?"":" AND c.teacher_id=?",bind=id==="all"?[]:[id];
       const [cr,ir,sr]=await Promise.all([
-        getDb().prepare(`SELECT c.id,c.name,c.teacher_id,t.english_name teacher_name,c.start_date,c.weekly_day,c.start_time,c.end_time FROM classes c JOIN teachers t ON t.id=c.teacher_id WHERE c.status='ACTIVE'${where} ORDER BY t.english_name,c.name`).bind(...bind).all<Record<string,unknown>>(),
-        getDb().prepare(`SELECT li.id,li.class_id,li.type,li.lesson_date,li.status,li.original_occurrence_date FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.lesson_date>=? AND li.lesson_date<=?${where}`).bind(start,end,...bind).all<Record<string,unknown>>(),
-        getDb().prepare(`SELECT s.id,s.class_id,s.lesson_instance_id,s.status,li.type,li.lesson_date FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id WHERE li.lesson_date>=? AND li.lesson_date<=?${where}`).bind(start,end,...bind).all<Record<string,unknown>>(),
+        db.prepare(`SELECT c.id,c.name,c.teacher_id,t.english_name teacher_name,c.start_date,c.weekly_day,c.start_time,c.end_time FROM classes c JOIN teachers t ON t.id=c.teacher_id WHERE c.status='ACTIVE'${where} ORDER BY t.english_name,c.name`).bind(...bind).all<Record<string,unknown>>(),
+        db.prepare(`SELECT li.id,li.class_id,li.type,li.lesson_date,li.status,li.original_occurrence_date FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.lesson_date>=? AND li.lesson_date<=?${where}`).bind(start,end,...bind).all<Record<string,unknown>>(),
+        db.prepare(`SELECT s.id,s.class_id,s.lesson_instance_id,s.status,li.type,li.lesson_date FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id WHERE li.lesson_date>=? AND li.lesson_date<=?${where}`).bind(start,end,...bind).all<Record<string,unknown>>(),
       ]);
       const classes=cr.results.map((r):TeacherReportClass=>({id:String(r.id),name:String(r.name),teacherId:String(r.teacher_id),teacherName:String(r.teacher_name),startDate:String(r.start_date),weeklyDay:Number(r.weekly_day),startTime:String(r.start_time),endTime:String(r.end_time)}));
       const instances=ir.results.map((r):TeacherReportInstance=>({id:String(r.id),classId:String(r.class_id),type:String(r.type),date:String(r.lesson_date),status:String(r.status),originalDate:r.original_occurrence_date?String(r.original_occurrence_date):null}));
@@ -58,7 +58,7 @@ export async function GET(request:Request) {
     const conditions=["s.status='CLOSED'","li.lesson_date>=?","li.lesson_date<=?"],values:unknown[]=[start,end];
     if(user.role==="TEACHER"){conditions.push("s.teacher_id=?");values.push(String(user.teacherId))}
     if(id!=="all"){conditions.push(type==="class"?"s.class_id=?":"ar.student_id=?");values.push(id)}
-    const result=await getDb().prepare(`SELECT s.id session_id,s.class_id,ar.student_id,li.lesson_date,li.start_time,li.end_time,s.lesson_note,c.name class_name,t.english_name teacher_name,ar.student_name_snapshot student_name,ar.status FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id LEFT JOIN teachers t ON t.id=s.teacher_id WHERE ${conditions.join(" AND ")} ORDER BY c.name,ar.student_name_snapshot,li.lesson_date`).bind(...values).all<AttendanceRow>();
+    const result=await db.prepare(`SELECT s.id session_id,s.class_id,ar.student_id,li.lesson_date,li.start_time,li.end_time,s.lesson_note,c.name class_name,t.english_name teacher_name,ar.student_name_snapshot student_name,ar.status FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id LEFT JOIN teachers t ON t.id=s.teacher_id WHERE ${conditions.join(" AND ")} ORDER BY c.name,ar.student_name_snapshot,li.lesson_date`).bind(...values).all<AttendanceRow>();
     const rows=result.results, sections:Section[]=[];
     if(type==="class"){
       const groups=id==="all"?Array.from(new Map(rows.map(row=>[row.class_id,{name:row.class_name,teacher:row.teacher_name,rows:rows.filter(item=>item.class_id===row.class_id)}])).values()):[{name:rows[0]?.class_name??"Class",teacher:rows[0]?.teacher_name,rows}];

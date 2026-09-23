@@ -11,7 +11,7 @@ test("Teacher may non-destructively remove only an assigned Class", () => {
   const action = api.match(/case "remove_class"[\s\S]*?case "restore_class"/)?.[0] ?? "";
   assert.match(action, /ensureClassLifecycleAccess\(user, classId\)/);
   assert.match(action, /status='REMOVED'/);
-  assert.match(action, /Close the open Attendance Session/);
+  assert.doesNotMatch(action, /Close the open Attendance Session/);
   assert.doesNotMatch(action, /DELETE FROM/);
   assert.match(api, /user\.role === "TEACHER" && row\.teacher_id !== user\.teacherId/);
 });
@@ -41,7 +41,7 @@ test("Permanent Delete supports managed Classes with one clear confirmation", ()
   assert.match(action, /ensureClassLifecycleAccess\(user, classId\)/);
   assert.match(action, /\["ACTIVE", "REMOVED", "ARCHIVED"\]/);
   assert.doesNotMatch(action, /confirmationText|const expected = "DELETE"/);
-  assert.match(dialog, /Permanent Delete Class\?/);
+  assert.match(dialog, /Permanently Remove Class\?/);
   assert.match(dialog, /This action cannot be undone/);
   assert.doesNotMatch(dialog, /Type <strong>|confirmationText|const expected = "DELETE"/);
   assert.doesNotMatch(dialog, /Current Students|Active Enrolments|Historical Student relationships/);
@@ -58,19 +58,14 @@ test("Classes page owns lifecycle filters and the compact More Actions menu", ()
   assert.match(page, /Open Class Detail/);
 });
 
-test("Permanent Delete cleans safe Class links but preserves historical Attendance", () => {
+test("Permanently Remove cleans every Class dependency, including historical and OPEN Attendance", () => {
   const action = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
-  assert.match(action, /AS attendance_records/);
-  assert.match(action, /AS open_sessions/);
-  assert.match(action, /AS closed_sessions/);
-  assert.match(action, /AS lessons/);
-  assert.match(action, /AS enrolments/);
-  assert.match(action, /preserve Attendance History/);
-  assert.match(action, /DELETE FROM attendance_records/);
-  assert.match(action, /DELETE FROM attendance_sessions WHERE class_id=\? AND status='VOID'/);
-  assert.match(action, /DELETE FROM lesson_instances/);
-  assert.match(action, /DELETE FROM enrolments/);
+  assert.match(action, /DELETE FROM attendance_records WHERE class_id=\?/);
+  assert.match(action, /DELETE FROM attendance_sessions WHERE class_id=\?/);
+  assert.match(action, /DELETE FROM lesson_instances WHERE class_id=\?/);
+  assert.match(action, /DELETE FROM enrolments WHERE class_id=\?/);
   assert.match(action, /DELETE FROM classes/);
+  assert.doesNotMatch(action, /Cannot permanently delete this Class/);
 });
 
 test("Class status supports REMOVED without deleting historical entities", () => {
