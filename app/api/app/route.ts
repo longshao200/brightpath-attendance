@@ -42,9 +42,9 @@ async function ensureStudentAccess(user: Awaited<ReturnType<typeof requireUser>>
   const row = await getDb()
     .prepare(
       `SELECT s.id, s.status FROM students s
-    WHERE s.id=? AND (?='MAIN_ADMIN' OR s.status='ACTIVE') LIMIT 1`,
+    WHERE s.id=? LIMIT 1`,
     )
-    .bind(studentId, user.role)
+    .bind(studentId)
     .first<Record<string, unknown>>();
   if (!row) throw new Response(JSON.stringify({ error: "Student not found or access denied." }), { status: 403, headers: { "content-type": "application/json" } });
   return row;
@@ -473,8 +473,8 @@ export async function POST(request: Request) {
         return Response.json({ ok: true, id: studentId, student, classId: classId || null, roster, rosterCount: roster?.length }, { status: 201 });
       }
       case "archive_student": {
-        if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
         const studentId = required(body.studentId, "Student");
+        await ensureStudentAccess(user, studentId);
         const nextStatus = body.status === "ACTIVE" ? "ACTIVE" : "ARCHIVED";
         const statements = [db.prepare("UPDATE students SET status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(nextStatus, studentId)];
         if (nextStatus === "ARCHIVED") {
@@ -491,7 +491,6 @@ export async function POST(request: Request) {
         const mode = String(body.mode);
         const classId = text(body.classId);
         if (!["enrol", "remove", "archive"].includes(mode)) return Response.json({ error: "Invalid bulk Student action." }, { status: 400 });
-        if (mode === "archive" && user.role !== "MAIN_ADMIN") return Response.json({ error: "Admin access required." }, { status: 403 });
         if (mode !== "archive") {
           if (!classId) return Response.json({ error: "Select a Class." }, { status: 400 });
           await ensureClassAccess(user, classId);
@@ -517,20 +516,15 @@ export async function POST(request: Request) {
         return Response.json({ ok: true, mode, classId, studentIds: allowedIds, roster, rosterCount: roster.length });
       }
       case "permanent_delete_student": {
-        if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
         const studentId = required(body.studentId, "Student");
+        await ensureStudentAccess(user, studentId);
         const student = await db.prepare("SELECT id, english_full_name, created_by_account_id FROM students WHERE id=? LIMIT 1").bind(studentId).first<Record<string, unknown>>();
         if (!student) return Response.json({ error: "Student not found." }, { status: 404 });
-        const dependencies = await db.prepare(`SELECT
-          (SELECT COUNT(*) FROM attendance_records WHERE student_id=?) AS attendance_records,
-          (SELECT COUNT(*) FROM enrolments WHERE student_id=?) AS enrolments`)
-          .bind(studentId, studentId)
-          .first<Record<string, unknown>>();
-        if (Number(dependencies?.attendance_records ?? 0) > 0)
-          return Response.json({ error: "Cannot permanently delete this Student.\nReason: This Student has Attendance History.\nRemove the Student from active Classes instead." }, { status: 409 });
-        if (Number(dependencies?.enrolments ?? 0) > 0)
-          return Response.json({ error: "Cannot permanently delete this Student.\nReason: This Student has Class enrolment history.\nKeep the Student record for historical accuracy." }, { status: 409 });
-        await db.prepare("DELETE FROM students WHERE id=?").bind(studentId).run();
+        await db.batch([
+          db.prepare("DELETE FROM attendance_records WHERE student_id=?").bind(studentId),
+          db.prepare("DELETE FROM enrolments WHERE student_id=?").bind(studentId),
+          db.prepare("DELETE FROM students WHERE id=?").bind(studentId),
+        ]);
         return Response.json({ ok: true, studentPermanentlyDeleted: true });
       }
       case "edit_student": {
@@ -555,7 +549,7 @@ export async function POST(request: Request) {
             },
             { status: 409 },
           );
-        const nextStatus = user.role === "MAIN_ADMIN" && body.status === "ARCHIVED" ? "ARCHIVED" : user.role === "MAIN_ADMIN" && body.status === "ACTIVE" ? "ACTIVE" : String(current.status);
+        const nextStatus = body.status === "ARCHIVED" ? "ARCHIVED" : body.status === "ACTIVE" ? "ACTIVE" : String(current.status);
         const statements = [db
           .prepare(`UPDATE students SET english_full_name=?, normalized_english_name=?, preferred_name=?, phone=?, guardian_name=?, guardian_contact=?, school=?, level=?, notes=?, status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`)
           .bind(name, normalizeStudentName(name), text(body.preferredName) || null, phone || null, text(body.guardianName) || null, guardianContact || null, text(body.school) || null, text(body.level) || null, text(body.notes) || null, nextStatus, studentId)];
@@ -788,8 +782,6 @@ export async function POST(request: Request) {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
         if (classRow.status !== "ACTIVE") return Response.json({ ok: true, unchanged: true });
-        const openSessions = await db.prepare("SELECT COUNT(*) AS count FROM attendance_sessions WHERE class_id=? AND status='OPEN'").bind(classId).first<Record<string, unknown>>();
-        if (Number(openSessions?.count ?? 0)) return Response.json({ error: `This Class still has ${Number(openSessions?.count ?? 0)} open Attendance Session${Number(openSessions?.count ?? 0) === 1 ? "" : "s"}. Close the open Attendance Session through Live Attendance, or void it first if the Session is empty.` }, { status: 409 });
         await db.prepare("UPDATE classes SET status='REMOVED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId).run();
         return Response.json({ ok: true, removed: true });
       }
@@ -804,21 +796,9 @@ export async function POST(request: Request) {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
         if (!["ACTIVE", "REMOVED", "ARCHIVED"].includes(String(classRow.status))) return Response.json({ error: "This Class cannot be permanently deleted from its current state." }, { status: 409 });
-        const dependencies = await db.prepare(`SELECT
-          (SELECT COUNT(*) FROM attendance_records WHERE class_id=? AND (status!='PENDING' OR method IS NOT NULL OR check_in_time IS NOT NULL)) AS attendance_records,
-          (SELECT COUNT(*) FROM attendance_sessions WHERE class_id=? AND status='OPEN') AS open_sessions,
-          (SELECT COUNT(*) FROM attendance_sessions WHERE class_id=? AND status='CLOSED') AS closed_sessions,
-          (SELECT COUNT(*) FROM lesson_instances WHERE class_id=?) AS lessons,
-          (SELECT COUNT(*) FROM enrolments WHERE class_id=?) AS enrolments`)
-          .bind(classId, classId, classId, classId, classId)
-          .first<Record<string, unknown>>();
-        if (Number(dependencies?.open_sessions ?? 0) > 0)
-          return Response.json({ error: "Cannot permanently delete this Class.\nReason: This Class has an OPEN Attendance Session.\nClose or discard the OPEN session first." }, { status: 409 });
-        if (Number(dependencies?.closed_sessions ?? 0) > 0 || Number(dependencies?.attendance_records ?? 0) > 0)
-          return Response.json({ error: "Cannot permanently delete this Class.\nReason: This Class has historical Attendance.\nUse Remove Class to preserve Attendance History and Reports." }, { status: 409 });
         await db.batch([
           db.prepare("DELETE FROM attendance_records WHERE class_id=?").bind(classId),
-          db.prepare("DELETE FROM attendance_sessions WHERE class_id=? AND status='VOID'").bind(classId),
+          db.prepare("DELETE FROM attendance_sessions WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM lesson_instances WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM enrolments WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM classes WHERE id=? AND status IN ('ACTIVE','REMOVED','ARCHIVED')").bind(classId),

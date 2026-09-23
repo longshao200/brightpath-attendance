@@ -32,7 +32,7 @@ test("Class dependency summaries separate current operation from history", () =>
   assert.match(api, /AS open_session_count/);
   const dialog = page.match(/function PermanentDeleteClassDialog[\s\S]*?function PermanentDeleteStudentDialog/)?.[0] ?? "";
   assert.doesNotMatch(dialog, /Current Students|Active Enrolments|Historical Student relationships|Open Sessions/);
-  assert.match(dialog, /This Class still has an OPEN Attendance Session/);
+  assert.match(dialog, /OPEN Attendance will also be permanently removed/);
 });
 
 test("an empty OPEN Session has an explicit safe Void path", () => {
@@ -42,38 +42,25 @@ test("an empty OPEN Session has an explicit safe Void path", () => {
   assert.match(action, /ar\.status!='PENDING' OR ar\.method IS NOT NULL OR ar\.check_in_time IS NOT NULL/);
   assert.match(action, /status='VOID'/);
   assert.match(action, /status='CANCELLED'/);
-  assert.match(page, /Void Empty Session/);
+  assert.match(api, /void_empty_class_sessions/);
   assert.match(schema, /"OPEN", "CLOSED", "VOID"/);
 });
 
-test("Permanent Delete Student blocks relationships and deletes only an unrelated identity", () => {
+test("both roles may permanently remove a shared Student and all dependencies", () => {
   const action = api.match(/case "permanent_delete_student"[\s\S]*?case "edit_student"/)?.[0] ?? "";
-  assert.match(action, /user\.role !== "MAIN_ADMIN"/);
-  assert.match(action, /attendance_records/);
-  assert.match(action, /AS enrolments/);
-  assert.match(action, /Cannot permanently delete this Student/);
-  assert.match(action, /Remove the Student from active Classes instead/);
-  assert.doesNotMatch(action, /confirmationText|const expected = "DELETE"/);
-  assert.doesNotMatch(action, /DELETE FROM attendance_records/);
-  assert.doesNotMatch(action, /DELETE FROM enrolments/);
-  assert.match(action, /DELETE FROM students/);
-  assert.match(page, /PermanentDeleteStudentDialog/);
-  assert.match(page, /setDeleteStudentTarget\(s\)/);
-  const dialog = page.match(/function PermanentDeleteStudentDialog[\s\S]*?function PermanentDeleteTeacherDialog/)?.[0] ?? "";
-  assert.match(dialog, /Permanent Delete Student\?/);
-  assert.match(dialog, /This action cannot be undone/);
-  assert.doesNotMatch(dialog, /Type <strong>|confirmationText|const expected = "DELETE"/);
-  assert.doesNotMatch(dialog, /Active Enrolments|All Enrolments|Attendance Records/);
+  assert.match(action, /ensureStudentAccess\(user, studentId\)/);
+  assert.doesNotMatch(action, /Admin access required/);
+  assert.match(action, /DELETE FROM attendance_records WHERE student_id=\?/);
+  assert.match(action, /DELETE FROM enrolments WHERE student_id=\?/);
+  assert.match(action, /DELETE FROM students WHERE id=\?/);
+  assert.match(page, /Permanently Remove Student\?/);
 });
 
-test("Class Permanent Delete blocks Attendance history but cleans safe relationships", () => {
+test("Class permanent removal cleans history safely without deleting Student identities", () => {
   const action = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
-  assert.match(action, /attendance_records/);
-  assert.match(action, /attendance_sessions/);
-  assert.match(action, /lesson_instances/);
-  assert.match(action, /enrolments/);
-  assert.match(action, /Cannot permanently delete this Class/);
-  assert.match(action, /preserve Attendance History/);
+  assert.match(action, /DELETE FROM attendance_records/);
+  assert.match(action, /DELETE FROM attendance_sessions/);
+  assert.match(action, /DELETE FROM lesson_instances/);
   assert.match(action, /DELETE FROM enrolments WHERE class_id=\?/);
   assert.doesNotMatch(action, /DELETE FROM students/);
 });
