@@ -22,6 +22,8 @@ type User = {
   username: string;
   role: "MAIN_ADMIN" | "TEACHER";
   teacherId: string | null;
+  actorRole: "MAIN_ADMIN" | "TEACHER";
+  viewingAsTeacher: { id: string; name: string } | null;
 };
 type Data = {
   user: User;
@@ -1465,7 +1467,7 @@ function PermanentDeleteTeacherDialog({ teacher, submit, close }: { teacher: Rec
   );
 }
 
-function TeacherDetail({ teacher, data, close, edit, copyActivationLink, resendActivationEmail, activationLinkBusy, resetPassword, passwordResetBusy, remove, restore, openClass }: { teacher: Record<string, unknown>; data: Data; close: () => void; edit: () => void; copyActivationLink: () => void; resendActivationEmail: () => void; activationLinkBusy: boolean; resetPassword: () => void; passwordResetBusy: boolean; remove: () => void; restore: () => void; openClass: (classRow: Record<string, unknown>) => void }) {
+function TeacherDetail({ teacher, data, close, edit, enterView, copyActivationLink, resendActivationEmail, activationLinkBusy, resetPassword, passwordResetBusy, remove, restore, openClass }: { teacher: Record<string, unknown>; data: Data; close: () => void; edit: () => void; enterView: () => void; copyActivationLink: () => void; resendActivationEmail: () => void; activationLinkBusy: boolean; resetPassword: () => void; passwordResetBusy: boolean; remove: () => void; restore: () => void; openClass: (classRow: Record<string, unknown>) => void }) {
   const classes = data.classes.filter((row) => row.teacher_id === teacher.id);
   const activity = data.history.filter((row) => row.teacher_id === teacher.id).slice(0, 5);
   const inactive = teacher.status === "DISABLED";
@@ -1477,6 +1479,7 @@ function TeacherDetail({ teacher, data, close, edit, copyActivationLink, resendA
           <DialogDescription>Teacher Detail · identity, Classes and recent teaching activity</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap gap-2">
+          {teacher.status === "ACTIVE" && <Button onClick={enterView}><Eye /> Enter Teacher View</Button>}
           <Button variant="outline" onClick={edit}>
             <Pencil /> Edit Teacher
           </Button>
@@ -2080,7 +2083,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
   </>;
 }
 
-function ReportsPanel({ data, openHistory, openLesson }: { data: Data; openHistory: (filters: { classId?: string; teacherId?: string; studentId?: string; startDate?: string; endDate?: string }) => void; openLesson: (lesson: Record<string, unknown>) => Promise<void> }) {
+function ReportsPanel({ data, openHistory, openLesson, reportError }: { data: Data; openHistory: (filters: { classId?: string; teacherId?: string; studentId?: string; startDate?: string; endDate?: string }) => void; openLesson: (lesson: Record<string, unknown>) => Promise<void>; reportError: (message: string) => void }) {
   const today = getMalaysiaDefaults().date;
   const [reportType, setReportType] = useState<"teacher" | "class" | "student">("class");
   const [period, setPeriod] = useState<"week" | "month" | "custom">("month");
@@ -2121,7 +2124,7 @@ function ReportsPanel({ data, openHistory, openLesson }: { data: Data; openHisto
   const monthlyLessons = chosenClass ? data.attendanceLessons.filter((row)=>String(row.class_id)===chosenClass.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end&&!['CANCELLED','REPLACED'].includes(String(row.attendance_state))).sort((a,b)=>`${a.lesson_date} ${a.start_time}`.localeCompare(`${b.lesson_date} ${b.start_time}`)) : [];
   const monthlyStudents = chosenClass ? Array.from(new Map(chosenRecords.map((row)=>[String(row.student_id),String(row.student_name)])).entries()) : [];
   const marker = (studentId:string, lesson:Record<string,unknown>) => { const record=chosenRecords.find((row)=>String(row.student_id)===studentId&&String(row.session_id)===String(lesson.session_id)); return record ? record.status==="ABSENT"?"A":record.status==="LEAVE"?"L":"P" : "—"; };
-  async function downloadPdf(){setDownloading(true);try{const response=await fetch(`/api/reports/pdf?type=${reportType}&id=${encodeURIComponent(selectedId)}&start=${range.start}&end=${range.end}`);if(!response.ok)throw new Error("PDF could not be generated.");const url=URL.createObjectURL(await response.blob());const link=document.createElement("a");link.href=url;link.download=response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]??"brightpath-report.pdf";link.click();URL.revokeObjectURL(url);}finally{setDownloading(false)}}
+  async function downloadPdf(){setDownloading(true);try{const response=await fetch(`/api/reports/pdf?type=${reportType}&id=${encodeURIComponent(selectedId)}&start=${range.start}&end=${range.end}`);if(!response.ok){const problem=await response.json().catch(()=>({}));throw new Error(String(problem.error??`PDF request failed (${response.status}).`))}const blob=await response.blob();if(blob.type!=="application/pdf"||blob.size===0)throw new Error("The report service returned an invalid or empty PDF.");const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]??"brightpath-report.pdf";document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){reportError(error instanceof Error?error.message:"PDF could not be downloaded. Please retry.")}finally{setDownloading(false)}}
   function chooseType(type: "teacher"|"class"|"student"){setReportType(type);setSelectedId(type==="teacher"&&data.user.role==="TEACHER"?String(data.user.teacherId):"all");}
   return <section><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Reports</h2><p className="mt-1 text-sm text-slate-500">Choose a report, month and record to view.</p></div><div className="flex items-center gap-2"><Input aria-label="Report month" type="month" value={reportMonth} onChange={(event)=>{setReportMonth(event.target.value);setPeriod("month")}} className="w-44"/><Button variant="outline" onClick={()=>setDateOpen((value)=>!value)} aria-label="Custom report date"><CalendarDays/> Custom</Button></div></div>
     <div className={`mb-6 grid gap-2 ${data.user.role==="MAIN_ADMIN"?"grid-cols-3":"grid-cols-2"}`} aria-label="Report type">{([['teacher','Teacher'],['class','Class'],['student','Student']] as const).filter(([type])=>data.user.role==="MAIN_ADMIN"||type!=="teacher").map(([type,label])=><Button key={type} variant={reportType===type?"default":"outline"} onClick={()=>chooseType(type)}>{label}</Button>)}</div>
@@ -2408,6 +2411,14 @@ export default function Home() {
     setData(null);
     await api("/api/auth/logout", { method: "POST", body: "{}" });
   }
+  async function enterTeacherView(teacher: Record<string, unknown>) {
+    await api("/api/auth/teacher-view", { method: "POST", body: JSON.stringify({ teacherId: teacher.id }) });
+    setSelectedTeacher(null); setView("dashboard"); setLoading(true); await load(++dataVersion.current);
+  }
+  async function returnToMainAdmin() {
+    await api("/api/auth/teacher-view", { method: "DELETE", body: "{}" });
+    setView("dashboard"); setLoading(true); await load(++dataVersion.current);
+  }
   if (loading)
     return (
       <main className="grid min-h-screen place-items-center bg-[#f4f8fb]">
@@ -2578,6 +2589,7 @@ export default function Home() {
         </div>
       </aside>
       <main className="md:pl-64">
+        {user.viewingAsTeacher && <div role="status" className="sticky top-0 z-40 flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-5 py-2 text-sm text-amber-950 md:px-8"><strong>Viewing as {user.viewingAsTeacher.name}</strong><Button size="sm" variant="outline" onClick={()=>void returnToMainAdmin()}>Return to Main Admin</Button></div>}
         <header className="sticky top-0 z-30 flex min-h-18 items-center justify-between gap-3 border-b border-slate-200/70 bg-white/85 px-5 py-3 backdrop-blur md:px-8">
           <div className="flex items-center gap-3">
             <Button size="icon" variant="ghost" className="md:hidden" onClick={() => setMobileNav(!mobileNav)}>
@@ -2710,6 +2722,7 @@ export default function Home() {
                                 <Button size="sm" variant="ghost" onClick={() => setSelectedTeacher(t)}>
                                   <Eye /> View
                                 </Button>
+                                {t.status === "ACTIVE" && <Button size="sm" variant="ghost" aria-label={`Enter Teacher View for ${String(t.english_name)}`} onClick={() => void enterTeacherView(t)}><Eye /> Enter Teacher View</Button>}
                                 <Button size="sm" variant="ghost" aria-label="Edit teacher" onClick={() => setEditTeacher(t)}>
                                   <Pencil /> Edit
                                 </Button>
@@ -2849,7 +2862,7 @@ export default function Home() {
               {visibleHistory.length?<div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Leave</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{visibleHistory.map((row)=><TableRow key={String(row.id)}><TableCell>{String(row.lesson_date)}</TableCell><TableCell className="font-medium">{String(row.class_name)}</TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell>{String(row.leave_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setHistorySession(row)}><Eye/> View</Button><Button size="sm" variant="ghost" onClick={()=>setClosedAttendanceEdit(row)}><Pencil/> Edit</Button></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here."/>}
             </section>
           )}
-          {view === "reports" && <ReportsPanel data={data} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.studentId)setHistoryStudentFilter(filters.studentId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
+          {view === "reports" && <ReportsPanel data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.studentId)setHistoryStudentFilter(filters.studentId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
         </div>
       </main>
       {dialog && dialog !== "teacher" && <RecordDialog kind={dialog} open data={data} initialClassId={dialog === "student" ? returnClassId ?? "" : ""} onClose={() => {
@@ -2937,6 +2950,7 @@ export default function Home() {
           teacher={selectedTeacher}
           data={data}
           close={() => setSelectedTeacher(null)}
+          enterView={() => void enterTeacherView(selectedTeacher)}
           edit={() => {
             setEditTeacher(selectedTeacher);
             setSelectedTeacher(null);

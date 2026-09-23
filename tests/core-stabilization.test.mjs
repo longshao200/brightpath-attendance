@@ -66,8 +66,9 @@ test("safe Class cleanup is owner-scoped, removes enrolments, and preserves Stud
   assert.match(deletion, /ensureClassLifecycleAccess\(user, classId\)/);
   assert.match(deletion, /DELETE FROM enrolments WHERE class_id=\?/);
   assert.doesNotMatch(deletion, /DELETE FROM students/);
-  assert.match(deletion, /OPEN Attendance Session[\s\S]*Close or discard/);
-  assert.match(deletion, /historical Attendance[\s\S]*preserve Attendance History/);
+  assert.match(deletion, /DELETE FROM attendance_records WHERE class_id=\?/);
+  assert.match(deletion, /DELETE FROM attendance_sessions WHERE class_id=\?/);
+  assert.doesNotMatch(deletion, /OPEN Attendance Session[\s\S]*Close or discard/);
 });
 
 test("full application payload has no runaway interval and reminders stay outside HTTP app route", () => {

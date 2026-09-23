@@ -9,9 +9,12 @@ export type AppUser = {
   username: string;
   role: "MAIN_ADMIN" | "TEACHER";
   teacherId: string | null;
+  actorRole: "MAIN_ADMIN" | "TEACHER";
+  viewingAsTeacher: { id: string; name: string } | null;
 };
 
 const SESSION_COOKIE = "brightpath_session";
+const TEACHER_VIEW_COOKIE = "brightpath_teacher_view";
 
 export function normalizeUsername(value: string) {
   return value.trim().replace(/\s+/g, " ").toUpperCase();
@@ -72,12 +75,35 @@ export async function getUser(request: Request): Promise<AppUser | null> {
   ).bind(tokenHash).first<Record<string, unknown>>();
   if (!row || row.status !== "ACTIVE") return null;
   if (row.role === "TEACHER" && (!row.teacher_id || row.teacher_status !== "ACTIVE")) return null;
+  const actorRole = row.role as AppUser["role"];
+  let effectiveTeacher: { id: string; name: string } | null = null;
+  if (actorRole === "MAIN_ADMIN" && token) {
+    const context = cookieValue(request, TEACHER_VIEW_COOKIE);
+    const [teacherId, signature] = context?.split(".") ?? [];
+    if (teacherId && signature === await sha256(`${token}:${teacherId}:teacher-view`)) {
+      const teacher = await getDb().prepare("SELECT id, english_name FROM teachers WHERE id=? AND status='ACTIVE' LIMIT 1").bind(teacherId).first<Record<string, unknown>>();
+      if (teacher) effectiveTeacher = { id: String(teacher.id), name: String(teacher.english_name) };
+    }
+  }
   return {
     id: String(row.id),
     username: String(row.username),
-    role: row.role as AppUser["role"],
-    teacherId: row.teacher_id ? String(row.teacher_id) : null,
+    role: effectiveTeacher ? "TEACHER" : actorRole,
+    teacherId: effectiveTeacher?.id ?? (row.teacher_id ? String(row.teacher_id) : null),
+    actorRole,
+    viewingAsTeacher: effectiveTeacher,
   };
+}
+
+export async function createTeacherViewCookie(request: Request, teacherId: string) {
+  const token = cookieValue(request, SESSION_COOKIE);
+  if (!token) throw new Response(JSON.stringify({ error: "Please sign in." }), { status: 401, headers: { "content-type": "application/json" } });
+  const signature = await sha256(`${token}:${teacherId}:teacher-view`);
+  return `${TEACHER_VIEW_COOKIE}=${teacherId}.${signature}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${14 * 24 * 60 * 60}`;
+}
+
+export function clearTeacherViewCookie() {
+  return `${TEACHER_VIEW_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 }
 
 export async function requireUser(request: Request, role?: AppUser["role"]) {

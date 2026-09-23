@@ -18,7 +18,7 @@ test("Attendance History remains Session-oriented and filterable", () => {
 });
 
 test("Reports provide role-aware Teacher, Class and Student tables", () => {
-  assert.match(page, /Choose a report, date and record to view/);
+  assert.match(page, /Choose a report, month and record to view/);
   assert.match(page, /Attendance Completed/);
   assert.match(page, /headers=\{\["Student","Present","Absent","Leave"\]\}/);
   assert.match(page, /Recent Lessons/);

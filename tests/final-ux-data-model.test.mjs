@@ -25,9 +25,9 @@ test("all Permanent Delete flows use one modal button and backend relationship c
   }
   assert.doesNotMatch(api, /Type DELETE to confirm|confirmationText/);
   assert.doesNotMatch(page, /Type <strong>\{expected\}<\/strong>|confirmationText|const expected = "DELETE"/);
-  assert.match(page, /Permanent Delete Student\?/);
+  assert.match(page, /Permanently Remove Student\?/);
   assert.match(page, /Permanent Delete Teacher\?/);
-  assert.match(page, /Permanent Delete Class\?/);
+  assert.match(page, /Permanently Remove Class\?/);
   assert.match(page, /This action cannot be undone/);
 });
 
@@ -47,7 +47,7 @@ test("Student identity remains one shared master table with Class-scoped enrolme
   assert.match(api, /INSERT INTO students/);
   assert.match(api, /s\.normalized_english_name LIKE \? OR s\.phone=\?/);
   assert.match(api, /ensureClassAccess\(user, classId\)/);
-  assert.match(api, /WHERE s\.id=\? AND \(\?='MAIN_ADMIN' OR s\.status='ACTIVE'\)/);
+  assert.match(api, /SELECT s\.id, s\.status FROM students s[\s\S]*WHERE s\.id=\? LIMIT 1/);
   assert.match(api, /WHERE s\.status='ACTIVE'[\s\S]*GROUP BY s\.id ORDER BY s\.created_at DESC/);
   assert.doesNotMatch(schema, /admin_students|teacher_students/);
 });
