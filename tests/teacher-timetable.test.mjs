@@ -10,13 +10,13 @@ const appApi = readFileSync(new URL("../app/api/app/route.ts", import.meta.url),
 
 test("days remain the compact left vertical axis", () => {
   assert.match(model, /TIMETABLE_DAYS = \["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"\]/);
-  assert.match(timetable, /gridTemplateColumns: "72px 1fr"/);
+  assert.match(timetable, /gridTemplateColumns: "84px 1fr"/);
   assert.match(timetable, /key=\{`\$\{day\}-label`\}/);
 });
 
 test("hour intervals form the horizontal header without half-hour labels", () => {
   assert.match(timetable, /gridTemplateColumns: `repeat\(\$\{hours\.length\}/);
-  assert.match(timetable, /<span className="text-slate-400">to<\/span>/);
+  assert.match(timetable, />to<\/span>/);
   assert.doesNotMatch(timetable, /ticks\.map/);
 });
 
@@ -27,18 +27,20 @@ test("duration and half-hour offsets map proportionally across the grid", () => 
 });
 
 test("lesson blocks are restrained grid cells with preserved types", () => {
-  assert.match(timetable, /rounded-\[4px\] border/);
-  assert.doesNotMatch(timetable, /shadow-sm/);
-  for (const type of ["REGULAR", "EXTRA", "REPLACEMENT", "CANCELLED"]) assert.match(timetable, new RegExp(type));
+  assert.match(timetable, /rounded-md border px-2\.5 py-2/);
+  for (const type of ["EXTRA", "REPLACEMENT", "CANCELLED"]) assert.match(timetable, new RegExp(type));
+  assert.match(model, /row\.type \?\? "REGULAR"/);
   assert.match(model, /classRow\?\.display_name \?\?/);
   assert.match(model, /!== "REPLACED"/);
+  assert.match(model, /export function timetableClassColorIndex/);
+  assert.match(timetable, /CLASS_TONES\[timetableClassColorIndex/);
 });
 
 test("overlapping lessons receive visible parallel lanes", () => {
   assert.match(model, /export function positionTimetableOverlaps/);
   assert.match(model, /laneEnds\.findIndex/);
-  assert.match(timetable, /top: lesson\.lane \* 58/);
-  assert.match(timetable, /rowHeight = Math\.max\(66, lanes \* 58\)/);
+  assert.match(timetable, /top: lesson\.lane \* 82/);
+  assert.match(timetable, /rowHeight = Math\.max\(90, lanes \* 82\)/);
   assert.match(pdf, /44 \/ lesson\.laneCount/);
 });
 
@@ -70,7 +72,9 @@ test("admin selection and effective Teacher scope use one integration path", () 
 });
 
 test("week toolbar and actionable PDF download states are preserved", () => {
-  for (const label of ["Previous Week", "Next Week", "Today", "Export PDF"]) assert.match(timetable, new RegExp(label));
+  for (const label of ["Previous Week", "Next Week", "Today", "Custom Week", "Export PDF"]) assert.match(timetable, new RegExp(label));
+  assert.match(timetable, /type="date"/);
+  assert.match(timetable, /timetableWeekStart\(event\.target\.value\)/);
   assert.match(timetable, /Exporting…/);
   assert.match(timetable, /content-type.*application\/pdf/);
   assert.match(timetable, /if \(!blob\.size\)/);
@@ -81,6 +85,8 @@ test("PDF retains landscape day-left and interval-top orientation using displaye
   assert.match(pdf, /PAGE_WIDTH = 842, PAGE_HEIGHT = 595/);
   assert.match(pdf, /TIMETABLE_DAYS\.forEach/);
   assert.match(pdf, /visibleTimetableRange\(lessons\)/);
+  assert.match(pdf, /timetableClassColorIndex/);
+  assert.match(pdf, /lesson\.subject/);
   assert.match(pdf, /text\("to"/);
   assert.match(pdf, /Array\.isArray\(body\.lessons\)/);
   assert.match(pdf, /row\.teacherId === teacherId && row\.date >= weekStart && row\.date <= weekEnd/);

@@ -22,6 +22,17 @@ export function addTimetableDays(date: string, amount: number) {
   return value.toISOString().slice(0, 10);
 }
 
+export function timetableWeekStart(date: string) {
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return addTimetableDays(date, -((weekday + 6) % 7));
+}
+
+export function timetableClassColorIndex(classId: string, paletteSize: number) {
+  let hash = 0;
+  for (const character of classId) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+  return paletteSize > 0 ? hash % paletteSize : 0;
+}
+
 export function timeToMinutes(value: string) {
   const [hours, minutes] = value.slice(0, 5).split(":").map(Number);
   return hours * 60 + minutes;
