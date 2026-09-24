@@ -21,7 +21,7 @@
     "BRIGHTPATH_DATABASE": "postgres",
     "ENVIRONMENT": "staging",
     "GOOGLE_CALENDAR_REDIRECT_URI": "https://brightpath-attendance-staging.shaolongho22214.workers.dev/api/google-calendar/callback",
-    "GOOGLE_CLIENT_ID": "641338213307-403nqgcmvuskp26vf0o6pc9gf812hn4s.apps.googleusercontent.com"
+    "GOOGLE_CLIENT_ID": "641338213307-403nqqcmvuskp26vf0o6pc9gf812hn4s.apps.googleusercontent.com"
   },
   "secrets": {
     "required": ["GOOGLE_CLIENT_SECRET"]
