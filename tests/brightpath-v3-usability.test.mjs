@@ -15,7 +15,7 @@ test("Student insert binds all eleven columns and create-plus-enrol is atomic", 
   assert.match(insert, /guardianContact \|\| null/);
   assert.match(creation, /db\.batch\(statements\)/);
   assert.match(adapter, /async batch[\s\S]*?beginTransaction\(client\)[\s\S]*?COMMIT[\s\S]*?ROLLBACK/);
-  assert.match(creation, /DUPLICATE_STUDENT/);
+  assert.doesNotMatch(creation, /DUPLICATE_STUDENT/);
   assert.match(api, /Unable to save this change\. Please check the details and try again\./);
 });
 

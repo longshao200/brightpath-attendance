@@ -351,7 +351,6 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
   const [classWeeklyDay, setClassWeeklyDay] = useState(String(new Date(`${defaults.date}T00:00:00Z`).getUTCDay()));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [duplicate, setDuplicate] = useState<Record<string, unknown> | null>(null);
   const [duplicateClassPayload, setDuplicateClassPayload] = useState<Record<string, unknown> | null>(null);
   const [studentClassId, setStudentClassId] = useState(initialClassId);
   const titles = {
@@ -365,7 +364,6 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
     event.preventDefault();
     setBusy(true);
     setError("");
-    setDuplicate(null);
     setDuplicateClassPayload(null);
     const values = Object.fromEntries(new FormData(event.currentTarget));
     try {
@@ -373,27 +371,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save.");
-      if (err instanceof ApiError && err.data.code === "DUPLICATE_STUDENT" && err.data.student) setDuplicate(err.data.student as Record<string, unknown>);
       if (err instanceof ApiError && err.data.code === "EXACT_DUPLICATE_CLASS") setDuplicateClassPayload(values);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function enrolDuplicate() {
-    if (!duplicate || !studentClassId) {
-      setError("Select one of your Classes first.");
-      return;
-    }
-    setBusy(true);
-    try {
-      await submit({
-        action: "enrol_student",
-        studentId: duplicate.id,
-        classId: studentClassId,
-      });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to enrol Student.");
     } finally {
       setBusy(false);
     }
@@ -554,19 +532,6 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
             <div className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:col-span-2">
               <p>{error}</p>
               {duplicateClassPayload && <Button type="button" size="sm" variant="outline" className="mt-3" disabled={busy} onClick={createDuplicateClass}>Create Anyway</Button>}
-              {duplicate && (
-                <div className="mt-3">
-                  <p className="font-semibold">
-                    {String(duplicate.english_full_name)} · {String(duplicate.level ?? "Level not set")}
-                  </p>
-                  <p className="mt-1 text-xs text-amber-800">Use the existing central Student record instead of creating a duplicate.</p>
-                  {data.user.role === "TEACHER" && (
-                    <Button type="button" size="sm" className="mt-3" disabled={busy || !studentClassId} onClick={enrolDuplicate}>
-                      <UserRoundPlus /> Add Existing Student to My Class
-                    </Button>
-                  )}
-                </div>
-              )}
             </div>
           )}
           <div className="mt-2 flex justify-end gap-3 sm:col-span-2">

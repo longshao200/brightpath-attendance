@@ -442,23 +442,6 @@ export async function POST(request: Request) {
         const guardianContact = text(body.guardianContact);
         const classId = text(body.classId);
         if (user.role === "TEACHER" && classId) await ensureClassAccess(user, classId);
-        const possible = await db
-          .prepare(
-            `SELECT id, english_full_name, preferred_name, level, status FROM students
-          WHERE normalized_english_name=? OR (?!='' AND phone=?) OR (?!='' AND guardian_contact=?) LIMIT 1`,
-          )
-          .bind(normalizeStudentName(name), phone, phone, guardianContact, guardianContact)
-          .first<Record<string, unknown>>();
-        if (possible)
-          return Response.json(
-            {
-              error: "This student may already exist.",
-              code: "DUPLICATE_STUDENT",
-              student: possible,
-              canEnrolExisting: user.role === "MAIN_ADMIN" || Boolean(classId),
-            },
-            { status: 409 },
-          );
         const statements = [db.prepare("INSERT INTO students (id, english_full_name, normalized_english_name, preferred_name, phone, guardian_name, guardian_contact, school, level, notes, created_by_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(studentId, name, normalizeStudentName(name), text(body.preferredName) || null, phone || null, text(body.guardianName) || null, guardianContact || null, text(body.school) || null, text(body.level) || null, text(body.notes) || null, user.id)];
         if (classId) statements.push(db.prepare("INSERT INTO enrolments (id, class_id, student_id, status) VALUES (?, ?, ?, 'ACTIVE') ON CONFLICT(class_id, student_id) DO UPDATE SET status='ACTIVE', ended_at=NULL").bind(id(), classId, studentId));
         statements.push(db.prepare("SELECT * FROM students WHERE id=? LIMIT 1").bind(studentId));
@@ -564,22 +547,6 @@ export async function POST(request: Request) {
         const name = required(body.englishFullName, "English Full Name");
         const phone = text(body.phone);
         const guardianContact = text(body.guardianContact);
-        const possible = await db
-          .prepare(
-            `SELECT id, english_full_name FROM students
-          WHERE id!=? AND (normalized_english_name=? OR (?!='' AND phone=?) OR (?!='' AND guardian_contact=?)) LIMIT 1`,
-          )
-          .bind(studentId, normalizeStudentName(name), phone, phone, guardianContact, guardianContact)
-          .first<Record<string, unknown>>();
-        if (possible)
-          return Response.json(
-            {
-              error: "This student may already exist. Editing was stopped to protect Student identities.",
-              code: "DUPLICATE_STUDENT",
-              student: possible,
-            },
-            { status: 409 },
-          );
         const nextStatus = body.status === "ARCHIVED" ? "ARCHIVED" : body.status === "ACTIVE" ? "ACTIVE" : String(current.status);
         const statements = [db
           .prepare(`UPDATE students SET english_full_name=?, normalized_english_name=?, preferred_name=?, phone=?, guardian_name=?, guardian_contact=?, school=?, level=?, notes=?, status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`)

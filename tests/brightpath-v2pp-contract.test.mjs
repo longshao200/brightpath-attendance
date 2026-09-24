@@ -15,8 +15,10 @@ test("Teacher self-service remains scoped to an active Teacher profile", () => {
   assert.match(api, /case "remove_enrolment"[\s\S]*ensureClassAccess\(user, classId\)/);
 });
 
-test("Student creation uses central records with duplicate detection", () => {
-  assert.match(api, /DUPLICATE_STUDENT/);
+test("Student creation uses centre-wide records identified by an internal ID", () => {
+  const creation = api.match(/case "add_student"[\s\S]*?case "archive_student"/)?.[0] ?? "";
+  assert.match(creation, /const studentId = id\(\)/);
+  assert.doesNotMatch(creation, /DUPLICATE_STUDENT|SELECT[\s\S]*FROM students[\s\S]*normalized_english_name/);
   assert.match(api, /created_by_account_id/);
   assert.match(api, /INSERT INTO enrolments/);
   assert.match(migration, /ALTER TABLE `students` ADD `created_by_account_id`/);
