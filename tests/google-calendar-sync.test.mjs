@@ -58,6 +58,14 @@ test("expired tokens refresh server-side and preserve an omitted refresh token",
   assert.doesNotMatch(pageSource, /access_token|refresh_token/);
 });
 
+test("safe Google status and scope diagnostics are persisted without provider details", () => {
+  assert.match(syncSource, /GOOGLE_SCOPE_REQUIRED/);
+  assert.match(syncSource, /GOOGLE_CALENDAR_API_DISABLED/);
+  assert.match(syncSource, /GOOGLE_API_\$\{error\.status\}/);
+  assert.match(syncSource, /googleHttpStatus/);
+  assert.doesNotMatch(syncSource, /error\.message|response\.body/);
+});
+
 test("lesson saves remain durable and report only safe calendar sync feedback", () => {
   assert.match(apiSource, /await syncLessonToGoogle\(lessonId\)/);
   assert.match(apiSource, /Lesson saved, but Google Calendar sync failed\./);

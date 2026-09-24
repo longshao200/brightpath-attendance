@@ -2305,7 +2305,8 @@ export default function Home() {
       body: JSON.stringify(payload),
     });
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
-    if (result.calendarSync === "FAILED") showNotice("Lesson saved, but Google Calendar sync failed.", "error");
+    if (result.calendarReconnectRequired) showNotice("Lesson saved, but Google Calendar permission is missing. Reconnect Google Calendar in Settings.", "error");
+    else if (result.calendarSync === "FAILED") showNotice("Lesson saved, but Google Calendar sync failed.", "error");
     else if (result.calendarSync === "SYNCED") showNotice("Google Calendar synced");
     else if (copiedLink) {
       await navigator.clipboard.writeText(copiedLink);

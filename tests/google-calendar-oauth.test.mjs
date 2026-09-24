@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { optionalGoogleJson, safeGoogleJson } from "../lib/google-calendar-http.mjs";
+import { GoogleRequestError, optionalGoogleJson, safeGoogleJson } from "../lib/google-calendar-http.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const [service, connect, callback, status, disconnect, auth, page, migration] = await Promise.all([
@@ -57,6 +57,20 @@ test("Google requests are mocked and failures expose no response or token detail
   await assert.rejects(() => safeGoogleJson("https://google.test/failure", {}), { message: "google_request_failed" });
   assert.equal(await optionalGoogleJson("https://google.test/failure", {}), null);
   assert.equal(calls.length, 3);
+});
+
+test("Google errors retain only safe HTTP diagnostics", async (context) => {
+  context.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({
+    error: { message: "provider detail must not escape", errors: [{ reason: "insufficientPermissions" }] },
+  }), { status: 403, headers: { "content-type": "application/json" } }));
+  await assert.rejects(() => safeGoogleJson("https://google.test/failure", {}), (error) => {
+    assert.ok(error instanceof GoogleRequestError);
+    assert.equal(error.status, 403);
+    assert.equal(error.reason, "insufficientPermissions");
+    assert.equal(error.message, "google_request_failed");
+    assert.doesNotMatch(error.message, /provider detail/);
+    return true;
+  });
 });
 
 test("valid callback stores one connection and preserves a prior refresh token", () => {

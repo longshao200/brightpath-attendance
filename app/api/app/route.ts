@@ -22,7 +22,9 @@ function calendarSyncFeedback(result: Awaited<ReturnType<typeof syncLessonToGoog
   return result.status === "SYNCED"
     ? { calendarSync: "SYNCED", calendarMessage: "Google Calendar synced" }
     : result.status === "FAILED"
-      ? { calendarSync: "FAILED", calendarMessage: "Lesson saved, but Google Calendar sync failed." }
+      ? result.errorCode === "GOOGLE_SCOPE_REQUIRED"
+        ? { calendarSync: "FAILED", calendarReconnectRequired: true, calendarMessage: "Lesson saved, but Google Calendar permission is missing. Reconnect Google Calendar in Settings." }
+        : { calendarSync: "FAILED", calendarMessage: "Lesson saved, but Google Calendar sync failed." }
       : { calendarSync: "SKIPPED" };
 }
 

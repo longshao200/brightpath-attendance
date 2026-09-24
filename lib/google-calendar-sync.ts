@@ -10,6 +10,14 @@ class CalendarSyncError extends Error {
   }
 }
 
+function googleErrorCode(error: unknown) {
+  if (!(error instanceof GoogleRequestError)) return "GOOGLE_API_FAILED";
+  if (error.status === 403 && error.reason === "insufficientPermissions") return "GOOGLE_SCOPE_REQUIRED";
+  if (error.status === 403 && error.reason === "accessNotConfigured") return "GOOGLE_CALENDAR_API_DISABLED";
+  if (error.status === 404) return "GOOGLE_CALENDAR_OR_EVENT_NOT_FOUND";
+  return `GOOGLE_API_${error.status}`;
+}
+
 async function usableAccessToken(connection: Record<string, unknown>) {
   const expiresAt = connection.token_expires_at ? Date.parse(String(connection.token_expires_at)) : Number.POSITIVE_INFINITY;
   if (typeof connection.access_token === "string" && expiresAt > Date.now() + 60_000) return connection.access_token;
@@ -104,8 +112,14 @@ export async function syncLessonToGoogle(lessonInstanceId: string): Promise<Sync
       WHERE id=? AND teacher_id=?`).bind(savedCalendarId, savedEventId, linkId, lesson.teacher_id).run();
     return { status: "SYNCED" };
   } catch (error) {
-    const errorCode = error instanceof CalendarSyncError ? error.code : "GOOGLE_API_FAILED";
+    const errorCode = error instanceof CalendarSyncError ? error.code : googleErrorCode(error);
     await markFailed(linkId, errorCode);
+    console.warn("google_calendar_sync_failed", {
+      lessonInstanceId,
+      errorCode,
+      googleHttpStatus: error instanceof GoogleRequestError ? error.status : null,
+      googleReason: error instanceof GoogleRequestError ? error.reason : null,
+    });
     return { status: "FAILED", errorCode };
   }
 }

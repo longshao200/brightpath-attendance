@@ -29,6 +29,12 @@ Token refresh and Google Events API failures produce a safe error code on the
 link and `FAILED` status. The application response contains only `SYNCED`,
 `FAILED`, or `SKIPPED` plus a safe user message; it never contains tokens or raw
 Google errors. A later explicit sync attempt may atomically claim a failed link.
+Google HTTP failures retain only a numeric status and a validated provider
+reason token for Worker diagnostics. `insufficientPermissions` is stored as
+`GOOGLE_SCOPE_REQUIRED`, and `accessNotConfigured` as
+`GOOGLE_CALENDAR_API_DISABLED`; neither record contains response text or
+credentials. A Teacher with `GOOGLE_SCOPE_REQUIRED` must reconnect through
+Settings to grant the configured `calendar.events` scope.
 
 ## Deferred behavior
 
