@@ -56,7 +56,9 @@ export async function GET(request:Request) {
       return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="brightpath-teacher-${slug(subject)}-${start.slice(0,7)}.pdf"`,"Cache-Control":"private, no-store"}});
     }
     const conditions=["s.status='CLOSED'","li.lesson_date>=?","li.lesson_date<=?"],values:unknown[]=[start,end];
-    if(user.role==="TEACHER"){conditions.push("s.teacher_id=?");values.push(String(user.teacherId))}
+    // Class ownership is the authority for both a Teacher account and Main Admin's
+    // effective Teacher View. Do not rely on the historical session snapshot.
+    if(user.role==="TEACHER"){conditions.push("c.teacher_id=?");values.push(String(user.teacherId))}
     if(id!=="all"){conditions.push(type==="class"?"s.class_id=?":"ar.student_id=?");values.push(id)}
     const result=await db.prepare(`SELECT s.id session_id,s.class_id,ar.student_id,li.lesson_date,li.start_time,li.end_time,s.lesson_note,c.name class_name,t.english_name teacher_name,ar.student_name_snapshot student_name,ar.status FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id LEFT JOIN teachers t ON t.id=s.teacher_id WHERE ${conditions.join(" AND ")} ORDER BY c.name,ar.student_name_snapshot,li.lesson_date`).bind(...values).all<AttendanceRow>();
     const rows=result.results, sections:Section[]=[];
