@@ -1,0 +1,41 @@
+name: Migrate staging database
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brightpath-staging-database-migration
+  cancel-in-progress: false
+
+jobs:
+  migrate-staging:
+    name: Migrate BrightPath staging database
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Migrate staging database
+        env:
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: |
+          if [[ -z "${STAGING_DATABASE_URL:-}" ]]; then
+            echo "::error::The staging database connection secret is unavailable."
+            exit 1
+          fi
+          npm run db:migrate:staging
