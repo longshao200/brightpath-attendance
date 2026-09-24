@@ -62,6 +62,12 @@ function cookieValue(request: Request, name: string) {
   return null;
 }
 
+/** A one-way session identifier suitable for binding short-lived server state. */
+export async function currentSessionHash(request: Request) {
+  const token = cookieValue(request, SESSION_COOKIE);
+  return token ? sha256(token) : null;
+}
+
 export async function getUser(request: Request): Promise<AppUser | null> {
   const token = cookieValue(request, SESSION_COOKIE);
   if (!token) return null;
