@@ -44,7 +44,8 @@ test("overlapping lessons receive visible parallel lanes", () => {
   assert.match(timetable, /top: lesson\.lane \* 84 \+ 1/);
   assert.match(timetable, /height: 82/);
   assert.match(timetable, /rowHeight = Math\.max\(86, lanes \* 84\)/);
-  assert.match(pdf, /44 \/ lesson\.laneCount/);
+  assert.match(pdf, /ROW_HEIGHT \/ lesson\.laneCount/);
+  assert.match(pdf, /lesson\.lane \* laneHeight \+ 1/);
 });
 
 test("selected week drives a buffered dynamic visible range", () => {
@@ -86,15 +87,23 @@ test("week toolbar and actionable PDF download states are preserved", () => {
 
 test("PDF retains landscape day-left and interval-top orientation using displayed lessons", () => {
   assert.match(pdf, /PAGE_WIDTH = 842, PAGE_HEIGHT = 595/);
+  assert.match(pdf, /PAGE_MARGIN = 18/);
+  assert.match(pdf, /text\("Weekly Timetable"/);
   assert.match(pdf, /TIMETABLE_DAYS\.forEach/);
   assert.match(pdf, /visibleTimetableRange\(lessons\)/);
   assert.match(pdf, /timetableClassColorIndex/);
   assert.match(pdf, /lesson\.subject/);
+  assert.match(pdf, /lesson\.className/);
+  assert.match(pdf, /formatClock\(lesson\.startTime\).*formatClock\(lesson\.endTime\)/);
+  assert.match(pdf, /lesson\.status === "CANCELLED"/);
+  assert.match(pdf, /lesson\.type/);
   assert.match(pdf, /text\("to"/);
   assert.match(pdf, /Array\.isArray\(body\.lessons\)/);
   assert.match(pdf, /row\.teacherId === teacherId && row\.date >= weekStart && row\.date <= weekEnd/);
   assert.match(pdf, /"Content-Type":\s*"application\/pdf"/);
   assert.match(pdf, /brightpath-timetable-\$\{weekStart\}\.pdf/);
+  assert.match(pdf, /new TextEncoder\(\)\.encode\(output\)/);
+  assert.match(timetable, /JSON\.stringify\(\{ teacherId: selectedTeacher, teacherName, weekStart, weekEnd, lessons \}\)/);
 });
 
 test("starting attendance reuses an existing session rather than duplicating it", () => {
