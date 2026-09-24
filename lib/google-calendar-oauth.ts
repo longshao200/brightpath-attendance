@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { currentSessionHash, getDb, requireUser, sha256 } from "@/lib/server-auth";
+export { optionalGoogleJson, safeGoogleJson } from "@/lib/google-calendar-http.mjs";
 
 export const GOOGLE_CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
@@ -56,16 +57,10 @@ export async function consumeOauthState(request: Request, state: string) {
   const row = await getDb().prepare(
     `SELECT id FROM google_calendar_oauth_states
      WHERE state_hash=? AND account_id=? AND teacher_id=? AND session_token_hash=?
-       AND used_at IS NULL AND expires_at>CURRENT_TIMESTAMP LIMIT 1`,
-  ).bind(stateHash, user.id, user.teacherId, sessionHash).first<Record<string, unknown>>();
+       AND used_at IS NULL AND expires_at>? LIMIT 1`,
+  ).bind(stateHash, user.id, user.teacherId, sessionHash, new Date().toISOString()).first<Record<string, unknown>>();
   if (!row) throw new Error("invalid_state");
   const consumed = await getDb().prepare("UPDATE google_calendar_oauth_states SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL").bind(row.id).run();
   if (consumed.meta.changes !== 1) throw new Error("invalid_state");
   return user;
-}
-
-export async function safeGoogleJson(url: string, init: RequestInit) {
-  const response = await fetch(url, init);
-  if (!response.ok) throw new Error("google_request_failed");
-  return response.json() as Promise<Record<string, unknown>>;
 }

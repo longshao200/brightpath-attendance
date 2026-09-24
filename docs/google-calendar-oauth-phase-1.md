@@ -5,20 +5,20 @@ delete, or synchronize calendar events.
 
 ## Cloudflare configuration
 
-Configure these values without committing them:
+Configure these values for each deployment environment:
 
-- `GOOGLE_CLIENT_ID` — secret; the Web application OAuth client ID.
+- `GOOGLE_CLIENT_ID` — non-secret environment variable containing the Web
+  application OAuth client ID.
 - `GOOGLE_CLIENT_SECRET` — secret; the Web application OAuth client secret.
-- `GOOGLE_CALENDAR_REDIRECT_URI` — environment variable (or secret), exactly the
+- `GOOGLE_CALENDAR_REDIRECT_URI` — non-secret environment variable, exactly the
   deployed callback URL, for example
   `https://<brightpath-host>/api/google-calendar/callback`. Register the exact
   same URI on the Google OAuth client.
 
-For Wrangler-managed environments, set secrets with `wrangler secret put` and
-set the non-secret redirect URI in the environment-specific Wrangler config.
-No values are added to the repository's staging or production configuration by
-this change, and this change must not be deployed until the migration and OAuth
-client configuration are reviewed.
+The staging Wrangler config declares the two non-secret values and lists
+`GOOGLE_CLIENT_SECRET` under `secrets.required`; it never contains the secret's
+value. Store that value with Cloudflare's Worker Secret mechanism. Production
+configuration is intentionally unchanged.
 
 ## Scopes
 
@@ -28,8 +28,10 @@ client configuration are reviewed.
 - `openid email` permits the callback to retrieve the connected account's email
   for display and confirmation. No broader Google profile scope is requested.
 
-The primary calendar metadata is read once so BrightPath can display its name.
-Phase 1 performs no event operation.
+Primary calendar and identity metadata are requested once so BrightPath can
+display a friendly name and email. Either metadata request may be unavailable;
+that does not prevent the token connection from succeeding. Phase 1 performs
+no event operation.
 
 ## Storage and security
 

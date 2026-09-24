@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { optionalGoogleJson, safeGoogleJson } from "../lib/google-calendar-http.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const [service, connect, callback, status, disconnect, auth, page, migration] = await Promise.all([
@@ -30,9 +31,32 @@ test("OAuth state is hashed, session-bound, expiring, and single use", () => {
   assert.match(service, /await sha256\(state\)/);
   assert.match(service, /session_token_hash/);
   assert.match(service, /10 \* 60_000/);
-  assert.match(service, /used_at IS NULL AND expires_at>CURRENT_TIMESTAMP/);
+  assert.match(service, /used_at IS NULL AND expires_at>\?/);
+  assert.match(service, /sessionHash, new Date\(\)\.toISOString\(\)/);
   assert.match(service, /consumed\.meta\.changes !== 1/);
   assert.match(service, /throw new Error\("invalid_state"\)/);
+});
+
+test("optional Google display metadata cannot fail an otherwise valid connection", () => {
+  assert.match(callback, /optionalGoogleJson\("https:\/\/openidconnect\.googleapis\.com\/v1\/userinfo"/);
+  assert.match(callback, /optionalGoogleJson\("https:\/\/www\.googleapis\.com\/calendar\/v3\/calendars\/primary"/);
+  assert.match(service, /export \{ optionalGoogleJson, safeGoogleJson \}/);
+});
+
+test("Google requests are mocked and failures expose no response or token details", async (context) => {
+  const calls = [];
+  context.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ access_token: "server-only-token" }), {
+      status: url.endsWith("/success") ? 200 : 401,
+      headers: { "content-type": "application/json" },
+    });
+  });
+
+  assert.deepEqual(await safeGoogleJson("https://google.test/success", { method: "POST" }), { access_token: "server-only-token" });
+  await assert.rejects(() => safeGoogleJson("https://google.test/failure", {}), { message: "google_request_failed" });
+  assert.equal(await optionalGoogleJson("https://google.test/failure", {}), null);
+  assert.equal(calls.length, 3);
 });
 
 test("valid callback stores one connection and preserves a prior refresh token", () => {
