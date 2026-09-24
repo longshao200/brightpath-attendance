@@ -40,7 +40,7 @@ test("OAuth state is hashed, session-bound, expiring, and single use", () => {
 test("optional Google display metadata cannot fail an otherwise valid connection", () => {
   assert.match(callback, /optionalGoogleJson\("https:\/\/openidconnect\.googleapis\.com\/v1\/userinfo"/);
   assert.match(callback, /optionalGoogleJson\("https:\/\/www\.googleapis\.com\/calendar\/v3\/calendars\/primary"/);
-  assert.match(service, /export \{ optionalGoogleJson, safeGoogleJson \}/);
+  assert.match(service, /export \{[^}]*optionalGoogleJson, safeGoogleJson \}/);
 });
 
 test("Google requests are mocked and failures expose no response or token details", async (context) => {

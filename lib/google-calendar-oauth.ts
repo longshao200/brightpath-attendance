@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { currentSessionHash, getDb, requireUser, sha256 } from "@/lib/server-auth";
-export { optionalGoogleJson, safeGoogleJson } from "@/lib/google-calendar-http.mjs";
+export { GoogleRequestError, optionalGoogleJson, safeGoogleJson } from "@/lib/google-calendar-http.mjs";
 
 export const GOOGLE_CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",

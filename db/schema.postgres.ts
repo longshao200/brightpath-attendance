@@ -191,6 +191,24 @@ export const lessonInstances = brightpath.table("lesson_instances", {
   check("lesson_instances_status_check", sql`${table.status} in ('ACTIVE', 'REPLACED', 'COMPLETED', 'CANCELLED')`),
 ]);
 
+export const lessonCalendarLinks = brightpath.table("lesson_calendar_links", {
+  id: text("id").primaryKey(),
+  lessonInstanceId: text("lesson_instance_id").notNull().references(() => lessonInstances.id),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  provider: text("provider").notNull().default("GOOGLE"),
+  googleCalendarId: text("google_calendar_id").notNull(),
+  googleEventId: text("google_event_id"),
+  syncStatus: text("sync_status").notNull().default("PENDING"),
+  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true, mode: "string" }),
+  lastErrorCode: text("last_error_code"),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("lesson_calendar_links_lesson_provider_unique").on(table.lessonInstanceId, table.provider),
+  index("lesson_calendar_links_teacher_idx").on(table.teacherId),
+  check("lesson_calendar_links_provider_check", sql`${table.provider} in ('GOOGLE')`),
+  check("lesson_calendar_links_status_check", sql`${table.syncStatus} in ('PENDING', 'SYNCED', 'FAILED')`),
+]);
+
 export const attendanceSessions = brightpath.table("attendance_sessions", {
   id: text("id").primaryKey(),
   lessonInstanceId: text("lesson_instance_id").notNull().references(() => lessonInstances.id),

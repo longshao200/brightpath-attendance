@@ -2305,7 +2305,9 @@ export default function Home() {
       body: JSON.stringify(payload),
     });
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
-    if (copiedLink) {
+    if (result.calendarSync === "FAILED") showNotice("Lesson saved, but Google Calendar sync failed.", "error");
+    else if (result.calendarSync === "SYNCED") showNotice("Google Calendar synced");
+    else if (copiedLink) {
       await navigator.clipboard.writeText(copiedLink);
       if (result.passwordResetUrl) showNotice("Teacher password reset link copied.");
       else
