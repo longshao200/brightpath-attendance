@@ -1,19 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { buildTimetableDataset, formatClock, positionTimetableOverlaps, timeToMinutes, type TimetableLesson } from "@/lib/timetable";
-
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const DEFAULT_START = 8 * 60;
-const DEFAULT_END = 18 * 60;
-
-function addDays(date: string, amount: number) {
-  const value = new Date(`${date}T00:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + amount);
-  return value.toISOString().slice(0, 10);
-}
+import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, TIMETABLE_DAYS, timeToMinutes, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
 
 function rangeLabel(start: string, end: string) {
   const options: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" };
@@ -29,15 +20,7 @@ function mergeOccurrences(upcoming: Record<string, unknown>[], attendance: Recor
   return [...rows.values()];
 }
 
-export function visibleTimeRange(lessons: TimetableLesson[]) {
-  if (!lessons.length) return { start: DEFAULT_START, end: DEFAULT_END };
-  const earliest = Math.min(...lessons.map((lesson) => timeToMinutes(lesson.startTime)));
-  const latest = Math.max(...lessons.map((lesson) => timeToMinutes(lesson.endTime)));
-  return {
-    start: Math.max(0, Math.floor((earliest - 60) / 60) * 60),
-    end: Math.min(24 * 60, Math.ceil((latest + 60) / 60) * 60),
-  };
-}
+
 
 function compactTimeRange(lesson: TimetableLesson) {
   const start = formatClock(lesson.startTime);
@@ -64,29 +47,42 @@ function LessonContent({ lesson }: { lesson: TimetableLesson }) {
 }
 
 export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teachers, classes, upcoming, attendanceLessons, weekStart, setWeekStart, openLesson }: { role: "MAIN_ADMIN" | "TEACHER"; effectiveTeacherId: string | null; setTeacherId: (value: string) => void; teachers: Record<string, unknown>[]; classes: Record<string, unknown>[]; upcoming: Record<string, unknown>[]; attendanceLessons: Record<string, unknown>[]; weekStart: string; setWeekStart: (value: string) => void; openLesson?: (lesson: TimetableLesson) => void }) {
-  const weekEnd = addDays(weekStart, 6);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  const weekEnd = addTimetableDays(weekStart, 6);
   const selectedTeacher = effectiveTeacherId ?? "";
   const lessons = selectedTeacher ? buildTimetableDataset(mergeOccurrences(upcoming, attendanceLessons), classes, selectedTeacher, weekStart, weekEnd) : [];
-  const { start, end } = visibleTimeRange(lessons);
+  const { start, end } = visibleTimetableRange(lessons);
   const hours = Array.from({ length: (end - start) / 60 }, (_, index) => start + index * 60);
   const slots = (end - start) / 30;
 
   async function exportPdf() {
-    const teacherName = teachers.find((row) => String(row.id) === selectedTeacher)?.english_name ?? "My Timetable";
-    const response = await fetch("/api/timetable/pdf", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ teacherId: selectedTeacher, teacherName, weekStart, weekEnd, lessons }) });
-    if (!response.ok) return;
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `brightpath-timetable-${weekStart}.pdf`;
-    link.click();
-    URL.revokeObjectURL(url);
+    setExporting(true);
+    setExportError("");
+    try {
+      const teacherName = teachers.find((row) => String(row.id) === selectedTeacher)?.english_name ?? "My Timetable";
+      const response = await fetch("/api/timetable/pdf", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ teacherId: selectedTeacher, teacherName, weekStart, weekEnd, lessons }) });
+      if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(String(body.error ?? "The timetable PDF could not be generated.")); }
+      if (!response.headers.get("content-type")?.includes("application/pdf")) throw new Error("The server returned an invalid timetable PDF.");
+      const blob = await response.blob();
+      if (!blob.size) throw new Error("The generated timetable PDF was empty.");
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `brightpath-timetable-${weekStart}.pdf`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "The timetable PDF could not be downloaded.");
+    } finally {
+      setExporting(false);
+    }
   }
 
   const goToday = () => {
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
     const day = new Date(`${today}T00:00:00Z`).getUTCDay();
-    setWeekStart(addDays(today, -((day + 6) % 7)));
+    setWeekStart(addTimetableDays(today, -((day + 6) % 7)));
   };
 
   return <section>
@@ -96,12 +92,13 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
     </div>
     {role === "MAIN_ADMIN" && <label className="mb-4 block max-w-sm text-sm font-semibold text-slate-700">Teacher:<Select value={selectedTeacher} onValueChange={setTeacherId}><SelectTrigger className="mt-2 h-10 bg-white"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent>{teachers.filter((row) => row.status !== "DISABLED").map((row) => <SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_name)}</SelectItem>)}</SelectContent></Select></label>}
     <div className="mb-4 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2" aria-label="Timetable week controls">
-      <Button size="sm" variant="ghost" onClick={() => setWeekStart(addDays(weekStart, -7))}><ChevronLeft /> Previous Week</Button>
+      <Button size="sm" variant="ghost" onClick={() => setWeekStart(addTimetableDays(weekStart, -7))}><ChevronLeft /> Previous Week</Button>
       <strong className="min-w-52 flex-1 text-center text-sm text-slate-700">{rangeLabel(weekStart, weekEnd)}</strong>
-      <Button size="sm" variant="ghost" onClick={() => setWeekStart(addDays(weekStart, 7))}>Next Week <ChevronRight /></Button>
+      <Button size="sm" variant="ghost" onClick={() => setWeekStart(addTimetableDays(weekStart, 7))}>Next Week <ChevronRight /></Button>
       <Button size="sm" variant="outline" onClick={goToday}><CalendarDays /> Today</Button>
-      <Button size="sm" disabled={!selectedTeacher} onClick={() => void exportPdf()}><Download /> Export PDF</Button>
+      <Button size="sm" disabled={!selectedTeacher || exporting} onClick={() => void exportPdf()}><Download /> {exporting ? "Exporting…" : "Export PDF"}</Button>
     </div>
+    {exportError && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{exportError} Please retry; if it continues, contact the Main Admin.</p>}
     {!selectedTeacher ? <div className="rounded-xl border border-dashed bg-white p-10 text-center text-slate-500">Select a Teacher to view their weekly timetable.</div> : <>
       {!lessons.length && <p className="mb-3 rounded-lg bg-slate-50 p-3 text-center text-sm text-slate-500">No lessons scheduled for this week.</p>}
       <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white md:block" data-timetable-layout="desktop-grid">
@@ -110,8 +107,8 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
           <div className="grid border-b border-slate-200 bg-slate-50" style={{ gridTemplateColumns: `repeat(${hours.length}, minmax(72px, 1fr))` }}>
             {hours.map((minute) => <div key={minute} className="flex h-12 flex-col items-center justify-center border-r border-slate-200/70 text-[10px] font-semibold leading-3 text-slate-600 last:border-r-0"><span>{formatClock(`${String(Math.floor(minute / 60)).padStart(2, "0")}:00`).replace(" ", "")}</span><span className="text-slate-400">to</span><span>{formatClock(`${String(Math.floor((minute + 60) / 60) % 24).padStart(2, "0")}:00`).replace(" ", "")}</span></div>)}
           </div>
-          {DAYS.map((day, index) => {
-            const date = addDays(weekStart, index);
+          {TIMETABLE_DAYS.map((day, index) => {
+            const date = addTimetableDays(weekStart, index);
             const dayLessons = positionTimetableOverlaps(lessons.filter((lesson) => lesson.date === date));
             const lanes = Math.max(1, ...dayLessons.map((lesson) => lesson.laneCount));
             const rowHeight = Math.max(66, lanes * 58);
@@ -125,7 +122,7 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
         </div>
       </div>
       <div className="space-y-3 md:hidden" data-timetable-layout="mobile-agenda">
-        {DAYS.map((day, index) => { const date = addDays(weekStart, index); const dayLessons = lessons.filter((lesson) => lesson.date === date); return <section key={day} className="rounded-xl border border-slate-200 bg-white"><header className="flex items-center justify-between border-b border-slate-100 px-3 py-2"><strong className="text-sm">{day}</strong><span className="text-xs text-slate-400">{date}</span></header><div className="space-y-2 p-2">{dayLessons.length ? dayLessons.map((lesson) => <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`block w-full rounded-md border p-3 text-left text-xs ${tone(lesson)}`}><LessonContent lesson={lesson} /></button>) : <p className="px-2 py-1 text-xs text-slate-400">No lessons</p>}</div></section>; })}
+        {TIMETABLE_DAYS.map((day, index) => { const date = addTimetableDays(weekStart, index); const dayLessons = lessons.filter((lesson) => lesson.date === date); return <section key={day} className="rounded-xl border border-slate-200 bg-white"><header className="flex items-center justify-between border-b border-slate-100 px-3 py-2"><strong className="text-sm">{day}</strong><span className="text-xs text-slate-400">{date}</span></header><div className="space-y-2 p-2">{dayLessons.length ? dayLessons.map((lesson) => <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`block w-full rounded-md border p-3 text-left text-xs ${tone(lesson)}`}><LessonContent lesson={lesson} /></button>) : <p className="px-2 py-1 text-xs text-slate-400">No lessons</p>}</div></section>; })}
       </div>
     </>}
   </section>;

@@ -6,9 +6,10 @@ const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
 const timetable = readFileSync(new URL("../components/teacher-timetable.tsx", import.meta.url), "utf8");
 const model = readFileSync(new URL("../lib/timetable.ts", import.meta.url), "utf8");
 const pdf = readFileSync(new URL("../app/api/timetable/pdf/route.ts", import.meta.url), "utf8");
+const appApi = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 
 test("days remain the compact left vertical axis", () => {
-  assert.match(timetable, /const DAYS = \["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"\]/);
+  assert.match(model, /TIMETABLE_DAYS = \["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"\]/);
   assert.match(timetable, /gridTemplateColumns: "72px 1fr"/);
   assert.match(timetable, /key=\{`\$\{day\}-label`\}/);
 });
@@ -30,6 +31,7 @@ test("lesson blocks are restrained grid cells with preserved types", () => {
   assert.doesNotMatch(timetable, /shadow-sm/);
   for (const type of ["REGULAR", "EXTRA", "REPLACEMENT", "CANCELLED"]) assert.match(timetable, new RegExp(type));
   assert.match(model, /classRow\?\.display_name \?\?/);
+  assert.match(model, /!== "REPLACED"/);
 });
 
 test("overlapping lessons receive visible parallel lanes", () => {
@@ -41,10 +43,11 @@ test("overlapping lessons receive visible parallel lanes", () => {
 });
 
 test("selected week drives a buffered dynamic visible range", () => {
-  assert.match(timetable, /export function visibleTimeRange/);
-  assert.match(timetable, /earliest - 60/);
-  assert.match(timetable, /latest \+ 60/);
-  assert.match(timetable, /DEFAULT_START/);
+  assert.match(model, /export function visibleTimetableRange/);
+  assert.match(model, /earliest - 60/);
+  assert.match(model, /latest \+ 60/);
+  assert.match(model, /24 \* 60/);
+  assert.match(model, /DEFAULT_TIMETABLE_START/);
 });
 
 test("mobile uses an agenda rather than the wide desktop grid", () => {
@@ -55,13 +58,39 @@ test("mobile uses an agenda rather than the wide desktop grid", () => {
 
 test("lesson click opens the existing class lesson panel", () => {
   assert.match(timetable, /onClick=\{\(\) => openLesson\?\.\(lesson\)\}/);
-  assert.match(page, /openLesson=\{\(lesson\) => \{ const classRow = findClass\(lesson\.classId\)/);
+  assert.match(page, /data\.attendanceLessons\.find\(\(row\) => String\(row\.occurrence_key\) === lesson\.key\)/);
+  assert.match(page, /void openReportLesson\(attendanceLesson\)/);
+});
+
+test("admin selection and effective Teacher scope use one integration path", () => {
+  assert.match(timetable, /role === "MAIN_ADMIN" && <label/);
+  assert.match(timetable, /role === "MAIN_ADMIN" \? "Teacher Timetable" : "My Timetable"/);
+  assert.match(page, /user\.role === "TEACHER" \? user\.teacherId : timetableTeacherId/);
+  assert.equal((page.match(/<TeacherTimetable /g) ?? []).length, 1);
+});
+
+test("week toolbar and actionable PDF download states are preserved", () => {
+  for (const label of ["Previous Week", "Next Week", "Today", "Export PDF"]) assert.match(timetable, new RegExp(label));
+  assert.match(timetable, /Exporting…/);
+  assert.match(timetable, /content-type.*application\/pdf/);
+  assert.match(timetable, /if \(!blob\.size\)/);
+  assert.match(timetable, /setExportError/);
 });
 
 test("PDF retains landscape day-left and interval-top orientation using displayed lessons", () => {
   assert.match(pdf, /PAGE_WIDTH = 842, PAGE_HEIGHT = 595/);
-  assert.match(pdf, /const DAYS = \["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"\]/);
+  assert.match(pdf, /TIMETABLE_DAYS\.forEach/);
+  assert.match(pdf, /visibleTimetableRange\(lessons\)/);
   assert.match(pdf, /text\("to"/);
   assert.match(pdf, /Array\.isArray\(body\.lessons\)/);
   assert.match(pdf, /row\.teacherId === teacherId && row\.date >= weekStart && row\.date <= weekEnd/);
+  assert.match(pdf, /"Content-Type":\s*"application\/pdf"/);
+  assert.match(pdf, /brightpath-timetable-\$\{weekStart\}\.pdf/);
+});
+
+test("starting attendance reuses an existing session rather than duplicating it", () => {
+  assert.match(appApi, /case "start_session"/);
+  assert.match(appApi, /existing: true/);
+  assert.match(appApi, /SELECT s\.id, s\.lesson_instance_id/);
+  assert.match(appApi, /INSERT INTO attendance_sessions/);
 });
