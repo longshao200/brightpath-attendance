@@ -22,6 +22,20 @@
       "when": 1789227172392,
       "tag": "0002_low_the_enforcers",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1790265600000,
+      "tag": "0004_google_calendar_oauth",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790352000000,
+      "tag": "0005_google_calendar_lesson_links",
+      "breakpoints": true
     }
   ]
 }

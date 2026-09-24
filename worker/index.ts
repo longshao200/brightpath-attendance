@@ -3,6 +3,8 @@ import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } fr
 import handler from "vinext/server/app-router-entry";
 import { PostgresD1Database } from "../lib/postgres-d1-adapter";
 import { processDueReminders, stagingEmailConfiguration } from "../lib/email-notifications";
+import { maintainRegularLessonWindow } from "../lib/regular-lesson-materialization";
+import { currentMalaysiaDate } from "../lib/regular-lesson-dates.mjs";
 
 interface Env {
   ASSETS: Fetcher;
@@ -55,7 +57,15 @@ const worker = {
   },
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (env.ENVIRONMENT !== "staging" || env.BRIGHTPATH_DATABASE !== "postgres" || !env.HYPERDRIVE?.connectionString) return;
-    ctx.waitUntil(processDueReminders(new PostgresD1Database(env.HYPERDRIVE.connectionString), stagingEmailConfiguration(env as unknown as Record<string, unknown>)));
+    const db = new PostgresD1Database(env.HYPERDRIVE.connectionString);
+    ctx.waitUntil(Promise.allSettled([
+      processDueReminders(db, stagingEmailConfiguration(env as unknown as Record<string, unknown>)),
+      maintainRegularLessonWindow(db, currentMalaysiaDate(), 10),
+    ]).then((results) => {
+      results.forEach((result, index) => {
+        if (result.status === "rejected") console.error("scheduled_task_failed", { task: index === 0 ? "reminders" : "regular_lesson_materialization" });
+      });
+    }));
   },
 };
 
