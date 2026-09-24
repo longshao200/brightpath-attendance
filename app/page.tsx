@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, Filter, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, XCircle } from "lucide-react";
+import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, Filter, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/password-input";
@@ -45,7 +45,7 @@ type Data = {
   history: Record<string, unknown>[];
   historyRecords: Record<string, unknown>[];
 };
-type View = "dashboard" | "timetable" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports";
+type View = "dashboard" | "timetable" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports" | "settings";
 
 function activeRosterForClass(data: Data, classId: unknown) {
   return Array.from(
@@ -66,6 +66,7 @@ const labels: Record<View, string> = {
   attendance: "QR Attendance",
   history: "Attendance History",
   reports: "Reports",
+  settings: "Settings",
 };
 
 function getMalaysiaDefaults() {
@@ -2201,6 +2202,8 @@ export default function Home() {
   const [passwordResetBusy, setPasswordResetBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState<"success" | "error">("success");
+  const [calendarConnection, setCalendarConnection] = useState<Record<string, unknown> | null>(null);
+  const [calendarBusy, setCalendarBusy] = useState(false);
   const [search, setSearch] = useState("");
   const dataVersion = useRef(0);
   const load = useCallback(async (version = dataVersion.current) => {
@@ -2224,6 +2227,30 @@ export default function Home() {
     const kickoff = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(kickoff);
   }, [load]);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("calendar");
+    const messages: Record<string, [string, "success" | "error"]> = {
+      connected: ["Google Calendar connected successfully.", "success"],
+      cancelled: ["Google Calendar authorization was cancelled.", "error"],
+      invalid_state: ["The Google authorization request expired or was invalid. Please try again.", "error"],
+      missing_code: ["Google did not return an authorization code. Please try again.", "error"],
+      connection_failed: ["Google Calendar could not be connected. Please try again.", "error"],
+      not_configured: ["Google Calendar is not configured. Please contact the Main Admin.", "error"],
+    };
+    const kickoff = window.setTimeout(() => {
+      if (params.get("view") === "settings") setView("settings");
+      if (result && messages[result]) {
+        setNotice(messages[result][0]); setNoticeKind(messages[result][1]);
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+    }, 0);
+    return () => window.clearTimeout(kickoff);
+  }, []);
+  useEffect(() => {
+    if (view !== "settings" || !user || user.actorRole !== "TEACHER") return;
+    void api("/api/google-calendar").then(setCalendarConnection).catch((error) => showNotice(error instanceof Error ? error.message : "Unable to load Google Calendar status.", "error"));
+  }, [view, user]);
   useEffect(() => {
     const refresh = () => {
       if (document.visibilityState === "visible") void load();
@@ -2451,8 +2478,9 @@ export default function Home() {
     { id: "attendance", icon: QrCode },
     { id: "history", icon: History },
     { id: "reports", icon: BarChart3 },
+    { id: "settings", icon: Settings },
   ];
-  const visible = nav.filter((item) => !item.admin || user.role === "MAIN_ADMIN");
+  const visible = nav.filter((item) => (!item.admin || user.role === "MAIN_ADMIN") && (item.id !== "settings" || user.role === "TEACHER"));
   // Permanent Delete remains available through setDeleteStudentTarget(s) semantics on each eligible row.
   const activeStudents = data.students.filter((s) => s.status !== "ARCHIVED");
   const archivedStudents = data.students.filter((s) => s.status === "ARCHIVED");
@@ -2627,6 +2655,37 @@ export default function Home() {
                 <XCircle className="size-4" />
               </button>
             </div>
+          )}
+          {view === "settings" && (
+            <section className="max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              <div className="flex items-start gap-3">
+                <div className="rounded-xl bg-sky-50 p-2.5 text-sky-700"><CalendarDays className="size-5" /></div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="font-semibold">Google Calendar</h2>
+                  {user.actorRole === "MAIN_ADMIN" ? (
+                    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                      Google Calendar is not available in Enter Teacher View. The Teacher must sign in and connect their own Google account.
+                    </div>
+                  ) : calendarConnection?.connected ? (
+                    <div className="mt-3 space-y-4">
+                      <StatusPill value="CONNECTED" />
+                      <dl className="grid gap-3 text-sm sm:grid-cols-[150px_1fr]">
+                        <dt className="text-slate-500">Google Account</dt><dd className="font-medium">{String(calendarConnection.googleAccountEmail ?? "Not available")}</dd>
+                        <dt className="text-slate-500">Calendar</dt><dd className="font-medium">{String(calendarConnection.calendarName ?? calendarConnection.calendarId ?? "Primary calendar")}</dd>
+                      </dl>
+                      {Boolean(calendarConnection.needsReconnect) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Google access has expired and no refresh token is available. Reconnect to restore access.</div>}
+                      {Boolean(calendarConnection.needsReconnect) && <Button asChild><a href="/api/google-calendar/connect">Reconnect Google Calendar</a></Button>}
+                      <Button variant="outline" disabled={calendarBusy} onClick={async()=>{setCalendarBusy(true);try{await api("/api/google-calendar/disconnect",{method:"POST"});setCalendarConnection({connected:false});showNotice("Google Calendar disconnected.");}catch(error){showNotice(error instanceof Error?error.message:"Unable to disconnect Google Calendar.","error");}finally{setCalendarBusy(false);}}}>Disconnect</Button>
+                    </div>
+                  ) : (
+                    <div className="mt-3 space-y-4">
+                      <p className="text-sm text-slate-500">Not connected</p>
+                      <Button asChild><a href="/api/google-calendar/connect">Connect Google Calendar</a></Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
           {view === "dashboard" && (

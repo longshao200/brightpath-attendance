@@ -53,6 +53,30 @@ export const activationTokens = sqliteTable("activation_tokens", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [uniqueIndex("activation_tokens_token_unique").on(table.tokenHash)]);
 
+export const googleCalendarOauthStates = sqliteTable("google_calendar_oauth_states", {
+  id: text("id").primaryKey(),
+  stateHash: text("state_hash").notNull(),
+  accountId: text("account_id").notNull().references(() => accounts.id),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  sessionTokenHash: text("session_token_hash").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  usedAt: text("used_at"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [uniqueIndex("google_calendar_oauth_states_hash_unique").on(table.stateHash)]);
+
+export const teacherCalendarConnections = sqliteTable("teacher_calendar_connections", {
+  id: text("id").primaryKey(),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  provider: text("provider").notNull().default("GOOGLE"),
+  googleAccountEmail: text("google_account_email"),
+  calendarId: text("calendar_id").notNull().default("primary"),
+  calendarName: text("calendar_name"),
+  accessToken: text("access_token").notNull(),
+  refreshToken: text("refresh_token"),
+  tokenExpiresAt: text("token_expires_at"),
+  ...timestamps,
+}, (table) => [uniqueIndex("teacher_calendar_connections_teacher_unique").on(table.teacherId)]);
+
 export const students = sqliteTable("students", {
   id: text("id").primaryKey(),
   englishFullName: text("english_full_name").notNull(),

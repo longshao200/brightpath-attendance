@@ -80,6 +80,30 @@ export const activationTokens = brightpath.table("activation_tokens", {
   index("activation_tokens_teacher_idx").on(table.teacherId),
 ]);
 
+export const googleCalendarOauthStates = brightpath.table("google_calendar_oauth_states", {
+  id: text("id").primaryKey(),
+  stateHash: text("state_hash").notNull(),
+  accountId: text("account_id").notNull().references(() => accounts.id),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  sessionTokenHash: text("session_token_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true, mode: "string" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [uniqueIndex("google_calendar_oauth_states_hash_unique").on(table.stateHash)]);
+
+export const teacherCalendarConnections = brightpath.table("teacher_calendar_connections", {
+  id: text("id").primaryKey(),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  provider: text("provider").notNull().default("GOOGLE"),
+  googleAccountEmail: text("google_account_email"),
+  calendarId: text("calendar_id").notNull().default("primary"),
+  calendarName: text("calendar_name"),
+  accessToken: text("access_token").notNull(),
+  refreshToken: text("refresh_token"),
+  tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true, mode: "string" }),
+  ...timestamps,
+}, (table) => [uniqueIndex("teacher_calendar_connections_teacher_unique").on(table.teacherId)]);
+
 export const passwordResetTokens = brightpath.table("password_reset_tokens", {
   id: text("id").primaryKey(),
   accountId: text("account_id").notNull().references(() => accounts.id),
