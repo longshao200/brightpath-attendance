@@ -124,14 +124,36 @@ export async function syncLessonToGoogle(lessonInstanceId: string): Promise<Sync
   }
 }
 
-export async function syncMappedFutureClassLessons(classId: string, fromDate: string) {
-  const rows = await getDb().prepare(`SELECT li.id FROM lesson_instances li
-    JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id AND l.provider='GOOGLE'
-    WHERE li.class_id=? AND li.lesson_date>=? AND li.type IN ('REGULAR','EXTRA') AND li.status!='CANCELLED'
-    ORDER BY li.lesson_date, li.start_time`).bind(classId, fromDate).all<Record<string, unknown>>();
-  const results = [];
-  for (const row of rows.results) results.push(await syncLessonToGoogle(String(row.id)));
-  if (results.some((result) => result.status === "FAILED")) return { status: "FAILED" as const };
-  if (results.some((result) => result.status === "SYNCED")) return { status: "SYNCED" as const };
-  return { status: "SKIPPED" as const };
+/** Narrow Phase 2A-R cleanup for future, uncompleted Regular occurrences only. */
+export async function deleteFutureRegularGoogleEvent(lessonInstanceId: string, fromDate: string): Promise<SyncResult> {
+  try {
+    const db = getDb();
+    const link = await db.prepare(`SELECT l.id, l.teacher_id, l.google_calendar_id, l.google_event_id
+      FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id
+      WHERE l.lesson_instance_id=? AND l.provider='GOOGLE' AND li.type='REGULAR'
+        AND li.status='ACTIVE' AND li.lesson_date>=?
+        AND NOT EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id)
+      LIMIT 1`).bind(lessonInstanceId, fromDate).first<Record<string, unknown>>();
+    if (!link) return { status: "SKIPPED" };
+    if (link.google_event_id) {
+      const connection = await db.prepare(`SELECT teacher_id, access_token, refresh_token, token_expires_at
+        FROM teacher_calendar_connections WHERE teacher_id=? AND provider='GOOGLE' LIMIT 1`)
+        .bind(link.teacher_id).first<Record<string, unknown>>();
+      if (!connection) return { status: "FAILED", errorCode: "PREVIOUS_TEACHER_CONNECTION_UNAVAILABLE" };
+      const accessToken = await usableAccessToken(connection);
+      const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(String(link.google_calendar_id))}/events/${encodeURIComponent(String(link.google_event_id))}`;
+      const response = await fetch(url, { method: "DELETE", headers: { authorization: `Bearer ${accessToken}` } });
+      if (!response.ok && response.status !== 404 && response.status !== 410) throw new GoogleRequestError(response.status);
+    }
+    await db.prepare("DELETE FROM lesson_calendar_links WHERE id=? AND teacher_id=?").bind(link.id, link.teacher_id).run();
+    return { status: "SYNCED" };
+  } catch (error) {
+    const errorCode = error instanceof CalendarSyncError ? error.code : googleErrorCode(error);
+    console.warn("google_calendar_future_regular_delete_failed", {
+      lessonInstanceId,
+      errorCode,
+      googleHttpStatus: error instanceof GoogleRequestError ? error.status : null,
+    });
+    return { status: "FAILED", errorCode };
+  }
 }

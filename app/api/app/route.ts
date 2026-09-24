@@ -2,7 +2,8 @@ import { getDb, normalizeStudentName, randomToken, requireUser, sha256 } from "@
 import { addIsoDays as addDays, malaysiaLessonTiming, malaysiaLessonWindow } from "@/lib/lesson-time";
 import { env } from "cloudflare:workers";
 import { sendTeacherActivationEmail, stagingEmailConfiguration } from "@/lib/email-notifications";
-import { syncLessonToGoogle, syncMappedFutureClassLessons } from "@/lib/google-calendar-sync";
+import { syncLessonToGoogle } from "@/lib/google-calendar-sync";
+import { materializeFutureRegularLessons, syncRegularLessons, type CalendarSyncSummary } from "@/lib/regular-lesson-materialization";
 
 type Payload = Record<string, unknown> & { action?: string };
 
@@ -26,6 +27,12 @@ function calendarSyncFeedback(result: Awaited<ReturnType<typeof syncLessonToGoog
         ? { calendarSync: "FAILED", calendarReconnectRequired: true, calendarMessage: "Lesson saved, but Google Calendar permission is missing. Reconnect Google Calendar in Settings." }
         : { calendarSync: "FAILED", calendarMessage: "Lesson saved, but Google Calendar sync failed." }
       : { calendarSync: "SKIPPED" };
+}
+
+function classCalendarSyncFeedback(summary: CalendarSyncSummary) {
+  if (summary.failed) return { calendarSync: summary, calendarMessage: "Class saved. Some Google Calendar lessons could not be synced." };
+  if (summary.synced) return { calendarSync: summary, calendarMessage: "Class saved. Google Calendar synced." };
+  return { calendarSync: summary };
 }
 
 export function deriveClassWeekday(startDate: string) {
@@ -746,19 +753,22 @@ export async function POST(request: Request) {
           .prepare("INSERT INTO classes (id, name, subject, teacher_id, weekly_day, start_date, start_time, end_time, location, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, text(body.location) || null, text(body.notes) || null)
           .run();
+        const malaysia = malaysiaNow();
+        const materialized = await materializeFutureRegularLessons(db, classId, malaysia.date, 8);
+        const calendarSync = await syncRegularLessons(materialized.createdIds);
         const teacher = assignedTeacherId ? await db.prepare("SELECT english_name FROM teachers WHERE id=? LIMIT 1").bind(assignedTeacherId).first<Record<string, unknown>>() : null;
         const createdClass = { id: classId, name: className, subject, teacher_id: assignedTeacherId, teacher_name: teacher?.english_name ?? null, weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: text(body.location) || null, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0 };
         // add_class is reconciled locally by the client rather than following the
         // mutation with the expensive whole-app query. Return the same effective
         // occurrences used by GET so a class beginning today is immediately
         // visible in Class Detail, Dashboard and the Start QR path.
-        const malaysia = malaysiaNow();
         const weekday = new Date(`${malaysia.date}T00:00:00Z`).getUTCDay();
         const weekStart = addDays(malaysia.date, -((weekday + 6) % 7));
         const weekEnd = addDays(weekStart, 6);
-        const occurrences = buildEffectiveOccurrences([createdClass], [], malaysia.date, weekStart, weekEnd);
+        const instanceRows = await db.prepare("SELECT * FROM lesson_instances WHERE class_id=? AND lesson_date>=? ORDER BY lesson_date").bind(classId, malaysia.date).all<Record<string, unknown>>();
+        const occurrences = buildEffectiveOccurrences([createdClass], instanceRows.results, malaysia.date, weekStart, weekEnd);
         const attendanceLessons = buildAttendanceLessons(occurrences, malaysia.date, Date.now(), [], [], weekStart, weekEnd);
-        return Response.json({ ok: true, id: classId, class: createdClass, occurrences, attendanceLessons }, { status: 201 });
+        return Response.json({ ok: true, id: classId, class: createdClass, occurrences, attendanceLessons, ...classCalendarSyncFeedback(calendarSync) }, { status: 201 });
       }
       case "edit_class": {
         const classId = required(body.classId, "Class");
@@ -770,8 +780,10 @@ export async function POST(request: Request) {
           .prepare("UPDATE classes SET name=?, subject=?, teacher_id=?, previous_teacher_id=NULL, weekly_day=?, start_date=?, start_time=?, end_time=?, location=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
           .bind(required(body.name, "Class Name"), required(body.subject, "Subject"), assignedTeacherId ?? currentClass.teacher_id ?? null, weeklyDay, startDate, required(body.startTime, "Start Time"), required(body.endTime, "End Time"), text(body.location) || null, text(body.notes) || null, classId)
           .run();
-        const sync = await syncMappedFutureClassLessons(classId, malaysiaNow().date);
-        return Response.json({ ok: true, ...calendarSyncFeedback(sync) });
+        const materialized = await materializeFutureRegularLessons(db, classId, malaysiaNow().date, 8);
+        const sync = await syncRegularLessons(materialized.lessonIds);
+        sync.failed += materialized.removalFailures;
+        return Response.json({ ok: true, ...classCalendarSyncFeedback(sync) });
       }
       case "void_empty_class_sessions": {
         const classId = required(body.classId, "Class");
