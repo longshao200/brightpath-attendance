@@ -53,6 +53,30 @@ export const activationTokens = sqliteTable("activation_tokens", {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => [uniqueIndex("activation_tokens_token_unique").on(table.tokenHash)]);
 
+export const googleCalendarOauthStates = sqliteTable("google_calendar_oauth_states", {
+  id: text("id").primaryKey(),
+  stateHash: text("state_hash").notNull(),
+  accountId: text("account_id").notNull().references(() => accounts.id),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  sessionTokenHash: text("session_token_hash").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  usedAt: text("used_at"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [uniqueIndex("google_calendar_oauth_states_hash_unique").on(table.stateHash)]);
+
+export const teacherCalendarConnections = sqliteTable("teacher_calendar_connections", {
+  id: text("id").primaryKey(),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  provider: text("provider").notNull().default("GOOGLE"),
+  googleAccountEmail: text("google_account_email"),
+  calendarId: text("calendar_id").notNull().default("primary"),
+  calendarName: text("calendar_name"),
+  accessToken: text("access_token").notNull(),
+  refreshToken: text("refresh_token"),
+  tokenExpiresAt: text("token_expires_at"),
+  ...timestamps,
+}, (table) => [uniqueIndex("teacher_calendar_connections_teacher_unique").on(table.teacherId)]);
+
 export const students = sqliteTable("students", {
   id: text("id").primaryKey(),
   englishFullName: text("english_full_name").notNull(),
@@ -117,6 +141,22 @@ export const lessonInstances = sqliteTable("lesson_instances", {
   reason: text("reason"),
   ...timestamps,
 }, (table) => [index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate)]);
+
+export const lessonCalendarLinks = sqliteTable("lesson_calendar_links", {
+  id: text("id").primaryKey(),
+  lessonInstanceId: text("lesson_instance_id").notNull().references(() => lessonInstances.id),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  provider: text("provider", { enum: ["GOOGLE"] }).notNull().default("GOOGLE"),
+  googleCalendarId: text("google_calendar_id").notNull(),
+  googleEventId: text("google_event_id"),
+  syncStatus: text("sync_status", { enum: ["PENDING", "SYNCED", "FAILED"] }).notNull().default("PENDING"),
+  lastSyncedAt: text("last_synced_at"),
+  lastErrorCode: text("last_error_code"),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("lesson_calendar_links_lesson_provider_unique").on(table.lessonInstanceId, table.provider),
+  index("lesson_calendar_links_teacher_idx").on(table.teacherId),
+]);
 
 export const attendanceSessions = sqliteTable("attendance_sessions", {
   id: text("id").primaryKey(),

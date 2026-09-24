@@ -2,6 +2,7 @@ import { getDb, normalizeStudentName, randomToken, requireUser, sha256 } from "@
 import { addIsoDays as addDays, malaysiaLessonTiming, malaysiaLessonWindow } from "@/lib/lesson-time";
 import { env } from "cloudflare:workers";
 import { sendTeacherActivationEmail, stagingEmailConfiguration } from "@/lib/email-notifications";
+import { syncLessonToGoogle, syncMappedFutureClassLessons } from "@/lib/google-calendar-sync";
 
 type Payload = Record<string, unknown> & { action?: string };
 
@@ -15,6 +16,14 @@ function required(value: unknown, label: string) {
 }
 function id() {
   return crypto.randomUUID();
+}
+
+function calendarSyncFeedback(result: Awaited<ReturnType<typeof syncLessonToGoogle>>) {
+  return result.status === "SYNCED"
+    ? { calendarSync: "SYNCED", calendarMessage: "Google Calendar synced" }
+    : result.status === "FAILED"
+      ? { calendarSync: "FAILED", calendarMessage: "Lesson saved, but Google Calendar sync failed." }
+      : { calendarSync: "SKIPPED" };
 }
 
 export function deriveClassWeekday(startDate: string) {
@@ -759,7 +768,8 @@ export async function POST(request: Request) {
           .prepare("UPDATE classes SET name=?, subject=?, teacher_id=?, previous_teacher_id=NULL, weekly_day=?, start_date=?, start_time=?, end_time=?, location=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
           .bind(required(body.name, "Class Name"), required(body.subject, "Subject"), assignedTeacherId ?? currentClass.teacher_id ?? null, weeklyDay, startDate, required(body.startTime, "Start Time"), required(body.endTime, "End Time"), text(body.location) || null, text(body.notes) || null, classId)
           .run();
-        return Response.json({ ok: true });
+        const sync = await syncMappedFutureClassLessons(classId, malaysiaNow().date);
+        return Response.json({ ok: true, ...calendarSyncFeedback(sync) });
       }
       case "void_empty_class_sessions": {
         const classId = required(body.classId, "Class");
@@ -794,6 +804,9 @@ export async function POST(request: Request) {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
         if (!["ACTIVE", "REMOVED", "ARCHIVED"].includes(String(classRow.status))) return Response.json({ error: "This Class cannot be permanently deleted from its current state." }, { status: 409 });
+        const calendarLinks = await db.prepare(`SELECT COUNT(*) AS count FROM lesson_calendar_links l
+          JOIN lesson_instances li ON li.id=l.lesson_instance_id WHERE li.class_id=?`).bind(classId).first<Record<string, unknown>>();
+        if (Number(calendarLinks?.count ?? 0)) return Response.json({ error: "This Class has Google Calendar links. Permanent deletion is deferred until Calendar cleanup is available." }, { status: 409 });
         await db.batch([
           db.prepare("DELETE FROM attendance_records WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM attendance_sessions WHERE class_id=?").bind(classId),
@@ -871,8 +884,10 @@ export async function POST(request: Request) {
           : null;
         if ((similarLesson || regularOnDate) && body.allowSimilar !== true) return Response.json({ error: "Another lesson already exists on this date.", code: "SIMILAR_LESSON", existingLesson: similarLesson ?? regularOnDate }, { status: 409 });
         if (type === "EXTRA") {
-          await db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, lesson_date, start_time, end_time, reason) VALUES (?, ?, ?, 'EXTRA', ?, ?, ?, ?)").bind(id(), classId, classRow.teacher_id, lessonDate, startTime, endTime, reason).run();
-          return Response.json({ ok: true }, { status: 201 });
+          const lessonId = id();
+          await db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, lesson_date, start_time, end_time, reason) VALUES (?, ?, ?, 'EXTRA', ?, ?, ?, ?)").bind(lessonId, classId, classRow.teacher_id, lessonDate, startTime, endTime, reason).run();
+          const sync = await syncLessonToGoogle(lessonId);
+          return Response.json({ ok: true, ...calendarSyncFeedback(sync) }, { status: 201 });
         }
         const weekday = new Date(`${originalDate}T00:00:00Z`).getUTCDay();
         if (String(originalDate) < String(classRow.start_date) || weekday !== Number(classRow.weekly_day)) return Response.json({ error: "Select a valid Regular lesson occurrence for this Class." }, { status: 400 });
@@ -1036,9 +1051,10 @@ export async function POST(request: Request) {
         const statements = [db.prepare("INSERT INTO attendance_sessions (id, lesson_instance_id, class_id, teacher_id, qr_token_hash, qr_access_code, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?)").bind(sessionId, lessonId, classId, classRow.teacher_id, await sha256(qrToken), qrToken, expiry)];
         if (createLesson) statements.unshift(db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, lesson_date, start_time, end_time) VALUES (?, ?, ?, 'REGULAR', ?, ?, ?)").bind(lessonId, classId, classRow.teacher_id, lessonDate, startTime, endTime));
         await db.batch(statements);
+        const sync = await syncLessonToGoogle(lessonId);
         const url = new URL(request.url);
         const projectedRoster = roster.results.map((student) => ({ id: student.student_id, english_full_name: student.english_full_name, status: "PENDING", method: null, check_in_time: null }));
-        return Response.json({ ok: true, sessionId, qrUrl: `${url.origin}/qr?token=${qrToken}`, roster: projectedRoster, session: { id: sessionId, lesson_instance_id: lessonId, class_id: classId, teacher_id: classRow.teacher_id, status: "OPEN", display_status: "OPEN", lesson_note: null, qr_access_code: qrToken, qr_available: attendanceMode === "QR" ? 1 : 0, class_name: classRow.name, type: lessonType, lesson_date: lessonDate, start_time: startTime, end_time: endTime, present_count: 0, roster_count: Number(roster.results.length), roster: projectedRoster } }, { status: 201 });
+        return Response.json({ ok: true, ...calendarSyncFeedback(sync), sessionId, qrUrl: `${url.origin}/qr?token=${qrToken}`, roster: projectedRoster, session: { id: sessionId, lesson_instance_id: lessonId, class_id: classId, teacher_id: classRow.teacher_id, status: "OPEN", display_status: "OPEN", lesson_note: null, qr_access_code: qrToken, qr_available: attendanceMode === "QR" ? 1 : 0, class_name: classRow.name, type: lessonType, lesson_date: lessonDate, start_time: startTime, end_time: endTime, present_count: 0, roster_count: Number(roster.results.length), roster: projectedRoster } }, { status: 201 });
       }
       case "edit_session": {
         const sessionId = required(body.sessionId, "Session");
@@ -1157,7 +1173,8 @@ export async function POST(request: Request) {
         );
         if (session.type === "REGULAR" && session.lesson_instance_id !== targetLessonId) statements.push(db.prepare("UPDATE lesson_instances SET status='CANCELLED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(session.lesson_instance_id));
         await db.batch(statements);
-        return Response.json({ ok: true, sessionId, qrTokenRegenerated: true });
+        const sync = createLesson ? await syncLessonToGoogle(targetLessonId) : await syncLessonToGoogle(String(targetOccurrenceId));
+        return Response.json({ ok: true, ...calendarSyncFeedback(sync), sessionId, qrTokenRegenerated: true });
       }
       case "session_roster": {
         const sessionId = required(body.sessionId, "Session");
