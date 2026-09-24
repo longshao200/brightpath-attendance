@@ -26,8 +26,10 @@ test("duration and half-hour offsets map proportionally across the grid", () => 
   assert.match(timetable, /const slots = \(end - start\) \/ 30/);
 });
 
-test("lesson blocks are restrained grid cells with preserved types", () => {
-  assert.match(timetable, /rounded-md border px-2\.5 py-2/);
+test("lesson blocks are embedded grid cells with preserved types", () => {
+  assert.match(timetable, /rounded-\[2px\] border px-2 py-1\.5/);
+  assert.doesNotMatch(timetable, /hover:shadow|hover:-translate/);
+  assert.match(timetable, /line-through decoration-slate-400/);
   for (const type of ["EXTRA", "REPLACEMENT", "CANCELLED"]) assert.match(timetable, new RegExp(type));
   assert.match(model, /row\.type \?\? "REGULAR"/);
   assert.match(model, /classRow\?\.display_name \?\?/);
@@ -39,8 +41,9 @@ test("lesson blocks are restrained grid cells with preserved types", () => {
 test("overlapping lessons receive visible parallel lanes", () => {
   assert.match(model, /export function positionTimetableOverlaps/);
   assert.match(model, /laneEnds\.findIndex/);
-  assert.match(timetable, /top: lesson\.lane \* 82/);
-  assert.match(timetable, /rowHeight = Math\.max\(90, lanes \* 82\)/);
+  assert.match(timetable, /top: lesson\.lane \* 84 \+ 1/);
+  assert.match(timetable, /height: 82/);
+  assert.match(timetable, /rowHeight = Math\.max\(86, lanes \* 84\)/);
   assert.match(pdf, /44 \/ lesson\.laneCount/);
 });
 

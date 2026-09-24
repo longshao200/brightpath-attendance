@@ -53,7 +53,7 @@ function typeBadge(lesson: TimetableLesson) {
 function LessonContent({ lesson }: { lesson: TimetableLesson }) {
   return <>
     <div className="flex items-start justify-between gap-1">
-      <strong className="block text-xs leading-tight">{lesson.className}</strong>
+      <strong className={`block text-xs leading-tight ${lesson.status === "CANCELLED" ? "line-through decoration-slate-400" : ""}`}>{lesson.className}</strong>
       <span className={`shrink-0 rounded px-1.5 py-0.5 text-[8px] font-bold tracking-wide ${typeBadge(lesson)}`}>{lesson.status === "CANCELLED" ? "CANCELLED" : lesson.type}</span>
     </div>
     <span className="mt-1 block text-[11px] leading-tight text-slate-600">{lesson.subject}</span>
@@ -128,11 +128,11 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
             const date = addTimetableDays(weekStart, index);
             const dayLessons = positionTimetableOverlaps(lessons.filter((lesson) => lesson.date === date));
             const lanes = Math.max(1, ...dayLessons.map((lesson) => lesson.laneCount));
-            const rowHeight = Math.max(90, lanes * 82);
+            const rowHeight = Math.max(86, lanes * 84);
             return [
               <div key={`${day}-label`} className={`flex items-center justify-center border-r border-t border-slate-200 bg-slate-50 px-2 text-center ${dayLessons.length ? "" : "text-slate-400"}`} style={{ height: rowHeight }}><div><strong className="block text-sm">{day}</strong><span className="text-[10px]">{date.slice(8)}</span></div></div>,
               <div key={day} className="relative border-t border-slate-200" style={{ height: rowHeight, backgroundImage: "linear-gradient(to right, rgb(226 232 240 / .45) 1px, transparent 1px)", backgroundSize: `${100 / slots}% 100%` }}>
-                {dayLessons.map((lesson) => <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`absolute overflow-hidden rounded-md border px-2.5 py-2 text-left transition hover:-translate-y-px hover:shadow-sm focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-sky-600 ${tone(lesson)}`} style={{ left: `${((timeToMinutes(lesson.startTime) - start) / (end - start)) * 100}%`, width: `${((timeToMinutes(lesson.endTime) - timeToMinutes(lesson.startTime)) / (end - start)) * 100}%`, top: lesson.lane * 82 + 7, height: 68 }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} /></button>)}
+                {dayLessons.map((lesson) => <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`absolute overflow-hidden rounded-[2px] border px-2 py-1.5 text-left focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-sky-600 ${tone(lesson)}`} style={{ left: `${((timeToMinutes(lesson.startTime) - start) / (end - start)) * 100}%`, width: `${((timeToMinutes(lesson.endTime) - timeToMinutes(lesson.startTime)) / (end - start)) * 100}%`, top: lesson.lane * 84 + 1, height: 82 }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} /></button>)}
               </div>,
             ];
           })}
