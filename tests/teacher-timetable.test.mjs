@@ -4,24 +4,93 @@ import test from "node:test";
 
 const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
 const timetable = readFileSync(new URL("../components/teacher-timetable.tsx", import.meta.url), "utf8");
+const model = readFileSync(new URL("../lib/timetable.ts", import.meta.url), "utf8");
 const pdf = readFileSync(new URL("../app/api/timetable/pdf/route.ts", import.meta.url), "utf8");
+const appApi = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 
-test("timetable has days vertically and time horizontally", () => {
-  assert.match(timetable, /const DAYS = \["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"\]/);
-  assert.match(timetable, /gridTemplateColumns: "112px 1fr"/);
-  assert.match(timetable, /backgroundSize: `\$\{100 \/ slots\}% 100%`/);
-  assert.match(timetable, /timeToMinutes\(lesson\.endTime\) - timeToMinutes\(lesson\.startTime\)/);
+test("days remain the compact left vertical axis", () => {
+  assert.match(model, /TIMETABLE_DAYS = \["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"\]/);
+  assert.match(timetable, /gridTemplateColumns: "72px 1fr"/);
+  assert.match(timetable, /key=\{`\$\{day\}-label`\}/);
 });
 
-test("admin and effective teacher timetable experiences stay separate", () => {
-  assert.match(page, /role=\{user\.role\}/);
-  assert.match(page, /user\.role === "TEACHER" \? user\.teacherId : timetableTeacherId/);
+test("hour intervals form the horizontal header without half-hour labels", () => {
+  assert.match(timetable, /gridTemplateColumns: `repeat\(\$\{hours\.length\}/);
+  assert.match(timetable, /<span className="text-slate-400">to<\/span>/);
+  assert.doesNotMatch(timetable, /ticks\.map/);
+});
+
+test("duration and half-hour offsets map proportionally across the grid", () => {
+  assert.match(timetable, /timeToMinutes\(lesson\.startTime\) - start/);
+  assert.match(timetable, /timeToMinutes\(lesson\.endTime\) - timeToMinutes\(lesson\.startTime\)/);
+  assert.match(timetable, /const slots = \(end - start\) \/ 30/);
+});
+
+test("lesson blocks are restrained grid cells with preserved types", () => {
+  assert.match(timetable, /rounded-\[4px\] border/);
+  assert.doesNotMatch(timetable, /shadow-sm/);
+  for (const type of ["REGULAR", "EXTRA", "REPLACEMENT", "CANCELLED"]) assert.match(timetable, new RegExp(type));
+  assert.match(model, /classRow\?\.display_name \?\?/);
+  assert.match(model, /!== "REPLACED"/);
+});
+
+test("overlapping lessons receive visible parallel lanes", () => {
+  assert.match(model, /export function positionTimetableOverlaps/);
+  assert.match(model, /laneEnds\.findIndex/);
+  assert.match(timetable, /top: lesson\.lane \* 58/);
+  assert.match(timetable, /rowHeight = Math\.max\(66, lanes \* 58\)/);
+  assert.match(pdf, /44 \/ lesson\.laneCount/);
+});
+
+test("selected week drives a buffered dynamic visible range", () => {
+  assert.match(model, /export function visibleTimetableRange/);
+  assert.match(model, /earliest - 60/);
+  assert.match(model, /latest \+ 60/);
+  assert.match(model, /24 \* 60/);
+  assert.match(model, /DEFAULT_TIMETABLE_START/);
+});
+
+test("mobile uses an agenda rather than the wide desktop grid", () => {
+  assert.match(timetable, /data-timetable-layout="desktop-grid"/);
+  assert.match(timetable, /data-timetable-layout="mobile-agenda"/);
+  assert.match(timetable, /space-y-3 md:hidden/);
+});
+
+test("lesson click opens the existing class lesson panel", () => {
+  assert.match(timetable, /onClick=\{\(\) => openLesson\?\.\(lesson\)\}/);
+  assert.match(page, /data\.attendanceLessons\.find\(\(row\) => String\(row\.occurrence_key\) === lesson\.key\)/);
+  assert.match(page, /void openReportLesson\(attendanceLesson\)/);
+});
+
+test("admin selection and effective Teacher scope use one integration path", () => {
   assert.match(timetable, /role === "MAIN_ADMIN" && <label/);
   assert.match(timetable, /role === "MAIN_ADMIN" \? "Teacher Timetable" : "My Timetable"/);
+  assert.match(page, /user\.role === "TEACHER" \? user\.teacherId : timetableTeacherId/);
+  assert.equal((page.match(/<TeacherTimetable /g) ?? []).length, 1);
 });
 
-test("PDF is landscape and consumes the displayed week lessons", () => {
+test("week toolbar and actionable PDF download states are preserved", () => {
+  for (const label of ["Previous Week", "Next Week", "Today", "Export PDF"]) assert.match(timetable, new RegExp(label));
+  assert.match(timetable, /Exporting…/);
+  assert.match(timetable, /content-type.*application\/pdf/);
+  assert.match(timetable, /if \(!blob\.size\)/);
+  assert.match(timetable, /setExportError/);
+});
+
+test("PDF retains landscape day-left and interval-top orientation using displayed lessons", () => {
   assert.match(pdf, /PAGE_WIDTH = 842, PAGE_HEIGHT = 595/);
+  assert.match(pdf, /TIMETABLE_DAYS\.forEach/);
+  assert.match(pdf, /visibleTimetableRange\(lessons\)/);
+  assert.match(pdf, /text\("to"/);
   assert.match(pdf, /Array\.isArray\(body\.lessons\)/);
   assert.match(pdf, /row\.teacherId === teacherId && row\.date >= weekStart && row\.date <= weekEnd/);
+  assert.match(pdf, /"Content-Type":\s*"application\/pdf"/);
+  assert.match(pdf, /brightpath-timetable-\$\{weekStart\}\.pdf/);
+});
+
+test("starting attendance reuses an existing session rather than duplicating it", () => {
+  assert.match(appApi, /case "start_session"/);
+  assert.match(appApi, /existing: true/);
+  assert.match(appApi, /SELECT s\.id, s\.lesson_instance_id/);
+  assert.match(appApi, /INSERT INTO attendance_sessions/);
 });
