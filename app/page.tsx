@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { malaysiaLessonTiming } from "@/lib/lesson-time";
 import { formatMalaysiaDate, formatMalaysiaDateTime } from "@/lib/malaysia-date-time";
 import { buildTeacherReport } from "@/lib/teacher-report-model";
+import { TeacherTimetable } from "@/components/teacher-timetable";
 
 type User = {
   id: string;
@@ -44,7 +45,7 @@ type Data = {
   history: Record<string, unknown>[];
   historyRecords: Record<string, unknown>[];
 };
-type View = "dashboard" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports";
+type View = "dashboard" | "timetable" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports";
 
 function activeRosterForClass(data: Data, classId: unknown) {
   return Array.from(
@@ -58,6 +59,7 @@ function activeRosterForClass(data: Data, classId: unknown) {
 
 const labels: Record<View, string> = {
   dashboard: "Dashboard",
+  timetable: "Timetable",
   students: "Students",
   teachers: "Teachers",
   classes: "Classes",
@@ -2214,6 +2216,7 @@ export default function Home() {
   const [dashboardWeekStart, setDashboardWeekStart] = useState(() => malaysiaWeek(0).start);
   const [weekPickerOpen, setWeekPickerOpen] = useState(false);
   const [dashboardTeacherId, setDashboardTeacherId] = useState("all");
+  const [timetableTeacherId, setTimetableTeacherId] = useState("");
   const [dashboardBusy, setDashboardBusy] = useState("");
   const [activationLinkBusy, setActivationLinkBusy] = useState("");
   const [passwordResetBusy, setPasswordResetBusy] = useState("");
@@ -2451,6 +2454,7 @@ export default function Home() {
     );
   const nav: { id: View; icon: typeof Users; admin?: boolean }[] = [
     { id: "dashboard", icon: LayoutDashboard },
+    { id: "timetable", icon: CalendarDays },
     { id: "students", icon: Users },
     { id: "teachers", icon: UserRoundPlus, admin: true },
     { id: "classes", icon: BookOpen },
@@ -2607,7 +2611,7 @@ export default function Home() {
               <Menu />
             </Button>
             <div>
-              <h1 className="font-semibold">{user.role === "TEACHER" && view === "classes" ? "My Classes" : user.role === "TEACHER" && view === "attendance" ? "My Attendance" : labels[view]}</h1>
+              <h1 className="font-semibold">{user.role === "TEACHER" && view === "timetable" ? "My Timetable" : user.role === "MAIN_ADMIN" && view === "timetable" ? "Teacher Timetable" : user.role === "TEACHER" && view === "classes" ? "My Classes" : user.role === "TEACHER" && view === "attendance" ? "My Attendance" : labels[view]}</h1>
             </div>
           </div>
           {(view === "dashboard" || view === "attendance") && actions}
@@ -2624,6 +2628,7 @@ export default function Home() {
               </button>
             </div>
           )}
+          {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
           {view === "dashboard" && (
             <>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
