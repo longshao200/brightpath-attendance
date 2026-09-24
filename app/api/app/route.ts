@@ -515,6 +515,37 @@ export async function POST(request: Request) {
         const roster = results.at(-1)?.results ?? [];
         return Response.json({ ok: true, mode, classId, studentIds: allowedIds, roster, rosterCount: roster.length });
       }
+      case "bulk_permanent_remove_students": {
+        if (user.role !== "MAIN_ADMIN" && user.role !== "TEACHER") {
+          return Response.json({ error: "You are not allowed to permanently remove Students." }, { status: 403 });
+        }
+        const studentIds = Array.isArray(body.studentIds) ? [...new Set(body.studentIds.map(String).filter(Boolean))] : [];
+        if (!studentIds.length) return Response.json({ error: "Select at least one Student." }, { status: 400 });
+        if (studentIds.length > 200) return Response.json({ error: "Select no more than 200 Students at once." }, { status: 400 });
+
+        const placeholders = studentIds.map(() => "?").join(",");
+        // Access is deliberately role-based rather than creator- or Class-based: both
+        // Main Admins and Teachers may permanently remove any selected Student.
+        const existing = await db.prepare(`SELECT id FROM students WHERE id IN (${placeholders})`).bind(...studentIds).all<Record<string, unknown>>();
+        if (existing.results.length !== studentIds.length) {
+          return Response.json({ error: "One or more selected Students no longer exist. Nothing was removed." }, { status: 409 });
+        }
+        const affectedClasses = await db.prepare(`SELECT DISTINCT class_id FROM enrolments WHERE student_id IN (${placeholders})`).bind(...studentIds).all<Record<string, unknown>>();
+        const statements = [
+          db.prepare(`DELETE FROM attendance_records WHERE student_id IN (${placeholders})`).bind(...studentIds),
+          db.prepare(`DELETE FROM enrolments WHERE student_id IN (${placeholders})`).bind(...studentIds),
+          db.prepare(`DELETE FROM students WHERE id IN (${placeholders})`).bind(...studentIds),
+        ];
+        // D1 batch and the PostgreSQL adapter execute this dependency cleanup as one
+        // transaction, so a failure rolls back every selected Student and reference.
+        await db.batch(statements);
+        return Response.json({
+          ok: true,
+          studentsPermanentlyRemoved: true,
+          studentIds,
+          affectedClassIds: affectedClasses.results.map((row) => String(row.class_id)),
+        });
+      }
       case "permanent_delete_student": {
         const studentId = required(body.studentId, "Student");
         await ensureStudentAccess(user, studentId);
