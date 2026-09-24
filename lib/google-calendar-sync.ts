@@ -1,0 +1,137 @@
+import { getDb } from "@/lib/server-auth";
+import { GoogleRequestError, googleConfig, safeGoogleJson } from "@/lib/google-calendar-oauth";
+import { buildGoogleLessonEvent, googleEventIdForLesson, isGoogleSyncableLesson } from "@/lib/google-calendar-event.mjs";
+
+type SyncResult = { status: "SYNCED" | "FAILED" | "SKIPPED"; errorCode?: string };
+
+class CalendarSyncError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+
+function googleErrorCode(error: unknown) {
+  if (!(error instanceof GoogleRequestError)) return "GOOGLE_API_FAILED";
+  if (error.status === 403 && error.reason === "insufficientPermissions") return "GOOGLE_SCOPE_REQUIRED";
+  if (error.status === 403 && error.reason === "accessNotConfigured") return "GOOGLE_CALENDAR_API_DISABLED";
+  if (error.status === 404) return "GOOGLE_CALENDAR_OR_EVENT_NOT_FOUND";
+  return `GOOGLE_API_${error.status}`;
+}
+
+async function usableAccessToken(connection: Record<string, unknown>) {
+  const expiresAt = connection.token_expires_at ? Date.parse(String(connection.token_expires_at)) : Number.POSITIVE_INFINITY;
+  if (typeof connection.access_token === "string" && expiresAt > Date.now() + 60_000) return connection.access_token;
+  if (typeof connection.refresh_token !== "string" || !connection.refresh_token) throw new CalendarSyncError("TOKEN_UNAVAILABLE");
+  try {
+    const config = googleConfig();
+    const refreshed = await safeGoogleJson("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: config.clientId,
+        client_secret: config.clientSecret,
+        refresh_token: connection.refresh_token,
+        grant_type: "refresh_token",
+      }),
+    });
+    if (typeof refreshed.access_token !== "string" || !refreshed.access_token) throw new Error("missing_access_token");
+    const expiresAtValue = typeof refreshed.expires_in === "number" ? new Date(Date.now() + refreshed.expires_in * 1000).toISOString() : null;
+    const refreshToken = typeof refreshed.refresh_token === "string" && refreshed.refresh_token ? refreshed.refresh_token : null;
+    await getDb().prepare(`UPDATE teacher_calendar_connections SET access_token=?,
+      refresh_token=COALESCE(?, refresh_token), token_expires_at=?, updated_at=CURRENT_TIMESTAMP
+      WHERE teacher_id=? AND provider='GOOGLE'`).bind(refreshed.access_token, refreshToken, expiresAtValue, connection.teacher_id).run();
+    return refreshed.access_token;
+  } catch {
+    throw new CalendarSyncError("TOKEN_REFRESH_FAILED");
+  }
+}
+
+async function markFailed(linkId: string | null, errorCode: string) {
+  if (!linkId) return;
+  await getDb().prepare(`UPDATE lesson_calendar_links SET sync_status='FAILED', last_error_code=?,
+    updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(errorCode, linkId).run().catch(() => undefined);
+}
+
+export async function syncLessonToGoogle(lessonInstanceId: string): Promise<SyncResult> {
+  let linkId: string | null = null;
+  try {
+    const db = getDb();
+    const lesson = await db.prepare(`SELECT li.id, li.class_id, li.teacher_id, li.type, li.status,
+      li.lesson_date, li.start_time, li.end_time, c.name AS class_name, c.subject
+      FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? LIMIT 1`)
+      .bind(lessonInstanceId).first<Record<string, unknown>>();
+    if (!lesson || !lesson.teacher_id || !isGoogleSyncableLesson(lesson)) return { status: "SKIPPED" };
+    const connection = await db.prepare(`SELECT teacher_id, calendar_id, access_token, refresh_token, token_expires_at
+      FROM teacher_calendar_connections WHERE teacher_id=? AND provider='GOOGLE' LIMIT 1`)
+      .bind(lesson.teacher_id).first<Record<string, unknown>>();
+    if (!connection) return { status: "SKIPPED" };
+
+    let link = await db.prepare(`SELECT id, google_calendar_id, google_event_id, sync_status
+      FROM lesson_calendar_links WHERE lesson_instance_id=? AND provider='GOOGLE' LIMIT 1`)
+      .bind(lesson.id).first<Record<string, unknown>>();
+    const calendarId = String(connection.calendar_id || "primary");
+    if (!link) {
+      linkId = crypto.randomUUID();
+      const reserved = await db.prepare(`INSERT INTO lesson_calendar_links
+        (id, lesson_instance_id, teacher_id, provider, google_calendar_id, sync_status)
+        VALUES (?, ?, ?, 'GOOGLE', ?, 'PENDING') ON CONFLICT(lesson_instance_id, provider) DO NOTHING`)
+        .bind(linkId, lesson.id, lesson.teacher_id, calendarId).run();
+      if (reserved.meta.changes !== 1) return { status: "SKIPPED" };
+    } else {
+      linkId = String(link.id);
+      if (!link.google_event_id) {
+        const claimed = await db.prepare(`UPDATE lesson_calendar_links SET sync_status='PENDING',
+          last_error_code=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND sync_status='FAILED'`).bind(linkId).run();
+        if (claimed.meta.changes !== 1) return { status: "SKIPPED" };
+      }
+    }
+
+    const accessToken = await usableAccessToken(connection);
+    const event = buildGoogleLessonEvent(lesson);
+    link = link ?? { google_calendar_id: calendarId, google_event_id: null };
+    const savedCalendarId = String(link.google_calendar_id || calendarId);
+    const eventId = typeof link.google_event_id === "string" ? link.google_event_id : null;
+    const baseUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(savedCalendarId)}/events`;
+    const headers = { authorization: `Bearer ${accessToken}`, "content-type": "application/json" };
+    const deterministicEventId = googleEventIdForLesson(String(lesson.id));
+    let googleEvent: Record<string, unknown>;
+    if (eventId) {
+      googleEvent = await safeGoogleJson(`${baseUrl}/${encodeURIComponent(eventId)}`, { method: "PATCH", headers, body: JSON.stringify(event) });
+    } else {
+      try {
+        googleEvent = await safeGoogleJson(baseUrl, { method: "POST", headers, body: JSON.stringify({ id: deterministicEventId, ...event }) });
+      } catch (error) {
+        if (!(error instanceof GoogleRequestError) || error.status !== 409) throw error;
+        googleEvent = await safeGoogleJson(`${baseUrl}/${encodeURIComponent(deterministicEventId)}`, { method: "PATCH", headers, body: JSON.stringify(event) });
+      }
+    }
+    const savedEventId = eventId ?? (typeof googleEvent.id === "string" ? googleEvent.id : deterministicEventId);
+    if (!savedEventId) throw new CalendarSyncError("GOOGLE_EVENT_ID_MISSING");
+    await db.prepare(`UPDATE lesson_calendar_links SET google_calendar_id=?, google_event_id=?,
+      sync_status='SYNCED', last_synced_at=CURRENT_TIMESTAMP, last_error_code=NULL, updated_at=CURRENT_TIMESTAMP
+      WHERE id=? AND teacher_id=?`).bind(savedCalendarId, savedEventId, linkId, lesson.teacher_id).run();
+    return { status: "SYNCED" };
+  } catch (error) {
+    const errorCode = error instanceof CalendarSyncError ? error.code : googleErrorCode(error);
+    await markFailed(linkId, errorCode);
+    console.warn("google_calendar_sync_failed", {
+      lessonInstanceId,
+      errorCode,
+      googleHttpStatus: error instanceof GoogleRequestError ? error.status : null,
+      googleReason: error instanceof GoogleRequestError ? error.reason : null,
+    });
+    return { status: "FAILED", errorCode };
+  }
+}
+
+export async function syncMappedFutureClassLessons(classId: string, fromDate: string) {
+  const rows = await getDb().prepare(`SELECT li.id FROM lesson_instances li
+    JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id AND l.provider='GOOGLE'
+    WHERE li.class_id=? AND li.lesson_date>=? AND li.type IN ('REGULAR','EXTRA') AND li.status!='CANCELLED'
+    ORDER BY li.lesson_date, li.start_time`).bind(classId, fromDate).all<Record<string, unknown>>();
+  const results = [];
+  for (const row of rows.results) results.push(await syncLessonToGoogle(String(row.id)));
+  if (results.some((result) => result.status === "FAILED")) return { status: "FAILED" as const };
+  if (results.some((result) => result.status === "SYNCED")) return { status: "SYNCED" as const };
+  return { status: "SKIPPED" as const };
+}

@@ -80,6 +80,30 @@ export const activationTokens = brightpath.table("activation_tokens", {
   index("activation_tokens_teacher_idx").on(table.teacherId),
 ]);
 
+export const googleCalendarOauthStates = brightpath.table("google_calendar_oauth_states", {
+  id: text("id").primaryKey(),
+  stateHash: text("state_hash").notNull(),
+  accountId: text("account_id").notNull().references(() => accounts.id),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  sessionTokenHash: text("session_token_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true, mode: "string" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [uniqueIndex("google_calendar_oauth_states_hash_unique").on(table.stateHash)]);
+
+export const teacherCalendarConnections = brightpath.table("teacher_calendar_connections", {
+  id: text("id").primaryKey(),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  provider: text("provider").notNull().default("GOOGLE"),
+  googleAccountEmail: text("google_account_email"),
+  calendarId: text("calendar_id").notNull().default("primary"),
+  calendarName: text("calendar_name"),
+  accessToken: text("access_token").notNull(),
+  refreshToken: text("refresh_token"),
+  tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true, mode: "string" }),
+  ...timestamps,
+}, (table) => [uniqueIndex("teacher_calendar_connections_teacher_unique").on(table.teacherId)]);
+
 export const passwordResetTokens = brightpath.table("password_reset_tokens", {
   id: text("id").primaryKey(),
   accountId: text("account_id").notNull().references(() => accounts.id),
@@ -165,6 +189,24 @@ export const lessonInstances = brightpath.table("lesson_instances", {
   index("lesson_instances_teacher_idx").on(table.teacherId),
   check("lesson_instances_type_check", sql`${table.type} in ('REGULAR', 'REPLACEMENT', 'EXTRA')`),
   check("lesson_instances_status_check", sql`${table.status} in ('ACTIVE', 'REPLACED', 'COMPLETED', 'CANCELLED')`),
+]);
+
+export const lessonCalendarLinks = brightpath.table("lesson_calendar_links", {
+  id: text("id").primaryKey(),
+  lessonInstanceId: text("lesson_instance_id").notNull().references(() => lessonInstances.id),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  provider: text("provider").notNull().default("GOOGLE"),
+  googleCalendarId: text("google_calendar_id").notNull(),
+  googleEventId: text("google_event_id"),
+  syncStatus: text("sync_status").notNull().default("PENDING"),
+  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true, mode: "string" }),
+  lastErrorCode: text("last_error_code"),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("lesson_calendar_links_lesson_provider_unique").on(table.lessonInstanceId, table.provider),
+  index("lesson_calendar_links_teacher_idx").on(table.teacherId),
+  check("lesson_calendar_links_provider_check", sql`${table.provider} in ('GOOGLE')`),
+  check("lesson_calendar_links_status_check", sql`${table.syncStatus} in ('PENDING', 'SYNCED', 'FAILED')`),
 ]);
 
 export const attendanceSessions = brightpath.table("attendance_sessions", {
