@@ -44,8 +44,9 @@ test("overlapping lessons receive visible parallel lanes", () => {
   assert.match(timetable, /top: lesson\.lane \* 84 \+ 1/);
   assert.match(timetable, /height: 82/);
   assert.match(timetable, /rowHeight = Math\.max\(86, lanes \* 84\)/);
-  assert.match(pdf, /ROW_HEIGHT \/ lesson\.laneCount/);
-  assert.match(pdf, /lesson\.lane \* laneHeight \+ 1/);
+  assert.match(pdf, /laneEnds\.findIndex/);
+  assert.match(pdf, /lesson\.lane \+ 1/);
+  assert.match(pdf, /LESSON_HEIGHT \+ LESSON_GAP/);
 });
 
 test("selected week drives a buffered dynamic visible range", () => {
@@ -85,11 +86,11 @@ test("week toolbar and actionable PDF download states are preserved", () => {
   assert.match(timetable, /setExportError/);
 });
 
-test("PDF retains landscape day-left and interval-top orientation using displayed lessons", () => {
+test("PDF retains a readable, paginated landscape timetable using displayed lessons", () => {
   assert.match(pdf, /PAGE_WIDTH = 842, PAGE_HEIGHT = 595/);
-  assert.match(pdf, /PAGE_MARGIN = 18/);
+  assert.match(pdf, /PAGE_MARGIN = 22/);
   assert.match(pdf, /text\("Weekly Timetable"/);
-  assert.match(pdf, /TIMETABLE_DAYS\.forEach/);
+  assert.match(pdf, /TIMETABLE_DAYS\.map/);
   assert.match(pdf, /visibleTimetableRange\(lessons\)/);
   assert.match(pdf, /timetableClassColorIndex/);
   assert.match(pdf, /lesson\.subject/);
@@ -97,7 +98,12 @@ test("PDF retains landscape day-left and interval-top orientation using displaye
   assert.match(pdf, /formatClock\(lesson\.startTime\).*formatClock\(lesson\.endTime\)/);
   assert.match(pdf, /lesson\.status === "CANCELLED"/);
   assert.match(pdf, /lesson\.type/);
-  assert.match(pdf, /text\("to"/);
+  assert.match(pdf, /MIN_BLOCK_WIDTH = 104/);
+  assert.match(pdf, /Math\.max\(MIN_BLOCK_WIDTH, naturalWidth\)/);
+  assert.match(pdf, /pageDays\.push/);
+  assert.match(pdf, /Page \$\{pageIndex \+ 1\} of \$\{pageDays\.length\}/);
+  assert.match(pdf, /text\(lesson\.className.*9, true\)/);
+  assert.match(pdf, /text\(lesson\.subject.*8, true\)/);
   assert.match(pdf, /Array\.isArray\(body\.lessons\)/);
   assert.match(pdf, /row\.teacherId === teacherId && row\.date >= weekStart && row\.date <= weekEnd/);
   assert.match(pdf, /"Content-Type":\s*"application\/pdf"/);
