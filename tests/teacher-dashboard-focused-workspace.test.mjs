@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const board=await readFile(new URL("../components/teacher-weekly-board.tsx",import.meta.url),"utf8");
+const page=await readFile(new URL("../app/page.tsx",import.meta.url),"utf8");
+const timetableModel=await readFile(new URL("../lib/timetable.ts",import.meta.url),"utf8");
+
+test("daily workspace is isolated to Teacher Dashboard and Main Admin remains separate",()=>{
+  assert.match(page,/view === "dashboard" && user\.role === "TEACHER" && <TeacherWeeklyBoard/);
+  assert.match(page,/view === "dashboard" && user\.role === "MAIN_ADMIN" && \(/);
+  assert.match(board,/data-teacher-dashboard="daily-workspace"/);
+  assert.match(page,/Active Students/);
+  assert.match(page,/Recent Attendance/);
+});
+
+test("Today shows exactly one current-or-next operational focus",()=>{
+  assert.match(board,/const focus = current \?\? next/);
+  assert.match(board,/"Current Class" : "Next Class"/);
+  assert.match(board,/Take Attendance/);
+  assert.match(board,/Continue Attendance/);
+  assert.match(board,/Open Class/);
+});
+
+test("empty Today copy is compact and non-promotional",()=>{
+  assert.match(board,/"No more classes today" : "No class today"/);
+  for(const banned of ["Today Focus","Your teaching day, at a glance","teaching journey","You're all set","All caught up","Malaysia Timetable"]) assert.doesNotMatch(board,new RegExp(banned));
+});
+
+test("Action Required is prioritized and limited to three by default",()=>{
+  assert.match(board,/>Action Required</);
+  assert.match(board,/"ATTENDANCE REQUIRED" \? 0/);
+  assert.match(board,/lesson\.isSubstitute \? 2/);
+  assert.match(board,/lesson\.type === "REPLACEMENT" \? 3/);
+  assert.match(board,/actions\.slice\(0, allActions \? undefined : 3\)/);
+  assert.match(board,/View all \(\$\{actions\.length\}\)/);
+  assert.match(board,/No action required/);
+});
+
+test("primary states alone control card hierarchy",()=>{
+  for(const status of ["NOW","UPCOMING","ATTENDANCE REQUIRED","COMPLETED","CANCELLED"]) assert.match(board,new RegExp(`"${status}"`));
+  assert.match(board,/status === "NOW".*border-emerald-400/s);
+  assert.match(board,/status === "ATTENDANCE REQUIRED".*border-orange-300/s);
+  assert.match(board,/status === "COMPLETED".*text-slate-500/s);
+  assert.match(board,/UPCOMING_TONES\[timetableClassColorIndex/);
+});
+
+test("lesson type and responsibility remain secondary",()=>{
+  for(const badge of ["EXTRA","REPLACEMENT","SUBSTITUTE","COVERED"]) assert.match(board,new RegExp(`"${badge}"`));
+  assert.match(board,/data-secondary-badge/);
+  assert.match(board,/Covered by \{lesson\.substituteTeacherName\}/);
+  assert.match(board,/!lesson\.isCovered.*return "NOW"/s);
+});
+
+test("This Week stays compact with minimal navigation, filters, and guide",()=>{
+  assert.match(board,/>This Week</);
+  assert.doesNotMatch(board,/>Weekly Teaching Board</);
+  for(const label of ["Previous","Today","Next","Action Needed","More filters","Status guide"]) assert.match(board,new RegExp(label));
+  assert.match(board,/data-today-column/);
+  assert.match(board,/This week:.*lessons/s);
+});
+
+test("desktop is seven columns while mobile is a day agenda",()=>{
+  assert.match(board,/hidden grid-cols-7.*md:grid/);
+  assert.match(board,/data-week-layout="desktop-grid"/);
+  assert.match(board,/data-week-layout="mobile-agenda"/);
+  assert.match(board,/md:hidden/);
+  assert.match(board,/formatDay\(date,now\.date\)/);
+});
+
+test("lesson detail defers secondary data and exposes contextual actions",()=>{
+  for(const label of ["Platform","Students","Attendance","Lesson note","Calendar","Substitute"]) assert.match(board,new RegExp(`>${label}<`));
+  assert.match(board,/Open Platform/);
+  assert.match(board,/View Attendance/);
+  assert.match(board,/Complete Attendance/);
+});
+
+test("dashboard composes merged authoritative occurrences through the shared bounded timetable model",()=>{
+  // These contracts deliberately permit refactoring local variables and call layout.
+  assert.match(board,/import\s*\{[^}]*buildTimetableDataset[^}]*\}\s*from\s*["']@\/lib\/timetable["']/s);
+  assert.match(board,/upcoming\.forEach\([\s\S]*attendance\.forEach\(/);
+  assert.match(board,/buildTimetableDataset\s*\([\s\S]{0,500}props\.weekStart[\s\S]{0,120}weekEnd\s*\)/);
+  assert.match(timetableModel,/row\.type\s*\?\?\s*"REGULAR"/);
+  assert.match(timetableModel,/isSubstitute:/);
+  assert.match(timetableModel,/isCovered:/);
+  assert.doesNotMatch(board,/\bfetch\s*\(|\bsetInterval\s*\(/);
+});
