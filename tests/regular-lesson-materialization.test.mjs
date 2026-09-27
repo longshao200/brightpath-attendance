@@ -34,24 +34,24 @@ test("materialized lessons copy Class teacher and start/end time", () => {
   assert.match(materializer, /UPDATE lesson_instances SET teacher_id=\?, start_time=\?, end_time=\?/);
 });
 
-test("Add Class saves first, materializes eight weeks, then reuses Google sync", () => {
+test("Add Class saves first, materializes eight weeks, then defers Google sync", () => {
   const addClass = appApi.slice(appApi.indexOf('case "add_class"'), appApi.indexOf('case "edit_class"'));
   assert.ok(addClass.indexOf("INSERT INTO classes") < addClass.indexOf("materializeFutureRegularLessons"));
   assert.match(addClass, /materializeFutureRegularLessons\(db, classId, malaysia\.date, 8\)/);
-  assert.match(addClass, /syncRegularLessons\(materialized\.createdIds\)/);
+  assert.match(addClass, /deferClassCalendarSync\(materialized\.createdIds/);
 });
 
 test("Edit Class reconciles future rows but protects completed and CLOSED history", () => {
   assert.match(materializer, /row\.status !== "ACTIVE" \|\| Boolean\(row\.has_attendance\)/);
   assert.match(materializer, /EXISTS \(SELECT 1 FROM attendance_sessions/);
-  assert.match(materializer, /deleteFutureRegularGoogleEvent/);
-  assert.match(appApi, /syncRegularLessons\(materialized\.lessonIds\)/);
+  assert.doesNotMatch(materializer, /deleteFutureRegularGoogleEvent/);
+  assert.match(appApi, /deferClassCalendarSync\(materialized\.lessonIds/);
 });
 
-test("Teacher reassignment removes the old future event before changing lesson ownership", () => {
-  const removal = materializer.indexOf("deleteFutureRegularGoogleEvent(String(row.id), fromDate)", materializer.indexOf("teacherChanged"));
-  const update = materializer.indexOf("UPDATE lesson_instances SET teacher_id=?", removal);
-  assert.ok(removal > -1 && update > removal);
+test("Teacher reassignment records the authoritative change before deferred calendar replacement", () => {
+  assert.match(materializer, /teacherChanged[\s\S]*result\.changedIds\.push/);
+  assert.match(appApi, /deleteFutureRegularGoogleEvent[\s\S]*syncRegularLessons/);
+  assert.match(appApi, /materialized\.changedIds, \.\.\.materialized\.removedIds/);
   assert.match(sync, /PREVIOUS_TEACHER_CONNECTION_UNAVAILABLE/);
 });
 
@@ -63,9 +63,9 @@ test("cron maintenance is Malaysia-dated, bounded, and syncs only newly material
   assert.match(materializer, /syncRegularLessons\(materialized\.createdIds\)/);
 });
 
-test("Google failure remains summarized and does not undo Class persistence", () => {
-  assert.match(appApi, /Class saved\. Some Google Calendar lessons could not be synced\./);
-  assert.match(appApi, /calendarSync: summary/);
+test("deferred Google failure is logged and does not undo Class persistence", () => {
+  assert.match(appApi, /brightpath_deferred_calendar_sync_failed/);
+  assert.match(appApi, /calendarSync: "PENDING"/);
   assert.match(materializer, /summary\.failed \+= 1/);
 });
 
