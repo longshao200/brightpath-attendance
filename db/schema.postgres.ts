@@ -243,6 +243,22 @@ export const recoverySnapshots = brightpath.table("recovery_snapshots", {
   check("recovery_snapshots_cleanup_status_check", sql`${table.calendarCleanupStatus} in ('PENDING', 'SUCCESS', 'PARTIAL', 'FAILED', 'NOT_REQUIRED')`),
 ]);
 
+export const systemRecoveryPoints = brightpath.table("system_recovery_points", {
+  id: text("id").primaryKey(), createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(), completedAt: timestamp("completed_at", { withTimezone: true, mode: "string" }), status: text("status").notNull().default("CREATING"), schemaVersion: text("schema_version").notNull(), applicationVersion: text("application_version").notNull(), sourceEnvironment: text("source_environment").notNull(), storageKey: text("storage_key").notNull(), checksumSha256: text("checksum_sha256"), manifestHashSha256: text("manifest_hash_sha256"), sizeBytes: integer("size_bytes"), recordCounts: jsonb("record_counts").notNull().default({}), retentionTier: text("retention_tier").notNull(), retainUntil: timestamp("retain_until", { withTimezone: true, mode: "string" }), validationStatus: text("validation_status").notNull().default("PENDING"), failureReason: text("failure_reason"), triggerType: text("trigger_type").notNull().default("SCHEDULED"),
+}, (table) => [index("system_recovery_points_completed_idx").on(table.status, table.completedAt), check("system_recovery_points_status_check", sql`${table.status} in ('CREATING','HEALTHY','FAILED')`), check("system_recovery_points_validation_check", sql`${table.validationStatus} in ('PENDING','PASS','FAIL')`), check("system_recovery_points_retention_check", sql`${table.retentionTier} in ('HALF_HOURLY','DAILY','WEEKLY','EMERGENCY')`)]);
+
+export const systemRecoveryJobs = brightpath.table("system_recovery_jobs", {
+  id: text("id").primaryKey(), recoveryPointId: text("recovery_point_id").references(() => systemRecoveryPoints.id, { onDelete: "set null" }), startedAt: timestamp("started_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(), completedAt: timestamp("completed_at", { withTimezone: true, mode: "string" }), status: text("status").notNull().default("RUNNING"), failureReason: text("failure_reason"),
+}, (table) => [check("system_recovery_jobs_status_check", sql`${table.status} in ('RUNNING','COMPLETED','FAILED','SKIPPED')`), uniqueIndex("system_recovery_jobs_single_running_idx").on(sql`(1)`).where(sql`${table.status}='RUNNING'`)]);
+
+export const systemRestoreJobs = brightpath.table("system_restore_jobs", {
+  id: text("id").primaryKey(), recoveryPointId: text("recovery_point_id").notNull().references(() => systemRecoveryPoints.id), requestedByAccountId: text("requested_by_account_id").references(() => accounts.id, { onDelete: "set null" }), scope: jsonb("scope").notNull(), phase: text("phase").notNull().default("PREPARING"), requestedAt: timestamp("requested_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(), startedAt: timestamp("started_at", { withTimezone: true, mode: "string" }), completedAt: timestamp("completed_at", { withTimezone: true, mode: "string" }), result: text("result"), failureReason: text("failure_reason"), safetySnapshotId: text("safety_snapshot_id").references(() => systemRecoveryPoints.id), validationSummary: jsonb("validation_summary"),
+}, (table) => [check("system_restore_jobs_phase_check", sql`${table.phase} in ('PREPARING','CREATING_SAFETY_SNAPSHOT','VALIDATING_BACKUP','RESTORING','VALIDATING_RESTORE','COMPLETED','FAILED')`)]);
+
+export const systemRecoveryAudit = brightpath.table("system_recovery_audit", {
+  id: text("id").primaryKey(), action: text("action").notNull(), mainAdminAccountId: text("main_admin_account_id").references(() => accounts.id, { onDelete: "set null" }), recoveryPointId: text("recovery_point_id").references(() => systemRecoveryPoints.id, { onDelete: "set null" }), restoreScope: jsonb("restore_scope"), requestedAt: timestamp("requested_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(), startedAt: timestamp("started_at", { withTimezone: true, mode: "string" }), completedAt: timestamp("completed_at", { withTimezone: true, mode: "string" }), result: text("result"), failureReason: text("failure_reason"), safetySnapshotId: text("safety_snapshot_id").references(() => systemRecoveryPoints.id, { onDelete: "set null" }),
+});
+
 export const attendanceSessions = brightpath.table("attendance_sessions", {
   id: text("id").primaryKey(),
   lessonInstanceId: text("lesson_instance_id").notNull().references(() => lessonInstances.id),

@@ -186,7 +186,24 @@ function EmptyState({ icon: Icon, title, detail }: { icon: typeof Users; title: 
   );
 }
 
+function SystemRecovery() {
+  const [state,setState]=useState<Record<string,unknown>|null>(null); const [error,setError]=useState(""); const [selected,setSelected]=useState<Record<string,unknown>|null>(null); const [preview,setPreview]=useState<Record<string,unknown>|null>(null); const [domains,setDomains]=useState<string[]>([]); const [confirmation,setConfirmation]=useState(""); const [busy,setBusy]=useState(false);
+  const load=useCallback(async()=>{try{const result=await api("/api/system-recovery");setError("");setState(result);}catch(err){setError(err instanceof Error?err.message:"Unable to load System Recovery.");}},[]);
+  useEffect(()=>{const kickoff=window.setTimeout(()=>void load(),0);return()=>window.clearTimeout(kickoff);},[load]);
+  async function view(point:Record<string,unknown>){setBusy(true);try{const value=await api(`/api/system-recovery?id=${encodeURIComponent(String(point.id))}`);setSelected(point);setPreview(value);setDomains([]);setConfirmation("");}catch(err){setError(err instanceof Error?err.message:"Unable to preview this recovery point.");}finally{setBusy(false)}}
+  async function restore(mode:"SELECTIVE"|"FULL"){if(!selected)return;setBusy(true);try{await api("/api/system-recovery",{method:"POST",body:JSON.stringify({action:"restore",recoveryPointId:selected.id,mode,domains,confirmation})});setSelected(null);setPreview(null);await load();}catch(err){setError(err instanceof Error?err.message:"Restore could not start.");}finally{setBusy(false)}}
+  const health=state?.health as Record<string,unknown>|undefined; const latest=state?.latest as Record<string,unknown>|null|undefined; const points=(state?.points as Record<string,unknown>[]|undefined)??[]; const counts=(preview?.backupCounts as Record<string,unknown>|undefined)??{}; const current=(preview?.currentCounts as Record<string,unknown>|undefined)??{};
+  const countLabels:Record<string,string>={teachers:"Teachers",students:"Students",classes:"Classes",enrolments:"Enrolments",lesson_instances:"Lessons",attendance_sessions:"Attendance Sessions",attendance_records:"Attendance Records",accounts:"Accounts"};
+  return <section className="space-y-6" data-system-recovery>
+    {error&&<p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+    <article className="rounded-2xl border bg-white p-5 shadow-sm"><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs font-bold tracking-[.16em] text-sky-700">SYSTEM RECOVERY</p><h3 className="mt-2 text-lg font-semibold">Latest Recovery Point</h3><p className="mt-1 text-sm text-slate-600">{latest?formatMalaysiaDateTime(latest.completedAt):"No successful recovery point"}</p><div className={`mt-3 inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${health?.status==="HEALTHY"?"bg-emerald-100 text-emerald-800":health?.status==="WARNING"?"bg-amber-100 text-amber-800":"bg-rose-100 text-rose-800"}`}>{String(health?.status??"UNKNOWN").replaceAll("_"," ")}</div><p className="mt-2 text-xs text-slate-500">Health reflects completed, validated backups—not schedule configuration.</p></div>{latest&&<Button variant="outline" onClick={()=>void view(latest)} disabled={busy}><Eye/> View Latest Recovery Point</Button>}</div><div className="mt-5 border-t pt-4"><p className="text-sm font-medium">Protected Data</p><div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">{["Students","Teachers","Classes","Enrolments","Lessons","Attendance","Settings"].map((label)=><span key={label} className="flex items-center gap-1"><CheckCircle2 className="size-3.5 text-emerald-600"/>{label}</span>)}</div></div></article>
+    <section><h3 className="font-semibold">Recovery Points</h3><div className="mt-3 overflow-hidden rounded-2xl border bg-white">{points.length?points.map((point)=><div key={String(point.id)} className="flex flex-wrap items-center justify-between gap-3 border-b p-4 last:border-0"><div><p className="text-sm font-medium">{formatMalaysiaDateTime(point.createdAt)}</p><p className="mt-1 text-xs text-slate-500">{String(point.retentionTier).replaceAll("_"," ")} · {point.sizeBytes?`${Math.ceil(Number(point.sizeBytes)/1024)} KB`:"Size unavailable"} · Validation {String(point.validationStatus)}</p></div><div className="flex items-center gap-2"><StatusPill value={point.status}/><Button size="sm" variant="outline" disabled={busy||point.status!=="HEALTHY"} onClick={()=>void view(point)}>View</Button></div></div>):<div className="p-8 text-center text-sm text-slate-500">No recovery points yet. The scheduled Worker creates them independently of browser sessions.</div>}</div></section>
+    {selected&&preview&&<Dialog open onOpenChange={(open)=>!open&&(setSelected(null),setPreview(null))}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>Recovery Point Preview</DialogTitle><DialogDescription>{formatMalaysiaDateTime(selected.createdAt)} · factual counts only; differences do not prove corruption.</DialogDescription></DialogHeader><div className="overflow-hidden rounded-xl border"><Table><TableHeader><TableRow><TableHead>Protected data</TableHead><TableHead>Current</TableHead><TableHead>Backup</TableHead></TableRow></TableHeader><TableBody>{Object.entries(countLabels).filter(([key])=>key in counts).map(([key,label])=><TableRow key={key}><TableCell>{label}</TableCell><TableCell>{String(current[key]??"—")}</TableCell><TableCell>{String(counts[key]??"—")}</TableCell></TableRow>)}</TableBody></Table></div><div><h4 className="font-semibold">Selective Restore</h4><p className="mt-1 text-xs text-slate-500">Choose logical domains. The server rejects sets missing required dependencies.</p><div className="mt-3 grid gap-2 sm:grid-cols-2">{(["IDENTITY","TEACHERS","STUDENTS","CLASSES_ENROLMENTS","LESSONS","ATTENDANCE","OPERATIONAL_SETTINGS"] as const).map((domain)=><label key={domain} className="flex items-center gap-2 rounded-lg border p-2 text-xs"><Checkbox checked={domains.includes(domain)} onCheckedChange={(checked)=>setDomains((value)=>checked?[...value,domain]:value.filter((item)=>item!==domain))}/>{domain.replaceAll("_"," ")}</label>)}</div><Button className="mt-3" variant="outline" disabled={busy||!domains.length} onClick={()=>void restore("SELECTIVE")}>Selective Restore</Button></div><div className="rounded-xl border border-rose-200 bg-rose-50 p-4"><h4 className="font-semibold text-rose-900">Full System Recovery</h4><p className="mt-1 text-xs text-rose-800">A verified emergency snapshot is mandatory before destructive restore. Newer data may be replaced and active sessions will not be restored.</p><Input className="mt-3 bg-white" value={confirmation} onChange={(event)=>setConfirmation(event.target.value)} placeholder="Type RESTORE"/><Button className="mt-3" variant="destructive" disabled={busy||confirmation!=="RESTORE"} onClick={()=>void restore("FULL")}>{busy?"Preparing…":"Full System Restore"}</Button></div></DialogContent></Dialog>}
+  </section>;
+}
+
 function RecoveryCenter({ refreshApp }: { refreshApp: () => Promise<boolean | undefined> }) {
+  const [recoveryTab,setRecoveryTab]=useState<"deleted"|"system">("deleted");
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState("");
@@ -203,7 +220,7 @@ function RecoveryCenter({ refreshApp }: { refreshApp: () => Promise<boolean | un
     const rows = items.filter((item) => item.entityType === entityType);
     return <section className="space-y-3"><h2 className="text-lg font-semibold">{title}</h2>{rows.length ? rows.map((item) => { const summary=item.summary as Record<string,unknown>; return <article key={String(item.id)} className="rounded-2xl border bg-white p-5"><div className="flex flex-wrap items-start justify-between gap-4"><div><h3 className="font-semibold">{String(summary.name ?? item.entityId)}</h3><p className="mt-1 text-sm text-slate-500">{entityType === "CLASS" ? "Class" : "Student"} · Deleted {formatMalaysiaDateTime(item.deletedAt)}</p><p className="mt-1 text-xs text-slate-500">Deleted by {String(item.deletedBy)} · Retained until {formatMalaysiaDateTime(item.expiresAt)}</p><div className="mt-2 flex gap-2"><StatusPill value={item.restoreStatus}/>{entityType === "CLASS"&&<StatusPill value={`CALENDAR ${String(item.calendarCleanupStatus)}`}/>}</div></div><div className="flex gap-2"><Button size="sm" variant="outline" onClick={()=>setSelected(item)}><Eye/> View Snapshot</Button><Button size="sm" disabled={item.restoreStatus==="RESTORED"||busy===item.id} onClick={()=>void restore(item)}><RotateCcw/> {busy===item.id?"Restoring…":item.restoreStatus==="RESTORED"?"Restored":"Restore"}</Button></div></div></article>; }) : <EmptyState icon={RotateCcw} title={`No ${title}`} detail="Recovery snapshots inside the 90-day retention window appear here."/>}</section>;
   };
-  return <><div className="space-y-8"><div><h2 className="text-xl font-semibold">Recovery Center</h2><p className="mt-1 text-sm text-slate-500">Main Admin-only safety snapshots retained for 90 days after Permanent Delete. Archive and Restore remain separate.</p></div>{error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{section("CLASS","Deleted Classes")}{section("STUDENT","Deleted Students")}</div>{selected&&(() => { const summary=selected.summary as Record<string,unknown>; return <Dialog open onOpenChange={(open)=>!open&&setSelected(null)}><DialogContent><DialogHeader><DialogTitle>{String(summary.name??selected.entityId)}</DialogTitle><DialogDescription>{String(selected.entityType)} recovery summary</DialogDescription></DialogHeader><dl className="grid grid-cols-2 gap-3 text-sm">{Object.entries(summary).map(([key,value])=><div key={key} className="rounded-lg bg-slate-50 p-3"><dt className="text-xs font-medium uppercase text-slate-500">{key.replaceAll(/([A-Z])/g," $1")}</dt><dd className="mt-1 font-medium">{typeof value==="boolean"?(value?"On":"Off"):String(value??"—")}</dd></div>)}</dl>{Array.isArray(selected.warnings)&&selected.warnings.length>0&&<div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><strong>Warnings</strong><ul className="mt-1 list-disc pl-5">{selected.warnings.map((warning)=><li key={String(warning)}>{String(warning)}</li>)}</ul></div>}</DialogContent></Dialog>; })()}</>;
+  return <><div className="space-y-6"><div><h2 className="text-xl font-semibold">Recovery Center</h2><p className="mt-1 text-sm text-slate-500">Recover an individual deletion or prepare for a wider operational incident.</p></div><div className="inline-flex rounded-xl border bg-white p-1" role="tablist"><Button role="tab" size="sm" variant={recoveryTab==="deleted"?"default":"ghost"} onClick={()=>setRecoveryTab("deleted")}>Deleted Data</Button><Button role="tab" size="sm" variant={recoveryTab==="system"?"default":"ghost"} onClick={()=>setRecoveryTab("system")}>System Recovery</Button></div>{recoveryTab==="deleted"?<div className="space-y-8" data-deleted-data-recovery><p className="text-sm text-slate-500">Individual permanent-delete snapshots retained for 90 days. Archive and Restore remain separate.</p>{error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{section("CLASS","Deleted Classes")}{section("STUDENT","Deleted Students")}</div>:<SystemRecovery/>}</div>{selected&&(() => { const summary=selected.summary as Record<string,unknown>; return <Dialog open onOpenChange={(open)=>!open&&setSelected(null)}><DialogContent><DialogHeader><DialogTitle>{String(summary.name??selected.entityId)}</DialogTitle><DialogDescription>{String(selected.entityType)} recovery summary</DialogDescription></DialogHeader><dl className="grid grid-cols-2 gap-3 text-sm">{Object.entries(summary).map(([key,value])=><div key={key} className="rounded-lg bg-slate-50 p-3"><dt className="text-xs font-medium uppercase text-slate-500">{key.replaceAll(/([A-Z])/g," $1")}</dt><dd className="mt-1 font-medium">{typeof value==="boolean"?(value?"On":"Off"):String(value??"—")}</dd></div>)}</dl>{Array.isArray(selected.warnings)&&selected.warnings.length>0&&<div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><strong>Warnings</strong><ul className="mt-1 list-disc pl-5">{selected.warnings.map((warning)=><li key={String(warning)}>{String(warning)}</li>)}</ul></div>}</DialogContent></Dialog>; })()}</>;
 }
 
 function Login({ onLogin }: { onLogin: (user: User) => void }) {
@@ -2208,6 +2225,7 @@ export default function Home() {
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
+  const [bootstrapUnavailable, setBootstrapUnavailable] = useState(false);
   const [view, setView] = useState<View>("dashboard");
   const [mobileNav, setMobileNav] = useState(false);
   const [dialog, setDialog] = useState<"student" | "teacher" | "class" | "enrol" | "session" | null>(null);
@@ -2271,11 +2289,15 @@ export default function Home() {
       if (version !== dataVersion.current) return;
       setData(result);
       setUser(result.user);
+      setBootstrapUnavailable(false);
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setUser(null);
         setData(null);
+        setBootstrapUnavailable(false);
+      } else {
+        setBootstrapUnavailable(true);
       }
       return false;
     } finally {
@@ -2526,6 +2548,17 @@ export default function Home() {
           <GraduationCap className="mx-auto mb-4 size-9 animate-pulse text-sky-700" />
           <p className="text-sm text-slate-500">Loading BrightPath…</p>
         </div>
+      </main>
+    );
+  if (bootstrapUnavailable && !data)
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#f4f8fb] p-6">
+        <section className="max-w-md rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm" role="alert">
+          <AlertCircle className="mx-auto size-8 text-amber-600" />
+          <h1 className="mt-3 text-lg font-semibold">BrightPath is temporarily unavailable</h1>
+          <p className="mt-2 text-sm text-slate-600">Your signed-in session has been preserved. Please retry when the connection is available.</p>
+          <Button className="mt-5" onClick={() => { setLoading(true); void load(); }}>Retry</Button>
+        </section>
       </main>
     );
   if (!user || !data)

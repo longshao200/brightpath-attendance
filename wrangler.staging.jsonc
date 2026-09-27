@@ -17,9 +17,16 @@
       "id": "47275361c2aa4fdfb4a511c87c4e45c5"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "SYSTEM_BACKUPS",
+      "bucket_name": "brightpath-system-backups-staging"
+    }
+  ],
   "vars": {
     "BRIGHTPATH_DATABASE": "postgres",
     "ENVIRONMENT": "staging",
+    "APPLICATION_VERSION": "2026-09-system-recovery-v1",
     "GOOGLE_CALENDAR_REDIRECT_URI": "https://brightpath-attendance-staging.shaolongho22214.workers.dev/api/google-calendar/callback",
     "GOOGLE_CLIENT_ID": "641338213307-403nqqcmvuskp26vf0o6pc9gf812hn4s.apps.googleusercontent.com"
   },
