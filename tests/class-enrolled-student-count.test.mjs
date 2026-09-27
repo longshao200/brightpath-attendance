@@ -45,6 +45,7 @@ test("Current Students preview handles empty, compact, and View all states", () 
   assert.equal(empty.total, 0);
   assert.equal(empty.isEmpty, true);
   assert.equal(EMPTY_CLASS_STUDENTS_MESSAGE, "No students enrolled");
+  assert.deepEqual(buildClassStudentsPreview(null), empty);
 
   const compact = buildClassStudentsPreview(Array.from({ length: 5 }, (_, index) => ({ id: index })));
   assert.equal(compact.total, 5);

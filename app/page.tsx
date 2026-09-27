@@ -65,9 +65,10 @@ type Data = {
 type View = "dashboard" | "timetable" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports" | "recovery" | "settings";
 
 function activeRosterForClass(data: Data, classId: unknown) {
+  const classStudents = Array.isArray(data.classStudents) ? data.classStudents : [];
   return Array.from(
     new Map(
-      data.classStudents
+      classStudents
         .filter((row) => String(row.class_id) === String(classId))
         .map((row) => [String(row.student_id), row]),
     ).values(),
@@ -2789,7 +2790,7 @@ export default function Home() {
           </div>
           {(view === "dashboard" || view === "attendance") && actions}
         </header>
-        <div className="mx-auto max-w-7xl p-5 md:p-8">
+        <div className={`mx-auto p-5 md:p-8 ${view === "dashboard" && user.role === "TEACHER" ? "max-w-[1440px]" : "max-w-7xl"}`}>
           {notice && (
             <div className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${noticeKind==="success"?"border-emerald-200 bg-emerald-50 text-emerald-800":"border-rose-200 bg-rose-50 text-rose-800"}`}>
               <span className="flex items-center gap-2">

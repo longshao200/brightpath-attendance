@@ -58,8 +58,9 @@ test("Schedule Board keeps filters left and week navigation above the board",()=
   assert.doesNotMatch(board,/>Weekly Teaching Board</);
   for(const label of ["Previous","Next","Action Needed","More filters"]) assert.match(board,new RegExp(label));
   assert.match(board,/aria-label="Week navigation"/);
-  assert.match(board,/aria-label="Select week date"/);
-  assert.match(board,/<label className="relative cursor-pointer[\s\S]*?<span aria-live="polite">\{range\}<\/span>[\s\S]*?type="date"/);
+  assert.match(board,/<button type="button" aria-label="Choose week or date" onClick=\{openDatePicker\}/);
+  assert.match(board,/dateInputRef\.current[\s\S]*input\.showPicker\(\)/);
+  assert.match(board,/ref=\{dateInputRef\}[\s\S]*type="date"/);
   assert.doesNotMatch(board,/CalendarDays|Pick a date/);
   assert.match(board,/formatWeekRange\(props\.weekStart, weekEnd\)/);
   assert.doesNotMatch(board,/Status guide|Choose date/);
@@ -73,6 +74,10 @@ test("Schedule Board keeps filters left and week navigation above the board",()=
   assert.match(board,/timetableWeekStart\(now\.date\) === props\.weekStart \? now\.date : props\.weekStart/);
   assert.match(board,/today\?"TODAY · ":""/);
   assert.match(board,/This week:.*lessons/s);
+});
+
+test("Teacher Dashboard alone uses the wider centered desktop container",()=>{
+  assert.match(page,/view === "dashboard" && user\.role === "TEACHER" \? "max-w-\[1440px\]" : "max-w-7xl"/);
 });
 
 test("desktop is seven columns while mobile is a day agenda",()=>{

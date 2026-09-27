@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -84,6 +84,7 @@ function LessonCard({ lesson, today, minutes, open }: { lesson: TimetableLesson;
 
 export function TeacherWeeklyBoard(props: { teacherId: string | null; teachers: Record<string, unknown>[]; classes: Record<string, unknown>[]; classStudents?: Record<string, unknown>[]; upcoming: Record<string, unknown>[]; attendanceLessons: Record<string, unknown>[]; weekStart: string; setWeekStart: (value: string) => void; openClass: (lesson: TimetableLesson) => void; openLesson: (lesson: TimetableLesson) => void }) {
   const now = malaysiaNow();
+  const dateInputRef = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<Filter>("ALL"); const [moreOpen, setMoreOpen] = useState(false); const [allActions, setAllActions] = useState(false); const [selected, setSelected] = useState<TimetableLesson | null>(null); const [selectedDate, setSelectedDate] = useState(() => timetableWeekStart(now.date) === props.weekStart ? now.date : props.weekStart);
   const weekEnd = addTimetableDays(props.weekStart, 6); const allRows = useMemo(() => mergeOccurrences(props.upcoming, props.attendanceLessons), [props.upcoming, props.attendanceLessons]);
   const lessons = useMemo(() => props.teacherId ? buildTimetableDataset(allRows, props.classes, props.teacherId, props.weekStart, weekEnd) : [], [allRows, props.classes, props.teacherId, props.weekStart, weekEnd]);
@@ -103,6 +104,12 @@ export function TeacherWeeklyBoard(props: { teacherId: string | null; teachers: 
 
   const chooseDate = (value: string) => { if (value) { setSelectedDate(value); props.setWeekStart(timetableWeekStart(value)); } };
   const changeWeek = (amount: -7 | 7) => { const date = addTimetableDays(selectedDate, amount); setSelectedDate(date); props.setWeekStart(timetableWeekStart(date)); };
+  const openDatePicker = () => {
+    const input = dateInputRef.current;
+    if (!input) return;
+    if (typeof input.showPicker === "function") input.showPicker();
+    else input.click();
+  };
 
   return <section data-teacher-dashboard="daily-workspace" className="space-y-4">
     <header className="border-b border-slate-200 pb-3">
@@ -122,10 +129,8 @@ export function TeacherWeeklyBoard(props: { teacherId: string | null; teachers: 
         <div className="flex flex-wrap items-center gap-2" aria-label="Lesson filters">{(["ALL","ACTION","TODAY"] as Filter[]).map((value)=><button key={value} onClick={()=>setFilter(value)} className={`rounded-md px-2.5 py-1 text-xs font-medium ${filter===value?"bg-slate-800 text-white":"border border-slate-200 bg-white text-slate-600"}`}>{value==="ALL"?"All":value==="ACTION"?"Action Needed":"Today"}</button>)}<button onClick={()=>setMoreOpen((value)=>!value)} aria-expanded={moreOpen} className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600">More filters</button>{moreOpen&&(["UPCOMING","COMPLETED","CANCELLED","EXTRA","REPLACEMENT","SUBSTITUTE"] as Filter[]).map((value)=><button key={value} onClick={()=>setFilter(value)} className={`rounded-md px-2.5 py-1 text-xs ${filter===value?"bg-slate-700 text-white":"border border-slate-200 bg-white text-slate-500"}`}>{value[0]+value.slice(1).toLowerCase()}</button>)}</div>
         <nav className="ml-auto flex flex-wrap items-center justify-end gap-1 rounded-lg border border-slate-200 bg-white p-0.5" aria-label="Week navigation">
           <Button size="sm" variant="ghost" onClick={() => changeWeek(-7)}><ChevronLeft/>Previous</Button>
-          <label className="relative cursor-pointer whitespace-nowrap rounded-md px-2 py-1.5 text-center text-xs font-semibold tabular-nums text-slate-700 transition hover:bg-slate-50 hover:text-sky-800 focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-sky-700">
-            <span aria-live="polite">{range}</span>
-            <input aria-label="Select week date" type="date" value={selectedDate} onChange={(event)=>chooseDate(event.target.value)} className="absolute inset-0 cursor-pointer opacity-0"/>
-          </label>
+          <button type="button" aria-label="Choose week or date" onClick={openDatePicker} className="whitespace-nowrap rounded-md px-2 py-1.5 text-center text-xs font-semibold tabular-nums text-slate-700 transition hover:bg-slate-50 hover:text-sky-800 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700"><span aria-live="polite">{range}</span></button>
+          <input ref={dateInputRef} aria-label="Choose week or date" tabIndex={-1} type="date" value={selectedDate} onChange={(event)=>chooseDate(event.target.value)} className="sr-only"/>
           <Button size="sm" variant="ghost" onClick={() => changeWeek(7)}>Next<ChevronRight/></Button>
         </nav>
       </div>
