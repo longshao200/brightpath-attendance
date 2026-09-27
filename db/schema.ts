@@ -164,6 +164,23 @@ export const lessonCalendarLinks = sqliteTable("lesson_calendar_links", {
   index("lesson_calendar_links_teacher_idx").on(table.teacherId),
 ]);
 
+export const recoverySnapshots = sqliteTable("recovery_snapshots", {
+  id: text("id").primaryKey(),
+  entityType: text("entity_type", { enum: ["CLASS", "STUDENT"] }).notNull(),
+  entityId: text("entity_id").notNull(),
+  snapshotVersion: integer("snapshot_version").notNull().default(1),
+  snapshotJson: text("snapshot_json").notNull(),
+  deletedByAccountId: text("deleted_by_account_id").references(() => accounts.id, { onDelete: "set null" }),
+  deletedByRole: text("deleted_by_role").notNull(),
+  deletedAt: text("deleted_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  expiresAt: text("expires_at").notNull(),
+  restoreStatus: text("restore_status", { enum: ["AVAILABLE", "RESTORING", "RESTORED", "DELETE_FAILED"] }).notNull().default("AVAILABLE"),
+  restoredAt: text("restored_at"),
+  restoredByAccountId: text("restored_by_account_id").references(() => accounts.id, { onDelete: "set null" }),
+  calendarCleanupStatus: text("calendar_cleanup_status", { enum: ["PENDING", "SUCCESS", "PARTIAL", "FAILED", "NOT_REQUIRED"] }).notNull().default("NOT_REQUIRED"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [index("recovery_snapshots_available_idx").on(table.restoreStatus, table.expiresAt), index("recovery_snapshots_entity_idx").on(table.entityType, table.entityId)]);
+
 export const attendanceSessions = sqliteTable("attendance_sessions", {
   id: text("id").primaryKey(),
   lessonInstanceId: text("lesson_instance_id").notNull().references(() => lessonInstances.id),

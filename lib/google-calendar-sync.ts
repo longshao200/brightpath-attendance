@@ -158,3 +158,30 @@ export async function deleteFutureRegularGoogleEvent(lessonInstanceId: string, f
     return { status: "FAILED", errorCode };
   }
 }
+
+/** Deletes exactly one BrightPath-owned mapped future event, never a discovered provider event. */
+export async function deleteOwnedFutureGoogleEvent(lessonInstanceId: string, fromDate: string): Promise<SyncResult> {
+  try {
+    const db = getDb();
+    const link = await db.prepare(`SELECT l.id,l.teacher_id,l.google_calendar_id,l.google_event_id
+      FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id
+      WHERE l.lesson_instance_id=? AND l.provider='GOOGLE' AND li.lesson_date>=? AND li.status!='COMPLETED'
+      LIMIT 1`).bind(lessonInstanceId, fromDate).first<Record<string, unknown>>();
+    if (!link) return { status: "SKIPPED" };
+    if (link.google_event_id) {
+      const connection = await db.prepare(`SELECT teacher_id,access_token,refresh_token,token_expires_at
+        FROM teacher_calendar_connections WHERE teacher_id=? AND provider='GOOGLE' LIMIT 1`).bind(link.teacher_id).first<Record<string, unknown>>();
+      if (!connection) return { status: "FAILED", errorCode: "CONNECTION_UNAVAILABLE" };
+      const token = await usableAccessToken(connection);
+      const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(String(link.google_calendar_id))}/events/${encodeURIComponent(String(link.google_event_id))}`;
+      const response = await fetch(url, { method: "DELETE", headers: { authorization: `Bearer ${token}` } });
+      if (!response.ok && response.status !== 404 && response.status !== 410) throw new GoogleRequestError(response.status);
+    }
+    await db.prepare("DELETE FROM lesson_calendar_links WHERE id=?").bind(link.id).run();
+    return { status: "SYNCED" };
+  } catch (error) {
+    const errorCode = error instanceof CalendarSyncError ? error.code : googleErrorCode(error);
+    console.warn("google_calendar_owned_event_delete_failed", { lessonInstanceId, errorCode });
+    return { status: "FAILED", errorCode };
+  }
+}

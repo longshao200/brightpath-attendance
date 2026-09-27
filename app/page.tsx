@@ -59,7 +59,7 @@ type Data = {
   history: Record<string, unknown>[];
   historyRecords: Record<string, unknown>[];
 };
-type View = "dashboard" | "timetable" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports" | "settings";
+type View = "dashboard" | "timetable" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports" | "recovery" | "settings";
 
 function activeRosterForClass(data: Data, classId: unknown) {
   return Array.from(
@@ -80,6 +80,7 @@ const labels: Record<View, string> = {
   attendance: "QR Attendance",
   history: "Attendance History",
   reports: "Reports",
+  recovery: "Recovery Center",
   settings: "Settings",
 };
 
@@ -165,6 +166,13 @@ function StatusPill({ value }: { value: unknown }) {
   return <span className={`inline-flex min-h-7 items-center rounded-lg border px-3 py-1 text-xs font-bold tracking-wide shadow-sm ring-1 ring-inset ${tone}`}>{label.replaceAll("_", " ")}</span>;
 }
 
+function CalendarStatusBadge({ value }: { value: unknown }) {
+  const status = String(value ?? "NOT_CONNECTED");
+  const labels: Record<string, string> = { CALENDAR_ON: "Calendar On", CALENDAR_OFF: "Calendar Off", SYNCING: "Syncing", SYNC_ISSUE: "Sync Issue", NOT_CONNECTED: "Calendar Not Connected" };
+  const tone = status === "CALENDAR_ON" ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : status === "SYNC_ISSUE" ? "bg-rose-50 text-rose-700 ring-rose-200" : status === "SYNCING" ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-slate-50 text-slate-600 ring-slate-200";
+  return <span className={`mt-2 inline-flex items-center rounded-lg px-2 py-1 text-[11px] font-semibold ring-1 ring-inset ${tone}`}><CalendarDays className="mr-1 size-3" />{labels[status] ?? labels.NOT_CONNECTED}</span>;
+}
+
 function EmptyState({ icon: Icon, title, detail }: { icon: typeof Users; title: string; detail: string }) {
   return (
     <div className="flex min-h-56 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center">
@@ -175,6 +183,26 @@ function EmptyState({ icon: Icon, title, detail }: { icon: typeof Users; title: 
       <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">{detail}</p>
     </div>
   );
+}
+
+function RecoveryCenter({ refreshApp }: { refreshApp: () => Promise<boolean | undefined> }) {
+  const [items, setItems] = useState<Record<string, unknown>[]>([]);
+  const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const loadRecoverySnapshots = useCallback(async () => { try { const result = await api("/api/recovery"); setItems(result.snapshots ?? []); } catch (err) { setError(err instanceof Error ? err.message : "Unable to load recovery snapshots."); } }, []);
+  useEffect(() => { void loadRecoverySnapshots(); }, [loadRecoverySnapshots]);
+  async function restore(item: Record<string, unknown>) {
+    setBusy(String(item.id)); setError("");
+    try { const result = await api("/api/recovery", { method: "POST", body: JSON.stringify({ action: "restore", snapshotId: item.id }) }); await loadRecoverySnapshots(); await refreshApp(); setSelected({ ...item, restoreStatus: "RESTORED", warnings: result.warnings ?? [] }); }
+    catch (err) { setError(err instanceof Error ? err.message : "Unable to restore this snapshot."); }
+    finally { setBusy(""); }
+  }
+  const section = (entityType: string, title: string) => {
+    const rows = items.filter((item) => item.entityType === entityType);
+    return <section className="space-y-3"><h2 className="text-lg font-semibold">{title}</h2>{rows.length ? rows.map((item) => { const summary=item.summary as Record<string,unknown>; return <article key={String(item.id)} className="rounded-2xl border bg-white p-5"><div className="flex flex-wrap items-start justify-between gap-4"><div><h3 className="font-semibold">{String(summary.name ?? item.entityId)}</h3><p className="mt-1 text-sm text-slate-500">{entityType === "CLASS" ? "Class" : "Student"} · Deleted {formatMalaysiaDateTime(item.deletedAt)}</p><p className="mt-1 text-xs text-slate-500">Deleted by {String(item.deletedBy)} · Retained until {formatMalaysiaDateTime(item.expiresAt)}</p><div className="mt-2 flex gap-2"><StatusPill value={item.restoreStatus}/>{entityType === "CLASS"&&<StatusPill value={`CALENDAR ${String(item.calendarCleanupStatus)}`}/>}</div></div><div className="flex gap-2"><Button size="sm" variant="outline" onClick={()=>setSelected(item)}><Eye/> View Snapshot</Button><Button size="sm" disabled={item.restoreStatus==="RESTORED"||busy===item.id} onClick={()=>void restore(item)}><RotateCcw/> {busy===item.id?"Restoring…":item.restoreStatus==="RESTORED"?"Restored":"Restore"}</Button></div></div></article>; }) : <EmptyState icon={RotateCcw} title={`No ${title}`} detail="Recovery snapshots inside the 90-day retention window appear here."/>}</section>;
+  };
+  return <><div className="space-y-8"><div><h2 className="text-xl font-semibold">Recovery Center</h2><p className="mt-1 text-sm text-slate-500">Main Admin-only safety snapshots retained for 90 days after Permanent Delete. Archive and Restore remain separate.</p></div>{error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{section("CLASS","Deleted Classes")}{section("STUDENT","Deleted Students")}</div>{selected&&(() => { const summary=selected.summary as Record<string,unknown>; return <Dialog open onOpenChange={(open)=>!open&&setSelected(null)}><DialogContent><DialogHeader><DialogTitle>{String(summary.name??selected.entityId)}</DialogTitle><DialogDescription>{String(selected.entityType)} recovery summary</DialogDescription></DialogHeader><dl className="grid grid-cols-2 gap-3 text-sm">{Object.entries(summary).map(([key,value])=><div key={key} className="rounded-lg bg-slate-50 p-3"><dt className="text-xs font-medium uppercase text-slate-500">{key.replaceAll(/([A-Z])/g," $1")}</dt><dd className="mt-1 font-medium">{typeof value==="boolean"?(value?"On":"Off"):String(value??"—")}</dd></div>)}</dl>{Array.isArray(selected.warnings)&&selected.warnings.length>0&&<div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><strong>Warnings</strong><ul className="mt-1 list-disc pl-5">{selected.warnings.map((warning)=><li key={String(warning)}>{String(warning)}</li>)}</ul></div>}</DialogContent></Dialog>; })()}</>;
 }
 
 function Login({ onLogin }: { onLogin: (user: User) => void }) {
@@ -1387,7 +1415,7 @@ function PermanentDeleteClassDialog({ classRow, submit, close }: { classRow: Rec
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-rose-100 text-rose-700"><TriangleAlert className="size-6" /></div>
           <AlertDialogTitle>Permanently Remove Class?</AlertDialogTitle>
-          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />This action cannot be undone.</AlertDialogDescription>
+          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />This action cannot be undone through normal Class Restore. The Class will disappear from normal BrightPath. Future BrightPath-mapped Google events may be removed. A recovery snapshot will remain available to Main Admin for 90 days.</AlertDialogDescription>
         </AlertDialogHeader>
         {openSessions > 0 && <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-900"><strong>OPEN Attendance will also be permanently removed.</strong><br />All dependent Attendance, Lesson, and enrolment records will be cleaned up.</div>}
         {error && <p role="alert" className="whitespace-pre-line rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
@@ -1421,7 +1449,7 @@ function PermanentDeleteStudentDialog({ student, submit, close }: { student: Rec
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-rose-100 text-rose-700"><TriangleAlert className="size-6" /></div>
           <AlertDialogTitle>Permanently Remove Student?</AlertDialogTitle>
-          <AlertDialogDescription className="leading-6"><strong>{String(student.english_full_name)}</strong><br />This action cannot be undone.</AlertDialogDescription>
+          <AlertDialogDescription className="leading-6"><strong>{String(student.english_full_name)}</strong><br />The Student will disappear from normal BrightPath. A recovery snapshot will remain available to Main Admin for 90 days.</AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p role="alert" className="whitespace-pre-line rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         <AlertDialogFooter>
@@ -1656,7 +1684,7 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
           <Field label="Start Time *" name="startTime" type="time" required defaultValue={String(classRow.start_time)} />
           <Field label="End Time *" name="endTime" type="time" required defaultValue={String(classRow.end_time)} />
           <Field label="Reason" name="reason" defaultValue={initialReason} />
-          {type === "EXTRA" && Boolean(calendarConnection?.connected) && <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value)=>setCalendarSyncEnabled(value===true)} /> Sync to Google Calendar</label>}
+          {Boolean(calendarConnection?.connected) && <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value)=>setCalendarSyncEnabled(value===true)} /> Sync to Google Calendar</label>}
           {similarLesson && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 sm:col-span-2"><p className="font-semibold">Another lesson already exists on this date.</p><p className="mt-1">{String(similarLesson.start_time ?? "")}{similarLesson.end_time ? `–${String(similarLesson.end_time)}` : ""} {similarLesson.type ? `· ${String(similarLesson.type)}` : ""}</p><div className="mt-3 flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={close}><Eye /> View Existing Lesson</Button><Button type="button" size="sm" disabled={busy || !pendingPayload} onClick={() => pendingPayload && void submitLesson({ ...pendingPayload, allowSimilar: true })}><Plus /> Create Anyway</Button></div></div>}
           {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 sm:col-span-2">{error}</p>}
           <div className="flex justify-end gap-2 sm:col-span-2">
@@ -2064,7 +2092,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     if (state === "CANCELLED") return <span className="px-2 py-1 text-sm text-slate-500">No Attendance action</span>;
     return <span className="px-2 py-1 text-sm text-slate-400">No action yet</span>;
   }
-  return <><Dialog open onOpenChange={(value) => !value && close()}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="REMOVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription></DialogHeader>
+  return <><Dialog open onOpenChange={(value) => !value && close()}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="REMOVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><div><CalendarStatusBadge value={classRow.calendar_status} /></div></DialogHeader>
     {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Removed Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)]">
       <section className="min-w-0"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-sky-700" /> Lessons & Attendance</h3>{!removed && <Button size="sm" variant="outline" onClick={schedule}><Plus /> Replacement / Extra</Button>}</div>
@@ -2518,6 +2546,7 @@ export default function Home() {
     { id: "attendance", icon: QrCode },
     { id: "history", icon: History },
     { id: "reports", icon: BarChart3 },
+    { id: "recovery", icon: RotateCcw, admin: true },
     { id: "settings", icon: Settings },
   ];
   const visible = nav.filter((item) => (!item.admin || user.role === "MAIN_ADMIN") && (item.id !== "settings" || user.role === "TEACHER"));
@@ -2981,6 +3010,7 @@ export default function Home() {
             </section>
           )}
           {view === "reports" && <ReportsPanel data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.studentId)setHistoryStudentFilter(filters.studentId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
+          {view === "recovery" && user.role === "MAIN_ADMIN" && <RecoveryCenter refreshApp={load} />}
         </div>
       </main>
       {dialog && dialog !== "teacher" && <RecordDialog kind={dialog} open data={data} calendarConnection={calendarConnection} initialClassId={dialog === "student" ? returnClassId ?? "" : ""} onClose={() => {
