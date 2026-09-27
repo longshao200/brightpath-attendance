@@ -40,8 +40,7 @@ test("OPEN Attendance uses the same active roster loader", () => {
 });
 
 test("an empty active Class clearly shows zero and its next action", () => {
-  assert.match(page, /No students are currently enrolled in this Class\./);
-  assert.match(page, /Enrol an existing Student or create a new Student\./);
+  assert.match(page, />No students enrolled</);
   assert.match(page, /<UserRoundPlus\/> Enrol Student/);
   assert.match(page, /Create New Student/);
 });

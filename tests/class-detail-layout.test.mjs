@@ -29,4 +29,8 @@ test("Current Students stays connected to enrolments and authorized actions", ()
   assert.match(page, /aria-label="View Student"/);
   assert.match(page, /aria-label="Edit Student"/);
   assert.match(page, /aria-label="Remove from Class"/);
+  assert.match(page, /students\.slice\(0,5\)\.map\(studentCard\)/);
+  assert.match(page, /View all \{students\.length\} students/);
+  assert.match(page, /open=\{showAllStudents\}/);
+  assert.match(page, />No students enrolled</);
 });
