@@ -136,6 +136,8 @@ export const lessonInstances = sqliteTable("lesson_instances", {
   id: text("id").primaryKey(),
   classId: text("class_id").notNull().references(() => classes.id),
   teacherId: text("teacher_id").references(() => teachers.id),
+  substituteTeacherId: text("substitute_teacher_id").references(() => teachers.id),
+  substituteReason: text("substitute_reason"),
   type: text("type", { enum: ["REGULAR", "REPLACEMENT", "EXTRA"] }).notNull(),
   status: text("status", { enum: ["ACTIVE", "REPLACED", "COMPLETED", "CANCELLED"] }).notNull().default("ACTIVE"),
   lessonDate: text("lesson_date").notNull(),

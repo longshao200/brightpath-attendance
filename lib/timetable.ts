@@ -9,6 +9,12 @@ export type TimetableLesson = {
   type: string;
   status: string;
   teacherId: string;
+  substituteTeacherId?: string | null;
+  substituteTeacherName?: string | null;
+  isSubstitute?: boolean;
+  isCovered?: boolean;
+  attendanceState?: string;
+  platform?: string;
 };
 
 export type PositionedTimetableLesson = TimetableLesson & { lane: number; laneCount: number };
@@ -42,6 +48,13 @@ export function formatClock(value: string) {
   const minutes = timeToMinutes(value);
   const hours = Math.floor(minutes / 60);
   return `${hours % 12 || 12}:${String(minutes % 60).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`;
+}
+
+export function timetablePlatformLabel(type: unknown, otherName?: unknown) {
+  if (type === "ZOOM") return "Zoom";
+  if (type === "GOOGLE_MEET") return "Google Meet";
+  if (type === "MICROSOFT_TEAMS") return "Microsoft Teams";
+  return String(otherName || type || "Other").replaceAll("_", " ");
 }
 
 export function visibleTimetableRange(lessons: TimetableLesson[]) {
@@ -94,7 +107,7 @@ export function buildTimetableDataset(
   const classMap = new Map(classes.map((row) => [String(row.id), row]));
   return occurrences
     .filter((row) => String(row.lesson_date) >= weekStart && String(row.lesson_date) <= weekEnd)
-    .filter((row) => String(row.teacher_id) === teacherId)
+    .filter((row) => String(row.teacher_id) === teacherId || String(row.substitute_teacher_id ?? "") === teacherId)
     .filter((row) => String(row.occurrence_status ?? row.status ?? "ACTIVE") !== "REPLACED")
     .map((row) => {
       const classRow = classMap.get(String(row.class_id));
@@ -110,6 +123,12 @@ export function buildTimetableDataset(
         type: String(row.type ?? "REGULAR"),
         status: occurrenceStatus,
         teacherId: String(row.teacher_id),
+        substituteTeacherId: row.substitute_teacher_id ? String(row.substitute_teacher_id) : null,
+        substituteTeacherName: row.substitute_teacher_name ? String(row.substitute_teacher_name) : null,
+        isSubstitute: String(row.substitute_teacher_id ?? "") === teacherId,
+        isCovered: String(row.teacher_id) === teacherId && Boolean(row.substitute_teacher_id),
+        attendanceState: String(row.attendance_state ?? ""),
+        platform: timetablePlatformLabel(row.platform_type ?? classRow?.platform_type, row.platform_other_name ?? classRow?.platform_other_name),
       };
     })
     .sort((a, b) => `${a.date} ${a.startTime} ${a.className}`.localeCompare(`${b.date} ${b.startTime} ${b.className}`));

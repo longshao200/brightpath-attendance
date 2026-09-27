@@ -181,6 +181,8 @@ export const lessonInstances = brightpath.table("lesson_instances", {
   id: text("id").primaryKey(),
   classId: text("class_id").notNull().references(() => classes.id),
   teacherId: text("teacher_id").references(() => teachers.id),
+  substituteTeacherId: text("substitute_teacher_id").references(() => teachers.id),
+  substituteReason: text("substitute_reason"),
   type: text("type").notNull(),
   status: text("status").notNull().default("ACTIVE"),
   lessonDate: date("lesson_date", { mode: "string" }).notNull(),
@@ -195,6 +197,7 @@ export const lessonInstances = brightpath.table("lesson_instances", {
   index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),
   index("lesson_instances_replacement_idx").on(table.classId, table.originalOccurrenceDate),
   index("lesson_instances_teacher_idx").on(table.teacherId),
+  index("lesson_instances_substitute_teacher_idx").on(table.substituteTeacherId),
   check("lesson_instances_type_check", sql`${table.type} in ('REGULAR', 'REPLACEMENT', 'EXTRA')`),
   check("lesson_instances_status_check", sql`${table.status} in ('ACTIVE', 'REPLACED', 'COMPLETED', 'CANCELLED')`),
 ]);
