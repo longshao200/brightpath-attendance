@@ -332,7 +332,7 @@ export async function GET(request: Request) {
         .prepare(`SELECT c.*, t.english_name AS teacher_name,
         CASE WHEN c.calendar_sync_enabled=0 THEN 'CALENDAR_OFF'
           WHEN c.teacher_id IS NULL OR NOT EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id) THEN 'NOT_CONNECTED'
-          WHEN EXISTS(SELECT 1 FROM lesson_instances li JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND l.sync_status='FAILED') THEN 'SYNC_ISSUE'
+          WHEN EXISTS(SELECT 1 FROM lesson_instances li JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND l.sync_status='FAILED') THEN 'SYNC_FAILED'
           WHEN EXISTS(SELECT 1 FROM lesson_instances li LEFT JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND li.calendar_sync_enabled=1 AND (l.id IS NULL OR l.sync_status='PENDING')) THEN 'SYNCING'
           ELSE 'CALENDAR_ON' END AS calendar_status,
         COUNT(DISTINCT CASE WHEN e.status='ACTIVE' AND st.status='ACTIVE' THEN e.student_id END) AS student_count,
@@ -351,7 +351,7 @@ export async function GET(request: Request) {
             t.english_name AS teacher_name,
             CASE WHEN c.calendar_sync_enabled=0 THEN 'CALENDAR_OFF'
               WHEN c.teacher_id IS NULL OR NOT EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id) THEN 'NOT_CONNECTED'
-              WHEN EXISTS(SELECT 1 FROM lesson_instances li JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND l.sync_status='FAILED') THEN 'SYNC_ISSUE'
+              WHEN EXISTS(SELECT 1 FROM lesson_instances li JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND l.sync_status='FAILED') THEN 'SYNC_FAILED'
               WHEN EXISTS(SELECT 1 FROM lesson_instances li LEFT JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND li.calendar_sync_enabled=1 AND (l.id IS NULL OR l.sync_status='PENDING')) THEN 'SYNCING'
               ELSE 'CALENDAR_ON' END AS calendar_status,
             COUNT(DISTINCT CASE WHEN e.status='ACTIVE' AND st.status='ACTIVE' THEN e.student_id END) AS student_count,
@@ -974,7 +974,7 @@ export async function POST(request: Request) {
         const finalized = await db.prepare("SELECT id FROM attendance_sessions WHERE lesson_instance_id=? AND status='CLOSED' LIMIT 1").bind(occurrenceId).first();
         if (finalized) return Response.json({ error: "A finalized lesson's actual Teacher cannot be changed." }, { status: 409 });
         const conflict = await db.prepare(`SELECT li.id, c.name AS class_name FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.status='ACTIVE' AND li.lesson_date=? AND li.id!=? AND (li.teacher_id=? OR li.substitute_teacher_id=?) AND li.start_time < ? AND li.end_time > ? LIMIT 1`).bind(lesson.lesson_date, occurrenceId, substituteTeacherId, substituteTeacherId, lesson.end_time, lesson.start_time).first<Record<string, unknown>>();
-        if (conflict) return Response.json({ error: `This Teacher is already assigned to ${String(conflict.class_name)} during that time.`, code: "SUBSTITUTE_CONFLICT" }, { status: 409 });
+        if (conflict) return Response.json({ error: "Teacher has another lesson during this time.", code: "SUBSTITUTE_CONFLICT" }, { status: 409 });
         await db.prepare("UPDATE lesson_instances SET substitute_teacher_id=?, substitute_reason=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(substituteTeacherId, text(body.reason) || null, occurrenceId).run();
         return Response.json({ ok: true, occurrenceId, substituteTeacherName: substitute.english_name });
       }

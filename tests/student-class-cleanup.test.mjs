@@ -32,7 +32,8 @@ test("Class dependency summaries separate current operation from history", () =>
   assert.match(api, /AS open_session_count/);
   const dialog = page.match(/function PermanentDeleteClassDialog[\s\S]*?function PermanentDeleteStudentDialog/)?.[0] ?? "";
   assert.doesNotMatch(dialog, /Current Students|Active Enrolments|Historical Student relationships|Open Sessions/);
-  assert.match(dialog, /OPEN Attendance will also be permanently removed/);
+  assert.match(dialog, /A recovery copy will remain available to Main Admin for 90 days/);
+  assert.doesNotMatch(dialog, /OPEN Attendance will also be permanently removed/);
 });
 
 test("an empty OPEN Session has an explicit safe Void path", () => {
