@@ -49,7 +49,7 @@ test("create retry is idempotent and delayed/failing saves become actionable", (
 
 test("OPEN cards label Present while Live Attendance remains QR check-ins", () => {
   assert.match(page, /present_count\)\} of \$\{String\(status === "CLOSED" \? s\.total_count : s\.roster_count\)\} present/);
-  assert.match(page, /qrCheckedInCount\} \/ \$\{roster\.length\} checked in/);
+  assert.match(page, /qrCheckedInCount\} \/ \$\{roster\.length\} QR checked in/);
   assert.match(page, /filter\(\(row\) => row\.method === "QR"/);
   assert.match(api, /status IN \('PRESENT','LATE'\)\) AS present_count/);
   assert.match(api, /ar\.method='QR' AND ar\.check_in_time IS NOT NULL/);

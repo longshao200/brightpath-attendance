@@ -57,10 +57,11 @@ export async function syncLessonToGoogle(lessonInstanceId: string): Promise<Sync
   try {
     const db = getDb();
     const lesson = await db.prepare(`SELECT li.id, li.class_id, li.teacher_id, li.type, li.status,
-      li.lesson_date, li.start_time, li.end_time, c.name AS class_name, c.subject
+      li.lesson_date, li.start_time, li.end_time, li.calendar_sync_enabled, c.calendar_sync_enabled AS class_calendar_sync_enabled, c.name AS class_name, c.subject
       FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? LIMIT 1`)
       .bind(lessonInstanceId).first<Record<string, unknown>>();
     if (!lesson || !lesson.teacher_id || !isGoogleSyncableLesson(lesson)) return { status: "SKIPPED" };
+    if (!Boolean(lesson.calendar_sync_enabled) || (lesson.type === "REGULAR" && !Boolean(lesson.class_calendar_sync_enabled))) return { status: "SKIPPED" };
     const connection = await db.prepare(`SELECT teacher_id, calendar_id, access_token, refresh_token, token_expires_at
       FROM teacher_calendar_connections WHERE teacher_id=? AND provider='GOOGLE' LIMIT 1`)
       .bind(lesson.teacher_id).first<Record<string, unknown>>();

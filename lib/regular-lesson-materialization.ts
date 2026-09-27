@@ -87,7 +87,7 @@ export async function syncRegularLessons(lessonIds: string[]): Promise<CalendarS
 }
 
 export async function maintainRegularLessonWindow(db: ApplicationDatabase, fromDate: string, classLimit = 10) {
-  const classes = await db.prepare(`SELECT id FROM classes WHERE status='ACTIVE'
+  const classes = await db.prepare(`SELECT id FROM classes WHERE status='ACTIVE' AND calendar_sync_enabled=1
     ORDER BY RANDOM() LIMIT ?`).bind(classLimit).all<Record<string, unknown>>();
   const total: CalendarSyncSummary & { classes: number; created: number } = { classes: 0, created: 0, synced: 0, failed: 0, skipped: 0 };
   for (const classRow of classes.results) {

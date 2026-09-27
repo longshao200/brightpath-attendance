@@ -25,6 +25,7 @@ export const teachers = brightpath.table("teachers", {
   email: text("email").notNull(),
   phone: text("phone"),
   status: text("status").notNull().default("PENDING_ACTIVATION"),
+  lastLoginAt: timestamp("last_login_at", { withTimezone: true, mode: "string" }),
   ...timestamps,
 }, (table) => [
   uniqueIndex("teachers_email_unique").on(table.email),
@@ -101,6 +102,7 @@ export const teacherCalendarConnections = brightpath.table("teacher_calendar_con
   accessToken: text("access_token").notNull(),
   refreshToken: text("refresh_token"),
   tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true, mode: "string" }),
+  calendarSyncDefaultEnabled: integer("calendar_sync_default_enabled").notNull().default(1),
   ...timestamps,
 }, (table) => [uniqueIndex("teacher_calendar_connections_teacher_unique").on(table.teacherId)]);
 
@@ -147,6 +149,9 @@ export const classes = brightpath.table("classes", {
   startTime: time("start_time", { withTimezone: false }).notNull(),
   endTime: time("end_time", { withTimezone: false }).notNull(),
   location: text("location"),
+  platformType: text("platform_type").notNull().default("OTHER"),
+  platformOtherName: text("platform_other_name"),
+  calendarSyncEnabled: integer("calendar_sync_enabled").notNull().default(1),
   notes: text("notes"),
   status: text("status").notNull().default("ACTIVE"),
   ...timestamps,
@@ -155,6 +160,7 @@ export const classes = brightpath.table("classes", {
   index("classes_previous_teacher_idx").on(table.previousTeacherId),
   check("classes_weekly_day_check", sql`${table.weeklyDay} between 0 and 6`),
   check("classes_status_check", sql`${table.status} in ('ACTIVE', 'REMOVED', 'ARCHIVED')`),
+  check("classes_platform_type_check", sql`${table.platformType} in ('ZOOM', 'GOOGLE_MEET', 'MICROSOFT_TEAMS', 'OTHER')`),
 ]);
 
 export const enrolments = brightpath.table("enrolments", {
@@ -182,6 +188,7 @@ export const lessonInstances = brightpath.table("lesson_instances", {
   originalOccurrenceDate: date("original_occurrence_date", { mode: "string" }),
   replacesLessonId: text("replaces_lesson_id"),
   reason: text("reason"),
+  calendarSyncEnabled: integer("calendar_sync_enabled").notNull().default(1),
   ...timestamps,
 }, (table) => [
   index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),
