@@ -1,9 +1,9 @@
 import { getDb, normalizeStudentName, randomToken, requireUser, sha256 } from "@/lib/server-auth";
 import { addIsoDays as addDays, malaysiaLessonTiming, malaysiaLessonWindow } from "@/lib/lesson-time";
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import { sendTeacherActivationEmail, stagingEmailConfiguration } from "@/lib/email-notifications";
-import { syncLessonToGoogle } from "@/lib/google-calendar-sync";
-import { materializeFutureRegularLessons, syncRegularLessons, type CalendarSyncSummary } from "@/lib/regular-lesson-materialization";
+import { deleteFutureRegularGoogleEvent, syncLessonToGoogle } from "@/lib/google-calendar-sync";
+import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 
 type Payload = Record<string, unknown> & { action?: string };
 
@@ -29,10 +29,17 @@ function calendarSyncFeedback(result: Awaited<ReturnType<typeof syncLessonToGoog
       : { calendarSync: "SKIPPED" };
 }
 
-function classCalendarSyncFeedback(summary: CalendarSyncSummary) {
-  if (summary.failed) return { calendarSync: summary, calendarMessage: "Class saved. Some Google Calendar lessons could not be synced." };
-  if (summary.synced) return { calendarSync: summary, calendarMessage: "Class saved. Google Calendar synced." };
-  return { calendarSync: summary };
+
+function deferClassCalendarSync(lessonIds: string[], operation: "add_class" | "edit_class", resetIds: string[] = []) {
+  const uniqueIds = [...new Set(lessonIds)];
+  const uniqueResetIds = [...new Set(resetIds)];
+  if (!uniqueIds.length && !uniqueResetIds.length) return;
+  waitUntil(Promise.all(uniqueResetIds.map((lessonId) => deleteFutureRegularGoogleEvent(lessonId, "0000-01-01")))
+    .then(() => syncRegularLessons(uniqueIds)).then((summary) => {
+    console.info("brightpath_deferred_calendar_sync", { operation, lessons: uniqueIds.length, ...summary });
+  }).catch(() => {
+    console.warn("brightpath_deferred_calendar_sync_failed", { operation, lessons: uniqueIds.length });
+  }));
 }
 
 export function deriveClassWeekday(startDate: string) {
@@ -738,7 +745,8 @@ export async function POST(request: Request) {
         return Response.json({ ok: true, teacherPermanentlyDeleted: true });
       }
       case "add_class": {
-        const classId = id();
+        const mutationId = text(body.mutationId);
+        const classId = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(mutationId) ? mutationId : id();
         const assignedTeacherId = user.role === "TEACHER" ? user.teacherId : text(body.teacherId) || null;
         if (user.role === "TEACHER" && !assignedTeacherId) throw new Response(JSON.stringify({ error: "Your Teacher profile is not active." }), { status: 403 });
         const className = required(body.name, "Class Name");
@@ -747,15 +755,24 @@ export async function POST(request: Request) {
         const startTime = required(body.startTime, "Start Time");
         const endTime = required(body.endTime, "End Time");
         const weeklyDay = deriveClassWeekday(startDate);
+        const retried = await db.prepare("SELECT id FROM classes WHERE id=? LIMIT 1").bind(classId).first<Record<string, unknown>>();
+        if (retried) {
+          const existing = await ensureClassAccess(user, classId);
+          return Response.json({ ok: true, id: classId, class: existing, retried: true });
+        }
         const duplicate = await db.prepare(`SELECT id, name FROM classes WHERE status='ACTIVE' AND lower(name)=lower(?) AND lower(subject)=lower(?) AND COALESCE(teacher_id,'')=COALESCE(?,'') AND start_date=? AND weekly_day=? AND start_time=? AND end_time=? LIMIT 1`).bind(className, subject, assignedTeacherId, startDate, weeklyDay, startTime, endTime).first<Record<string, unknown>>();
         if (duplicate && body.allowDuplicate !== true) return Response.json({ error: "An identical active Class already exists.", code: "EXACT_DUPLICATE_CLASS", existingClass: duplicate }, { status: 409 });
-        await db
-          .prepare("INSERT INTO classes (id, name, subject, teacher_id, weekly_day, start_date, start_time, end_time, location, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        const inserted = await db
+          .prepare("INSERT INTO classes (id, name, subject, teacher_id, weekly_day, start_date, start_time, end_time, location, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
           .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, text(body.location) || null, text(body.notes) || null)
           .run();
+        if (inserted.meta.changes !== 1) {
+          const existing = await ensureClassAccess(user, classId);
+          return Response.json({ ok: true, id: classId, class: existing, retried: true });
+        }
         const malaysia = malaysiaNow();
         const materialized = await materializeFutureRegularLessons(db, classId, malaysia.date, 8);
-        const calendarSync = await syncRegularLessons(materialized.createdIds);
+        deferClassCalendarSync(materialized.createdIds, "add_class");
         const teacher = assignedTeacherId ? await db.prepare("SELECT english_name FROM teachers WHERE id=? LIMIT 1").bind(assignedTeacherId).first<Record<string, unknown>>() : null;
         const createdClass = { id: classId, name: className, subject, teacher_id: assignedTeacherId, teacher_name: teacher?.english_name ?? null, weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: text(body.location) || null, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0 };
         // add_class is reconciled locally by the client rather than following the
@@ -768,7 +785,7 @@ export async function POST(request: Request) {
         const instanceRows = await db.prepare("SELECT * FROM lesson_instances WHERE class_id=? AND lesson_date>=? ORDER BY lesson_date").bind(classId, malaysia.date).all<Record<string, unknown>>();
         const occurrences = buildEffectiveOccurrences([createdClass], instanceRows.results, malaysia.date, weekStart, weekEnd);
         const attendanceLessons = buildAttendanceLessons(occurrences, malaysia.date, Date.now(), [], [], weekStart, weekEnd);
-        return Response.json({ ok: true, id: classId, class: createdClass, occurrences, attendanceLessons, ...classCalendarSyncFeedback(calendarSync) }, { status: 201 });
+        return Response.json({ ok: true, id: classId, class: createdClass, occurrences, attendanceLessons, calendarSync: "PENDING" }, { status: 201 });
       }
       case "edit_class": {
         const classId = required(body.classId, "Class");
@@ -781,9 +798,12 @@ export async function POST(request: Request) {
           .bind(required(body.name, "Class Name"), required(body.subject, "Subject"), assignedTeacherId ?? currentClass.teacher_id ?? null, weeklyDay, startDate, required(body.startTime, "Start Time"), required(body.endTime, "End Time"), text(body.location) || null, text(body.notes) || null, classId)
           .run();
         const materialized = await materializeFutureRegularLessons(db, classId, malaysiaNow().date, 8);
-        const sync = await syncRegularLessons(materialized.lessonIds);
-        sync.failed += materialized.removalFailures;
-        return Response.json({ ok: true, ...classCalendarSyncFeedback(sync) });
+        // Calendar is an external projection, not part of the authoritative Class write.
+        deferClassCalendarSync(materialized.lessonIds, "edit_class", [...materialized.changedIds, ...materialized.removedIds]);
+        const savedClass = await db.prepare(`SELECT c.*, t.english_name AS teacher_name,
+          (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=c.id AND e.status='ACTIVE' AND st.status='ACTIVE') AS student_count
+          FROM classes c LEFT JOIN teachers t ON t.id=c.teacher_id WHERE c.id=? LIMIT 1`).bind(classId).first<Record<string, unknown>>();
+        return Response.json({ ok: true, class: savedClass, calendarSync: "PENDING" });
       }
       case "void_empty_class_sessions": {
         const classId = required(body.classId, "Class");

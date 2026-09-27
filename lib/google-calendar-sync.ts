@@ -131,7 +131,7 @@ export async function deleteFutureRegularGoogleEvent(lessonInstanceId: string, f
     const link = await db.prepare(`SELECT l.id, l.teacher_id, l.google_calendar_id, l.google_event_id
       FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id
       WHERE l.lesson_instance_id=? AND l.provider='GOOGLE' AND li.type='REGULAR'
-        AND li.status='ACTIVE' AND li.lesson_date>=?
+        AND (li.status='ACTIVE' OR (li.status='CANCELLED' AND li.reason='Class schedule changed')) AND li.lesson_date>=?
         AND NOT EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id)
       LIMIT 1`).bind(lessonInstanceId, fromDate).first<Record<string, unknown>>();
     if (!link) return { status: "SKIPPED" };

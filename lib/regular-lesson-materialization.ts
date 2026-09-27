@@ -1,6 +1,6 @@
 import type { ApplicationDatabase } from "@/lib/database";
 import { deterministicRegularLessonId, futureRegularDates } from "@/lib/regular-lesson-dates.mjs";
-import { deleteFutureRegularGoogleEvent, syncLessonToGoogle } from "@/lib/google-calendar-sync";
+import { syncLessonToGoogle } from "@/lib/google-calendar-sync";
 
 export type MaterializationResult = {
   lessonIds: string[];
@@ -35,11 +35,6 @@ export async function materializeFutureRegularLessons(
   for (const row of existing.results) {
     const date = String(row.lesson_date);
     if (validDates.has(date) || row.status !== "ACTIVE" || Boolean(row.has_attendance)) continue;
-    const removed = await deleteFutureRegularGoogleEvent(String(row.id), fromDate);
-    if (removed.status === "FAILED") {
-      result.removalFailures += 1;
-      continue;
-    }
     await db.prepare(`UPDATE lesson_instances SET status='CANCELLED',
       reason='Class schedule changed', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'`).bind(row.id).run();
     result.removedIds.push(String(row.id));
@@ -50,13 +45,6 @@ export async function materializeFutureRegularLessons(
     if (row) {
       if (row.status !== "ACTIVE" || Boolean(row.has_attendance)) continue;
       const teacherChanged = String(row.teacher_id ?? "") !== String(classRule.teacher_id ?? "");
-      if (teacherChanged) {
-        const removed = await deleteFutureRegularGoogleEvent(String(row.id), fromDate);
-        if (removed.status === "FAILED") {
-          result.removalFailures += 1;
-          continue;
-        }
-      }
       const changed = teacherChanged || String(row.start_time).slice(0, 5) !== String(classRule.start_time).slice(0, 5)
         || String(row.end_time).slice(0, 5) !== String(classRule.end_time).slice(0, 5);
       if (changed) {

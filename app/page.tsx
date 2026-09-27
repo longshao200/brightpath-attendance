@@ -140,6 +140,10 @@ async function api(path: string, init?: RequestInit) {
   return body;
 }
 
+function classSaveSignal() {
+  return AbortSignal.timeout(15_000);
+}
+
 function StatusPill({ value }: { value: unknown }) {
   const text = String(value ?? "—");
   const label = text === "DISABLED" ? "REMOVED" : text;
@@ -354,6 +358,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
   const [busy, setBusy] = useState(false);
   const [duplicateClassPayload, setDuplicateClassPayload] = useState<Record<string, unknown> | null>(null);
   const [studentClassId, setStudentClassId] = useState(initialClassId);
+  const [classMutationId] = useState(() => crypto.randomUUID());
   const titles = {
     student: "Add Student",
     teacher: "Add Teacher",
@@ -371,7 +376,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
       await submit(values);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to save.");
+      setError(kind === "class" && err instanceof DOMException && err.name === "TimeoutError" ? "The Class save timed out. Retry Save safely; the same Class will not be created twice." : err instanceof Error ? err.message : "Unable to save.");
       if (err instanceof ApiError && err.data.code === "EXACT_DUPLICATE_CLASS") setDuplicateClassPayload(values);
     } finally {
       setBusy(false);
@@ -439,6 +444,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
           {kind === "class" && (
             <>
               <input type="hidden" name="action" value="add_class" />
+              <input type="hidden" name="mutationId" value={classMutationId} />
               <input type="hidden" name="weeklyDay" value={classWeeklyDay} />
               <Field label="Class Name *" name="name" required />
               <Field label="Subject *" name="subject" required />
@@ -1186,7 +1192,7 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       });
       close(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to edit Class.");
+      setError(err instanceof DOMException && err.name === "TimeoutError" ? "The Class save timed out. Retry Save safely; the same Class will not be created twice." : err instanceof Error ? err.message : "Unable to edit Class.");
     } finally {
       setBusy(false);
     }
@@ -2300,9 +2306,11 @@ export default function Home() {
   }
   async function post(payload: Record<string, unknown>, refresh = true) {
     const version = ++dataVersion.current;
+    const isClassMutation = payload.action === "add_class" || payload.action === "edit_class";
     const result = await api("/api/app", {
       method: "POST",
       body: JSON.stringify(payload),
+      signal: isClassMutation ? classSaveSignal() : undefined,
     });
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
@@ -2338,7 +2346,9 @@ export default function Home() {
       }) } : current);
     }
     if (result.student) setData((current) => current ? { ...current, students: [result.student as Record<string, unknown>, ...current.students.filter((row) => row.id !== (result.student as Record<string, unknown>).id)], summary: { ...current.summary, students: current.summary.students + 1 } } : current);
-    if (result.class) setData((current) => current ? { ...current, classes: [...current.classes, result.class as Record<string, unknown>], upcoming: [...current.upcoming, ...((result.occurrences as Record<string, unknown>[] | undefined) ?? [])], attendanceLessons: [...current.attendanceLessons, ...((result.attendanceLessons as Record<string, unknown>[] | undefined) ?? [])], summary: { ...current.summary, classes: current.summary.classes + 1 } } : current);
+    if (result.class && payload.action === "add_class") setData((current) => current ? { ...current, classes: current.classes.some((row) => row.id === (result.class as Record<string, unknown>).id) ? current.classes : [...current.classes, result.class as Record<string, unknown>], upcoming: [...current.upcoming, ...((result.occurrences as Record<string, unknown>[] | undefined) ?? [])], attendanceLessons: [...current.attendanceLessons, ...((result.attendanceLessons as Record<string, unknown>[] | undefined) ?? [])], summary: { ...current.summary, classes: current.classes.some((row) => row.id === (result.class as Record<string, unknown>).id) ? current.summary.classes : current.summary.classes + 1 } } : current);
+    if (result.class && payload.action === "edit_class") setData((current) => current ? { ...current, classes: current.classes.map((row) => row.id === (result.class as Record<string, unknown>).id ? result.class as Record<string, unknown> : row) } : current);
+    if (result.retried && payload.action === "add_class") void load(version);
     if (result.session) setData((current) => {
       if (!current) return current;
       const session = result.session as Record<string, unknown>;
@@ -2363,7 +2373,7 @@ export default function Home() {
     }
     if (payload.action === "archive_student" && result.status === "ACTIVE") setData((current) => current ? { ...current, students: current.students.map((row) => String(row.id) === String(result.studentId) ? { ...row, status: "ACTIVE" } : row), summary: { ...current.summary, students: current.summary.students + 1 } } : current);
     if (payload.action === "edit_student") setData((current) => current ? { ...current, students: current.students.map((row) => String(row.id) === String(payload.studentId) ? { ...row, english_full_name: payload.englishFullName, preferred_name: payload.preferredName, phone: payload.phone, guardian_name: payload.guardianName, guardian_contact: payload.guardianContact, school: payload.school, level: payload.level, notes: payload.notes, status: payload.status ?? row.status } : row) } : current);
-    const targetedActions = new Set(["add_student", "edit_student", "archive_student", "bulk_students", "bulk_permanent_remove_students", "add_class", "enrol_student", "remove_enrolment", "start_session", "set_attendance", "save_lesson_note"]);
+    const targetedActions = new Set(["add_student", "edit_student", "archive_student", "bulk_students", "bulk_permanent_remove_students", "add_class", "edit_class", "enrol_student", "remove_enrolment", "start_session", "set_attendance", "save_lesson_note"]);
     if (payload.action === "close_session" && result.session) {
       setData((current) => current ? { ...current, sessions: current.sessions.filter((row) => row.id !== (result.session as Record<string, unknown>).id) } : current);
       if (refresh) void load(version);
@@ -2916,7 +2926,7 @@ export default function Home() {
                           </div>
                           <StatusPill value={status} />
                         </div>
-                        <p className="mt-4 text-sm text-slate-600">{status === "CLOSED" ? `${String(s.present_count)} of ${String(s.total_count)} present` : `${String(s.present_count)} of ${String(s.roster_count)} checked in`}</p>
+                        <p className="mt-4 text-sm text-slate-600">{`${String(s.present_count)} of ${String(status === "CLOSED" ? s.total_count : s.roster_count)} present`}</p>
                         <div className="mt-4 flex flex-wrap gap-2">
                           {status === "OPEN" && <Button size="sm" onClick={() => setActiveSession(s)}><Eye /> Continue Attendance</Button>}
                           {status === "CLOSED" && (
