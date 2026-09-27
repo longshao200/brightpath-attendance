@@ -27,8 +27,9 @@ test("Current Students preview stays compact and exposes the total", () => {
   assert.match(page, /function activeRosterForClass/);
   assert.match(detail, /activeRosterForClass\(data, classRow\.id\)/);
   assert.match(detail, /Current Students \(\{students\.length\}\)/);
-  assert.match(detail, /students\.slice\(0,5\)\.map/);
-  assert.match(detail, /students\.length>5\?`View all \$\{students\.length\} students`:"Manage students"/);
+  assert.match(detail, /buildClassStudentsPreview\(students\)/);
+  assert.match(detail, /studentPreview\.preview\.map/);
+  assert.match(detail, /studentPreview\.actionLabel/);
 });
 
 test("full Current Students view owns accessible authorized actions", () => {
@@ -46,6 +47,6 @@ test("full Current Students view owns accessible authorized actions", () => {
 
 test("classes with five or fewer Students can still open the complete action view", () => {
   const detail = page.match(/function ClassDetail[\s\S]*?function ReportsPanel/)?.[0] ?? "";
-  assert.match(detail, /:"Manage students"/);
+  assert.match(detail, /studentPreview\.actionLabel/);
   assert.match(detail, /onClick=\{\(\)=>setStudentsOpen\(true\)\}/);
 });
