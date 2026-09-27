@@ -64,6 +64,15 @@ function formatDay(date: string, today: string) {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-MY", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 }
 
+function formatWeekRange(start: string, end: string) {
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec"];
+  const format = (date: string) => {
+    const [, month, day] = date.split("-").map(Number);
+    return `${day} ${months[month - 1]}`;
+  };
+  return `${format(start)} – ${format(end)}`;
+}
+
 function LessonCard({ lesson, today, minutes, open }: { lesson: TimetableLesson; today: string; minutes: number; open: (lesson: TimetableLesson) => void }) {
   const status = primaryStatus(lesson, today, minutes); const badge = secondaryBadge(lesson);
   return <button type="button" data-primary-status={status} onClick={() => open(lesson)} className={`w-full rounded-lg border p-2.5 text-left transition hover:shadow-sm focus-visible:outline-2 focus-visible:outline-sky-700 ${cardTone(lesson, status)}`}>
@@ -87,18 +96,13 @@ export function TeacherWeeklyBoard(props: { teacherId: string | null; teachers: 
   const raw = selected ? rawByKey.get(selected.key) : undefined; const focusRaw = focus ? rawByKey.get(focus.key) : undefined;
   const students = (lesson: TimetableLesson) => Number(props.classes.find((row) => String(row.id) === lesson.classId)?.student_count ?? props.classStudents?.filter((row) => String(row.class_id) === lesson.classId).length ?? 0);
   const completed = lessons.filter((lesson) => primaryStatus(lesson, now.date, now.minutes) === "COMPLETED").length; const pending = lessons.filter((lesson) => primaryStatus(lesson, now.date, now.minutes) === "ATTENDANCE REQUIRED").length;
-  const range = `${new Date(`${props.weekStart}T00:00:00Z`).toLocaleDateString("en-MY", { day: "numeric", month: "short", timeZone: "UTC" })} – ${new Date(`${weekEnd}T00:00:00Z`).toLocaleDateString("en-MY", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}`;
+  const range = formatWeekRange(props.weekStart, weekEnd);
 
-  const goToToday = () => { setSelectedDate(now.date); props.setWeekStart(timetableWeekStart(now.date)); };
   const chooseDate = (value: string) => { setSelectedDate(value); if (value) props.setWeekStart(timetableWeekStart(value)); };
 
   return <section data-teacher-dashboard="daily-workspace" className="space-y-4">
-    <header className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 pb-3">
-      <div><h2 className="text-2xl font-semibold tracking-tight text-slate-950">Schedule Board</h2><p className="mt-0.5 text-sm tabular-nums text-slate-500">{range}</p></div>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex rounded-lg border border-slate-200 bg-white p-0.5" aria-label="Week navigation"><Button size="sm" variant="ghost" onClick={() => props.setWeekStart(addTimetableDays(props.weekStart,-7))}><ChevronLeft/>Previous</Button><Button size="sm" variant="ghost" onClick={goToToday}>Today</Button><Button size="sm" variant="ghost" onClick={() => props.setWeekStart(addTimetableDays(props.weekStart,7))}>Next<ChevronRight/></Button></div>
-        <label className="relative flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:border-sky-300"><CalendarDays className="size-4"/><span className="hidden sm:inline">Choose date</span><input aria-label="Choose date" type="date" value={selectedDate} onChange={(event)=>chooseDate(event.target.value)} className="absolute inset-0 cursor-pointer opacity-0"/></label>
-      </div>
+    <header className="border-b border-slate-200 pb-3">
+      <h2 className="text-2xl font-semibold tracking-tight text-slate-950">Schedule Board</h2>
     </header>
 
     <div className="grid items-start gap-3 lg:grid-cols-2">
@@ -110,7 +114,18 @@ export function TeacherWeeklyBoard(props: { teacherId: string | null; teachers: 
     </div>
 
     <section aria-labelledby="week-heading"><h2 id="week-heading" className="sr-only">Weekly schedule</h2>
-      <div className="flex flex-wrap items-center gap-2" aria-label="Lesson filters">{(["ALL","ACTION","TODAY"] as Filter[]).map((value)=><button key={value} onClick={()=>setFilter(value)} className={`rounded-md px-2.5 py-1 text-xs font-medium ${filter===value?"bg-slate-800 text-white":"border border-slate-200 bg-white text-slate-600"}`}>{value==="ALL"?"All":value==="ACTION"?"Action Needed":"Today"}</button>)}<button onClick={()=>setMoreOpen((value)=>!value)} aria-expanded={moreOpen} className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600">More filters</button>{moreOpen&&(["UPCOMING","COMPLETED","CANCELLED","EXTRA","REPLACEMENT","SUBSTITUTE"] as Filter[]).map((value)=><button key={value} onClick={()=>setFilter(value)} className={`rounded-md px-2.5 py-1 text-xs ${filter===value?"bg-slate-700 text-white":"border border-slate-200 bg-white text-slate-500"}`}>{value[0]+value.slice(1).toLowerCase()}</button>)}<details className="relative ml-auto text-xs text-slate-500"><summary className="cursor-pointer font-medium">Status guide</summary><p className="absolute right-0 z-10 mt-2 w-64 rounded-lg border bg-white p-2 shadow-sm">Green: now · Orange: attendance required · Class color: upcoming · Grey: completed or cancelled</p></details></div>
+      <div className="flex flex-wrap items-center gap-2" aria-label="Schedule board controls">
+        <div className="flex flex-wrap items-center gap-2" aria-label="Lesson filters">{(["ALL","ACTION","TODAY"] as Filter[]).map((value)=><button key={value} onClick={()=>setFilter(value)} className={`rounded-md px-2.5 py-1 text-xs font-medium ${filter===value?"bg-slate-800 text-white":"border border-slate-200 bg-white text-slate-600"}`}>{value==="ALL"?"All":value==="ACTION"?"Action Needed":"Today"}</button>)}<button onClick={()=>setMoreOpen((value)=>!value)} aria-expanded={moreOpen} className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600">More filters</button>{moreOpen&&(["UPCOMING","COMPLETED","CANCELLED","EXTRA","REPLACEMENT","SUBSTITUTE"] as Filter[]).map((value)=><button key={value} onClick={()=>setFilter(value)} className={`rounded-md px-2.5 py-1 text-xs ${filter===value?"bg-slate-700 text-white":"border border-slate-200 bg-white text-slate-500"}`}>{value[0]+value.slice(1).toLowerCase()}</button>)}</div>
+        <nav className="ml-auto flex flex-wrap items-center justify-end gap-1 rounded-lg border border-slate-200 bg-white p-0.5" aria-label="Week navigation">
+          <Button size="sm" variant="ghost" onClick={() => props.setWeekStart(addTimetableDays(props.weekStart,-7))}><ChevronLeft/>Previous</Button>
+          <span className="whitespace-nowrap px-2 text-center text-xs font-semibold tabular-nums text-slate-700" aria-live="polite">{range}</span>
+          <Button size="sm" variant="ghost" onClick={() => props.setWeekStart(addTimetableDays(props.weekStart,7))}>Next<ChevronRight/></Button>
+          <label className="relative flex size-8 cursor-pointer items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-sky-700" title="Select date">
+            <CalendarDays className="size-4" aria-hidden="true"/>
+            <input aria-label="Select date" type="date" value={selectedDate} onChange={(event)=>chooseDate(event.target.value)} className="absolute inset-0 cursor-pointer opacity-0"/>
+          </label>
+        </nav>
+      </div>
       <div className="mt-3 hidden grid-cols-7 gap-1.5 md:grid" data-week-layout="desktop-grid">{DAYS.map((day,index)=>{const date=addTimetableDays(props.weekStart,index);const today=date===now.date;const dayLessons=filtered.filter((lesson)=>lesson.date===date);return <section key={day} data-today-column={today||undefined} className={`min-h-36 rounded-lg border p-1.5 ${today?"border-sky-300 bg-sky-50/60":"border-slate-200 bg-slate-50/40"}`}><header className="mb-1.5 px-1 py-1"><p className={`text-xs font-semibold ${today?"text-sky-900":"text-slate-700"}`}>{day}</p><p className={`text-[9px] ${today?"font-bold text-sky-700":"text-slate-400"}`}>{today?"TODAY · ":""}{date.slice(8)}</p></header><div className="space-y-1.5">{dayLessons.map((lesson)=><LessonCard key={lesson.key} lesson={lesson} today={now.date} minutes={now.minutes} open={setSelected}/>)}{!dayLessons.length&&<p className="px-1 py-2 text-[10px] text-slate-400">No lessons</p>}</div></section>})}</div>
       <div className="mt-3 space-y-2.5 md:hidden" data-week-layout="mobile-agenda">{DAYS.map((day,index)=>{const date=addTimetableDays(props.weekStart,index);const dayLessons=filtered.filter((lesson)=>lesson.date===date);return <section key={day} className={`rounded-lg border p-2.5 ${date===now.date?"border-sky-300 bg-sky-50/50":"bg-white"}`}><header className="mb-2 flex justify-between"><strong className="text-sm">{formatDay(date,now.date)}</strong><span className="text-xs text-slate-400">{date}</span></header><div className="space-y-1.5">{dayLessons.map((lesson)=><LessonCard key={lesson.key} lesson={lesson} today={now.date} minutes={now.minutes} open={setSelected}/>)}{!dayLessons.length&&<p className="py-1 text-xs text-slate-400">No lessons</p>}</div></section>})}</div>
       <div className="mt-3 flex flex-wrap gap-x-5 border-t pt-2 text-xs text-slate-500"><span>This week: <strong className="text-slate-700">{lessons.length} lessons</strong></span><span>Completed: <strong className="text-slate-700">{completed}</strong></span><span>Attendance pending: <strong className={pending?"text-orange-700":"text-slate-700"}>{pending}</strong></span></div>
