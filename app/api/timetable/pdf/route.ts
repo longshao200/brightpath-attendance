@@ -1,84 +1,76 @@
 import { getDb, requireUser } from "@/lib/server-auth";
-import { addTimetableDays, formatClock, timetableClassColorIndex, TIMETABLE_DAYS, timeToMinutes, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
+import { addTimetableDays, formatClock, timetableClassColorIndex, type TimetableLesson } from "@/lib/timetable";
+import { buildPdfDays, paginatePdfDays, pdfVisibleRange, PDF_LAYOUT } from "@/lib/timetable-pdf-layout.mjs";
 
-// A4 landscape in PDF points. The export paginates rather than reducing type below readable print sizes.
-const PAGE_WIDTH = 842, PAGE_HEIGHT = 595, PAGE_MARGIN = 22, DAY_WIDTH = 58;
-const CONTENT_TOP = 478, CONTENT_BOTTOM = 28, HOUR_HEADER_HEIGHT = 38;
-const LESSON_HEIGHT = 61, LESSON_GAP = 4, EMPTY_ROW_HEIGHT = 42, MIN_BLOCK_WIDTH = 104;
-function safe(value: unknown) { return String(value ?? "").normalize("NFKD").replace(/[^\x20-\x7E]/g, "?").replace(/([\\()])/g, "\\$1"); }
+const { pageWidth: PAGE_WIDTH, pageHeight: PAGE_HEIGHT, pageMargin: PAGE_MARGIN, dayWidth: DAY_WIDTH, contentTop: CONTENT_TOP, contentBottom: CONTENT_BOTTOM, hourHeaderHeight: HOUR_HEADER_HEIGHT, laneHeight: LANE_HEIGHT, rowPadding: ROW_PADDING } = PDF_LAYOUT;
 const PDF_CLASS_TONES = ["0.89 0.95 0.98", "0.89 0.97 0.95", "0.94 0.92 0.98", "1 0.95 0.84", "0.92 0.93 0.99", "0.90 0.97 0.92"];
-type PdfBlock = TimetableLesson & { x: number; width: number; lane: number };
-type PdfDay = { index: number; blocks: PdfBlock[]; height: number };
+
+// UniGB-UCS2-H preserves the authoritative Unicode subject instead of replacing non-ASCII glyphs with "?".
+function pdfHex(value: unknown) {
+  const bytes: number[] = [0xfe, 0xff];
+  for (const character of String(value ?? "")) {
+    const point = character.codePointAt(0) ?? 0x20;
+    if (point <= 0xffff) bytes.push(point >> 8, point & 0xff);
+    else { const adjusted=point-0x10000, high=0xd800+(adjusted>>10), low=0xdc00+(adjusted&0x3ff); bytes.push(high>>8,high&0xff,low>>8,low&0xff); }
+  }
+  return bytes.map((byte)=>byte.toString(16).padStart(2,"0")).join("");
+}
 
 function pdf(teacher: string, start: string, end: string, lessons: TimetableLesson[]) {
-  const { start: first, end: last } = visibleTimetableRange(lessons);
+  const { start: first, end: last } = pdfVisibleRange(lessons);
   const timelineLeft = PAGE_MARGIN + DAY_WIDTH;
   const timelineWidth = PAGE_WIDTH - timelineLeft - PAGE_MARGIN;
-  const minuteWidth = timelineWidth / Math.max(60, last - first);
-  const days: PdfDay[] = TIMETABLE_DAYS.map((_, index) => {
-    const positioned: PdfBlock[] = [];
-    const laneEnds: number[] = [];
-    const rows = lessons.filter((row) => row.date === addTimetableDays(start, index)).sort((a,b)=>timeToMinutes(a.startTime)-timeToMinutes(b.startTime));
-    for (const lesson of rows) {
-      const x = timelineLeft + (timeToMinutes(lesson.startTime) - first) * minuteWidth;
-      const naturalWidth = (timeToMinutes(lesson.endTime) - timeToMinutes(lesson.startTime)) * minuteWidth;
-      const width = Math.min(timelineLeft + timelineWidth - x, Math.max(MIN_BLOCK_WIDTH, naturalWidth));
-      let lane = laneEnds.findIndex((right) => right + LESSON_GAP <= x);
-      if (lane < 0) lane = laneEnds.length;
-      laneEnds[lane] = x + width;
-      positioned.push({ ...lesson, x, width, lane });
-    }
-    return { index, blocks: positioned, height: positioned.length ? Math.max(1, laneEnds.length) * (LESSON_HEIGHT + LESSON_GAP) + LESSON_GAP : EMPTY_ROW_HEIGHT };
-  });
-  const availableHeight = CONTENT_TOP - CONTENT_BOTTOM - HOUR_HEADER_HEIGHT;
-  const pageDays: PdfDay[][] = [];
-  let group: PdfDay[] = [], used = 0;
-  for (const day of days) {
-    if (group.length && used + day.height > availableHeight) { pageDays.push(group); group = []; used = 0; }
-    group.push(day); used += day.height;
-  }
-  if (group.length) pageDays.push(group);
-
+  const days = buildPdfDays(lessons, start, first, last, timelineLeft, timelineWidth);
+  const availableHeight = CONTENT_TOP - CONTENT_BOTTOM;
+  const pageDays = paginatePdfDays(days, availableHeight);
   const streams = pageDays.map((shownDays, pageIndex) => {
     const commands: string[] = ["0 g 0 G"];
-    const text = (value: unknown, x: number, y: number, size = 9, bold = false) => commands.push(`BT /${bold ? "F2" : "F1"} ${size} Tf 1 0 0 1 ${x} ${y} Tm (${safe(value)}) Tj ET`);
-    text("BrightPath Tuition Centre", PAGE_MARGIN, 574, 11, true);
-    text("Weekly Timetable", PAGE_MARGIN, 552, 17, true);
-    text(`Teacher: ${teacher}`, PAGE_MARGIN, 532, 10);
-    text(`Week: ${start} - ${end}`, 276, 532, 10);
-    if (pageDays.length > 1) text(`Page ${pageIndex + 1} of ${pageDays.length}`, 740, 532, 9, true);
+    const text = (value: unknown, x: number, y: number, size = 8, bold = false) => commands.push(`BT /${bold ? "F2" : "F1"} ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm <${pdfHex(value)}> Tj ET`);
+    text("BrightPath Tuition Centre", PAGE_MARGIN, 574, 10, true);
+    text("Weekly Timetable", PAGE_MARGIN, 552, 15, true);
+    text(`Teacher: ${teacher}`, PAGE_MARGIN, 532, 9);
+    text(`Week: ${start} - ${end}`, 276, 532, 9);
+    if (pageDays.length > 1) text(`Page ${pageIndex + 1} of ${pageDays.length}`, 742, 532, 8, true);
     commands.push(`0.94 g ${PAGE_MARGIN} ${CONTENT_TOP} ${DAY_WIDTH} ${HOUR_HEADER_HEIGHT} re f`);
     text("Day", PAGE_MARGIN + 8, CONTENT_TOP + 14, 8, true);
-    for (let minute = first; minute < last; minute += 60) {
-      const x = timelineLeft + (minute - first) * minuteWidth;
-      commands.push(`0.97 g ${x} ${CONTENT_TOP} ${Math.min(60 * minuteWidth, timelineLeft + timelineWidth - x)} ${HOUR_HEADER_HEIGHT} re f 0.62 G ${x} ${CONTENT_BOTTOM} m ${x} ${CONTENT_TOP + HOUR_HEADER_HEIGHT} l S`);
-      text(formatClock(`${String(Math.floor(minute / 60)).padStart(2,"0")}:00`), x + 4, CONTENT_TOP + 14, 8, true);
-      if (minute + 30 < last) { const halfX=x+30*minuteWidth; commands.push(`0.86 G ${halfX} ${CONTENT_BOTTOM} m ${halfX} ${CONTENT_TOP} l S`); }
+    const minuteWidth = timelineWidth / (last - first);
+    for (let minute = first; minute <= last; minute += 60) {
+      const x = Math.min(timelineLeft + timelineWidth, timelineLeft + (minute - first) * minuteWidth);
+      commands.push(`0.55 G ${x.toFixed(2)} ${CONTENT_BOTTOM} m ${x.toFixed(2)} ${CONTENT_TOP + HOUR_HEADER_HEIGHT} l S`);
+      if (minute < last) text(formatClock(`${String(Math.floor(minute / 60) % 24).padStart(2,"0")}:00`), x + 3, CONTENT_TOP + 14, 7, true);
+      if (minute + 30 < last) { const halfX=x+30*minuteWidth; commands.push(`0.84 G ${halfX.toFixed(2)} ${CONTENT_BOTTOM} m ${halfX.toFixed(2)} ${CONTENT_TOP} l S`); }
     }
-    commands.push(`0.58 G ${PAGE_MARGIN} ${CONTENT_TOP} ${PAGE_WIDTH-PAGE_MARGIN*2} ${HOUR_HEADER_HEIGHT} re S`);
+    commands.push(`0.55 G ${PAGE_MARGIN} ${CONTENT_TOP} ${PAGE_WIDTH-PAGE_MARGIN*2} ${HOUR_HEADER_HEIGHT} re S`);
     let rowTop = CONTENT_TOP;
     for (const day of shownDays) {
-      const rowBottom = rowTop - day.height;
-      commands.push(`0.975 g ${PAGE_MARGIN} ${rowBottom} ${DAY_WIDTH} ${day.height} re f 0.58 G ${PAGE_MARGIN} ${rowBottom} ${PAGE_WIDTH-PAGE_MARGIN*2} ${day.height} re S`);
-      text(TIMETABLE_DAYS[day.index], PAGE_MARGIN + 8, rowTop - 20, 10, true);
-      text(addTimetableDays(start, day.index).slice(8), PAGE_MARGIN + 8, rowTop - 34, 8);
+      const rowBottom = Math.max(CONTENT_BOTTOM, rowTop - day.height);
+      const rowHeight = rowTop - rowBottom;
+      commands.push(`0.975 g ${PAGE_MARGIN} ${rowBottom.toFixed(2)} ${DAY_WIDTH} ${rowHeight.toFixed(2)} re f 0.55 G ${PAGE_MARGIN} ${rowBottom.toFixed(2)} ${PAGE_WIDTH-PAGE_MARGIN*2} ${rowHeight.toFixed(2)} re S`);
+      text(["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][day.index], PAGE_MARGIN + 8, rowTop - 17, 9, true);
+      if (rowHeight >= 34) text(day.date.slice(8), PAGE_MARGIN + 8, rowTop - 30, 7);
       for (const lesson of day.blocks) {
-        const y = rowTop - (lesson.lane + 1) * (LESSON_HEIGHT + LESSON_GAP);
+        const x = Math.max(timelineLeft, lesson.left);
+        const blockWidth = Math.max(0, Math.min(lesson.width, timelineLeft + timelineWidth - x));
+        const y = rowTop - ROW_PADDING - (lesson.lane + 1) * LANE_HEIGHT;
+        const height = Math.max(0, Math.min(LANE_HEIGHT - 3, rowTop - ROW_PADDING - Math.max(rowBottom + ROW_PADDING, y)));
+        if (blockWidth < 1 || height < 1) continue;
         const fill = lesson.status === "CANCELLED" ? "0.92 0.92 0.92" : PDF_CLASS_TONES[timetableClassColorIndex(lesson.classId, PDF_CLASS_TONES.length)];
         const badge = [lesson.status === "CANCELLED" ? "CANCELLED" : lesson.type, lesson.isSubstitute ? "SUBSTITUTE" : ""].filter(Boolean).join(" / ");
-        commands.push(`${fill} rg ${lesson.x} ${y} ${lesson.width} ${LESSON_HEIGHT} re f 0.42 G ${lesson.x} ${y} ${lesson.width} ${LESSON_HEIGHT} re S 0 g`);
-        const chars = Math.max(8, Math.floor((lesson.width - 8) / 5.3));
-        text(lesson.className.slice(0, chars), lesson.x + 5, y + 47, 9, true);
-        text(lesson.subject.slice(0, chars), lesson.x + 5, y + 35, 8, true);
-        text(`${formatClock(lesson.startTime)}-${formatClock(lesson.endTime)}`.slice(0, chars), lesson.x + 5, y + 23, 7.5);
-        text(String(lesson.platform ?? "Other").slice(0, chars), lesson.x + 5, y + 11, 7);
-        if (badge && lesson.width >= 142) text(badge.slice(0, Math.floor((lesson.width-8)/4.6)), lesson.x + 5, y + 3, 5.5, true);
+        commands.push(`${fill} rg ${x.toFixed(2)} ${y.toFixed(2)} ${blockWidth.toFixed(2)} ${height.toFixed(2)} re f 0.4 G ${x.toFixed(2)} ${y.toFixed(2)} ${blockWidth.toFixed(2)} ${height.toFixed(2)} re S q ${x.toFixed(2)} ${y.toFixed(2)} ${blockWidth.toFixed(2)} ${height.toFixed(2)} re W n 0 g`);
+        const chars = Math.max(1, Math.floor((blockWidth - 8) / 4.8));
+        text(lesson.className.slice(0, chars), x + 4, y + height - 10, 8, true);
+        if (blockWidth >= 34) text(lesson.subject.slice(0, chars), x + 4, y + height - 20, 7, true);
+        if (blockWidth >= 52) text(`${formatClock(lesson.startTime)}-${formatClock(lesson.endTime)}`.slice(0, chars), x + 4, y + height - 30, 6.5);
+        if (blockWidth >= 90 && height >= 40) text(String(lesson.platform ?? "Other").slice(0, Math.floor(chars / 2)), x + 4, y + 5, 5.5);
+        if (badge && blockWidth >= 180 && height >= 40) text(badge.slice(0, Math.floor(chars / 2)), x + blockWidth / 2, y + 5, 5, true);
+        commands.push("Q");
       }
       rowTop = rowBottom;
     }
     return commands.join("\n");
   });
-  const objects: string[] = ["", "<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"];
+  const cidFont = "<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [5 0 R] >>";
+  const objects: string[] = ["", "<< /Type /Catalog /Pages 2 0 R >>", "", cidFont, cidFont, "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> >>"];
   const pageIds: number[] = [];
   for (const stream of streams) {
     const pageId=objects.length, contentId=pageId+1; pageIds.push(pageId);
