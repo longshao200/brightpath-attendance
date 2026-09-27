@@ -13,10 +13,10 @@ const apiSource = await readFile(new URL("../app/api/app/route.ts", import.meta.
 const pageSource = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
 const migration = await readFile(new URL("../drizzle-postgres/0005_google_calendar_lesson_links.sql", import.meta.url), "utf8");
 
-test("REGULAR and EXTRA build one-event payloads while unsupported lessons do not sync", () => {
+test("REGULAR, EXTRA and REPLACEMENT build one-event payloads while cancelled lessons do not sync", () => {
   assert.equal(isGoogleSyncableLesson(regular), true);
   assert.equal(isGoogleSyncableLesson(extra), true);
-  assert.equal(isGoogleSyncableLesson({ ...regular, type: "REPLACEMENT" }), false);
+  assert.equal(isGoogleSyncableLesson({ ...regular, type: "REPLACEMENT" }), true);
   assert.equal(isGoogleSyncableLesson({ ...regular, status: "CANCELLED" }), false);
   assert.equal(buildGoogleLessonEvent(regular).summary, "S2C - ADD MATH");
   assert.equal(buildGoogleLessonEvent(extra).summary, "S1C - English [EXTRA]");

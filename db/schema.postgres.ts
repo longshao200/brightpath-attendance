@@ -4,6 +4,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgSchema,
   text,
   time,
@@ -214,6 +215,29 @@ export const lessonCalendarLinks = brightpath.table("lesson_calendar_links", {
   index("lesson_calendar_links_teacher_idx").on(table.teacherId),
   check("lesson_calendar_links_provider_check", sql`${table.provider} in ('GOOGLE')`),
   check("lesson_calendar_links_status_check", sql`${table.syncStatus} in ('PENDING', 'SYNCED', 'FAILED')`),
+]);
+
+export const recoverySnapshots = brightpath.table("recovery_snapshots", {
+  id: text("id").primaryKey(),
+  entityType: text("entity_type").notNull(),
+  entityId: text("entity_id").notNull(),
+  snapshotVersion: integer("snapshot_version").notNull().default(1),
+  snapshotJson: jsonb("snapshot_json").notNull(),
+  deletedByAccountId: text("deleted_by_account_id").references(() => accounts.id, { onDelete: "set null" }),
+  deletedByRole: text("deleted_by_role").notNull(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  restoreStatus: text("restore_status").notNull().default("AVAILABLE"),
+  restoredAt: timestamp("restored_at", { withTimezone: true, mode: "string" }),
+  restoredByAccountId: text("restored_by_account_id").references(() => accounts.id, { onDelete: "set null" }),
+  calendarCleanupStatus: text("calendar_cleanup_status").notNull().default("NOT_REQUIRED"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [
+  index("recovery_snapshots_available_idx").on(table.restoreStatus, table.expiresAt),
+  index("recovery_snapshots_entity_idx").on(table.entityType, table.entityId),
+  check("recovery_snapshots_entity_type_check", sql`${table.entityType} in ('CLASS', 'STUDENT')`),
+  check("recovery_snapshots_restore_status_check", sql`${table.restoreStatus} in ('AVAILABLE', 'RESTORING', 'RESTORED', 'DELETE_FAILED')`),
+  check("recovery_snapshots_cleanup_status_check", sql`${table.calendarCleanupStatus} in ('PENDING', 'SUCCESS', 'PARTIAL', 'FAILED', 'NOT_REQUIRED')`),
 ]);
 
 export const attendanceSessions = brightpath.table("attendance_sessions", {

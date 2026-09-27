@@ -2,9 +2,10 @@ import { getDb, normalizeStudentName, randomToken, requireUser, sha256 } from "@
 import { addIsoDays as addDays, malaysiaLessonTiming, malaysiaLessonWindow } from "@/lib/lesson-time";
 import { env, waitUntil } from "cloudflare:workers";
 import { sendTeacherActivationEmail, stagingEmailConfiguration } from "@/lib/email-notifications";
-import { deleteFutureRegularGoogleEvent, syncLessonToGoogle } from "@/lib/google-calendar-sync";
+import { deleteFutureRegularGoogleEvent, deleteOwnedFutureGoogleEvent, syncLessonToGoogle } from "@/lib/google-calendar-sync";
 import { normalizePlatform } from "@/lib/platform.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
+import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
 
 type Payload = Record<string, unknown> & { action?: string };
 
@@ -313,6 +314,11 @@ export async function GET(request: Request) {
         ).all(),
       db
         .prepare(`SELECT c.*, t.english_name AS teacher_name,
+        CASE WHEN c.calendar_sync_enabled=0 THEN 'CALENDAR_OFF'
+          WHEN c.teacher_id IS NULL OR NOT EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id) THEN 'NOT_CONNECTED'
+          WHEN EXISTS(SELECT 1 FROM lesson_instances li JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND l.sync_status='FAILED') THEN 'SYNC_ISSUE'
+          WHEN EXISTS(SELECT 1 FROM lesson_instances li LEFT JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND li.calendar_sync_enabled=1 AND (l.id IS NULL OR l.sync_status='PENDING')) THEN 'SYNCING'
+          ELSE 'CALENDAR_ON' END AS calendar_status,
         COUNT(DISTINCT CASE WHEN e.status='ACTIVE' AND st.status='ACTIVE' THEN e.student_id END) AS student_count,
         COUNT(DISTINCT CASE WHEN e.status='ACTIVE' AND st.status='ACTIVE' THEN e.id END) AS active_enrolment_count,
         COUNT(DISTINCT e.student_id) AS total_student_count,
@@ -327,6 +333,11 @@ export async function GET(request: Request) {
         .prepare(
           `SELECT c.*, CASE WHEN c.status='ARCHIVED' THEN 'REMOVED' ELSE c.status END AS status,
             t.english_name AS teacher_name,
+            CASE WHEN c.calendar_sync_enabled=0 THEN 'CALENDAR_OFF'
+              WHEN c.teacher_id IS NULL OR NOT EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id) THEN 'NOT_CONNECTED'
+              WHEN EXISTS(SELECT 1 FROM lesson_instances li JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND l.sync_status='FAILED') THEN 'SYNC_ISSUE'
+              WHEN EXISTS(SELECT 1 FROM lesson_instances li LEFT JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND li.calendar_sync_enabled=1 AND (l.id IS NULL OR l.sync_status='PENDING')) THEN 'SYNCING'
+              ELSE 'CALENDAR_ON' END AS calendar_status,
             COUNT(DISTINCT CASE WHEN e.status='ACTIVE' AND st.status='ACTIVE' THEN e.student_id END) AS student_count,
             COUNT(DISTINCT CASE WHEN e.status='ACTIVE' AND st.status='ACTIVE' THEN e.id END) AS active_enrolment_count,
             COUNT(DISTINCT e.student_id) AS total_student_count,
@@ -542,6 +553,12 @@ export async function POST(request: Request) {
         if (existing.results.length !== studentIds.length) {
           return Response.json({ error: "One or more selected Students no longer exist. Nothing was removed." }, { status: 409 });
         }
+        const recoveryIds: string[] = [];
+        try {
+          for (const studentId of studentIds) recoveryIds.push((await createStudentRecoverySnapshot(studentId, { id: user.id, role: user.role })).snapshotId);
+        } catch {
+          return Response.json({ error: "Recovery snapshot creation failed. No Students were removed." }, { status: 503 });
+        }
         const affectedClasses = await db.prepare(`SELECT DISTINCT class_id FROM enrolments WHERE student_id IN (${placeholders})`).bind(...studentIds).all<Record<string, unknown>>();
         const statements = [
           db.prepare(`DELETE FROM attendance_records WHERE student_id IN (${placeholders})`).bind(...studentIds),
@@ -550,7 +567,8 @@ export async function POST(request: Request) {
         ];
         // D1 batch and the PostgreSQL adapter execute this dependency cleanup as one
         // transaction, so a failure rolls back every selected Student and reference.
-        await db.batch(statements);
+        try { await db.batch(statements); }
+        catch (error) { await Promise.all(recoveryIds.map(markDeleteFailed)); throw error; }
         return Response.json({
           ok: true,
           studentsPermanentlyRemoved: true,
@@ -563,12 +581,15 @@ export async function POST(request: Request) {
         await ensureStudentAccess(user, studentId);
         const student = await db.prepare("SELECT id, english_full_name, created_by_account_id FROM students WHERE id=? LIMIT 1").bind(studentId).first<Record<string, unknown>>();
         if (!student) return Response.json({ error: "Student not found." }, { status: 404 });
-        await db.batch([
+        let snapshotId: string;
+        try { snapshotId = (await createStudentRecoverySnapshot(studentId, { id: user.id, role: user.role })).snapshotId; }
+        catch { return Response.json({ error: "Recovery snapshot creation failed. The Student was not deleted." }, { status: 503 }); }
+        try { await db.batch([
           db.prepare("DELETE FROM attendance_records WHERE student_id=?").bind(studentId),
           db.prepare("DELETE FROM enrolments WHERE student_id=?").bind(studentId),
           db.prepare("DELETE FROM students WHERE id=?").bind(studentId),
-        ]);
-        return Response.json({ ok: true, studentPermanentlyDeleted: true });
+        ]); } catch (error) { await markDeleteFailed(snapshotId); throw error; }
+        return Response.json({ ok: true, studentPermanentlyDeleted: true, recoverySnapshotId: snapshotId });
       }
       case "edit_student": {
         const studentId = required(body.studentId, "Student");
@@ -850,17 +871,23 @@ export async function POST(request: Request) {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
         if (!["ACTIVE", "REMOVED", "ARCHIVED"].includes(String(classRow.status))) return Response.json({ error: "This Class cannot be permanently deleted from its current state." }, { status: 409 });
-        const calendarLinks = await db.prepare(`SELECT COUNT(*) AS count FROM lesson_calendar_links l
-          JOIN lesson_instances li ON li.id=l.lesson_instance_id WHERE li.class_id=?`).bind(classId).first<Record<string, unknown>>();
-        if (Number(calendarLinks?.count ?? 0)) return Response.json({ error: "This Class has Google Calendar links. Permanent deletion is deferred until Calendar cleanup is available." }, { status: 409 });
-        await db.batch([
+        let recovery: Awaited<ReturnType<typeof createClassRecoverySnapshot>>;
+        try { recovery = await createClassRecoverySnapshot(classId, { id: user.id, role: user.role }); }
+        catch { return Response.json({ error: "Recovery snapshot creation failed. The Class was not deleted." }, { status: 503 }); }
+        const mappedLessonIds = recovery.calendarMappings.filter((row) => row.google_event_id).map((row) => String(row.lesson_instance_id));
+        const cleanupResults = await Promise.all(mappedLessonIds.map((lessonId) => deleteOwnedFutureGoogleEvent(lessonId, malaysiaNow().date)));
+        const failed = cleanupResults.filter((result) => result.status === "FAILED").length;
+        const cleanupStatus = !mappedLessonIds.length ? "NOT_REQUIRED" : failed === 0 ? "SUCCESS" : failed === mappedLessonIds.length ? "FAILED" : "PARTIAL";
+        try { await db.batch([
+          db.prepare("DELETE FROM lesson_calendar_links WHERE lesson_instance_id IN (SELECT id FROM lesson_instances WHERE class_id=?)").bind(classId),
           db.prepare("DELETE FROM attendance_records WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM attendance_sessions WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM lesson_instances WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM enrolments WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM classes WHERE id=? AND status IN ('ACTIVE','REMOVED','ARCHIVED')").bind(classId),
-        ]);
-        return Response.json({ ok: true, permanentlyDeleted: true });
+        ]); } catch (error) { await markDeleteFailed(recovery.snapshotId); throw error; }
+        await db.prepare("UPDATE recovery_snapshots SET calendar_cleanup_status=? WHERE id=?").bind(cleanupStatus, recovery.snapshotId).run();
+        return Response.json({ ok: true, permanentlyDeleted: true, recoverySnapshotId: recovery.snapshotId, calendarCleanupStatus: cleanupStatus });
       }
       case "enrol_student": {
         const classId = required(body.classId, "Class");
@@ -948,12 +975,14 @@ export async function POST(request: Request) {
         }
         const originalId = original ? String(original.id) : id();
         const replacementId = id();
+        const calendarSyncEnabled = body.calendarSyncEnabled === true || body.calendarSyncEnabled === "true" || body.calendarSyncEnabled === "on";
         const statements = [];
         if (original) statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED', reason=COALESCE(?, reason), updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACTIVE','CANCELLED')").bind(reason, originalId));
         else statements.push(db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, status, lesson_date, start_time, end_time, reason) VALUES (?, ?, ?, 'REGULAR', 'REPLACED', ?, ?, ?, ?)").bind(originalId, classId, classRow.teacher_id, originalDate, classRow.start_time, classRow.end_time, reason));
-        statements.push(db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, lesson_date, start_time, end_time, original_occurrence_date, replaces_lesson_id, reason) VALUES (?, ?, ?, 'REPLACEMENT', ?, ?, ?, ?, ?, ?)").bind(replacementId, classId, classRow.teacher_id, lessonDate, startTime, endTime, originalDate, originalId, reason));
+        statements.push(db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, lesson_date, start_time, end_time, original_occurrence_date, replaces_lesson_id, reason, calendar_sync_enabled) VALUES (?, ?, ?, 'REPLACEMENT', ?, ?, ?, ?, ?, ?, ?)").bind(replacementId, classId, classRow.teacher_id, lessonDate, startTime, endTime, originalDate, originalId, reason, calendarSyncEnabled ? 1 : 0));
         await db.batch(statements);
-        return Response.json({ ok: true }, { status: 201 });
+        waitUntil(deleteOwnedFutureGoogleEvent(originalId, String(originalDate)).then(() => calendarSyncEnabled ? syncLessonToGoogle(replacementId) : { status: "SKIPPED" as const }).catch(() => ({ status: "FAILED" as const })));
+        return Response.json({ ok: true, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED" }, { status: 201 });
       }
       case "cancel_lesson": {
         const classId = required(body.classId, "Class");
