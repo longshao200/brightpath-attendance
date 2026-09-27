@@ -42,7 +42,8 @@ test("Permanent Delete supports managed Classes with one clear confirmation", ()
   assert.match(action, /\["ACTIVE", "REMOVED", "ARCHIVED"\]/);
   assert.doesNotMatch(action, /confirmationText|const expected = "DELETE"/);
   assert.match(dialog, /Permanently Remove Class\?/);
-  assert.match(dialog, /This action cannot be undone/);
+  assert.match(dialog, /A recovery copy will remain available to Main Admin for 90 days/);
+  assert.doesNotMatch(dialog, /normal Class Restore|BrightPath-mapped Google events|system architecture|This action cannot be undone/);
   assert.doesNotMatch(dialog, /Type <strong>|confirmationText|const expected = "DELETE"/);
   assert.doesNotMatch(dialog, /Current Students|Active Enrolments|Historical Student relationships/);
 });
