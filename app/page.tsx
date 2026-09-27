@@ -17,6 +17,20 @@ import { malaysiaLessonTiming } from "@/lib/lesson-time";
 import { formatMalaysiaDate, formatMalaysiaDateTime } from "@/lib/malaysia-date-time";
 import { buildTeacherReport } from "@/lib/teacher-report-model";
 import { TeacherTimetable } from "@/components/teacher-timetable";
+import { platformLabel } from "@/lib/platform.mjs";
+
+function formatLastLogin(value: unknown, now = new Date()) {
+  if (!value) return "Never";
+  const date = new Date(String(value));
+  const parts = (candidate: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit" }).format(candidate);
+  const time = new Intl.DateTimeFormat("en-MY", { timeZone: "Asia/Kuala_Lumpur", hour: "numeric", minute: "2-digit", hour12: true }).format(date);
+  const today = parts(now);
+  const yesterday = parts(new Date(now.getTime() - 86400000));
+  const day = parts(date);
+  if (day === today) return `Today, ${time}`;
+  if (day === yesterday) return `Yesterday, ${time}`;
+  return new Intl.DateTimeFormat("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true }).format(date);
+}
 
 type User = {
   id: string;
@@ -350,7 +364,7 @@ function WeekPickerDialog({ currentStart, select, close }: { currentStart: strin
   );
 }
 
-function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }: { kind: "student" | "teacher" | "class" | "enrol" | "session"; open: boolean; onClose: () => void; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; initialClassId?: string }) {
+function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", calendarConnection }: { kind: "student" | "teacher" | "class" | "enrol" | "session"; open: boolean; onClose: () => void; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; initialClassId?: string; calendarConnection?: Record<string, unknown> | null }) {
   const defaults = getMalaysiaDefaults();
   const [classStartDate, setClassStartDate] = useState(defaults.date);
   const [classWeeklyDay, setClassWeeklyDay] = useState(String(new Date(`${defaults.date}T00:00:00Z`).getUTCDay()));
@@ -359,6 +373,8 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
   const [duplicateClassPayload, setDuplicateClassPayload] = useState<Record<string, unknown> | null>(null);
   const [studentClassId, setStudentClassId] = useState(initialClassId);
   const [classMutationId] = useState(() => crypto.randomUUID());
+  const [platformType, setPlatformType] = useState("ZOOM");
+  const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(Boolean(calendarConnection?.calendarSyncDefaultEnabled));
   const titles = {
     student: "Add Student",
     teacher: "Add Teacher",
@@ -473,8 +489,10 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "" }
               <label className="block text-sm font-medium text-slate-700">Weekly Day<Input readOnly aria-readonly value={["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][Number(classWeeklyDay)]} className="mt-2 h-11 rounded-xl bg-slate-50" /></label>
               <Field label="Start Time *" name="startTime" type="time" required defaultValue={defaults.start} />
               <Field label="End Time *" name="endTime" type="time" required defaultValue={defaults.end} />
-              <Field label="Platform / Location" name="location" />
+              <label className="block text-sm font-medium text-slate-700">Platform *<Select name="platformType" value={platformType} onValueChange={setPlatformType}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ZOOM">Zoom</SelectItem><SelectItem value="GOOGLE_MEET">Google Meet</SelectItem><SelectItem value="MICROSOFT_TEAMS">Microsoft Teams</SelectItem><SelectItem value="OTHER">Other</SelectItem></SelectContent></Select></label>
+              {platformType === "OTHER" && <Field label="Other Platform *" name="platformOtherName" required />}
               <Field label="Notes" name="notes" />
+              {Boolean(calendarConnection?.connected) && <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value)=>setCalendarSyncEnabled(value===true)} /> Sync to Google Calendar</label>}
             </>
           )}
           {kind === "enrol" && (
@@ -697,7 +715,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
             <div className="mt-4">
               <StatusPill value="OPEN" />
             </div>
-            <p className="mt-3 text-sm font-semibold">{rosterLoading ? "Loading current roster…" : `${qrCheckedInCount} / ${roster.length} checked in`}</p>
+            <p className="mt-3 text-sm font-semibold">{rosterLoading ? "Loading current roster…" : `${qrCheckedInCount} / ${roster.length} QR checked in`}</p>
           </div>
           <div>
             {pendingCount > 0 && (
@@ -1180,6 +1198,8 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
   const [error, setError] = useState("");
   const [startDate, setStartDate] = useState(String(classRow.start_date));
   const [weeklyDay, setWeeklyDay] = useState(String(classRow.weekly_day));
+  const [platformType, setPlatformType] = useState(String(classRow.platform_type ?? "OTHER"));
+  const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(Boolean(classRow.calendar_sync_enabled));
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -1232,8 +1252,10 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
           <label className="text-sm font-medium text-slate-700">Weekly Day<Input readOnly aria-readonly value={["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][Number(weeklyDay)]} className="mt-2 h-11 rounded-xl bg-slate-50" /></label>
           <Field label="Start Time *" name="startTime" type="time" required defaultValue={String(classRow.start_time)} />
           <Field label="End Time *" name="endTime" type="time" required defaultValue={String(classRow.end_time)} />
-          <Field label="Platform / Location" name="location" defaultValue={String(classRow.location ?? "")} />
+          <label className="text-sm font-medium text-slate-700">Platform *<Select name="platformType" value={platformType} onValueChange={setPlatformType}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ZOOM">Zoom</SelectItem><SelectItem value="GOOGLE_MEET">Google Meet</SelectItem><SelectItem value="MICROSOFT_TEAMS">Microsoft Teams</SelectItem><SelectItem value="OTHER">Other</SelectItem></SelectContent></Select></label>
+          {platformType === "OTHER" && <Field label="Other Platform *" name="platformOtherName" required defaultValue={String(classRow.platform_other_name ?? classRow.location ?? "")} />}
           <Field label="Notes" name="notes" defaultValue={String(classRow.notes ?? "")} />
+          <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value)=>setCalendarSyncEnabled(value===true)} /> Sync future lessons to Google Calendar</label>
           {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 sm:col-span-2">{error}</p>}
           <div className="flex justify-end gap-2 sm:col-span-2">
             <Button type="button" variant="outline" onClick={() => close(false)}>
@@ -1566,7 +1588,7 @@ function TeacherDetail({ teacher, data, close, edit, enterView, copyActivationLi
   );
 }
 
-function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, replacementOnly = false, initialReason = "" }: { classRow: Record<string, unknown>; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void; originalLesson?: Record<string, unknown>; replacementOnly?: boolean; initialReason?: string }) {
+function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, replacementOnly = false, initialReason = "", calendarConnection }: { classRow: Record<string, unknown>; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void; originalLesson?: Record<string, unknown>; replacementOnly?: boolean; initialReason?: string; calendarConnection?: Record<string, unknown> | null }) {
   const [type, setType] = useState("REPLACEMENT");
   const [originalDate, setOriginalDate] = useState(String(originalLesson?.original_occurrence_date ?? originalLesson?.lesson_date ?? ""));
   const [lessonDate, setLessonDate] = useState(getMalaysiaDefaults().date);
@@ -1574,6 +1596,7 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
   const [error, setError] = useState("");
   const [similarLesson, setSimilarLesson] = useState<Record<string, unknown> | null>(null);
   const [pendingPayload, setPendingPayload] = useState<Record<string, unknown> | null>(null);
+  const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(Boolean(calendarConnection?.calendarSyncDefaultEnabled));
   const originalLessons = Array.from(new Map(data.upcoming
     .filter((row) => row.class_id === classRow.id && row.type === "REGULAR" && String(row.occurrence_status ?? row.status) === "ACTIVE")
     .map((row) => [String(row.lesson_date), row])).values());
@@ -1633,6 +1656,7 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
           <Field label="Start Time *" name="startTime" type="time" required defaultValue={String(classRow.start_time)} />
           <Field label="End Time *" name="endTime" type="time" required defaultValue={String(classRow.end_time)} />
           <Field label="Reason" name="reason" defaultValue={initialReason} />
+          {type === "EXTRA" && Boolean(calendarConnection?.connected) && <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value)=>setCalendarSyncEnabled(value===true)} /> Sync to Google Calendar</label>}
           {similarLesson && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 sm:col-span-2"><p className="font-semibold">Another lesson already exists on this date.</p><p className="mt-1">{String(similarLesson.start_time ?? "")}{similarLesson.end_time ? `–${String(similarLesson.end_time)}` : ""} {similarLesson.type ? `· ${String(similarLesson.type)}` : ""}</p><div className="mt-3 flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={close}><Eye /> View Existing Lesson</Button><Button type="button" size="sm" disabled={busy || !pendingPayload} onClick={() => pendingPayload && void submitLesson({ ...pendingPayload, allowSimilar: true })}><Plus /> Create Anyway</Button></div></div>}
           {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 sm:col-span-2">{error}</p>}
           <div className="flex justify-end gap-2 sm:col-span-2">
@@ -2254,9 +2278,9 @@ export default function Home() {
     return () => window.clearTimeout(kickoff);
   }, []);
   useEffect(() => {
-    if (view !== "settings" || !user || user.actorRole !== "TEACHER") return;
+    if (!user || user.actorRole !== "TEACHER") return;
     void api("/api/google-calendar").then(setCalendarConnection).catch((error) => showNotice(error instanceof Error ? error.message : "Unable to load Google Calendar status.", "error"));
-  }, [view, user]);
+  }, [user]);
   useEffect(() => {
     const refresh = () => {
       if (document.visibilityState === "visible") void load();
@@ -2689,6 +2713,7 @@ export default function Home() {
                         <dt className="text-slate-500">Google Account</dt><dd className="font-medium">{String(calendarConnection.googleAccountEmail ?? "Not available")}</dd>
                         <dt className="text-slate-500">Calendar</dt><dd className="font-medium">{String(calendarConnection.calendarName ?? calendarConnection.calendarId ?? "Primary calendar")}</dd>
                       </dl>
+                      <label className="flex items-center justify-between gap-4 rounded-xl border p-3 text-sm font-medium"><span>Automatically sync new lessons</span><Checkbox checked={Boolean(calendarConnection.calendarSyncDefaultEnabled)} disabled={calendarBusy} onCheckedChange={async(value)=>{const enabled=value===true;setCalendarBusy(true);try{await api("/api/google-calendar",{method:"PATCH",body:JSON.stringify({calendarSyncDefaultEnabled:enabled})});setCalendarConnection((current)=>({...current,calendarSyncDefaultEnabled:enabled}));showNotice("Calendar preference saved.");}catch(error){showNotice(error instanceof Error?error.message:"Unable to save Calendar preference.","error");}finally{setCalendarBusy(false);}}}/></label>
                       {Boolean(calendarConnection.needsReconnect) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Google access has expired and no refresh token is available. Reconnect to restore access.</div>}
                       {Boolean(calendarConnection.needsReconnect) && <Button asChild><a href="/api/google-calendar/connect">Reconnect Google Calendar</a></Button>}
                       <Button variant="outline" disabled={calendarBusy} onClick={async()=>{setCalendarBusy(true);try{await api("/api/google-calendar/disconnect",{method:"POST"});setCalendarConnection({connected:false});showNotice("Google Calendar disconnected.");}catch(error){showNotice(error instanceof Error?error.message:"Unable to disconnect Google Calendar.","error");}finally{setCalendarBusy(false);}}}>Disconnect</Button>
@@ -2789,6 +2814,7 @@ export default function Home() {
                         <TableHead>Phone</TableHead>
                         <TableHead>Classes</TableHead>
                         <TableHead>Status</TableHead>
+                        <TableHead>Last Login</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -2808,6 +2834,7 @@ export default function Home() {
                             <TableCell>
                               <StatusPill value={t.status} />
                             </TableCell>
+                            <TableCell>{formatLastLogin(t.last_login_at)}</TableCell>
                             <TableCell>
                               <div className="flex justify-end gap-1">
                                 <Button size="sm" variant="ghost" onClick={() => setSelectedTeacher(t)}>
@@ -2895,8 +2922,8 @@ export default function Home() {
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-slate-400">Location</dt>
-                          <dd className="mt-1 font-medium">{String(c.location ?? "—")}</dd>
+                          <dt className="text-slate-400">Platform</dt>
+                          <dd className="mt-1 font-medium">{platformLabel(c)}</dd>
                         </div>
                       </dl>
                       <Button variant="outline" className="mt-5 w-full" onClick={() => openClassDetail(c)}><Eye /> Open Class Detail</Button>
@@ -2956,7 +2983,7 @@ export default function Home() {
           {view === "reports" && <ReportsPanel data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.studentId)setHistoryStudentFilter(filters.studentId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
         </div>
       </main>
-      {dialog && dialog !== "teacher" && <RecordDialog kind={dialog} open data={data} initialClassId={dialog === "student" ? returnClassId ?? "" : ""} onClose={() => {
+      {dialog && dialog !== "teacher" && <RecordDialog kind={dialog} open data={data} calendarConnection={calendarConnection} initialClassId={dialog === "student" ? returnClassId ?? "" : ""} onClose={() => {
         const shouldReturnToClass = dialog === "student" && Boolean(returnClassId);
         setDialog(null);
         if (shouldReturnToClass) restoreClassContext();
@@ -3206,7 +3233,7 @@ export default function Home() {
       }} close={() => {
         setManageClass(null);
         restoreClassContext();
-      }} />} {scheduleLessonTarget && <ScheduleLessonDialog classRow={scheduleLessonTarget.classRow} data={data} submit={post} originalLesson={scheduleLessonTarget.originalLesson} replacementOnly={scheduleLessonTarget.replacementOnly} initialReason={scheduleLessonTarget.reason} close={() => {
+      }} />} {scheduleLessonTarget && <ScheduleLessonDialog classRow={scheduleLessonTarget.classRow} data={data} calendarConnection={calendarConnection} submit={post} originalLesson={scheduleLessonTarget.originalLesson} replacementOnly={scheduleLessonTarget.replacementOnly} initialReason={scheduleLessonTarget.reason} close={() => {
         setScheduleLessonTarget(null);
         restoreClassContext();
       }} />}

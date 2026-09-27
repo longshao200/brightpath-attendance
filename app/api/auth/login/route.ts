@@ -14,7 +14,9 @@ export async function POST(request: Request) {
     if (!valid) return Response.json({ error: "Incorrect username or password." }, { status: 401 });
     if (account.role === "TEACHER" && account.teacher_id) {
       await getDb().batch([
-        getDb().prepare("UPDATE teachers SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING_ACTIVATION'").bind(account.teacher_id),
+        // This route is the only place that records a real Teacher authentication.
+        // Enter Teacher View creates no password-authenticated Teacher session and never reaches this update.
+        getDb().prepare("UPDATE teachers SET status=CASE WHEN status='PENDING_ACTIVATION' THEN 'ACTIVE' ELSE status END, last_login_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(account.teacher_id),
         getDb().prepare(`UPDATE classes SET teacher_id=?, previous_teacher_id=NULL, updated_at=CURRENT_TIMESTAMP
           WHERE status='ACTIVE' AND teacher_id IS NULL AND previous_teacher_id=?`).bind(account.teacher_id, account.teacher_id),
         getDb().prepare(`UPDATE classes SET teacher_id=?, updated_at=CURRENT_TIMESTAMP

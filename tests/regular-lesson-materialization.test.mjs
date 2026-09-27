@@ -65,7 +65,7 @@ test("cron maintenance is Malaysia-dated, bounded, and syncs only newly material
 
 test("deferred Google failure is logged and does not undo Class persistence", () => {
   assert.match(appApi, /brightpath_deferred_calendar_sync_failed/);
-  assert.match(appApi, /calendarSync: "PENDING"/);
+  assert.match(appApi, /calendarSync: calendarSyncEnabled \? "PENDING" : "SKIPPED"/);
   assert.match(materializer, /summary\.failed \+= 1/);
 });
 

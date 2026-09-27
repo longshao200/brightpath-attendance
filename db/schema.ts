@@ -13,6 +13,7 @@ export const teachers = sqliteTable("teachers", {
   email: text("email").notNull(),
   phone: text("phone"),
   status: text("status", { enum: ["PENDING", "ACTIVE", "DISABLED"] }).notNull().default("PENDING"),
+  lastLoginAt: text("last_login_at"),
   ...timestamps,
 }, (table) => [uniqueIndex("teachers_email_unique").on(table.email)]);
 
@@ -74,6 +75,7 @@ export const teacherCalendarConnections = sqliteTable("teacher_calendar_connecti
   accessToken: text("access_token").notNull(),
   refreshToken: text("refresh_token"),
   tokenExpiresAt: text("token_expires_at"),
+  calendarSyncDefaultEnabled: integer("calendar_sync_default_enabled", { mode: "boolean" }).notNull().default(true),
   ...timestamps,
 }, (table) => [uniqueIndex("teacher_calendar_connections_teacher_unique").on(table.teacherId)]);
 
@@ -107,6 +109,9 @@ export const classes = sqliteTable("classes", {
   startTime: text("start_time").notNull(),
   endTime: text("end_time").notNull(),
   location: text("location"),
+  platformType: text("platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }).notNull().default("OTHER"),
+  platformOtherName: text("platform_other_name"),
+  calendarSyncEnabled: integer("calendar_sync_enabled", { mode: "boolean" }).notNull().default(true),
   notes: text("notes"),
   status: text("status", { enum: ["ACTIVE", "REMOVED", "ARCHIVED"] }).notNull().default("ACTIVE"),
   ...timestamps,
@@ -139,6 +144,7 @@ export const lessonInstances = sqliteTable("lesson_instances", {
   originalOccurrenceDate: text("original_occurrence_date"),
   replacesLessonId: text("replaces_lesson_id"),
   reason: text("reason"),
+  calendarSyncEnabled: integer("calendar_sync_enabled", { mode: "boolean" }).notNull().default(true),
   ...timestamps,
 }, (table) => [index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate)]);
 
