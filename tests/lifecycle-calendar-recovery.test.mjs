@@ -20,8 +20,9 @@ test("Replacement persists Calendar intent and reconciles the original mapping b
 });
 
 test("Class Calendar badge is derived by the server from intent, connection and mappings", () => {
-  for (const state of ["CALENDAR_OFF", "NOT_CONNECTED", "SYNC_ISSUE", "SYNCING", "CALENDAR_ON"]) assert.match(api, new RegExp(state));
-  for (const label of ["Calendar Off", "Calendar Not Connected", "Sync Issue", "Syncing", "Calendar On"]) assert.match(page, new RegExp(label));
+  for (const state of ["CALENDAR_OFF", "NOT_CONNECTED", "SYNC_FAILED", "SYNCING", "CALENDAR_ON"]) assert.match(api, new RegExp(state));
+  for (const label of ["Auto Sync Off", "Auto Sync On", "Calendar Not Connected", "Sync Failed", "Syncing"]) assert.match(page, new RegExp(label));
+  assert.doesNotMatch(page, /Sync Issue/);
 });
 
 test("Permanent deletion snapshots first and Calendar mappings no longer block deletion", () => {
