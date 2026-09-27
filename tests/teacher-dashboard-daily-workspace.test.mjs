@@ -63,6 +63,12 @@ test("Schedule Board keeps filters left and week navigation above the board",()=
   assert.doesNotMatch(board,/onClick=\{goToToday\}/);
   assert.match(board,/timetableWeekStart\(value\)/);
   assert.match(board,/data-today-column/);
+  assert.match(board,/data-selected-column=\{isSelected\|\|undefined\}/);
+  assert.match(board,/data-selected-day=\{isSelected\|\|undefined\}/);
+  assert.match(board,/isSelected\?"border-sky-300 bg-sky-50\/60"/);
+  assert.match(board,/const changeWeek = \(amount: -7 \| 7\).*setSelectedDate\(start\).*props\.setWeekStart\(start\)/);
+  assert.match(board,/timetableWeekStart\(now\.date\) === props\.weekStart \? now\.date : props\.weekStart/);
+  assert.match(board,/today\?"TODAY · ":""/);
   assert.match(board,/This week:.*lessons/s);
 });
 
