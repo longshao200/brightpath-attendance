@@ -2208,6 +2208,7 @@ export default function Home() {
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
+  const [bootstrapUnavailable, setBootstrapUnavailable] = useState(false);
   const [view, setView] = useState<View>("dashboard");
   const [mobileNav, setMobileNav] = useState(false);
   const [dialog, setDialog] = useState<"student" | "teacher" | "class" | "enrol" | "session" | null>(null);
@@ -2271,11 +2272,15 @@ export default function Home() {
       if (version !== dataVersion.current) return;
       setData(result);
       setUser(result.user);
+      setBootstrapUnavailable(false);
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setUser(null);
         setData(null);
+        setBootstrapUnavailable(false);
+      } else {
+        setBootstrapUnavailable(true);
       }
       return false;
     } finally {
@@ -2528,6 +2533,17 @@ export default function Home() {
         </div>
       </main>
     );
+  if (bootstrapUnavailable && !data)
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#f4f8fb] p-6">
+        <section className="max-w-md rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm" role="alert">
+          <AlertCircle className="mx-auto size-8 text-amber-600" />
+          <h1 className="mt-3 text-lg font-semibold">BrightPath is temporarily unavailable</h1>
+          <p className="mt-2 text-sm text-slate-600">Your signed-in session has been preserved. Please retry when the connection is available.</p>
+          <Button className="mt-5" onClick={() => { setLoading(true); void load(); }}>Retry</Button>
+        </section>
+      </main>
+    );
   if (!user || !data)
     return (
       <Login
@@ -2759,7 +2775,7 @@ export default function Home() {
             </section>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
-          {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); }} />}
+          {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
