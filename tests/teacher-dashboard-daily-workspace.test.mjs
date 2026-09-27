@@ -38,8 +38,8 @@ test("Action Required is prioritized and limited to three by default",()=>{
 
 test("primary states alone control card hierarchy",()=>{
   for(const status of ["NOW","UPCOMING","ATTENDANCE REQUIRED","COMPLETED","CANCELLED"]) assert.match(board,new RegExp(`"${status}"`));
-  assert.match(board,/status === "NOW".*border-emerald-400/s);
-  assert.match(board,/status === "ATTENDANCE REQUIRED".*border-orange-300/s);
+  assert.match(board,/status === "NOW".*border-emerald-500/s);
+  assert.match(board,/status === "ATTENDANCE REQUIRED".*border-orange-400/s);
   assert.match(board,/status === "COMPLETED".*text-slate-500/s);
   assert.match(board,/UPCOMING_TONES\[timetableClassColorIndex/);
 });
@@ -51,10 +51,13 @@ test("lesson type and responsibility remain secondary",()=>{
   assert.match(board,/!lesson\.isCovered.*return "NOW"/s);
 });
 
-test("This Week stays compact with minimal navigation, filters, and guide",()=>{
-  assert.match(board,/>This Week</);
+test("Schedule Board stays compact with date navigation, minimal filters, and guide",()=>{
+  assert.match(board,/>Schedule Board</);
+  assert.doesNotMatch(board,/>This Week</);
   assert.doesNotMatch(board,/>Weekly Teaching Board</);
   for(const label of ["Previous","Today","Next","Action Needed","More filters","Status guide"]) assert.match(board,new RegExp(label));
+  assert.match(board,/aria-label="Choose date"/);
+  assert.match(board,/timetableWeekStart\(value\)/);
   assert.match(board,/data-today-column/);
   assert.match(board,/This week:.*lessons/s);
 });
