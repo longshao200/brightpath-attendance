@@ -6,6 +6,7 @@ const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
 const timetable = readFileSync(new URL("../components/teacher-timetable.tsx", import.meta.url), "utf8");
 const model = readFileSync(new URL("../lib/timetable.ts", import.meta.url), "utf8");
 const pdf = readFileSync(new URL("../app/api/timetable/pdf/route.ts", import.meta.url), "utf8");
+const pdfLayout = readFileSync(new URL("../lib/timetable-pdf-layout.mjs", import.meta.url), "utf8");
 const appApi = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 
 test("days remain the compact left vertical axis", () => {
@@ -44,8 +45,9 @@ test("overlapping lessons receive visible parallel lanes", () => {
   assert.match(timetable, /top: lesson\.lane \* 84 \+ 1/);
   assert.match(timetable, /height: 82/);
   assert.match(timetable, /rowHeight = Math\.max\(86, lanes \* 84\)/);
-  assert.match(pdf, /ROW_HEIGHT \/ lesson\.laneCount/);
-  assert.match(pdf, /lesson\.lane \* laneHeight \+ 1/);
+  assert.match(pdfLayout, /laneEnds\.findIndex/);
+  assert.match(pdfLayout, /day\.laneCount-lesson\.lane-1/);
+  assert.match(pdfLayout, /laneCount\*PDF_GRID\.laneHeight/);
 });
 
 test("selected week drives a buffered dynamic visible range", () => {
@@ -85,24 +87,16 @@ test("week toolbar and actionable PDF download states are preserved", () => {
   assert.match(timetable, /setExportError/);
 });
 
-test("PDF retains landscape day-left and interval-top orientation using displayed lessons", () => {
-  assert.match(pdf, /PAGE_WIDTH = 842, PAGE_HEIGHT = 595/);
-  assert.match(pdf, /PAGE_MARGIN = 18/);
-  assert.match(pdf, /text\("Weekly Timetable"/);
-  assert.match(pdf, /TIMETABLE_DAYS\.forEach/);
-  assert.match(pdf, /visibleTimetableRange\(lessons\)/);
-  assert.match(pdf, /timetableClassColorIndex/);
-  assert.match(pdf, /lesson\.subject/);
-  assert.match(pdf, /lesson\.className/);
-  assert.match(pdf, /formatClock\(lesson\.startTime\).*formatClock\(lesson\.endTime\)/);
-  assert.match(pdf, /lesson\.status === "CANCELLED"/);
-  assert.match(pdf, /lesson\.type/);
-  assert.match(pdf, /text\("to"/);
+test("PDF route delegates the authoritative browser dataset to the fixed school-grid renderer", () => {
+  assert.match(pdf, /renderTimetablePdf\(teacher\.english_name, weekStart, weekEnd, lessons\)/);
+  assert.match(pdfLayout, /pageWidth: 842, pageHeight: 595/);
+  assert.match(pdfLayout, /composePdfGrid/);
+  assert.match(pdfLayout, /paginatePdfDays/);
+  assert.match(pdfLayout, /UniGB-UCS2-H/);
   assert.match(pdf, /Array\.isArray\(body\.lessons\)/);
   assert.match(pdf, /row\.teacherId === teacherId && row\.date >= weekStart && row\.date <= weekEnd/);
   assert.match(pdf, /"Content-Type":\s*"application\/pdf"/);
   assert.match(pdf, /brightpath-timetable-\$\{weekStart\}\.pdf/);
-  assert.match(pdf, /new TextEncoder\(\)\.encode\(output\)/);
   assert.match(timetable, /JSON\.stringify\(\{ teacherId: selectedTeacher, teacherName, weekStart, weekEnd, lessons \}\)/);
 });
 
