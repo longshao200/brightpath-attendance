@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "../lib/class-students-view.mjs";
 
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
@@ -39,9 +40,23 @@ test("OPEN Attendance uses the same active roster loader", () => {
   assert.match(api, /LEFT JOIN attendance_records ar/);
 });
 
-test("an empty active Class clearly shows zero and its next action", () => {
-  assert.match(page, /No students are currently enrolled in this Class\./);
-  assert.match(page, /Enrol an existing Student or create a new Student\./);
+test("Current Students preview handles empty, compact, and View all states", () => {
+  const empty = buildClassStudentsPreview([]);
+  assert.equal(empty.total, 0);
+  assert.equal(empty.isEmpty, true);
+  assert.equal(EMPTY_CLASS_STUDENTS_MESSAGE, "No students enrolled");
+
+  const compact = buildClassStudentsPreview(Array.from({ length: 5 }, (_, index) => ({ id: index })));
+  assert.equal(compact.total, 5);
+  assert.equal(compact.preview.length, 5);
+  assert.equal(compact.showViewAll, false);
+
+  const expanded = buildClassStudentsPreview(Array.from({ length: 7 }, (_, index) => ({ id: index })));
+  assert.equal(expanded.total, 7);
+  assert.equal(expanded.preview.length, 5);
+  assert.equal(expanded.showViewAll, true);
+  assert.equal(expanded.actionLabel, "View all 7 students");
+
   assert.match(page, /<UserRoundPlus\/> Enrol Student/);
   assert.match(page, /Create New Student/);
 });
