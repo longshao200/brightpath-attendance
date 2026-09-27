@@ -52,12 +52,16 @@ test("lesson type and responsibility remain secondary",()=>{
   assert.match(board,/!lesson\.isCovered.*return "NOW"/s);
 });
 
-test("Schedule Board stays compact with date navigation, minimal filters, and guide",()=>{
+test("Schedule Board keeps filters left and week navigation above the board",()=>{
   assert.match(board,/>Schedule Board</);
   assert.doesNotMatch(board,/>This Week</);
   assert.doesNotMatch(board,/>Weekly Teaching Board</);
-  for(const label of ["Previous","Today","Next","Action Needed","More filters","Status guide"]) assert.match(board,new RegExp(label));
-  assert.match(board,/aria-label="Choose date"/);
+  for(const label of ["Previous","Next","Action Needed","More filters"]) assert.match(board,new RegExp(label));
+  assert.match(board,/aria-label="Week navigation"/);
+  assert.match(board,/aria-label="Select date"/);
+  assert.match(board,/formatWeekRange\(props\.weekStart, weekEnd\)/);
+  assert.doesNotMatch(board,/Status guide|Choose date/);
+  assert.doesNotMatch(board,/onClick=\{goToToday\}/);
   assert.match(board,/timetableWeekStart\(value\)/);
   assert.match(board,/data-today-column/);
   assert.match(board,/This week:.*lessons/s);
