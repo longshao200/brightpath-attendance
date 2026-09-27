@@ -40,6 +40,10 @@ function compactTimeRange(lesson: TimetableLesson) {
 
 function tone(lesson: TimetableLesson) {
   if (lesson.status === "CANCELLED") return "border-slate-300 bg-slate-100 text-slate-500";
+  if (lesson.isCovered) return "border-slate-300 bg-slate-100 text-slate-500";
+  if (lesson.attendanceState === "NOT_RECORDED") return "border-orange-300 bg-orange-50 text-orange-950";
+  if (lesson.attendanceState === "AVAILABLE" || lesson.attendanceState === "OPEN") return "border-emerald-500 bg-emerald-50 text-emerald-950 ring-2 ring-emerald-200";
+  if (lesson.attendanceState === "CLOSED") return "border-slate-200 bg-slate-50 text-slate-600";
   return CLASS_TONES[timetableClassColorIndex(lesson.classId, CLASS_TONES.length)];
 }
 
@@ -51,6 +55,7 @@ function typeBadge(lesson: TimetableLesson) {
 }
 
 function LessonContent({ lesson }: { lesson: TimetableLesson }) {
+  const operational = lesson.status === "CANCELLED" ? "CANCELLED" : lesson.isCovered ? "SUBSTITUTED" : lesson.attendanceState === "NOT_RECORDED" ? "ATTENDANCE REQUIRED" : lesson.attendanceState === "CLOSED" ? "COMPLETED" : lesson.attendanceState === "AVAILABLE" || lesson.attendanceState === "OPEN" ? "NOW" : "UPCOMING";
   return <>
     <div className="flex items-start justify-between gap-1">
       <strong className={`block text-xs leading-tight ${lesson.status === "CANCELLED" ? "line-through decoration-slate-400" : ""}`}>{lesson.className}</strong>
@@ -58,6 +63,9 @@ function LessonContent({ lesson }: { lesson: TimetableLesson }) {
     </div>
     <span className="mt-1 block text-[11px] leading-tight text-slate-600">{lesson.subject}</span>
     <span className="mt-1.5 block whitespace-nowrap text-[10px] font-semibold">{compactTimeRange(lesson)}</span>
+    <span className="mt-1 inline-block rounded bg-white/75 px-1.5 py-0.5 text-[8px] font-bold tracking-wide">{operational}</span>
+    {lesson.isSubstitute && <span className="ml-1 inline-block rounded bg-violet-100 px-1.5 py-0.5 text-[8px] font-bold text-violet-800">SUBSTITUTE</span>}
+    {lesson.isCovered && lesson.substituteTeacherName && <span className="mt-1 block text-[9px]">Covered by {lesson.substituteTeacherName}</span>}
   </>;
 }
 
@@ -71,6 +79,7 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
   const { start, end } = visibleTimetableRange(lessons);
   const hours = Array.from({ length: (end - start) / 60 }, (_, index) => start + index * 60);
   const slots = (end - start) / 30;
+  const timetableTitle = role === "MAIN_ADMIN" ? "Teacher Timetable" : "My Timetable";
 
   async function exportPdf() {
     setExporting(true);
@@ -102,7 +111,7 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
 
   return <section>
     <div className="mb-4">
-      <h2 className="text-2xl font-semibold text-slate-900">{role === "MAIN_ADMIN" ? "Teacher Timetable" : "My Timetable"}</h2>
+      <h2 className="text-2xl font-semibold text-slate-900">{role === "TEACHER" ? "My Week" : timetableTitle}</h2>
       <p className="mt-1 text-sm text-slate-500">Weekly schedule · Malaysia time</p>
     </div>
     {role === "MAIN_ADMIN" && <label className="mb-4 block max-w-sm text-sm font-semibold text-slate-700">Teacher:<Select value={selectedTeacher} onValueChange={setTeacherId}><SelectTrigger className="mt-2 h-10 bg-white"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent>{teachers.filter((row) => row.status !== "DISABLED").map((row) => <SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_name)}</SelectItem>)}</SelectContent></Select></label>}

@@ -48,7 +48,7 @@ function pdf(teacher: string, start: string, end: string, lessons: TimetableLess
         text(lesson.className.slice(0, Math.max(5, Math.floor(blockWidth / 5))), x + 3, y + laneHeight - 9, 6, true);
         text(lesson.subject.slice(0, Math.max(5, Math.floor(blockWidth / 5))), x + 3, y + laneHeight - 18, 5);
         text(`${formatClock(lesson.startTime)}-${formatClock(lesson.endTime)}`.slice(0, Math.max(5, Math.floor(blockWidth / 4))), x + 3, y + 10, 5);
-        text(type, x + 3, y + 3, 4, true);
+        text(`${lesson.platform ?? "Other"}  ${type}${lesson.isSubstitute ? "  SUBSTITUTE" : ""}`, x + 3, y + 3, 4, true);
       } else {
         text(`${lesson.className} / ${lesson.subject}`.slice(0, Math.max(5, Math.floor(blockWidth / 4))), x + 3, y + laneHeight - 8, 5, true);
         text(`${formatClock(lesson.startTime)}-${formatClock(lesson.endTime)} / ${type}`.slice(0, Math.max(5, Math.floor(blockWidth / 3.5))), x + 3, y + 3, 4);
@@ -67,7 +67,9 @@ export async function POST(request: Request) {
     if (user.role === "TEACHER" && teacherId !== String(user.teacherId)) return Response.json({ error: "Access denied." }, { status: 403 });
     const teacher = await getDb().prepare("SELECT english_name FROM teachers WHERE id=? AND status!='DISABLED'").bind(teacherId).first<{ english_name: string }>();
     if (!teacher) return Response.json({ error: "Teacher not found." }, { status: 404 });
-    const lessons = (body.lessons as TimetableLesson[]).filter((row) => row.teacherId === teacherId && row.date >= weekStart && row.date <= weekEnd);
+    const ownedLessons = (body.lessons as TimetableLesson[]).filter((row) => row.teacherId === teacherId && row.date >= weekStart && row.date <= weekEnd);
+    const substituteLessons = (body.lessons as TimetableLesson[]).filter((row) => row.substituteTeacherId === teacherId && row.date >= weekStart && row.date <= weekEnd);
+    const lessons = [...new Map([...ownedLessons, ...substituteLessons].map((row) => [row.key, row])).values()];
     return new Response(pdf(teacher.english_name, weekStart, weekEnd, lessons), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="brightpath-timetable-${weekStart}.pdf"`, "Cache-Control": "private, no-store" } });
   } catch (error) { if (error instanceof Response) return error; return Response.json({ error: "Unable to export timetable." }, { status: 500 }); }
 }
