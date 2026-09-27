@@ -5,6 +5,7 @@ import { PostgresD1Database } from "../lib/postgres-d1-adapter";
 import { processDueReminders, stagingEmailConfiguration } from "../lib/email-notifications";
 import { maintainRegularLessonWindow } from "../lib/regular-lesson-materialization";
 import { currentMalaysiaDate } from "../lib/regular-lesson-dates.mjs";
+import { createSystemRecoveryPoint, type RecoveryBucket } from "../lib/system-recovery";
 
 interface Env {
   ASSETS: Fetcher;
@@ -18,6 +19,8 @@ interface Env {
   PASSWORD_RESET_FROM_EMAIL?: string;
   NOTIFICATION_FROM_EMAIL?: string;
   APP_BASE_URL?: string;
+  SYSTEM_BACKUPS?: RecoveryBucket;
+  APPLICATION_VERSION?: string;
   IMAGES: {
     input(stream: ReadableStream): {
       transform(options: Record<string, unknown>): {
@@ -58,12 +61,17 @@ const worker = {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (env.ENVIRONMENT !== "staging" || env.BRIGHTPATH_DATABASE !== "postgres" || !env.HYPERDRIVE?.connectionString) return;
     const db = new PostgresD1Database(env.HYPERDRIVE.connectionString);
+    const minute = new Date().getUTCMinutes();
+    const backupTask = env.SYSTEM_BACKUPS && minute % 30 === 0
+      ? createSystemRecoveryPoint(db, env.SYSTEM_BACKUPS, { environment: env.ENVIRONMENT, applicationVersion: env.APPLICATION_VERSION ?? "unknown", trigger: "SCHEDULED" })
+      : Promise.resolve({ status: "SKIPPED" });
     ctx.waitUntil(Promise.allSettled([
       processDueReminders(db, stagingEmailConfiguration(env as unknown as Record<string, unknown>)),
       maintainRegularLessonWindow(db, currentMalaysiaDate(), 10),
+      backupTask,
     ]).then((results) => {
       results.forEach((result, index) => {
-        if (result.status === "rejected") console.error("scheduled_task_failed", { task: index === 0 ? "reminders" : "regular_lesson_materialization" });
+        if (result.status === "rejected") console.error("scheduled_task_failed", { task: index === 0 ? "reminders" : index === 1 ? "regular_lesson_materialization" : "system_recovery" });
       });
     }));
   },
