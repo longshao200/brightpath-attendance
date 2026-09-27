@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { addTimetableDays, buildTimetableDataset, formatClock, timetableClassColorIndex, timetableWeekStart, timeToMinutes, type TimetableLesson } from "@/lib/timetable";
@@ -101,8 +101,8 @@ export function TeacherWeeklyBoard(props: { teacherId: string | null; teachers: 
   const canOpenClass = (lesson: TimetableLesson) => props.classes.some((row) => String(row.id) === lesson.classId);
   const openClass = (lesson: TimetableLesson) => { if (canOpenClass(lesson)) { setSelected(null); props.openClass(lesson); } };
 
-  const chooseDate = (value: string) => { setSelectedDate(value); if (value) props.setWeekStart(timetableWeekStart(value)); };
-  const changeWeek = (amount: -7 | 7) => { const start = addTimetableDays(props.weekStart, amount); setSelectedDate(start); props.setWeekStart(start); };
+  const chooseDate = (value: string) => { if (value) { setSelectedDate(value); props.setWeekStart(timetableWeekStart(value)); } };
+  const changeWeek = (amount: -7 | 7) => { const date = addTimetableDays(selectedDate, amount); setSelectedDate(date); props.setWeekStart(timetableWeekStart(date)); };
 
   return <section data-teacher-dashboard="daily-workspace" className="space-y-4">
     <header className="border-b border-slate-200 pb-3">
@@ -122,12 +122,11 @@ export function TeacherWeeklyBoard(props: { teacherId: string | null; teachers: 
         <div className="flex flex-wrap items-center gap-2" aria-label="Lesson filters">{(["ALL","ACTION","TODAY"] as Filter[]).map((value)=><button key={value} onClick={()=>setFilter(value)} className={`rounded-md px-2.5 py-1 text-xs font-medium ${filter===value?"bg-slate-800 text-white":"border border-slate-200 bg-white text-slate-600"}`}>{value==="ALL"?"All":value==="ACTION"?"Action Needed":"Today"}</button>)}<button onClick={()=>setMoreOpen((value)=>!value)} aria-expanded={moreOpen} className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600">More filters</button>{moreOpen&&(["UPCOMING","COMPLETED","CANCELLED","EXTRA","REPLACEMENT","SUBSTITUTE"] as Filter[]).map((value)=><button key={value} onClick={()=>setFilter(value)} className={`rounded-md px-2.5 py-1 text-xs ${filter===value?"bg-slate-700 text-white":"border border-slate-200 bg-white text-slate-500"}`}>{value[0]+value.slice(1).toLowerCase()}</button>)}</div>
         <nav className="ml-auto flex flex-wrap items-center justify-end gap-1 rounded-lg border border-slate-200 bg-white p-0.5" aria-label="Week navigation">
           <Button size="sm" variant="ghost" onClick={() => changeWeek(-7)}><ChevronLeft/>Previous</Button>
-          <span className="whitespace-nowrap px-2 text-center text-xs font-semibold tabular-nums text-slate-700" aria-live="polite">{range}</span>
-          <Button size="sm" variant="ghost" onClick={() => changeWeek(7)}>Next<ChevronRight/></Button>
-          <label className="relative flex size-8 cursor-pointer items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-sky-700" title="Select date">
-            <CalendarDays className="size-4" aria-hidden="true"/>
-            <input aria-label="Select date" type="date" value={selectedDate} onChange={(event)=>chooseDate(event.target.value)} className="absolute inset-0 cursor-pointer opacity-0"/>
+          <label className="relative cursor-pointer whitespace-nowrap rounded-md px-2 py-1.5 text-center text-xs font-semibold tabular-nums text-slate-700 transition hover:bg-slate-50 hover:text-sky-800 focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-sky-700">
+            <span aria-live="polite">{range}</span>
+            <input aria-label="Select week date" type="date" value={selectedDate} onChange={(event)=>chooseDate(event.target.value)} className="absolute inset-0 cursor-pointer opacity-0"/>
           </label>
+          <Button size="sm" variant="ghost" onClick={() => changeWeek(7)}>Next<ChevronRight/></Button>
         </nav>
       </div>
       <div className="mt-3 hidden grid-cols-7 gap-1.5 md:grid" data-week-layout="desktop-grid">{DAYS.map((day,index)=>{const date=addTimetableDays(props.weekStart,index);const today=date===now.date;const isSelected=date===selectedDate;const dayLessons=filtered.filter((lesson)=>lesson.date===date);return <section key={day} data-today-column={today||undefined} data-selected-column={isSelected||undefined} aria-current={isSelected?"date":undefined} className={`min-h-36 rounded-lg border p-1.5 ${isSelected?"border-sky-300 bg-sky-50/60":"border-slate-200 bg-slate-50/40"}`}><header className="mb-1.5 px-1 py-1"><p className={`text-xs font-semibold ${isSelected?"text-sky-900":"text-slate-700"}`}>{day}</p><p className={`text-[9px] ${today?"font-bold text-sky-700":"text-slate-400"}`}>{today?"TODAY · ":""}{date.slice(8)}</p></header><div className="space-y-1.5">{dayLessons.map((lesson)=><LessonCard key={lesson.key} lesson={lesson} today={now.date} minutes={now.minutes} open={setSelected}/>)}{!dayLessons.length&&<p className="px-1 py-2 text-[10px] text-slate-400">No lessons</p>}</div></section>})}</div>

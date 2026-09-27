@@ -57,7 +57,9 @@ test("Schedule Board keeps filters left and week navigation above the board",()=
   assert.doesNotMatch(board,/>Weekly Teaching Board</);
   for(const label of ["Previous","Next","Action Needed","More filters"]) assert.match(board,new RegExp(label));
   assert.match(board,/aria-label="Week navigation"/);
-  assert.match(board,/aria-label="Select date"/);
+  assert.match(board,/aria-label="Select week date"/);
+  assert.match(board,/<label className="relative cursor-pointer[\s\S]*?<span aria-live="polite">\{range\}<\/span>[\s\S]*?type="date"/);
+  assert.doesNotMatch(board,/CalendarDays|Pick a date/);
   assert.match(board,/formatWeekRange\(props\.weekStart, weekEnd\)/);
   assert.doesNotMatch(board,/Status guide|Choose date/);
   assert.doesNotMatch(board,/onClick=\{goToToday\}/);
@@ -66,7 +68,7 @@ test("Schedule Board keeps filters left and week navigation above the board",()=
   assert.match(board,/data-selected-column=\{isSelected\|\|undefined\}/);
   assert.match(board,/data-selected-day=\{isSelected\|\|undefined\}/);
   assert.match(board,/isSelected\?"border-sky-300 bg-sky-50\/60"/);
-  assert.match(board,/const changeWeek = \(amount: -7 \| 7\).*setSelectedDate\(start\).*props\.setWeekStart\(start\)/);
+  assert.match(board,/const changeWeek = \(amount: -7 \| 7\).*addTimetableDays\(selectedDate, amount\).*setSelectedDate\(date\).*timetableWeekStart\(date\)/);
   assert.match(board,/timetableWeekStart\(now\.date\) === props\.weekStart \? now\.date : props\.weekStart/);
   assert.match(board,/today\?"TODAY · ":""/);
   assert.match(board,/This week:.*lessons/s);

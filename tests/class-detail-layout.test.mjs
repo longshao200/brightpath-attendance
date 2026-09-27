@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const studentsDialog = await readFile(new URL("../components/class-students-dialog.tsx", import.meta.url), "utf8");
 
 test("Class Detail uses the requested responsive operational layout", () => {
   const detail = page.match(/function ClassDetail[\s\S]*?function ReportsPanel/)?.[0] ?? "";
@@ -21,16 +22,30 @@ test("Class Detail history is recent, class-scoped, and traceable", () => {
   assert.match(page, /visibleHistory\.map/);
 });
 
-test("Current Students stays connected to enrolments and authorized actions", () => {
+test("Current Students preview stays compact and exposes the total", () => {
+  const detail = page.match(/function ClassDetail[\s\S]*?function ReportsPanel/)?.[0] ?? "";
   assert.match(page, /function activeRosterForClass/);
-  assert.match(page, /activeRosterForClass\(data, classRow\.id\)/);
-  assert.match(page, /Enrol Student/);
+  assert.match(detail, /activeRosterForClass\(data, classRow\.id\)/);
+  assert.match(detail, /Current Students \(\{students\.length\}\)/);
+  assert.match(detail, /students\.slice\(0,5\)\.map/);
+  assert.match(detail, /students\.length>5\?`View all \$\{students\.length\} students`:"Manage students"/);
+});
+
+test("full Current Students view owns accessible authorized actions", () => {
+  const detail = page.match(/function ClassDetail[\s\S]*?function ReportsPanel/)?.[0] ?? "";
+  assert.match(studentsDialog, /students\.map/);
+  assert.match(studentsDialog, /aria-label="View Student"/);
+  assert.match(studentsDialog, /aria-label="Edit Student"/);
+  assert.match(studentsDialog, /aria-label="Remove Student"/);
+  assert.match(studentsDialog, /!removed&&/);
+  assert.doesNotMatch(studentsDialog, /fetch\s*\(/);
+  assert.match(detail, /<ClassStudentsDialog students=\{students\}/);
+  assert.match(detail, /Enrol Student/);
   assert.match(page, /remove_enrolment/);
-  assert.match(page, /aria-label="View Student"/);
-  assert.match(page, /aria-label="Edit Student"/);
-  assert.match(page, /aria-label="Remove from Class"/);
-  assert.match(page, /students\.slice\(0,5\)\.map\(studentCard\)/);
-  assert.match(page, /View all \{students\.length\} students/);
-  assert.match(page, /open=\{showAllStudents\}/);
-  assert.match(page, />No students enrolled</);
+});
+
+test("classes with five or fewer Students can still open the complete action view", () => {
+  const detail = page.match(/function ClassDetail[\s\S]*?function ReportsPanel/)?.[0] ?? "";
+  assert.match(detail, /:"Manage students"/);
+  assert.match(detail, /onClick=\{\(\)=>setStudentsOpen\(true\)\}/);
 });
