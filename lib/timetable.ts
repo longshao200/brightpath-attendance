@@ -1,3 +1,5 @@
+import { positionTimetableIntervals, timetableMinutes, timetableVisibleRange } from "./timetable-geometry.mjs";
+
 export type TimetableLesson = {
   key: string;
   classId: string;
@@ -19,8 +21,6 @@ export type TimetableLesson = {
 
 export type PositionedTimetableLesson = TimetableLesson & { lane: number; laneCount: number };
 export const TIMETABLE_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
-const DEFAULT_TIMETABLE_START = 8 * 60;
-const DEFAULT_TIMETABLE_END = 18 * 60;
 
 export function addTimetableDays(date: string, amount: number) {
   const value = new Date(`${date}T00:00:00Z`);
@@ -40,8 +40,7 @@ export function timetableClassColorIndex(classId: string, paletteSize: number) {
 }
 
 export function timeToMinutes(value: string) {
-  const [hours, minutes] = value.slice(0, 5).split(":").map(Number);
-  return hours * 60 + minutes;
+  return timetableMinutes(value);
 }
 
 export function formatClock(value: string) {
@@ -58,42 +57,12 @@ export function timetablePlatformLabel(type: unknown, otherName?: unknown) {
 }
 
 export function visibleTimetableRange(lessons: TimetableLesson[]) {
-  if (!lessons.length) return { start: DEFAULT_TIMETABLE_START, end: DEFAULT_TIMETABLE_END };
-  const earliest = Math.min(...lessons.map((lesson) => timeToMinutes(lesson.startTime)));
-  const latest = Math.max(...lessons.map((lesson) => timeToMinutes(lesson.endTime)));
-  return {
-    start: Math.max(0, Math.floor((earliest - 60) / 60) * 60),
-    end: Math.min(24 * 60, Math.ceil((latest + 60) / 60) * 60),
-  };
+  return timetableVisibleRange(lessons);
 }
 
 /** Assigns overlapping lessons to parallel visual tracks without changing occurrence data. */
 export function positionTimetableOverlaps(lessons: TimetableLesson[]): PositionedTimetableLesson[] {
-  const ordered = [...lessons].sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
-  const result: PositionedTimetableLesson[] = [];
-  let cluster: TimetableLesson[] = [];
-  let clusterEnd = -1;
-  const flush = () => {
-    if (!cluster.length) return;
-    const laneEnds: number[] = [];
-    const assigned = cluster.map((lesson) => {
-      const start = timeToMinutes(lesson.startTime);
-      let lane = laneEnds.findIndex((end) => end <= start);
-      if (lane < 0) lane = laneEnds.length;
-      laneEnds[lane] = timeToMinutes(lesson.endTime);
-      return { lesson, lane };
-    });
-    result.push(...assigned.map(({ lesson, lane }) => ({ ...lesson, lane, laneCount: laneEnds.length })));
-    cluster = [];
-  };
-  for (const lesson of ordered) {
-    const start = timeToMinutes(lesson.startTime);
-    if (cluster.length && start >= clusterEnd) flush();
-    cluster.push(lesson);
-    clusterEnd = Math.max(clusterEnd, timeToMinutes(lesson.endTime));
-  }
-  flush();
-  return result;
+  return [...positionTimetableIntervals(lessons)];
 }
 
 /** Builds the single canonical week dataset consumed by both the grid and its PDF export. */

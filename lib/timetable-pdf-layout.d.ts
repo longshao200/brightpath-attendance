@@ -60,6 +60,7 @@ export type TimetablePdfLayout = Readonly<{
 export declare const PDF_GRID: TimetablePdfGrid;
 export declare const PDF_LAYOUT: TimetablePdfGrid;
 export declare function authoritativeSubject(value: unknown): string;
+export declare function lessonOperationalStatus(lesson: TimetableLesson): string;
 export declare function pdfVisibleRange(lessons: readonly TimetableLesson[]): TimetablePdfVisibleRange;
 export declare function buildPdfDays(
   lessons: readonly TimetableLesson[],
