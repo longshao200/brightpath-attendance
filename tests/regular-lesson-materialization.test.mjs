@@ -55,12 +55,28 @@ test("Teacher reassignment records the authoritative change before deferred cale
   assert.match(sync, /PREVIOUS_TEACHER_CONNECTION_UNAVAILABLE/);
 });
 
-test("cron maintenance is Malaysia-dated, bounded, and syncs only newly materialized lessons", () => {
+test("cron maintenance is Malaysia-dated and keeps bounded processing for every active Class", () => {
   assert.equal(currentMalaysiaDate(new Date("2026-09-24T16:30:00Z")), "2026-09-25");
   assert.match(worker, /maintainRegularLessonWindow\(db, currentMalaysiaDate\(\), 10\)/);
+  assert.match(materializer, /SELECT id, calendar_sync_enabled FROM classes WHERE status='ACTIVE'/);
+  assert.doesNotMatch(materializer, /WHERE status='ACTIVE' AND calendar_sync_enabled=1/);
   assert.match(materializer, /LIMIT \?/);
   assert.match(materializer, /ORDER BY RANDOM\(\)/);
-  assert.match(materializer, /syncRegularLessons\(materialized\.createdIds\)/);
+  assert.match(materializer, /materializeFutureRegularLessons\(db, String\(classRow\.id\), fromDate, 8\)/);
+});
+
+test("cron separates regular materialization from optional Class calendar sync", () => {
+  const loop = materializer.slice(materializer.indexOf("for (const classRow of classes.results)"));
+  assert.ok(loop.indexOf("materializeFutureRegularLessons") < loop.indexOf("Boolean(classRow.calendar_sync_enabled)"));
+  assert.match(loop, /Boolean\(classRow\.calendar_sync_enabled\)[\s\S]*syncRegularLessons\(materialized\.lessonIds\)/);
+  assert.match(loop, /: \{ synced: 0, failed: 0, skipped: 0 \}/);
+});
+
+test("turning Class auto sync off preserves materialized lessons and turning it on syncs the existing window", () => {
+  const editClass = appApi.slice(appApi.indexOf('case "edit_class"'), appApi.indexOf('case "void_empty_class_sessions"'));
+  assert.ok(editClass.indexOf("materializeFutureRegularLessons") < editClass.indexOf("if (calendarSyncEnabled)"));
+  assert.match(editClass, /if \(calendarSyncEnabled\) deferClassCalendarSync\(materialized\.lessonIds/);
+  assert.doesNotMatch(editClass, /if \(!calendarSyncEnabled\)[\s\S]*(?:DELETE|CANCEL)/);
 });
 
 test("deferred Google failure is logged and does not undo Class persistence", () => {
@@ -73,4 +89,10 @@ test("EXTRA synchronization remains on its existing direct path", () => {
   const extra = appApi.slice(appApi.indexOf('if (type === "EXTRA")'));
   assert.match(extra, /syncLessonToGoogle\(lessonId\)/);
   assert.doesNotMatch(materializer, /type='EXTRA'|type, 'EXTRA'/);
+});
+
+test("REPLACEMENT synchronization remains an independent per-lesson choice", () => {
+  const replacement = appApi.slice(appApi.indexOf("const replacementId"), appApi.indexOf("return Response.json", appApi.indexOf("const replacementId")));
+  assert.match(replacement, /calendarSyncEnabled \? 1 : 0/);
+  assert.match(replacement, /calendarSyncEnabled \? syncLessonToGoogle\(replacementId\)/);
 });
