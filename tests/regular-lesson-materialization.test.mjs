@@ -42,8 +42,8 @@ test("Add Class saves first, materializes eight weeks, then defers Google sync",
 });
 
 test("Edit Class reconciles future rows but protects completed and CLOSED history", () => {
-  assert.match(materializer, /row\.status !== "ACTIVE" \|\| Boolean\(row\.has_attendance\)/);
-  assert.match(materializer, /EXISTS \(SELECT 1 FROM attendance_sessions/);
+  assert.match(materializer, /row\.status !== "ACTIVE" \|\| Boolean\(row\.has_finalized_attendance\)/);
+  assert.match(materializer, /EXISTS \(SELECT 1 FROM attendance_sessions s WHERE s\.lesson_instance_id=li\.id AND s\.status='CLOSED'\)/);
   assert.doesNotMatch(materializer, /deleteFutureRegularGoogleEvent/);
   assert.match(appApi, /deferClassCalendarSync\(materialized\.lessonIds/);
 });
@@ -87,7 +87,7 @@ test("deferred Google failure is logged and does not undo Class persistence", ()
 
 test("EXTRA synchronization remains on its existing direct path", () => {
   const extra = appApi.slice(appApi.indexOf('if (type === "EXTRA")'));
-  assert.match(extra, /syncLessonToGoogle\(lessonId\)/);
+  assert.match(extra, /waitUntil\(syncLessonToGoogle\(lessonId\)/);
   assert.doesNotMatch(materializer, /type='EXTRA'|type, 'EXTRA'/);
 });
 

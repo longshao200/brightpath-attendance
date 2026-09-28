@@ -22,7 +22,7 @@ test("structured platforms validate, persist normalized labels, and preserve Oth
 test("class and Extra writes persist sync intent and defer Google I/O", () => {
   assert.match(api, /calendar_sync_enabled/);
   assert.match(api, /if \(calendarSyncEnabled\) deferClassCalendarSync/);
-  assert.match(api, /if \(calendarSyncEnabled\) void syncLessonToGoogle/);
+  assert.match(api, /if \(calendarSyncEnabled\) waitUntil\(syncLessonToGoogle/);
   const extraBranch = api.slice(api.indexOf("if (type === \"EXTRA\")"), api.indexOf("const weekday", api.indexOf("if (type === \"EXTRA\")")));
   assert.doesNotMatch(extraBranch, /await syncLessonToGoogle/);
   assert.match(sync, /class_calendar_sync_enabled/);

@@ -73,6 +73,12 @@ test("lesson saves remain durable and report only safe calendar sync feedback", 
   assert.match(syncSource, /return \{ status: "FAILED", errorCode \}/);
 });
 
+test("checked Extra lesson sync is registered as Worker background work", () => {
+  const extra = apiSource.slice(apiSource.indexOf('if (type === "EXTRA")'), apiSource.indexOf("const weekday", apiSource.indexOf('if (type === "EXTRA")')));
+  assert.match(extra, /if \(calendarSyncEnabled\) waitUntil\(syncLessonToGoogle\(lessonId\)\.then/);
+  assert.doesNotMatch(extra, /void syncLessonToGoogle/);
+});
+
 test("assigned Teacher connection is used for both Teacher and Main Admin actions", () => {
   assert.match(syncSource, /teacher_calendar_connections WHERE teacher_id=\? AND provider='GOOGLE'/);
   assert.match(syncSource, /\.bind\(lesson\.teacher_id\)/);

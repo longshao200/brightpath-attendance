@@ -1010,7 +1010,10 @@ export async function POST(request: Request) {
           const lessonId = id();
           const calendarSyncEnabled = body.calendarSyncEnabled === true || body.calendarSyncEnabled === "true" || body.calendarSyncEnabled === "on";
           await db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, lesson_date, start_time, end_time, reason, calendar_sync_enabled) VALUES (?, ?, ?, 'EXTRA', ?, ?, ?, ?, ?)").bind(lessonId, classId, classRow.teacher_id, lessonDate, startTime, endTime, reason, calendarSyncEnabled ? 1 : 0).run();
-          if (calendarSyncEnabled) void syncLessonToGoogle(lessonId).catch(() => undefined);
+          // Keep the external write alive after the durable lesson response is sent.
+          // An unregistered promise may be cancelled by the Workers runtime, leaving
+          // the reserved link without a confirmed Google event.
+          if (calendarSyncEnabled) waitUntil(syncLessonToGoogle(lessonId).then(() => undefined));
           return Response.json({ ok: true, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED" }, { status: 201 });
         }
         const weekday = new Date(`${originalDate}T00:00:00Z`).getUTCDay();
