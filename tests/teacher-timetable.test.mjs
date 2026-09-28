@@ -22,8 +22,9 @@ test("hour intervals form the horizontal header without half-hour labels", () =>
 });
 
 test("duration and half-hour offsets map proportionally across the grid", () => {
-  assert.match(timetable, /timeToMinutes\(lesson\.startTime\) - start/);
-  assert.match(timetable, /timeToMinutes\(lesson\.endTime\) - timeToMinutes\(lesson\.startTime\)/);
+  assert.match(timetable, /timetableIntervalGeometry\(lesson\.startTime, lesson\.endTime, start, end\)/);
+  assert.match(timetable, /left: `\$\{geometry\.offset \* 100\}%`/);
+  assert.match(timetable, /width: `\$\{geometry\.span \* 100\}%`/);
   assert.match(timetable, /const slots = \(end - start\) \/ 30/);
 });
 
@@ -41,21 +42,18 @@ test("lesson blocks are embedded grid cells with preserved types", () => {
 
 test("overlapping lessons receive visible parallel lanes", () => {
   assert.match(model, /export function positionTimetableOverlaps/);
-  assert.match(model, /laneEnds\.findIndex/);
+  assert.match(model, /positionTimetableIntervals\(lessons\)/);
   assert.match(timetable, /top: lesson\.lane \* 84 \+ 1/);
   assert.match(timetable, /height: 82/);
   assert.match(timetable, /rowHeight = Math\.max\(86, lanes \* 84\)/);
-  assert.match(pdfLayout, /laneEnds\.findIndex/);
+  assert.match(pdfLayout, /positionTimetableIntervals/);
   assert.match(pdfLayout, /day\.laneCount-lesson\.lane-1/);
   assert.match(pdfLayout, /laneCount\*PDF_GRID\.laneHeight/);
 });
 
 test("selected week drives a buffered dynamic visible range", () => {
   assert.match(model, /export function visibleTimetableRange/);
-  assert.match(model, /earliest - 60/);
-  assert.match(model, /latest \+ 60/);
-  assert.match(model, /24 \* 60/);
-  assert.match(model, /DEFAULT_TIMETABLE_START/);
+  assert.match(model, /timetableVisibleRange\(lessons\)/);
 });
 
 test("mobile uses an agenda rather than the wide desktop grid", () => {

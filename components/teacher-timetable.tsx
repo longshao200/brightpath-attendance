@@ -4,7 +4,8 @@ import { useState } from "react";
 import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, timetableClassColorIndex, TIMETABLE_DAYS, timetableWeekStart, timeToMinutes, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
+import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, timetableClassColorIndex, TIMETABLE_DAYS, timetableWeekStart, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
+import { timetableIntervalGeometry } from "@/lib/timetable-geometry.mjs";
 
 const CLASS_TONES = [
   "border-sky-200 bg-sky-50 text-sky-950",
@@ -141,7 +142,7 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
             return [
               <div key={`${day}-label`} className={`flex items-center justify-center border-r border-t border-slate-200 bg-slate-50 px-2 text-center ${dayLessons.length ? "" : "text-slate-400"}`} style={{ height: rowHeight }}><div><strong className="block text-sm">{day}</strong><span className="text-[10px]">{date.slice(8)}</span></div></div>,
               <div key={day} className="relative border-t border-slate-200" style={{ height: rowHeight, backgroundImage: "linear-gradient(to right, rgb(226 232 240 / .45) 1px, transparent 1px)", backgroundSize: `${100 / slots}% 100%` }}>
-                {dayLessons.map((lesson) => <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`absolute overflow-hidden rounded-[2px] border px-2 py-1.5 text-left focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-sky-600 ${tone(lesson)}`} style={{ left: `${((timeToMinutes(lesson.startTime) - start) / (end - start)) * 100}%`, width: `${((timeToMinutes(lesson.endTime) - timeToMinutes(lesson.startTime)) / (end - start)) * 100}%`, top: lesson.lane * 84 + 1, height: 82 }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} /></button>)}
+                {dayLessons.map((lesson) => { const geometry = timetableIntervalGeometry(lesson.startTime, lesson.endTime, start, end); return <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`absolute overflow-hidden rounded-[2px] border px-2 py-1.5 text-left focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-sky-600 ${tone(lesson)}`} style={{ left: `${geometry.offset * 100}%`, width: `${geometry.span * 100}%`, top: lesson.lane * 84 + 1, height: 82 }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} /></button>; })}
               </div>,
             ];
           })}
