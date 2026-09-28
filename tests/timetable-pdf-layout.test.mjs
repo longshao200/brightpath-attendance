@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { authoritativeSubject, buildPdfDays, composePdfGrid, paginatePdfDays, PDF_GRID, renderTimetablePdf } from "../lib/timetable-pdf-layout.mjs";
 
@@ -23,6 +23,14 @@ test("authoritative subject and every browser schedule field survive PDF layout"
   const block=buildPdfDays([source],week,19*60,21*60,82,740)[0].blocks[0];
   for(const field of ["className","subject","startTime","endTime","platform","type","status","isSubstitute","substituteTeacherName"]) assert.equal(block[field],source[field]);
   for(const value of [undefined,null,"","??","UNKNOWN"]) assert.equal(authoritativeSubject(value),"Subject not set");
+});
+
+test("authoritative Unicode subjects are encoded rather than replaced with question marks",()=>{
+  const source=lesson("数学班",week,"19:00","20:30",{subject:"数学"});
+  const pdfSource=new TextDecoder().decode(renderTimetablePdf("陈老师",week,"2026-09-27",[source]));
+  const utf16Subject=Buffer.from(source.subject,"utf16le").swap16().toString("hex");
+  assert.match(pdfSource,new RegExp(utf16Subject));
+  assert.doesNotMatch(pdfSource,/\(\?\?\)|003f003f/i);
 });
 
 test("minute positioning is exact at :00, :30, and :45 without width inflation",()=>{
@@ -61,6 +69,14 @@ test("composed pages contain complete days, contained cards, and non-overlapping
 
 test("renderer emits a valid A4 landscape school grid with Unicode subjects",async()=>{
   const rows=[lesson("中文班",week,"18:00","20:00",{subject:"华文"})]; const pdf=renderTimetablePdf("HO CHI WEN",week,"2026-09-27",rows);
-  assert.equal(new TextDecoder().decode(pdf.slice(0,8)),"%PDF-1.4"); const source=new TextDecoder().decode(pdf); assert.match(source,/MediaBox \[0 0 842 595\]/); assert.match(source,/UniGB-UCS2-H/); assert.doesNotMatch(source,/\(\?\?\)/);
+  assert.equal(new TextDecoder().decode(pdf.slice(0,8)),"%PDF-1.4"); const source=new TextDecoder().decode(pdf); assert.match(source,/MediaBox \[0 0 842 595\]/); assert.match(source,/UniGB-UCS2-H/); assert.match(source,/\/FontDescriptor 6 0 R/); assert.doesNotMatch(source,/\(\?\?\)/);
   await writeFile("/tmp/brightpath-timetable-grid.pdf",pdf);
+});
+
+test("PDF declarations cover the layout API without explicit any",async()=>{
+  const declarations=await readFile(new URL("../lib/timetable-pdf-layout.d.ts",import.meta.url),"utf8");
+  for(const exportedName of ["TimetablePdfVisibleRange","TimetablePdfDay","TimetablePdfLessonBlock","TimetablePdfDayRow","TimetablePdfComposedPage","TimetablePdfPagination","TimetablePdfLayout"]) assert.match(declarations,new RegExp(`export type ${exportedName}`));
+  assert.doesNotMatch(declarations,/\bany(?:\[\])?\b/);
+  assert.match(declarations,/buildPdfDays\([\s\S]*lessons: readonly TimetableLesson\[\]/);
+  assert.match(declarations,/composePdfGrid\([\s\S]*lessons: readonly TimetableLesson\[\]/);
 });
