@@ -26,7 +26,7 @@ export async function materializeFutureRegularLessons(
   const windowEnd = new Date(`${fromDate}T00:00:00Z`);
   windowEnd.setUTCDate(windowEnd.getUTCDate() + weeksAhead * 7 - 1);
   const existing = await db.prepare(`SELECT li.id, li.lesson_date, li.teacher_id, li.start_time, li.end_time, li.status,
-    EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id) AS has_attendance
+    EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status='CLOSED') AS has_finalized_attendance
     FROM lesson_instances li WHERE li.class_id=? AND li.type='REGULAR' AND li.lesson_date>=? AND li.lesson_date<=?
     ORDER BY li.lesson_date`).bind(classId, fromDate, windowEnd.toISOString().slice(0, 10)).all<Record<string, unknown>>();
   const byDate = new Map(existing.results.map((row) => [String(row.lesson_date), row]));
@@ -34,7 +34,7 @@ export async function materializeFutureRegularLessons(
 
   for (const row of existing.results) {
     const date = String(row.lesson_date);
-    if (validDates.has(date) || row.status !== "ACTIVE" || Boolean(row.has_attendance)) continue;
+    if (validDates.has(date) || row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)) continue;
     await db.prepare(`UPDATE lesson_instances SET status='CANCELLED',
       reason='Class schedule changed', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'`).bind(row.id).run();
     result.removedIds.push(String(row.id));
@@ -43,7 +43,7 @@ export async function materializeFutureRegularLessons(
   for (const date of dates) {
     const row = byDate.get(date);
     if (row) {
-      if (row.status !== "ACTIVE" || Boolean(row.has_attendance)) continue;
+      if (row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)) continue;
       const teacherChanged = String(row.teacher_id ?? "") !== String(classRule.teacher_id ?? "");
       const changed = teacherChanged || String(row.start_time).slice(0, 5) !== String(classRule.start_time).slice(0, 5)
         || String(row.end_time).slice(0, 5) !== String(classRule.end_time).slice(0, 5);
