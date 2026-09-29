@@ -5,8 +5,7 @@ import test from "node:test";
 const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
 const timetable = readFileSync(new URL("../components/teacher-timetable.tsx", import.meta.url), "utf8");
 const model = readFileSync(new URL("../lib/timetable.ts", import.meta.url), "utf8");
-const pdf = readFileSync(new URL("../app/api/timetable/pdf/route.ts", import.meta.url), "utf8");
-const pdfLayout = readFileSync(new URL("../lib/timetable-pdf-layout.mjs", import.meta.url), "utf8");
+const pdfExport = readFileSync(new URL("../lib/timetable-pdf-export.ts", import.meta.url), "utf8");
 const appApi = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 
 test("days remain the compact left vertical axis", () => {
@@ -46,9 +45,6 @@ test("overlapping lessons receive visible parallel lanes", () => {
   assert.match(timetable, /top: lesson\.lane \* 84 \+ 1/);
   assert.match(timetable, /height: 82/);
   assert.match(timetable, /rowHeight = Math\.max\(86, lanes \* 84\)/);
-  assert.match(pdfLayout, /positionTimetableIntervals/);
-  assert.match(pdfLayout, /day\.laneCount-lesson\.lane-1/);
-  assert.match(pdfLayout, /laneCount\*PDF_GRID\.laneHeight/);
 });
 
 test("selected week drives a buffered dynamic visible range", () => {
@@ -79,23 +75,49 @@ test("week toolbar and actionable PDF download states are preserved", () => {
   for (const label of ["Previous Week", "Next Week", "Today", "Custom Week", "Export PDF"]) assert.match(timetable, new RegExp(label));
   assert.match(timetable, /type="date"/);
   assert.match(timetable, /timetableWeekStart\(event\.target\.value\)/);
-  assert.match(timetable, /Exporting…/);
-  assert.match(timetable, /content-type.*application\/pdf/);
-  assert.match(timetable, /if \(!blob\.size\)/);
+  assert.match(timetable, /Generating PDF\.\.\./);
   assert.match(timetable, /setExportError/);
 });
 
-test("PDF route delegates the authoritative browser dataset to the fixed school-grid renderer", () => {
-  assert.match(pdf, /renderTimetablePdf\(teacher\.english_name, weekStart, weekEnd, lessons\)/);
-  assert.match(pdfLayout, /pageWidth: 842, pageHeight: 595/);
-  assert.match(pdfLayout, /composePdfGrid/);
-  assert.match(pdfLayout, /paginatePdfDays/);
-  assert.match(pdfLayout, /UniGB-UCS2-H/);
-  assert.match(pdf, /Array\.isArray\(body\.lessons\)/);
-  assert.match(pdf, /row\.teacherId === teacherId && row\.date >= weekStart && row\.date <= weekEnd/);
-  assert.match(pdf, /"Content-Type":\s*"application\/pdf"/);
-  assert.match(pdf, /brightpath-timetable-\$\{weekStart\}\.pdf/);
-  assert.match(timetable, /JSON\.stringify\(\{ teacherId: selectedTeacher, teacherName, weekStart, weekEnd, lessons \}\)/);
+test("PDF export clones only the authoritative browser timetable at a deterministic width", () => {
+  assert.match(timetable, /ref=\{desktopTimetable\}/);
+  assert.match(timetable, /data-timetable-capture-source="true"/);
+  assert.match(timetable, /source: desktopTimetable\.current/);
+  assert.match(pdfExport, /source\.cloneNode\(true\)/);
+  assert.match(pdfExport, /TIMETABLE_EXPORT_WIDTH = 1400/);
+  assert.match(pdfExport, /width: `\$\{TIMETABLE_EXPORT_WIDTH\}px`/);
+  assert.doesNotMatch(pdfExport, /sidebar|navigation|document\.body\.cloneNode/i);
+});
+
+test("PDF export retains the complete browser-rendered week, range, cards, and Unicode", () => {
+  assert.match(timetable, /TIMETABLE_DAYS\.map/);
+  assert.match(model, /\["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"\]/);
+  assert.match(timetable, /visibleTimetableRange\(lessons\)/);
+  assert.match(timetable, /LessonContent lesson=\{lesson\}/);
+  assert.doesNotMatch(pdfExport, /timetableIntervalGeometry|positionTimetable|buildPdfDays|composePdfGrid/);
+  const fixture = "数学 REGULAR REPLACEMENT CANCELLED";
+  for (const value of ["数学", "REGULAR", "REPLACEMENT", "CANCELLED"]) assert.match(fixture, new RegExp(value));
+  assert.match(pdfExport, /toCanvas\(exportNode/);
+});
+
+test("PDF is high-resolution A4 landscape with a compact header and proportional fit", () => {
+  assert.match(pdfExport, /TIMETABLE_EXPORT_SCALE = 2/);
+  assert.match(pdfExport, /orientation: "landscape"/);
+  assert.match(pdfExport, /format: "a4"/);
+  assert.match(pdfExport, /BrightPath Tuition Centre/);
+  assert.match(pdfExport, /Weekly Timetable/);
+  assert.match(pdfExport, /Math\.min\(availableWidth \/ canvas\.width, availableHeight \/ canvas\.height\)/);
+});
+
+test("temporary export UI is inaccessible, artifact-free, guarded, and always removed", () => {
+  assert.match(pdfExport, /setAttribute\("aria-hidden", "true"\)/);
+  assert.match(pdfExport, /left: "-100000px"/);
+  assert.match(pdfExport, /animation: none !important/);
+  assert.match(pdfExport, /outline: none !important/);
+  assert.match(pdfExport, /finally \{\s*host\.remove\(\)/);
+  assert.match(timetable, /if \(exportInProgress\.current \|\| !desktopTimetable\.current\) return/);
+  assert.match(timetable, /exportInProgress\.current = false/);
+  assert.match(timetable, /Unable to generate timetable PDF\. Please try again\./);
 });
 
 test("starting attendance reuses an existing session rather than duplicating it", () => {

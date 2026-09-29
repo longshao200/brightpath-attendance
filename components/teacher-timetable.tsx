@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -74,6 +74,8 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const [customWeekOpen, setCustomWeekOpen] = useState(false);
+  const exportInProgress = useRef(false);
+  const desktopTimetable = useRef<HTMLDivElement>(null);
   const weekEnd = addTimetableDays(weekStart, 6);
   const selectedTeacher = effectiveTeacherId ?? "";
   const lessons = selectedTeacher ? buildTimetableDataset(mergeOccurrences(upcoming, attendanceLessons), classes, selectedTeacher, weekStart, weekEnd) : [];
@@ -83,24 +85,18 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
   const timetableTitle = role === "MAIN_ADMIN" ? "Teacher Timetable" : "My Timetable";
 
   async function exportPdf() {
+    if (exportInProgress.current || !desktopTimetable.current) return;
+    exportInProgress.current = true;
     setExporting(true);
     setExportError("");
     try {
       const teacherName = teachers.find((row) => String(row.id) === selectedTeacher)?.english_name ?? "My Timetable";
-      const response = await fetch("/api/timetable/pdf", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ teacherId: selectedTeacher, teacherName, weekStart, weekEnd, lessons }) });
-      if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(String(body.error ?? "The timetable PDF could not be generated.")); }
-      if (!response.headers.get("content-type")?.includes("application/pdf")) throw new Error("The server returned an invalid timetable PDF.");
-      const blob = await response.blob();
-      if (!blob.size) throw new Error("The generated timetable PDF was empty.");
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `brightpath-timetable-${weekStart}.pdf`;
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      setExportError(error instanceof Error ? error.message : "The timetable PDF could not be downloaded.");
+      const { exportTimetablePdf } = await import("@/lib/timetable-pdf-export");
+      await exportTimetablePdf({ source: desktopTimetable.current, teacherName: String(teacherName), weekLabel: rangeLabel(weekStart, weekEnd), weekStart });
+    } catch {
+      setExportError("Unable to generate timetable PDF. Please try again.");
     } finally {
+      exportInProgress.current = false;
       setExporting(false);
     }
   }
@@ -123,12 +119,12 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
       <Button size="sm" variant="outline" onClick={goToday}><CalendarDays /> Today</Button>
       <Button size="sm" variant="outline" aria-expanded={customWeekOpen} onClick={() => setCustomWeekOpen((open) => !open)}><CalendarRange /> Custom Week</Button>
       {customWeekOpen && <label className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-600">Choose date<input aria-label="Choose a date within the custom week" type="date" className="bg-transparent text-sm text-slate-800 outline-none" onChange={(event) => { if (event.target.value) { setWeekStart(timetableWeekStart(event.target.value)); setCustomWeekOpen(false); } }} /></label>}
-      <Button size="sm" disabled={!selectedTeacher || exporting} onClick={() => void exportPdf()}><Download /> {exporting ? "Exporting…" : "Export PDF"}</Button>
+      <Button size="sm" disabled={!selectedTeacher || exporting} onClick={() => void exportPdf()}><Download /> {exporting ? "Generating PDF..." : "Export PDF"}</Button>
     </div>
-    {exportError && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{exportError} Please retry; if it continues, contact the Main Admin.</p>}
+    {exportError && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{exportError}</p>}
     {!selectedTeacher ? <div className="rounded-xl border border-dashed bg-white p-10 text-center text-slate-500">Select a Teacher to view their weekly timetable.</div> : <>
       {!lessons.length && <p className="mb-3 rounded-lg bg-slate-50 p-3 text-center text-sm text-slate-500">No lessons scheduled for this week.</p>}
-      <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white md:block" data-timetable-layout="desktop-grid">
+      <div ref={desktopTimetable} className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white md:block" data-timetable-layout="desktop-grid" data-timetable-capture-source="true">
         <div className="min-w-[1180px]" style={{ display: "grid", gridTemplateColumns: "84px 1fr" }}>
           <div className="flex items-center justify-center border-b border-r border-slate-200 bg-slate-100 px-2 text-xs font-bold text-slate-600">Day / Time</div>
           <div className="grid border-b border-slate-200 bg-slate-50" style={{ gridTemplateColumns: `repeat(${hours.length}, minmax(88px, 1fr))` }}>
