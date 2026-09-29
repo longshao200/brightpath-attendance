@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+
+const api = fs.readFileSync("app/api/app/route.ts", "utf8");
+const calendar = fs.readFileSync("lib/google-calendar-sync.ts", "utf8");
+const page = fs.readFileSync("app/page.tsx", "utf8");
+const restoreClass = api.match(/case "restore_class"[\s\S]*?case "permanent_delete_class"/)?.[0] ?? "";
+const restoreLesson = api.match(/case "restore_lesson"[\s\S]*?case "start_session"/)?.[0] ?? "";
+
+test("Class restore commits BrightPath state before scheduling Calendar restoration", () => {
+  assert.ok(restoreClass.indexOf("UPDATE classes SET status='ACTIVE'") < restoreClass.indexOf("deferLifecycleCalendarSync"));
+  assert.match(restoreClass, /calendar_sync_enabled[\s\S]*calendarSync: "SKIPPED"/);
+  assert.match(api, /waitUntil\(runBoundedCalendarCleanup\(uniqueIds, syncLessonToGoogle\)/);
+  assert.doesNotMatch(restoreClass, /await syncLessonToGoogle/);
+});
+
+test("restore selects only current or future active, sync-enabled lifecycle lesson types", () => {
+  assert.match(restoreClass, /lesson_date>=\?/);
+  assert.match(restoreClass, /status='ACTIVE'/);
+  assert.match(restoreClass, /type IN \('REGULAR','EXTRA','REPLACEMENT'\)/);
+  assert.match(restoreClass, /calendar_sync_enabled=1/);
+  assert.doesNotMatch(restoreClass, /status!='COMPLETED'/);
+});
+
+test("Extra and Replacement preferences are preserved rather than overwritten from the Class", () => {
+  assert.doesNotMatch(restoreClass, /UPDATE lesson_instances/);
+  assert.match(calendar, /!Boolean\(lesson\.calendar_sync_enabled\)/);
+  assert.match(calendar, /lesson\.type === "REGULAR" && !Boolean\(lesson\.class_calendar_sync_enabled\)/);
+});
+
+test("individual supported lesson restore is also deferred and never recreates history", () => {
+  assert.ok(restoreLesson.indexOf("UPDATE lesson_instances SET status='ACTIVE'") < restoreLesson.indexOf("deferLifecycleCalendarSync"));
+  assert.match(restoreLesson, /lesson_date\) >= malaysiaNow\(\)\.date/);
+  assert.match(restoreLesson, /"restore_lesson"/);
+});
+
+test("retry and Archive/Restore round trips remain mapping and provider idempotent", () => {
+  assert.match(calendar, /ON CONFLICT\(lesson_instance_id, provider\) DO NOTHING/);
+  assert.match(calendar, /googleEventIdForLesson\(String\(lesson\.id\)\)/);
+  assert.match(calendar, /createError\.status !== 409/);
+  assert.match(calendar, /sync_status IN \('FAILED','PENDING'\)/);
+  assert.match(calendar, /WHERE li\.id=\? AND c\.status='ACTIVE'/);
+});
+
+test("provider failures cannot roll back restore and scope failure remains observable", () => {
+  assert.match(api, /summary\.results\.some\(\(result\) => result\.errorCode === "GOOGLE_SCOPE_REQUIRED"\)/);
+  assert.match(calendar, /markFailed\(linkId, errorCode\)/);
+  assert.match(page, /Class restored\. Reconnect Google Calendar to restore Calendar events\./);
+  assert.match(page, /Class restored, but some Google Calendar events could not be recreated\./);
+});
