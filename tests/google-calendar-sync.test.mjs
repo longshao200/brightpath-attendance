@@ -18,6 +18,7 @@ test("REGULAR, EXTRA and REPLACEMENT build one-event payloads while cancelled le
   assert.equal(isGoogleSyncableLesson(extra), true);
   assert.equal(isGoogleSyncableLesson({ ...regular, type: "REPLACEMENT" }), true);
   assert.equal(isGoogleSyncableLesson({ ...regular, status: "CANCELLED" }), false);
+  assert.equal(isGoogleSyncableLesson({ ...regular, status: "COMPLETED" }), false);
   assert.equal(buildGoogleLessonEvent(regular).summary, "S2C - ADD MATH");
   assert.equal(buildGoogleLessonEvent(extra).summary, "S1C - English [EXTRA]");
 });

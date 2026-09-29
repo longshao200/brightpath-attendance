@@ -2432,6 +2432,9 @@ export default function Home() {
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
     if (result.calendarCleanupWarning) showNotice(String(result.calendarCleanupWarning), "error");
+    else if (payload.action === "restore_class" && result.calendarReconnectRequired) showNotice("Class restored. Reconnect Google Calendar to restore Calendar events.", "error");
+    else if (payload.action === "restore_class" && result.calendarSync === "FAILED") showNotice("Class restored, but some Google Calendar events could not be recreated.", "error");
+    else if (payload.action === "restore_class") showNotice("Class restored.");
     else if (calendarSummary && Number(calendarSummary.failed ?? 0) > 0) showNotice("Class saved. Some Google Calendar lessons could not be synced.", "error");
     else if (calendarSummary && Number(calendarSummary.synced ?? 0) > 0) showNotice("Class saved. Google Calendar synced.");
     else if (result.calendarReconnectRequired) showNotice("Lesson saved, but Google Calendar permission is missing. Reconnect Google Calendar in Settings.", "error");

@@ -59,6 +59,19 @@ function deferClassCalendarSync(lessonIds: string[], operation: "add_class" | "e
   }));
 }
 
+function deferLifecycleCalendarSync(lessonIds: string[], operation: "restore_class" | "restore_lesson") {
+  const uniqueIds = [...new Set(lessonIds)];
+  if (!uniqueIds.length) return;
+  waitUntil(runBoundedCalendarCleanup(uniqueIds, syncLessonToGoogle).then((summary) => {
+    console.info("brightpath_deferred_calendar_lifecycle_sync", { operation, lessons: uniqueIds.length, ...summary });
+    if (summary.results.some((result) => result.errorCode === "GOOGLE_SCOPE_REQUIRED")) {
+      console.warn("brightpath_calendar_reconnect_required", { operation });
+    }
+  }).catch(() => {
+    console.warn("brightpath_deferred_calendar_lifecycle_sync_failed", { operation, lessons: uniqueIds.length });
+  }));
+}
+
 export function deriveClassWeekday(startDate: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) throw new Error("Select a valid Start Date.");
   const parsed = new Date(`${startDate}T00:00:00Z`);
@@ -903,7 +916,14 @@ export async function POST(request: Request) {
         const classRow = await ensureClassLifecycleAccess(user, classId);
         if (classRow.status === "ACTIVE") return Response.json({ ok: true, unchanged: true });
         await db.prepare("UPDATE classes SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('REMOVED','ARCHIVED')").bind(classId).run();
-        return Response.json({ ok: true, restored: true });
+        if (!Boolean(classRow.calendar_sync_enabled)) return Response.json({ ok: true, restored: true, calendarSync: "SKIPPED" });
+        const futureLessons = await db.prepare(`SELECT id FROM lesson_instances
+          WHERE class_id=? AND lesson_date>=? AND status='ACTIVE'
+            AND type IN ('REGULAR','EXTRA','REPLACEMENT') AND calendar_sync_enabled=1
+          ORDER BY lesson_date,id`).bind(classId, malaysiaNow().date).all<Record<string, unknown>>();
+        const lessonIds = futureLessons.results.map((row) => String(row.id));
+        deferLifecycleCalendarSync(lessonIds, "restore_class");
+        return Response.json({ ok: true, restored: true, calendarSync: lessonIds.length ? "PENDING" : "SKIPPED" });
       }
       case "permanent_delete_class": {
         const classId = required(body.classId, "Class");
@@ -1118,7 +1138,8 @@ export async function POST(request: Request) {
         const attendanceConflict = await lessonCancellationConflict(occurrenceId);
         if (attendanceConflict && "error" in attendanceConflict) return Response.json(attendanceConflict, { status: 409 });
         await db.prepare("UPDATE lesson_instances SET status='ACTIVE', reason=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCELLED'").bind(occurrenceId).run();
-        return Response.json({ ok: true, restored: true });
+        if (String(occurrence.lesson_date) >= malaysiaNow().date) deferLifecycleCalendarSync([occurrenceId], "restore_lesson");
+        return Response.json({ ok: true, restored: true, calendarSync: String(occurrence.lesson_date) >= malaysiaNow().date ? "PENDING" : "SKIPPED" });
       }
       case "start_session": {
         const attendanceMode = body.attendanceMode === "MANUAL" ? "MANUAL" : "QR";
