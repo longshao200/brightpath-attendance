@@ -2311,6 +2311,7 @@ export default function Home() {
   const [dashboardTeacherId, setDashboardTeacherId] = useState("all");
   const [timetableTeacherId, setTimetableTeacherId] = useState("");
   const [dashboardBusy, setDashboardBusy] = useState("");
+  const dashboardAttendanceLock = useRef("");
   const [activationLinkBusy, setActivationLinkBusy] = useState("");
   const [passwordResetBusy, setPasswordResetBusy] = useState("");
   const [notice, setNotice] = useState("");
@@ -2529,6 +2530,56 @@ export default function Home() {
     } catch (error) {
       showNotice(error instanceof Error ? error.message : "This lesson is no longer available.", "error");
       await load();
+    }
+  }
+  async function openDashboardAttendance(lesson: { key: string; classId: string; date: string; startTime: string; endTime: string }): Promise<boolean> {
+    const row = data?.attendanceLessons.find((candidate) => String(candidate.occurrence_key) === lesson.key);
+    if (!row) {
+      showNotice("This lesson is no longer available. Refreshing the Dashboard.", "error");
+      await load();
+      return false;
+    }
+    const state = String(row.attendance_state);
+    if (state === "OPEN") {
+      const session = row.session as Record<string, unknown> | undefined;
+      if (session?.id) { setActiveSession(session); return true; }
+      showNotice("This attendance session changed. Refreshing the Dashboard.", "error");
+      await load();
+      return false;
+    }
+    if (state === "CLOSED") {
+      const finalized = data?.history.find((item) => String(item.id) === String(row.session_id));
+      if (finalized) { setHistorySession(finalized); return true; }
+      showNotice("This attendance has already been completed. Refreshing the Dashboard.", "error");
+      await load();
+      return false;
+    }
+    if (state !== "NOT_RECORDED" && state !== "AVAILABLE") return false;
+    const timing = malaysiaLessonTiming(String(row.lesson_date), String(row.start_time), String(row.end_time));
+    const attendanceMode = timing.active ? "QR" : timing.ended && state === "NOT_RECORDED" ? "MANUAL" : null;
+    if (!attendanceMode || dashboardAttendanceLock.current) return false;
+    dashboardAttendanceLock.current = lesson.key;
+    setDashboardBusy(lesson.key);
+    try {
+      const result = await post({ action: "start_session", attendanceMode, classId: row.class_id, lessonDate: row.lesson_date, occurrenceId: row.occurrence_id ?? "" }, false);
+      const session = result.session as Record<string, unknown> | undefined;
+      if (session?.status === "CLOSED") {
+        const finalized = data?.history.find((item) => String(item.id) === String(session.id));
+        if (finalized) { setHistorySession(finalized); return true; }
+        await load();
+        return false;
+      }
+      if (session?.id) { setActiveSession(session); return true; }
+      showNotice("Attendance could not be opened. Refreshing the Dashboard.", "error");
+      await load();
+      return false;
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : "This lesson is no longer available.", "error");
+      await load();
+      return false;
+    } finally {
+      dashboardAttendanceLock.current = "";
+      setDashboardBusy("");
     }
   }
   async function removeTeacher(teacher: Record<string, unknown>) {
@@ -2838,7 +2889,7 @@ export default function Home() {
             </section>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
-          {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
+          {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
