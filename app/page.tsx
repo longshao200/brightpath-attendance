@@ -2431,7 +2431,8 @@ export default function Home() {
     });
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
-    if (calendarSummary && Number(calendarSummary.failed ?? 0) > 0) showNotice("Class saved. Some Google Calendar lessons could not be synced.", "error");
+    if (result.calendarCleanupWarning) showNotice(String(result.calendarCleanupWarning), "error");
+    else if (calendarSummary && Number(calendarSummary.failed ?? 0) > 0) showNotice("Class saved. Some Google Calendar lessons could not be synced.", "error");
     else if (calendarSummary && Number(calendarSummary.synced ?? 0) > 0) showNotice("Class saved. Google Calendar synced.");
     else if (result.calendarReconnectRequired) showNotice("Lesson saved, but Google Calendar permission is missing. Reconnect Google Calendar in Settings.", "error");
     else if (result.calendarSync === "FAILED") showNotice("Lesson saved, but Google Calendar sync failed.", "error");

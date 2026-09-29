@@ -2,7 +2,7 @@ import { getDb, normalizeStudentName, randomToken, requireUser, sha256 } from "@
 import { addIsoDays as addDays, malaysiaLessonTiming, malaysiaLessonWindow } from "@/lib/lesson-time";
 import { env, waitUntil } from "cloudflare:workers";
 import { sendTeacherActivationEmail, stagingEmailConfiguration } from "@/lib/email-notifications";
-import { deleteFutureRegularGoogleEvent, deleteOwnedFutureGoogleEvent, syncLessonToGoogle } from "@/lib/google-calendar-sync";
+import { deleteFutureRegularGoogleEvent, deleteOwnedFutureGoogleEvent, deleteOwnedGoogleEventMapping, syncLessonToGoogle, type SyncResult } from "@/lib/google-calendar-sync";
 import { normalizePlatform } from "@/lib/platform.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
@@ -29,6 +29,21 @@ function calendarSyncFeedback(result: Awaited<ReturnType<typeof syncLessonToGoog
         ? { calendarSync: "FAILED", calendarReconnectRequired: true, calendarMessage: "Lesson saved, but Google Calendar permission is missing. Reconnect Google Calendar in Settings." }
         : { calendarSync: "FAILED", calendarMessage: "Lesson saved, but Google Calendar sync failed." }
       : { calendarSync: "SKIPPED" };
+}
+
+function calendarCleanupFeedback(result: SyncResult, message: string) {
+  return result.status === "FAILED"
+    ? { calendarCleanupStatus: "FAILED", calendarCleanupWarning: message, calendarReconnectRequired: result.errorCode === "GOOGLE_SCOPE_REQUIRED" }
+    : { calendarCleanupStatus: result.status };
+}
+
+async function runBoundedCalendarCleanup<T>(items: T[], cleanup: (item: T) => Promise<SyncResult>, concurrency = 5) {
+  const results: SyncResult[] = [];
+  for (let offset = 0; offset < items.length; offset += concurrency) {
+    results.push(...await Promise.all(items.slice(offset, offset + concurrency).map(cleanup)));
+  }
+  const failed = results.filter((result) => result.status === "FAILED").length;
+  return { results, failed, status: !items.length ? "NOT_REQUIRED" : failed === 0 ? "SUCCESS" : failed === items.length ? "FAILED" : "PARTIAL" };
 }
 
 
@@ -872,9 +887,16 @@ export async function POST(request: Request) {
       case "remove_class": {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
-        if (classRow.status !== "ACTIVE") return Response.json({ ok: true, unchanged: true });
-        await db.prepare("UPDATE classes SET status='REMOVED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId).run();
-        return Response.json({ ok: true, removed: true });
+        const newlyRemoved = classRow.status === "ACTIVE";
+        if (newlyRemoved) await db.prepare("UPDATE classes SET status='REMOVED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId).run();
+        const mappedLessons = await db.prepare(`SELECT li.id FROM lesson_instances li
+          JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id AND l.provider='GOOGLE'
+          WHERE li.class_id=? AND li.lesson_date>=? AND li.status!='COMPLETED' AND l.google_event_id IS NOT NULL`)
+          .bind(classId, malaysiaNow().date).all<Record<string, unknown>>();
+        const cleanup = await runBoundedCalendarCleanup(mappedLessons.results.map((row) => String(row.id)),
+          (lessonId) => deleteOwnedFutureGoogleEvent(lessonId, malaysiaNow().date));
+        return Response.json({ ok: true, removed: true, ...(newlyRemoved ? {} : { unchanged: true }), calendarCleanupStatus: cleanup.status,
+          ...(cleanup.failed ? { calendarCleanupWarning: "Class archived. Some future Google Calendar events could not be removed." } : {}) });
       }
       case "restore_class": {
         const classId = required(body.classId, "Class");
@@ -890,10 +912,7 @@ export async function POST(request: Request) {
         let recovery: Awaited<ReturnType<typeof createClassRecoverySnapshot>>;
         try { recovery = await createClassRecoverySnapshot(classId, { id: user.id, role: user.role }); }
         catch { return Response.json({ error: "Recovery snapshot creation failed. The Class was not deleted." }, { status: 503 }); }
-        const mappedLessonIds = recovery.calendarMappings.filter((row) => row.google_event_id).map((row) => String(row.lesson_instance_id));
-        const cleanupResults = await Promise.all(mappedLessonIds.map((lessonId) => deleteOwnedFutureGoogleEvent(lessonId, malaysiaNow().date)));
-        const failed = cleanupResults.filter((result) => result.status === "FAILED").length;
-        const cleanupStatus = !mappedLessonIds.length ? "NOT_REQUIRED" : failed === 0 ? "SUCCESS" : failed === mappedLessonIds.length ? "FAILED" : "PARTIAL";
+        const ownedMappings = recovery.calendarMappings.filter((row) => row.google_event_id);
         try { await db.batch([
           db.prepare("DELETE FROM lesson_calendar_links WHERE lesson_instance_id IN (SELECT id FROM lesson_instances WHERE class_id=?)").bind(classId),
           db.prepare("DELETE FROM attendance_records WHERE class_id=?").bind(classId),
@@ -902,8 +921,10 @@ export async function POST(request: Request) {
           db.prepare("DELETE FROM enrolments WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM classes WHERE id=? AND status IN ('ACTIVE','REMOVED','ARCHIVED')").bind(classId),
         ]); } catch (error) { await markDeleteFailed(recovery.snapshotId); throw error; }
-        await db.prepare("UPDATE recovery_snapshots SET calendar_cleanup_status=? WHERE id=?").bind(cleanupStatus, recovery.snapshotId).run();
-        return Response.json({ ok: true, permanentlyDeleted: true, recoverySnapshotId: recovery.snapshotId, calendarCleanupStatus: cleanupStatus });
+        const cleanup = await runBoundedCalendarCleanup(ownedMappings, deleteOwnedGoogleEventMapping);
+        await db.prepare("UPDATE recovery_snapshots SET calendar_cleanup_status=? WHERE id=?").bind(cleanup.status, recovery.snapshotId).run();
+        return Response.json({ ok: true, permanentlyDeleted: true, recoverySnapshotId: recovery.snapshotId, calendarCleanupStatus: cleanup.status,
+          ...(cleanup.failed ? { calendarCleanupWarning: "Class permanently removed. Some Google Calendar cleanup could not be completed." } : {}) });
       }
       case "enrol_student": {
         const classId = required(body.classId, "Class");
@@ -1058,7 +1079,8 @@ export async function POST(request: Request) {
           }
           if (occurrence.type === "REPLACEMENT" && occurrence.replaces_lesson_id) statements.push(db.prepare("UPDATE lesson_instances SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='REPLACED'").bind(occurrence.replaces_lesson_id));
           await db.batch(statements);
-          return Response.json({ ok: true });
+          const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
+          return Response.json({ ok: true, ...calendarCleanupFeedback(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed.") });
         }
         if (lessonDate < String(classRow.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(classRow.weekly_day)) return Response.json({ error: "This date is not a valid Regular lesson occurrence." }, { status: 400 });
         const replacement = await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND type='REPLACEMENT' AND original_occurrence_date=? AND status!='CANCELLED' LIMIT 1").bind(classId, lessonDate).first();
@@ -1074,10 +1096,12 @@ export async function POST(request: Request) {
             statements.unshift(db.prepare("UPDATE attendance_sessions SET status='VOID', lesson_note=COALESCE(lesson_note, 'Cancelled before Attendance'), closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='OPEN'").bind(attendanceConflict.safeEmptySessionId));
           }
           await db.batch(statements);
+          const cleanup = await deleteOwnedFutureGoogleEvent(String(existing.id), malaysiaNow().date);
+          return Response.json({ ok: true, ...calendarCleanupFeedback(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed.") });
         } else {
           await db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, status, lesson_date, start_time, end_time, reason) VALUES (?, ?, ?, 'REGULAR', 'CANCELLED', ?, ?, ?, ?)").bind(id(), classId, classRow.teacher_id, lessonDate, classRow.start_time, classRow.end_time, reason).run();
         }
-        return Response.json({ ok: true });
+        return Response.json({ ok: true, calendarCleanupStatus: "SKIPPED" });
       }
       case "restore_lesson": {
         const classId = required(body.classId, "Class");
