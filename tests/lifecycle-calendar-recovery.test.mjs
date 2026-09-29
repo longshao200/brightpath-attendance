@@ -29,7 +29,7 @@ test("Permanent deletion snapshots first and Calendar mappings no longer block d
   const action = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
   assert.ok(action.indexOf("createClassRecoverySnapshot") < action.indexOf('DELETE FROM classes'));
   assert.doesNotMatch(action, /Permanent deletion is deferred/);
-  assert.match(action, /deleteOwnedFutureGoogleEvent/);
+  assert.match(action, /deleteOwnedGoogleEventMapping/);
   assert.match(action, /calendarCleanupStatus/);
   assert.match(action, /markDeleteFailed/);
 });

@@ -2,7 +2,15 @@ import { getDb } from "@/lib/server-auth";
 import { GoogleRequestError, googleConfig, safeGoogleJson } from "@/lib/google-calendar-oauth";
 import { buildGoogleLessonEvent, googleEventIdForLesson, isGoogleSyncableLesson } from "@/lib/google-calendar-event.mjs";
 
-type SyncResult = { status: "SYNCED" | "FAILED" | "SKIPPED"; errorCode?: string };
+export type SyncResult = { status: "SYNCED" | "FAILED" | "SKIPPED"; errorCode?: string };
+
+export type OwnedGoogleEventMapping = {
+  id?: unknown;
+  lesson_instance_id?: unknown;
+  teacher_id?: unknown;
+  google_calendar_id?: unknown;
+  google_event_id?: unknown;
+};
 
 class CalendarSyncError extends Error {
   constructor(readonly code: string) {
@@ -16,6 +24,20 @@ function googleErrorCode(error: unknown) {
   if (error.status === 403 && error.reason === "accessNotConfigured") return "GOOGLE_CALENDAR_API_DISABLED";
   if (error.status === 404) return "GOOGLE_CALENDAR_OR_EVENT_NOT_FOUND";
   return `GOOGLE_API_${error.status}`;
+}
+
+async function googleDelete(url: string, accessToken: string) {
+  const response = await fetch(url, { method: "DELETE", headers: { authorization: `Bearer ${accessToken}` } });
+  if (response.ok || response.status === 404 || response.status === 410) return;
+  let reason: string | null = null;
+  try {
+    const payload = await response.json() as { error?: { errors?: Array<{ reason?: unknown }> } };
+    const candidate = payload.error?.errors?.[0]?.reason;
+    if (typeof candidate === "string" && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(candidate)) reason = candidate;
+  } catch {
+    // Status alone remains a safe diagnostic when Google supplies no JSON body.
+  }
+  throw new GoogleRequestError(response.status, reason);
 }
 
 async function usableAccessToken(connection: Record<string, unknown>) {
@@ -143,8 +165,7 @@ export async function deleteFutureRegularGoogleEvent(lessonInstanceId: string, f
       if (!connection) return { status: "FAILED", errorCode: "PREVIOUS_TEACHER_CONNECTION_UNAVAILABLE" };
       const accessToken = await usableAccessToken(connection);
       const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(String(link.google_calendar_id))}/events/${encodeURIComponent(String(link.google_event_id))}`;
-      const response = await fetch(url, { method: "DELETE", headers: { authorization: `Bearer ${accessToken}` } });
-      if (!response.ok && response.status !== 404 && response.status !== 410) throw new GoogleRequestError(response.status);
+      await googleDelete(url, accessToken);
     }
     await db.prepare("DELETE FROM lesson_calendar_links WHERE id=? AND teacher_id=?").bind(link.id, link.teacher_id).run();
     return { status: "SYNCED" };
@@ -161,27 +182,46 @@ export async function deleteFutureRegularGoogleEvent(lessonInstanceId: string, f
 
 /** Deletes exactly one BrightPath-owned mapped future event, never a discovered provider event. */
 export async function deleteOwnedFutureGoogleEvent(lessonInstanceId: string, fromDate: string): Promise<SyncResult> {
+  let link: Record<string, unknown> | null = null;
   try {
     const db = getDb();
-    const link = await db.prepare(`SELECT l.id,l.teacher_id,l.google_calendar_id,l.google_event_id
+    link = await db.prepare(`SELECT l.id,l.teacher_id,l.google_calendar_id,l.google_event_id
       FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id
       WHERE l.lesson_instance_id=? AND l.provider='GOOGLE' AND li.lesson_date>=? AND li.status!='COMPLETED'
       LIMIT 1`).bind(lessonInstanceId, fromDate).first<Record<string, unknown>>();
     if (!link) return { status: "SKIPPED" };
-    if (link.google_event_id) {
-      const connection = await db.prepare(`SELECT teacher_id,access_token,refresh_token,token_expires_at
-        FROM teacher_calendar_connections WHERE teacher_id=? AND provider='GOOGLE' LIMIT 1`).bind(link.teacher_id).first<Record<string, unknown>>();
-      if (!connection) return { status: "FAILED", errorCode: "CONNECTION_UNAVAILABLE" };
-      const token = await usableAccessToken(connection);
-      const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(String(link.google_calendar_id))}/events/${encodeURIComponent(String(link.google_event_id))}`;
-      const response = await fetch(url, { method: "DELETE", headers: { authorization: `Bearer ${token}` } });
-      if (!response.ok && response.status !== 404 && response.status !== 410) throw new GoogleRequestError(response.status);
-    }
+    const result = await deleteOwnedGoogleEventMapping(link);
+    if (result.status === "FAILED") return result;
     await db.prepare("DELETE FROM lesson_calendar_links WHERE id=?").bind(link.id).run();
     return { status: "SYNCED" };
   } catch (error) {
     const errorCode = error instanceof CalendarSyncError ? error.code : googleErrorCode(error);
+    await markFailed(link?.id ? String(link.id) : null, errorCode);
     console.warn("google_calendar_owned_event_delete_failed", { lessonInstanceId, errorCode });
+    return { status: "FAILED", errorCode };
+  }
+}
+
+/** Deletes the provider event identified by a captured BrightPath mapping. No event discovery is performed. */
+export async function deleteOwnedGoogleEventMapping(mapping: OwnedGoogleEventMapping): Promise<SyncResult> {
+  if (!mapping.google_event_id) return { status: "SYNCED" };
+  try {
+    const db = getDb();
+    const connection = await db.prepare(`SELECT teacher_id,access_token,refresh_token,token_expires_at
+      FROM teacher_calendar_connections WHERE teacher_id=? AND provider='GOOGLE' LIMIT 1`).bind(mapping.teacher_id).first<Record<string, unknown>>();
+    if (!connection) throw new CalendarSyncError("CONNECTION_UNAVAILABLE");
+    const token = await usableAccessToken(connection);
+    const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(String(mapping.google_calendar_id))}/events/${encodeURIComponent(String(mapping.google_event_id))}`;
+    await googleDelete(url, token);
+    return { status: "SYNCED" };
+  } catch (error) {
+    const errorCode = error instanceof CalendarSyncError ? error.code : googleErrorCode(error);
+    await markFailed(mapping.id ? String(mapping.id) : null, errorCode);
+    console.warn("google_calendar_owned_mapping_delete_failed", {
+      lessonInstanceId: mapping.lesson_instance_id ? String(mapping.lesson_instance_id) : null,
+      errorCode,
+      googleHttpStatus: error instanceof GoogleRequestError ? error.status : null,
+    });
     return { status: "FAILED", errorCode };
   }
 }
