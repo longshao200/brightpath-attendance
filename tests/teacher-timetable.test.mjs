@@ -120,6 +120,23 @@ test("temporary export UI is inaccessible, artifact-free, guarded, and always re
   assert.match(timetable, /Unable to generate timetable PDF\. Please try again\./);
 });
 
+test("PDF export exposes safe role diagnostics without changing the user-facing error", () => {
+  assert.match(timetable, /timetable_pdf_export_failed/);
+  assert.match(timetable, /\{ role, selectedTeacher, error \}/);
+  assert.match(timetable, /brightpath-attendance-staging/);
+  assert.match(pdfExport, /TimetablePdfExportError/);
+  for (const stage of ["clone", "toCanvas", "toDataURL", "addImage", "save"]) assert.match(pdfExport, new RegExp(`"${stage}"`));
+});
+
+test("responsive hidden source is normalized and measured before capture", () => {
+  assert.match(pdfExport, /classList\.remove\("hidden", "overflow-x-auto", "md:block"\)/);
+  assert.match(pdfExport, /display: "block"/);
+  assert.match(pdfExport, /visibility: "visible"/);
+  assert.match(pdfExport, /getBoundingClientRect\(\)/);
+  assert.match(pdfExport, /clone\.width <= 0 \|\| clone\.height <= 0/);
+  assert.match(pdfExport, /canvas\.width <= 0 \|\| canvas\.height <= 0/);
+});
+
 test("starting attendance reuses an existing session rather than duplicating it", () => {
   assert.match(appApi, /case "start_session"/);
   assert.match(appApi, /existing: true/);

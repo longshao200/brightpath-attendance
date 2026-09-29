@@ -89,11 +89,19 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
     exportInProgress.current = true;
     setExporting(true);
     setExportError("");
+    const diagnosticsEnabled = process.env.NODE_ENV !== "production" || window.location.hostname.startsWith("brightpath-attendance-staging.");
     try {
       const teacherName = teachers.find((row) => String(row.id) === selectedTeacher)?.english_name ?? "My Timetable";
       const { exportTimetablePdf } = await import("@/lib/timetable-pdf-export");
-      await exportTimetablePdf({ source: desktopTimetable.current, teacherName: String(teacherName), weekLabel: rangeLabel(weekStart, weekEnd), weekStart });
-    } catch {
+      await exportTimetablePdf({
+        source: desktopTimetable.current,
+        teacherName: String(teacherName),
+        weekLabel: rangeLabel(weekStart, weekEnd),
+        weekStart,
+        onDiagnostic: diagnosticsEnabled ? (diagnostic) => console.debug("timetable_pdf_export_stage", { role, selectedTeacher, teacherName, ...diagnostic }) : undefined,
+      });
+    } catch (error) {
+      if (diagnosticsEnabled) console.error("timetable_pdf_export_failed", { role, selectedTeacher, error });
       setExportError("Unable to generate timetable PDF. Please try again.");
     } finally {
       exportInProgress.current = false;
