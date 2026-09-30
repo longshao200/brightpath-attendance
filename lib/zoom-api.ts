@@ -74,6 +74,12 @@ async function safeZoomError(response: Response) {
   }
 }
 
+async function zoomJson<T>(url: string, init: RequestInit): Promise<T> {
+  const response = await fetch(url, init);
+  if (!response.ok) throw new ZoomApiError(response.status, await safeZoomError(response));
+  return response.json() as Promise<T>;
+}
+
 async function zoomRequest<T>(path: string, token: string, init: RequestInit = {}): Promise<{ status: number; data: T }> {
   const response = await fetch(`${ZOOM_API_URL}${path}`, {
     ...init,
