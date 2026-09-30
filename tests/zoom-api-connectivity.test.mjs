@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const helper = await readFile(new URL("../lib/zoom-api.ts", import.meta.url), "utf8");
+const worker = await readFile(new URL("../worker/index.ts", import.meta.url), "utf8");
+const wrangler = await readFile(new URL("../wrangler.staging.jsonc", import.meta.url), "utf8");
+
+test("staging declares all Zoom Server-to-Server OAuth bindings", () => {
+  for (const binding of ["ZOOM_ACCOUNT_ID", "ZOOM_CLIENT_ID", "ZOOM_CLIENT_SECRET"]) {
+    assert.match(worker, new RegExp(`${binding}\\?: string`));
+    assert.match(wrangler, new RegExp(`"${binding}"`));
+  }
+});
+
+test("Zoom OAuth uses account credentials without leaking its token", () => {
+  assert.match(helper, /grant_type: "account_credentials"/);
+  assert.match(helper, /account_id: accountId/);
+  assert.match(helper, /authorization: `Basic \$\{credentials\}`/);
+  assert.doesNotMatch(helper, /console\.(?:log|info|warn|error)/);
+  assert.doesNotMatch(helper, /INSERT\s+INTO|localStorage|sessionStorage/i);
+});
+
+test("Zoom helper exposes only ID-based CRUD operations", () => {
+  for (const operation of ["listZoomUsers", "createZoomMeeting", "getZoomMeeting", "updateZoomMeeting", "deleteZoomMeeting"]) {
+    assert.match(helper, new RegExp(`export async function ${operation}`));
+  }
+  assert.match(helper, /`\/meetings\/\$\{meetingId\}`/);
+  assert.doesNotMatch(helper, /start_url/);
+  assert.doesNotMatch(helper, /recurrence/);
+});
+
+test("Zoom failures retain only safe status and numeric provider code", () => {
+  assert.match(helper, /class ZoomApiError extends Error/);
+  assert.match(helper, /response\.status, await safeZoomError\(response\)/);
+  assert.doesNotMatch(helper, /response\.text|JSON\.stringify\(payload\)|payload\.message/);
+});
