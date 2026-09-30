@@ -9,6 +9,8 @@ const page = fs.readFileSync("app/page.tsx", "utf8");
 const cancel = api.match(/case "cancel_lesson"[\s\S]*?case "restore_lesson"/)?.[0] ?? "";
 const archive = api.match(/case "remove_class"[\s\S]*?case "restore_class"/)?.[0] ?? "";
 const permanentDelete = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
+const restoreLesson = api.match(/case "restore_lesson"[\s\S]*?case "start_session"/)?.[0] ?? "";
+const restoreClass = api.match(/case "restore_class"[\s\S]*?case "permanent_delete_class"/)?.[0] ?? "";
 
 test("Regular, Extra and Replacement cancellation deletes only the exact owned mapping after cancellation", () => {
   assert.match(cancel, /UPDATE lesson_instances SET status='CANCELLED'[\s\S]*await db\.batch\(statements\);[\s\S]*deleteOwnedFutureGoogleEvent\(occurrenceId/);
@@ -22,6 +24,7 @@ test("missing mappings are skipped and provider failures remain observable witho
   assert.match(calendar, /markFailed\(mapping\.id/);
   assert.match(cancel, /calendarCleanupFeedback\(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed\."\)/);
   assert.match(page, /result\.calendarCleanupWarning/);
+  assert.match(cancel, /occurrence\.status === "CANCELLED"[\s\S]*deleteOwnedFutureGoogleEvent/);
 });
 
 test("archive selects every future non-completed mapped lesson and uses bounded cleanup", () => {
@@ -30,7 +33,25 @@ test("archive selects every future non-completed mapped lesson and uses bounded 
   assert.match(archive, /li\.status!='COMPLETED'/);
   assert.doesNotMatch(archive, /li\.type='REGULAR'/);
   assert.match(archive, /runBoundedCalendarCleanup/);
-  assert.ok(archive.indexOf("UPDATE classes SET status='REMOVED'") < archive.indexOf("runBoundedCalendarCleanup"));
+  assert.ok(archive.indexOf("UPDATE classes SET status='ARCHIVED'") < archive.indexOf("runBoundedCalendarCleanup"));
+});
+
+test("lesson restore is eligibility-aware, includes all lifecycle lesson types and is retry-safe", () => {
+  assert.match(restoreLesson, /'REGULAR', 'EXTRA', 'REPLACEMENT'/);
+  assert.match(restoreLesson, /calendar_sync_enabled/);
+  assert.match(restoreLesson, /classRow\.calendar_sync_enabled/);
+  assert.match(restoreLesson, /lesson_date\) >= malaysiaNow\(\)\.date/);
+  assert.match(restoreLesson, /deferLifecycleCalendarSync\(\[occurrenceId\], "restore_lesson"\)/);
+  assert.match(restoreLesson, /alreadyActive[\s\S]*unchanged: true/);
+});
+
+test("class restore honors Auto Sync and safely reconciles repeated restores", () => {
+  assert.match(restoreClass, /calendar_sync_enabled/);
+  assert.match(restoreClass, /status='ACTIVE'/);
+  assert.match(restoreClass, /type IN \('REGULAR','EXTRA','REPLACEMENT'\)/);
+  assert.match(restoreClass, /status='ACTIVE'[\s\S]*calendar_sync_enabled=1/);
+  assert.match(restoreClass, /deferLifecycleCalendarSync\(lessonIds, "restore_class"\)/);
+  assert.match(restoreClass, /alreadyActive[\s\S]*unchanged: true/);
 });
 
 test("permanent delete snapshots, captures owned mappings, deletes BrightPath data, then cleans provider events", () => {
@@ -39,6 +60,8 @@ test("permanent delete snapshots, captures owned mappings, deletes BrightPath da
   assert.ok(permanentDelete.indexOf("DELETE FROM classes") < permanentDelete.indexOf("deleteOwnedGoogleEventMapping"));
   assert.match(permanentDelete, /calendar_cleanup_status/);
   assert.match(permanentDelete, /calendarCleanupWarning/);
+  assert.match(permanentDelete, /calendarCleanupResults/);
+  assert.match(permanentDelete, /errorCode: cleanup\.results\[index\]\?\.errorCode/);
 });
 
 test("404 and 410 are successful idempotent deletes while authorization and scope failures retain evidence", () => {

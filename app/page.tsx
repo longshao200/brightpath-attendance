@@ -3386,7 +3386,7 @@ export default function Home() {
         const returnId = returnClassId;
         setRemoveClassTarget(null);
         setReturnClassId(null);
-        if (returnId) setSelectedClass(removed ? { ...removeClassTarget, status: "REMOVED" } : findClass(returnId) ?? removeClassTarget);
+        if (returnId) setSelectedClass(removed ? { ...removeClassTarget, status: "ARCHIVED" } : findClass(returnId) ?? removeClassTarget);
       }} />}
       {restoreClassTarget && <RestoreClassDialog classRow={restoreClassTarget} submit={post} close={() => setRestoreClassTarget(null)} />}
       {deleteClassTarget && <PermanentDeleteClassDialog classRow={deleteClassTarget} submit={post} close={() => setDeleteClassTarget(null)} />}
