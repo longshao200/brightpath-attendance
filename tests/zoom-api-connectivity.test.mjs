@@ -19,6 +19,7 @@ test("Zoom OAuth uses account credentials without leaking its token", () => {
   assert.match(helper, /authorization: `Basic \$\{credentials\}`/);
   assert.doesNotMatch(helper, /console\.(?:log|info|warn|error)/);
   assert.doesNotMatch(helper, /INSERT\s+INTO|localStorage|sessionStorage/i);
+  assert.match(helper, /return \{ status: response\.status, token: payload\.access_token \}/);
 });
 
 test("Zoom helper exposes only ID-based CRUD operations", () => {

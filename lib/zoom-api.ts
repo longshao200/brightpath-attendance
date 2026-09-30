@@ -94,11 +94,11 @@ async function zoomRequest<T>(path: string, token: string, init: RequestInit = {
   return { status: response.status, data };
 }
 
-export async function getZoomAccessToken(runtime?: ZoomEnvironment): Promise<string> {
+export async function getZoomAccessTokenResult(runtime?: ZoomEnvironment): Promise<{ status: number; token: string }> {
   const { accountId, clientId, clientSecret } = zoomConfig(runtime);
   const credentials = btoa(`${clientId}:${clientSecret}`);
   const body = new URLSearchParams({ grant_type: "account_credentials", account_id: accountId });
-  const payload = await zoomJson<ZoomTokenResponse>(ZOOM_OAUTH_URL, {
+  const response = await fetch(ZOOM_OAUTH_URL, {
     method: "POST",
     headers: {
       authorization: `Basic ${credentials}`,
@@ -106,8 +106,14 @@ export async function getZoomAccessToken(runtime?: ZoomEnvironment): Promise<str
     },
     body,
   });
+  if (!response.ok) throw new ZoomApiError(response.status, await safeZoomError(response));
+  const payload = await response.json() as ZoomTokenResponse;
   if (typeof payload.access_token !== "string" || !payload.access_token) throw new ZoomApiError(502);
-  return payload.access_token;
+  return { status: response.status, token: payload.access_token };
+}
+
+export async function getZoomAccessToken(runtime?: ZoomEnvironment): Promise<string> {
+  return (await getZoomAccessTokenResult(runtime)).token;
 }
 
 export async function listZoomUsers(token: string) {
