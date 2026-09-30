@@ -324,7 +324,7 @@ export async function GET(request: Request) {
         .prepare(user.role === "MAIN_ADMIN" ? "SELECT SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present, COUNT(*) AS total FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.status='CLOSED'" : "SELECT SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present, COUNT(*) AS total FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.status='CLOSED' AND s.teacher_id=?")
         .bind(...bind)
         .first<Record<string, unknown>>(),
-      user.role === "MAIN_ADMIN" ? db.prepare(`SELECT t.id, t.english_name, t.chinese_name, t.email, t.phone, t.status, t.created_at,
+      user.role === "MAIN_ADMIN" ? db.prepare(`SELECT t.id, t.english_name, t.chinese_name, t.email, t.phone, t.status, t.created_at, t.zoom_scheduling_enabled,
         t.last_login_at,
         a.username, a.status AS account_status,
         (SELECT COUNT(*) FROM classes c WHERE c.teacher_id=t.id AND c.status='ACTIVE') AS class_count,
@@ -474,9 +474,10 @@ export async function GET(request: Request) {
     const effectiveOccurrences = buildEffectiveOccurrences(classes.results as Record<string, unknown>[], upcomingInstances.results as Record<string, unknown>[], today, selectedWeekStart, selectedWeekEnd);
     const upcoming = effectiveOccurrences.filter((row) => String(row.lesson_date) >= today);
     const attendanceLessons = buildAttendanceLessons(effectiveOccurrences, today, now, sessionRows, history.results as Record<string, unknown>[], selectedWeekStart, selectedWeekEnd);
+    const zoomAccess = user.role === "MAIN_ADMIN" ? true : Boolean(user.teacherId && Number((await db.prepare("SELECT zoom_scheduling_enabled FROM teachers WHERE id=? LIMIT 1").bind(user.teacherId).first<Record<string, unknown>>())?.zoom_scheduling_enabled) === 1);
     return Response.json(
       {
-        user,
+        user: { ...user, zoomSchedulingEnabled: zoomAccess },
         summary: {
           students: Number(studentCount?.count ?? 0),
           teachers: user.role === "MAIN_ADMIN" ? Number(teacherCount?.count ?? 0) : undefined,
@@ -742,8 +743,8 @@ export async function POST(request: Request) {
             { status: 409 },
           );
         await db
-          .prepare("UPDATE teachers SET english_name=?, chinese_name=?, email=?, phone=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
-          .bind(required(body.englishName, "English Name"), text(body.chineseName) || null, email, text(body.phone) || null, teacherId)
+          .prepare("UPDATE teachers SET english_name=?, chinese_name=?, email=?, phone=?, zoom_scheduling_enabled=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .bind(required(body.englishName, "English Name"), text(body.chineseName) || null, email, text(body.phone) || null, body.zoomSchedulingEnabled === "on" || body.zoomSchedulingEnabled === true ? 1 : 0, teacherId)
           .run();
         return Response.json({ ok: true });
       }
@@ -934,6 +935,7 @@ export async function POST(request: Request) {
         catch { return Response.json({ error: "Recovery snapshot creation failed. The Class was not deleted." }, { status: 503 }); }
         const ownedMappings = recovery.calendarMappings.filter((row) => row.google_event_id);
         try { await db.batch([
+          db.prepare("DELETE FROM zoom_booking_requests WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM lesson_calendar_links WHERE lesson_instance_id IN (SELECT id FROM lesson_instances WHERE class_id=?)").bind(classId),
           db.prepare("DELETE FROM attendance_records WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM attendance_sessions WHERE class_id=?").bind(classId),

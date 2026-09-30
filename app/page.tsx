@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, Filter, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, XCircle } from "lucide-react";
+import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, Filter, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/password-input";
@@ -19,6 +19,7 @@ import { buildTeacherReport } from "@/lib/teacher-report-model";
 import { TeacherTimetable } from "@/components/teacher-timetable";
 import { TeacherWeeklyBoard } from "@/components/teacher-weekly-board";
 import { ClassStudentsDialog } from "@/components/class-students-dialog";
+import { ZoomSchedule } from "@/components/zoom-schedule";
 import { platformLabel } from "@/lib/platform.mjs";
 import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/class-students-view.mjs";
 
@@ -42,6 +43,7 @@ type User = {
   teacherId: string | null;
   actorRole: "MAIN_ADMIN" | "TEACHER";
   viewingAsTeacher: { id: string; name: string } | null;
+  zoomSchedulingEnabled?: boolean;
 };
 type Data = {
   user: User;
@@ -62,7 +64,7 @@ type Data = {
   history: Record<string, unknown>[];
   historyRecords: Record<string, unknown>[];
 };
-type View = "dashboard" | "timetable" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports" | "recovery" | "settings";
+type View = "dashboard" | "timetable" | "zoom" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports" | "recovery" | "settings";
 
 function activeRosterForClass(data: Data, classId: unknown) {
   const classStudents = Array.isArray(data.classStudents) ? data.classStudents : [];
@@ -78,6 +80,7 @@ function activeRosterForClass(data: Data, classId: unknown) {
 const labels: Record<View, string> = {
   dashboard: "Dashboard",
   timetable: "Timetable",
+  zoom: "Zoom Schedule",
   students: "Students",
   teachers: "Teachers",
   classes: "Classes",
@@ -960,6 +963,7 @@ function TeacherEditDialog({ teacher, submit, close }: { teacher: Record<string,
           <Field label="Chinese Name" name="chineseName" defaultValue={String(teacher.chinese_name ?? "")} />
           <Field label="Email *" name="email" type="email" required defaultValue={String(teacher.email)} />
           <Field label="Phone" name="phone" defaultValue={String(teacher.phone ?? "")} />
+          <label className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-sm font-medium sm:col-span-2"><Checkbox name="zoomSchedulingEnabled" defaultChecked={Number(teacher.zoom_scheduling_enabled) === 1} /> Allow access to Zoom Schedule</label>
           {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 sm:col-span-2">{error}</p>}
           <div className="flex justify-end gap-2 sm:col-span-2">
             <Button type="button" variant="outline" onClick={close}>
@@ -2294,6 +2298,7 @@ export default function Home() {
   const [deleteClassTarget, setDeleteClassTarget] = useState<Record<string, unknown> | null>(null);
   const [manageClass, setManageClass] = useState<Record<string, unknown> | null>(null);
   const [scheduleLessonTarget, setScheduleLessonTarget] = useState<{ classRow: Record<string, unknown>; originalLesson?: Record<string, unknown>; replacementOnly?: boolean; reason?: string } | null>(null);
+  const [zoomContext, setZoomContext] = useState<{ classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalOccurrenceDate?: string } | null>(null);
   const [historyClassFilter, setHistoryClassFilter] = useState<string | null>(null);
   const [historyTeacherFilter, setHistoryTeacherFilter] = useState("all");
   const [historyStudentFilter, setHistoryStudentFilter] = useState("all");
@@ -2671,6 +2676,7 @@ export default function Home() {
   const nav: { id: View; icon: typeof Users; admin?: boolean }[] = [
     { id: "dashboard", icon: LayoutDashboard },
     { id: "timetable", icon: CalendarDays },
+    { id: "zoom", icon: Video },
     { id: "students", icon: Users },
     { id: "teachers", icon: UserRoundPlus, admin: true },
     { id: "classes", icon: BookOpen },
@@ -2680,7 +2686,7 @@ export default function Home() {
     { id: "recovery", icon: RotateCcw, admin: true },
     { id: "settings", icon: Settings },
   ];
-  const visible = nav.filter((item) => (!item.admin || user.role === "MAIN_ADMIN") && (item.id !== "settings" || user.role === "TEACHER"));
+  const visible = nav.filter((item) => (!item.admin || user.role === "MAIN_ADMIN") && (item.id !== "settings" || user.role === "TEACHER") && (item.id !== "zoom" || user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled));
   // Permanent Delete remains available through setDeleteStudentTarget(s) semantics on each eligible row.
   const activeStudents = data.students.filter((s) => s.status !== "ARCHIVED");
   const archivedStudents = data.students.filter((s) => s.status === "ARCHIVED");
@@ -2889,6 +2895,7 @@ export default function Home() {
             </section>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
+          {view === "zoom" && <ZoomSchedule initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} />}
           {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>
@@ -3264,11 +3271,23 @@ export default function Home() {
             setReturnClassId(null);
           }}
           schedule={() => {
+            if (selectedClass.platform_type === "ZOOM") {
+              setZoomContext({ classId: String(selectedClass.id), teacherId: String(selectedClass.teacher_id ?? ""), type: "EXTRA" });
+              setSelectedClass(null);
+              setView("zoom");
+              return;
+            }
             setReturnClassId(String(selectedClass.id));
             setScheduleLessonTarget({ classRow: selectedClass });
             setSelectedClass(null);
           }}
           scheduleReplacement={(lesson, reason) => {
+            if (selectedClass.platform_type === "ZOOM") {
+              setZoomContext({ classId: String(selectedClass.id), teacherId: String(selectedClass.teacher_id ?? ""), type: "REPLACEMENT", originalOccurrenceDate: String(lesson.original_occurrence_date ?? lesson.lesson_date ?? "") });
+              setSelectedClass(null);
+              setView("zoom");
+              return;
+            }
             setReturnClassId(String(selectedClass.id));
             setScheduleLessonTarget({ classRow: selectedClass, originalLesson: lesson, replacementOnly: true, reason });
             setSelectedClass(null);
