@@ -25,6 +25,29 @@ System Recovery endpoint both consume `env.SYSTEM_BACKUPS`. A remote R2 binding
 with a different name, bucket, jurisdiction, or an additional remote-only R2
 binding must not be overwritten until its purpose is identified.
 
+### R2 field-level reconciliation
+
+The installed Wrangler schema supports `binding`, `bucket_name`,
+`preview_bucket_name`, `jurisdiction`, `remote`, and local-development options
+for an R2 entry. Its deploy metadata uses `binding`, `bucket_name`, and
+`jurisdiction`; `remote` is a local-development selector and is removed during
+remote-config comparison.
+
+The confirmed dashboard values settle the first two deployed fields:
+
+| Deployed R2 field | Local | Confirmed remote | Result |
+| --- | --- | --- | --- |
+| `binding` | `SYSTEM_BACKUPS` | `SYSTEM_BACKUPS` | Match |
+| `bucket_name` | `brightpath-system-backups-staging` | `brightpath-system-backups-staging` | Match |
+| `jurisdiction` | omitted (Wrangler default) | not shown in the supplied dashboard binding summary | Unresolved |
+
+Therefore the remaining field-level mismatch is the bucket jurisdiction (or a
+second remote R2 entry not visible in the supplied two-field summary). Do not
+add a guessed value such as `default`, `eu`, or `fedramp`: the exact value must
+come from the remote diff or the R2 bucket details. `preview_bucket_name` is not
+part of the deployed production binding and adding it cannot reconcile this
+strict deploy diff.
+
 ## Safe drift inspection
 
 Wrangler strict mode aborts only when deploying local configuration would
