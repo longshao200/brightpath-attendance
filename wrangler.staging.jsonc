@@ -33,9 +33,6 @@
   "secrets": {
     "required": [
       "GOOGLE_CLIENT_SECRET",
-      "ZOOM_ACCOUNT_ID",
-      "ZOOM_CLIENT_ID",
-      "ZOOM_CLIENT_SECRET"
     ]
   },
   "triggers": {
