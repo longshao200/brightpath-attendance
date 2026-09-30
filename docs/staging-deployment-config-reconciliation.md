@@ -41,12 +41,47 @@ The confirmed dashboard values settle the first two deployed fields:
 | `bucket_name` | `brightpath-system-backups-staging` | `brightpath-system-backups-staging` | Match |
 | `jurisdiction` | omitted (Wrangler default) | not shown in the supplied dashboard binding summary | Unresolved |
 
-Therefore the remaining field-level mismatch is the bucket jurisdiction (or a
-second remote R2 entry not visible in the supplied two-field summary). Do not
-add a guessed value such as `default`, `eu`, or `fedramp`: the exact value must
-come from the remote diff or the R2 bucket details. `preview_bucket_name` is not
-part of the deployed production binding and adding it cannot reconcile this
-strict deploy diff.
+The bucket's verified **Location** is `Asia-Pacific (APAC)`. Location is an R2
+placement hint, not an R2 jurisdiction value. It does not justify adding
+`jurisdiction = "apac"` (or any spelling of APAC) to the Worker binding.
+
+### Wrangler 4.131.0 default-jurisdiction comparison
+
+Inspection of the installed Wrangler 4.131.0 deployment code identified a
+default-jurisdiction strict-comparison edge case:
+
+1. Dashboard bindings are converted back to Wrangler configuration objects.
+   The R2 converter always creates a `jurisdiction` property, even when the
+   Dashboard API binding has no jurisdiction value; its value is then
+   JavaScript `undefined`.
+2. A locally parsed R2 object that omits `jurisdiction` has no such property.
+3. Wrangler's bundled `json-diff` implementation compares object key presence,
+   not only serialized JSON values. It therefore treats the remote-only
+   `jurisdiction: undefined` key as a destructive deletion.
+4. Strict non-interactive deployment correctly refuses that destructive diff.
+5. JSON/JSONC cannot express JavaScript `undefined`. `null` is not a workaround:
+   Wrangler rejects it because `jurisdiction`, when present, must be a string.
+
+Wrangler 4.144.0 was also inspected and retains the same unconditional R2
+conversion. Upgrading from 4.131.0 to 4.144.0 is therefore not an evidenced fix.
+
+This explains the reported `r2_buckets` drift if the remote binding has the
+default/omitted jurisdiction. It does **not** prove the remote API value because
+the full remote binding response is still required to rule out a second R2
+binding or a real jurisdiction value. Therefore do not add a guessed value such
+as `default`, `eu`, `fedramp`, or `apac`. `preview_bucket_name` is not part of
+the deployed production binding and cannot reconcile this strict deploy diff.
+
+Before changing `wrangler.staging.jsonc`, capture the complete result of:
+
+`GET /accounts/{account_id}/workers/services/brightpath-attendance-staging/environments/production/bindings`
+
+For the `SYSTEM_BACKUPS` entry, record whether `jurisdiction` is absent, `null`,
+or a string, and confirm whether any additional `r2_bucket` entry exists. If
+`jurisdiction` is absent or null and there is no second binding, this is the
+Wrangler comparison edge case above and there is no truthful configuration
+field to add. Escalate the Wrangler defect rather than weakening `--strict` or
+inventing R2 metadata.
 
 ## Safe drift inspection
 

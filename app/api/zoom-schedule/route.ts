@@ -1,0 +1,143 @@
+import { env } from "cloudflare:workers";
+import { getDb, requireUser } from "@/lib/server-auth";
+import { capacityConflict, validateZoomBookingInput } from "@/lib/zoom-scheduling.mjs";
+
+type Row = Record<string, unknown>;
+type User = Awaited<ReturnType<typeof requireUser>>;
+
+const clean = (value: unknown) => typeof value === "string" ? value.trim() : "";
+const addDays = (date: string, days: number) => { const next = new Date(`${date}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + days); return next.toISOString().slice(0, 10); };
+const capacity = () => Math.max(1, Number((env as unknown as Record<string, unknown>).ZOOM_SCHEDULING_CAPACITY ?? 1) || 1);
+
+async function authorize(user: User) {
+  if (user.role === "MAIN_ADMIN") return;
+  if (!user.teacherId) throw new Response(JSON.stringify({ error: "Zoom Schedule access denied." }), { status: 403 });
+  const teacher = await getDb().prepare("SELECT zoom_scheduling_enabled FROM teachers WHERE id=? AND status='ACTIVE' LIMIT 1").bind(user.teacherId).first<Row>();
+  if (!teacher || Number(teacher.zoom_scheduling_enabled) !== 1) throw new Response(JSON.stringify({ error: "Zoom Schedule access denied." }), { status: 403 });
+}
+
+function weekBounds(request: Request) {
+  const requested = new URL(request.url).searchParams.get("weekStart") ?? new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(requested)) throw new Error("Invalid week.");
+  const weekday = new Date(`${requested}T00:00:00Z`).getUTCDay();
+  const start = addDays(requested, -((weekday + 6) % 7));
+  return { start, end: addDays(start, 6) };
+}
+
+async function scheduleRows(start: string, end: string) {
+  const db = getDb();
+  const [classes, lessons, bookings] = await Promise.all([
+    db.prepare(`SELECT c.id,c.name,c.subject,c.teacher_id,c.weekly_day,c.start_date,c.start_time,c.end_time,t.english_name AS teacher_name
+      FROM classes c LEFT JOIN teachers t ON t.id=c.teacher_id WHERE c.status='ACTIVE' AND c.platform_type='ZOOM' ORDER BY c.name`).all<Row>(),
+    db.prepare(`SELECT li.id,li.class_id,li.teacher_id,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.reason,
+      c.name AS class_name,c.subject,t.english_name AS teacher_name
+      FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id
+      WHERE c.status='ACTIVE' AND c.platform_type='ZOOM' AND li.lesson_date>=? AND li.lesson_date<=? ORDER BY li.lesson_date,li.start_time`).bind(start, end).all<Row>(),
+    db.prepare(`SELECT z.*,c.name AS class_name,c.subject,t.english_name AS teacher_name
+      FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id LEFT JOIN teachers t ON t.id=z.teacher_id
+      WHERE z.lesson_date>=? AND z.lesson_date<=? AND z.status IN ('PENDING','BOOKED') ORDER BY z.lesson_date,z.start_time`).bind(start, end).all<Row>(),
+  ]);
+  const lessonRows = lessons.results;
+  const items: Row[] = [];
+  for (const classRow of classes.results) {
+    for (let date = start; date <= end; date = addDays(date, 1)) {
+      if (date < String(classRow.start_date) || new Date(`${date}T00:00:00Z`).getUTCDay() !== Number(classRow.weekly_day)) continue;
+      const regular = lessonRows.find((row) => row.class_id === classRow.id && row.type === "REGULAR" && String(row.lesson_date) === date);
+      items.push({
+        id: regular?.id ?? `regular:${classRow.id}:${date}`, class_id: classRow.id, class_name: classRow.name, subject: classRow.subject,
+        teacher_id: regular?.teacher_id ?? classRow.teacher_id, teacher_name: regular?.teacher_name ?? classRow.teacher_name,
+        type: "REGULAR", status: regular?.status ?? "ACTIVE", lesson_date: date,
+        start_time: regular?.start_time ?? classRow.start_time, end_time: regular?.end_time ?? classRow.end_time,
+      });
+    }
+  }
+  items.push(...lessonRows.filter((row) => row.type !== "REGULAR"));
+  const approvedLessonIds = new Set(lessonRows.map((row) => String(row.id)));
+  items.push(...bookings.results.filter((row) => row.status === "PENDING" || !approvedLessonIds.has(String(row.approved_lesson_id))).map((row) => ({
+    ...row, id: `booking:${row.id}`, booking_id: row.id, type: row.status === "PENDING" ? "PENDING" : row.lesson_type, booking_type: row.lesson_type,
+  })));
+  return { classes: classes.results, items, bookings: bookings.results };
+}
+
+function occupancy(items: Row[]) {
+  return items.filter((row) => !["CANCELLED", "REJECTED", "REPLACED"].includes(String(row.status))).map((row) => ({
+    bookingId: row.booking_id, date: String(row.lesson_date), start: String(row.start_time), end: String(row.end_time), active: true,
+  }));
+}
+
+export async function GET(request: Request) {
+  try {
+    const user = await requireUser(request);
+    await authorize(user);
+    const { start, end } = weekBounds(request);
+    const schedule = await scheduleRows(start, end);
+    return Response.json({ ...schedule, weekStart: start, weekEnd: end, capacity: capacity(), canApprove: user.role === "MAIN_ADMIN", teacherId: user.teacherId }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    return Response.json({ error: error instanceof Error ? error.message : "Unable to load Zoom Schedule." }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireUser(request);
+    await authorize(user);
+    const body = await request.json() as Row;
+    const db = getDb();
+    if (body.action === "submit") {
+      const classId = clean(body.classId), type = clean(body.type), lessonDate = clean(body.lessonDate), startTime = clean(body.startTime), endTime = clean(body.endTime);
+      validateZoomBookingInput({ type, lessonDate, startTime, endTime });
+      const classRow = await db.prepare("SELECT * FROM classes WHERE id=? AND status='ACTIVE' AND platform_type='ZOOM' LIMIT 1").bind(classId).first<Row>();
+      if (!classRow || (user.role === "TEACHER" && classRow.teacher_id !== user.teacherId)) return Response.json({ error: "Zoom Class not found or access denied." }, { status: 403 });
+      const teacherId = user.role === "TEACHER" ? user.teacherId : clean(body.teacherId) || classRow.teacher_id;
+      if (!teacherId || teacherId !== classRow.teacher_id) return Response.json({ error: "Booking Teacher must own the selected Class." }, { status: 400 });
+      const originalDate = type === "REPLACEMENT" ? clean(body.originalOccurrenceDate) : "";
+      if (type === "REPLACEMENT") {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(originalDate) || originalDate < String(classRow.start_date) || new Date(`${originalDate}T00:00:00Z`).getUTCDay() !== Number(classRow.weekly_day)) return Response.json({ error: "Select a valid Regular lesson to replace." }, { status: 400 });
+        const existing = await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND type='REPLACEMENT' AND original_occurrence_date=? AND status!='CANCELLED' LIMIT 1").bind(classId, originalDate).first();
+        if (existing) return Response.json({ error: "This Regular lesson already has a Replacement." }, { status: 409 });
+      }
+      const schedule = await scheduleRows(lessonDate, lessonDate);
+      const conflicts = capacityConflict(occupancy(schedule.items), { date: lessonDate, start: startTime, end: endTime }, capacity());
+      if (conflicts.length) return Response.json({ error: "This Zoom time is already at capacity. Choose another time.", code: "ZOOM_CAPACITY_CONFLICT" }, { status: 409 });
+      const bookingId = crypto.randomUUID();
+      await db.prepare(`INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,notes,status,provider_status)
+        VALUES (?,?,?,?,?,?,?,?,?,'PENDING','DISABLED')`).bind(bookingId,classId,teacherId,type,lessonDate,startTime,endTime,originalDate || null,clean(body.notes) || null).run();
+      return Response.json({ ok: true, id: bookingId, status: "PENDING", providerStatus: "DISABLED" }, { status: 201 });
+    }
+    if (body.action === "approve") {
+      if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can approve Zoom bookings." }, { status: 403 });
+      const bookingId = clean(body.bookingId);
+      const booking = await db.prepare(`SELECT z.*,c.teacher_id AS class_teacher_id,c.start_date,c.weekly_day,c.start_time AS class_start_time,c.end_time AS class_end_time
+        FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id WHERE z.id=? AND z.status='PENDING' AND c.status='ACTIVE' AND c.platform_type='ZOOM' LIMIT 1`).bind(bookingId).first<Row>();
+      if (!booking) return Response.json({ error: "Pending booking not found." }, { status: 404 });
+      const schedule = await scheduleRows(String(booking.lesson_date), String(booking.lesson_date));
+      const conflicts = capacityConflict(occupancy(schedule.items), { date: String(booking.lesson_date), start: String(booking.start_time), end: String(booking.end_time) }, capacity(), bookingId);
+      if (conflicts.length) return Response.json({ error: "This Zoom time is now at capacity. The booking was not approved.", code: "ZOOM_CAPACITY_CONFLICT" }, { status: 409 });
+      const lessonId = crypto.randomUUID();
+      const statements = [];
+      if (booking.lesson_type === "REPLACEMENT") {
+        const originalDate = String(booking.original_occurrence_date);
+        const original = await db.prepare("SELECT id,status FROM lesson_instances WHERE class_id=? AND type='REGULAR' AND lesson_date=? LIMIT 1").bind(booking.class_id, originalDate).first<Row>();
+        if (original?.status === "COMPLETED") return Response.json({ error: "Completed Attendance cannot be replaced." }, { status: 409 });
+        const originalId = original ? String(original.id) : crypto.randomUUID();
+        if (original) statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED',reason=COALESCE(?,reason),updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACTIVE','CANCELLED')").bind(booking.notes,originalId));
+        else statements.push(db.prepare("INSERT INTO lesson_instances (id,class_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled) VALUES (?,?,?,'REGULAR','REPLACED',?,?,?,?,0)").bind(originalId,booking.class_id,booking.teacher_id,originalDate,booking.class_start_time,booking.class_end_time,booking.notes));
+        statements.push(db.prepare("INSERT INTO lesson_instances (id,class_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled) VALUES (?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,0)").bind(lessonId,booking.class_id,booking.teacher_id,booking.lesson_date,booking.start_time,booking.end_time,originalDate,originalId,booking.notes));
+      } else statements.push(db.prepare("INSERT INTO lesson_instances (id,class_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled) VALUES (?,?,?,'EXTRA','ACTIVE',?,?,?,?,0)").bind(lessonId,booking.class_id,booking.teacher_id,booking.lesson_date,booking.start_time,booking.end_time,booking.notes));
+      statements.push(db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(lessonId,user.id,bookingId));
+      await db.batch(statements);
+      return Response.json({ ok: true, status: "BOOKED", lessonId, providerStatus: "DISABLED" });
+    }
+    if (body.action === "reject") {
+      if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can reject Zoom bookings." }, { status: 403 });
+      const result = await db.prepare("UPDATE zoom_booking_requests SET status='REJECTED',reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(user.id,clean(body.bookingId)).run();
+      if (result.meta.changes !== 1) return Response.json({ error: "Pending booking not found." }, { status: 404 });
+      return Response.json({ ok: true, status: "REJECTED" });
+    }
+    return Response.json({ error: "Unsupported Zoom booking action." }, { status: 400 });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    return Response.json({ error: error instanceof Error ? error.message : "Unable to update Zoom Schedule." }, { status: 500 });
+  }
+}
