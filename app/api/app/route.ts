@@ -901,7 +901,7 @@ export async function POST(request: Request) {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
         const newlyRemoved = classRow.status === "ACTIVE";
-        if (newlyRemoved) await db.prepare("UPDATE classes SET status='REMOVED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId).run();
+        if (newlyRemoved) await db.prepare("UPDATE classes SET status='ARCHIVED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId).run();
         const mappedLessons = await db.prepare(`SELECT li.id FROM lesson_instances li
           JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id AND l.provider='GOOGLE'
           WHERE li.class_id=? AND li.lesson_date>=? AND li.status!='COMPLETED' AND l.google_event_id IS NOT NULL`)
@@ -914,8 +914,8 @@ export async function POST(request: Request) {
       case "restore_class": {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
-        if (classRow.status === "ACTIVE") return Response.json({ ok: true, unchanged: true });
-        await db.prepare("UPDATE classes SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('REMOVED','ARCHIVED')").bind(classId).run();
+        const alreadyActive = classRow.status === "ACTIVE";
+        if (!alreadyActive) await db.prepare("UPDATE classes SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('REMOVED','ARCHIVED')").bind(classId).run();
         if (!Boolean(classRow.calendar_sync_enabled)) return Response.json({ ok: true, restored: true, calendarSync: "SKIPPED" });
         const futureLessons = await db.prepare(`SELECT id FROM lesson_instances
           WHERE class_id=? AND lesson_date>=? AND status='ACTIVE'
@@ -923,7 +923,7 @@ export async function POST(request: Request) {
           ORDER BY lesson_date,id`).bind(classId, malaysiaNow().date).all<Record<string, unknown>>();
         const lessonIds = futureLessons.results.map((row) => String(row.id));
         deferLifecycleCalendarSync(lessonIds, "restore_class");
-        return Response.json({ ok: true, restored: true, calendarSync: lessonIds.length ? "PENDING" : "SKIPPED" });
+        return Response.json({ ok: true, restored: true, ...(alreadyActive ? { unchanged: true } : {}), calendarSync: lessonIds.length ? "PENDING" : "SKIPPED" });
       }
       case "permanent_delete_class": {
         const classId = required(body.classId, "Class");
@@ -942,7 +942,16 @@ export async function POST(request: Request) {
           db.prepare("DELETE FROM classes WHERE id=? AND status IN ('ACTIVE','REMOVED','ARCHIVED')").bind(classId),
         ]); } catch (error) { await markDeleteFailed(recovery.snapshotId); throw error; }
         const cleanup = await runBoundedCalendarCleanup(ownedMappings, deleteOwnedGoogleEventMapping);
-        await db.prepare("UPDATE recovery_snapshots SET calendar_cleanup_status=? WHERE id=?").bind(cleanup.status, recovery.snapshotId).run();
+        const diagnosticSnapshot = {
+          ...recovery.snapshot,
+          calendarCleanupResults: ownedMappings.map((mapping, index) => ({
+            mapping,
+            status: cleanup.results[index]?.status ?? "FAILED",
+            errorCode: cleanup.results[index]?.errorCode ?? null,
+          })),
+        };
+        await db.prepare("UPDATE recovery_snapshots SET calendar_cleanup_status=?, snapshot_json=? WHERE id=?")
+          .bind(cleanup.status, JSON.stringify(diagnosticSnapshot), recovery.snapshotId).run();
         return Response.json({ ok: true, permanentlyDeleted: true, recoverySnapshotId: recovery.snapshotId, calendarCleanupStatus: cleanup.status,
           ...(cleanup.failed ? { calendarCleanupWarning: "Class permanently removed. Some Google Calendar cleanup could not be completed." } : {}) });
       }
@@ -1089,7 +1098,10 @@ export async function POST(request: Request) {
           const occurrence = await db.prepare("SELECT id, class_id, type, status, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
           if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
           if (["COMPLETED", "REPLACED"].includes(String(occurrence.status))) return Response.json({ error: "This historical lesson state cannot be cancelled." }, { status: 409 });
-          if (occurrence.status === "CANCELLED") return Response.json({ ok: true, unchanged: true });
+          if (occurrence.status === "CANCELLED") {
+            const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
+            return Response.json({ ok: true, unchanged: true, ...calendarCleanupFeedback(cleanup, "Lesson remains cancelled, but its Google Calendar event could not be removed.") });
+          }
           const attendanceConflict = await lessonCancellationConflict(occurrenceId);
           if (attendanceConflict && "error" in attendanceConflict) return Response.json(attendanceConflict, { status: 409 });
           const statements = [db.prepare("UPDATE lesson_instances SET status='CANCELLED', reason=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(reason, occurrenceId)];
@@ -1125,21 +1137,31 @@ export async function POST(request: Request) {
       }
       case "restore_lesson": {
         const classId = required(body.classId, "Class");
-        await ensureClassAccess(user, classId);
+        const classRow = await ensureClassAccess(user, classId);
         const occurrenceId = required(body.occurrenceId, "Lesson occurrence");
-        const occurrence = await db.prepare("SELECT id, class_id, type, status, lesson_date FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
+        const occurrence = await db.prepare("SELECT id, class_id, type, status, lesson_date, calendar_sync_enabled, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
         if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
-        if (occurrence.status !== "CANCELLED") return Response.json({ error: "Only a CANCELLED Lesson can be restored." }, { status: 409 });
-        if (!['REGULAR', 'EXTRA'].includes(String(occurrence.type))) return Response.json({ error: "Remove the linked Replacement first before restoring this Lesson." }, { status: 409 });
+        if (!['REGULAR', 'EXTRA', 'REPLACEMENT'].includes(String(occurrence.type))) return Response.json({ error: "This Lesson type cannot be restored." }, { status: 409 });
+        if (!['ACTIVE', 'CANCELLED'].includes(String(occurrence.status))) return Response.json({ error: "Only a CANCELLED Lesson can be restored." }, { status: 409 });
+        const alreadyActive = occurrence.status === "ACTIVE";
         if (occurrence.type === "REGULAR") {
           const replacement = await db.prepare("SELECT id, lesson_date, start_time, end_time FROM lesson_instances WHERE class_id=? AND type='REPLACEMENT' AND original_occurrence_date=? AND status!='CANCELLED' LIMIT 1").bind(classId, occurrence.lesson_date).first<Record<string, unknown>>();
           if (replacement) return Response.json({ error: "This lesson already has a Replacement Lesson.", code: "LESSON_HAS_REPLACEMENT", replacement }, { status: 409 });
         }
-        const attendanceConflict = await lessonCancellationConflict(occurrenceId);
-        if (attendanceConflict && "error" in attendanceConflict) return Response.json(attendanceConflict, { status: 409 });
-        await db.prepare("UPDATE lesson_instances SET status='ACTIVE', reason=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCELLED'").bind(occurrenceId).run();
-        if (String(occurrence.lesson_date) >= malaysiaNow().date) deferLifecycleCalendarSync([occurrenceId], "restore_lesson");
-        return Response.json({ ok: true, restored: true, calendarSync: String(occurrence.lesson_date) >= malaysiaNow().date ? "PENDING" : "SKIPPED" });
+        if (!alreadyActive) {
+          const attendanceConflict = await lessonCancellationConflict(occurrenceId);
+          if (attendanceConflict && "error" in attendanceConflict) return Response.json(attendanceConflict, { status: 409 });
+          const restoreStatements = [db.prepare("UPDATE lesson_instances SET status='ACTIVE', reason=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCELLED'").bind(occurrenceId)];
+          if (occurrence.type === "REPLACEMENT" && occurrence.replaces_lesson_id) {
+            restoreStatements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(occurrence.replaces_lesson_id));
+          }
+          await db.batch(restoreStatements);
+        }
+        const calendarEligible = String(occurrence.lesson_date) >= malaysiaNow().date
+          && Boolean(occurrence.calendar_sync_enabled)
+          && (occurrence.type !== "REGULAR" || Boolean(classRow.calendar_sync_enabled));
+        if (calendarEligible) deferLifecycleCalendarSync([occurrenceId], "restore_lesson");
+        return Response.json({ ok: true, restored: true, ...(alreadyActive ? { unchanged: true } : {}), calendarSync: calendarEligible ? "PENDING" : "SKIPPED" });
       }
       case "start_session": {
         const attendanceMode = body.attendanceMode === "MANUAL" ? "MANUAL" : "QR";

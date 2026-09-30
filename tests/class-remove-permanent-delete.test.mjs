@@ -10,7 +10,7 @@ const schema = await readFile(new URL("../db/schema.ts", import.meta.url), "utf8
 test("Teacher may non-destructively remove only an assigned Class", () => {
   const action = api.match(/case "remove_class"[\s\S]*?case "restore_class"/)?.[0] ?? "";
   assert.match(action, /ensureClassLifecycleAccess\(user, classId\)/);
-  assert.match(action, /status='REMOVED'/);
+  assert.match(action, /status='ARCHIVED'/);
   assert.doesNotMatch(action, /Close the open Attendance Session/);
   assert.doesNotMatch(action, /DELETE FROM/);
   assert.match(api, /user\.role === "TEACHER" && row\.teacher_id !== user\.teacherId/);
