@@ -53,6 +53,9 @@ test("server route enforces access, ownership, shared schedule, approval, reject
 test("weekly board has seven days, empty plus affordance, drawer context, compact statuses and admin review", async () => {
   const ui = await read("components/zoom-schedule.tsx");
   assert.match(ui, /Array\.from\(\{ length: 7 \}/);
+  assert.match(ui, /const HOURS = Array\.from\(\{ length: END_HOUR - START_HOUR \}/);
+  assert.match(ui, /HOURS\.map\(\(hour\) => <button/);
+  assert.match(ui, /sticky top-0/);
   assert.match(ui, /Book Zoom Slot/);
   assert.match(ui, /SheetContent/);
   assert.match(ui, /initialContext/);
