@@ -7,19 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { addDays, displayTime, minutes, monthDay, startOfWeek, weekday, weekRangeDate } from "@/lib/zoom-schedule-formatters.mjs";
 
 type Row = Record<string, unknown>;
 type Context = { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalOccurrenceDate?: string } | null;
 const START_HOUR = 8, END_HOUR = 22, HOUR_HEIGHT = 52;
 const HOURS = Array.from({ length: END_HOUR - START_HOUR }, (_, index) => index + START_HOUR);
-const addDays = (date: string, days: number) => { const next = new Date(`${date}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + days); return next.toISOString().slice(0, 10); };
-const startOfWeek = (date: string) => { const day = new Date(`${date}T00:00:00Z`).getUTCDay(); return addDays(date, -((day + 6) % 7)); };
-const minutes = (time: unknown) => { const [hour, minute] = String(time).slice(0, 5).split(":").map(Number); return hour * 60 + minute; };
 const timeValue = (total: number) => `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
-const displayTime = (value: unknown) => new Intl.DateTimeFormat("en-MY", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "UTC" }).format(new Date(`2000-01-01T${String(value).slice(0, 5)}:00Z`));
-const weekRangeDate = (date: string) => new Intl.DateTimeFormat("en-MY", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
-const weekday = (date: string) => new Intl.DateTimeFormat("en-MY", { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
-const monthDay = (date: string) => new Intl.DateTimeFormat("en-MY", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 const lessonType = (row: Row) => String(row.booking_type ?? row.type).replace("REGULAR", "Regular Class").replace("REPLACEMENT", "Replacement").replace("EXTRA", "Extra Lesson");
 
 async function request(url: string, init?: RequestInit) {
@@ -94,8 +88,10 @@ export function ZoomSchedule({ initialContext, clearContext, notify }: { initial
             {dates.map((date) => <div key={date} className={`relative border-l border-slate-200 ${date === today ? "bg-sky-50/20" : ""}`} style={{ height: HOURS.length * HOUR_HEIGHT }}>
               {HOURS.map((hour) => <button key={hour} type="button" aria-label={`Book Zoom Slot on ${date} at ${displayTime(`${hour}:00`)}`} onClick={() => openSlot(date, hour * 60)} className="group/slot absolute inset-x-0 flex items-center justify-center border-t border-slate-100 text-slate-300 transition-colors hover:bg-sky-50/70 hover:text-sky-700 focus-visible:z-10 focus-visible:bg-sky-50 focus-visible:outline-2 focus-visible:outline-sky-500" style={{ top: (hour - START_HOUR) * HOUR_HEIGHT, height: HOUR_HEIGHT }}><span className="flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold opacity-0 transition-opacity group-hover/slot:opacity-100 group-focus-visible/slot:opacity-100"><Plus className="size-3"/>Book</span></button>)}
               {items.filter((row) => String(row.lesson_date) === date).map((row) => {
-                const top = (minutes(row.start_time) - START_HOUR * 60) / 60 * HOUR_HEIGHT;
-                const height = Math.max(34, (minutes(row.end_time) - minutes(row.start_time)) / 60 * HOUR_HEIGHT - 3);
+                const start = minutes(row.start_time), end = minutes(row.end_time);
+                if (start === null || end === null || end <= start) return null;
+                const top = (start - START_HOUR * 60) / 60 * HOUR_HEIGHT;
+                const height = Math.max(34, (end - start) / 60 * HOUR_HEIGHT - 3);
                 const cancelled = ["CANCELLED", "REPLACED"].includes(String(row.status));
                 const pending = String(row.status) === "PENDING";
                 return <button key={String(row.id)} type="button" onClick={() => inspect(row)} className={`absolute inset-x-1 z-20 overflow-hidden rounded-md border px-2 py-1.5 text-left shadow-[0_1px_3px_rgba(15,23,42,0.08)] transition-[transform,box-shadow] hover:-translate-y-px hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600 ${cancelled ? "border-slate-200 bg-slate-100 text-slate-500 opacity-80" : pending ? "border-amber-200 bg-amber-50 text-amber-950" : "border-sky-200 bg-sky-50 text-sky-950"}`} style={{ top, height }}>
