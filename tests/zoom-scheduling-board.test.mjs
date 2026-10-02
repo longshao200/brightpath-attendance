@@ -57,10 +57,16 @@ test("server route enforces access, ownership, shared schedule, approval, reject
 
 test("weekly board has seven days, empty plus affordance, drawer context, compact statuses and admin review", async () => {
   const ui = await read("components/zoom-schedule.tsx");
+  assert.match(ui, /from "@\/lib\/zoom-schedule-formatters\.mjs"/);
+  assert.doesNotMatch(ui, /new Date\(`2000-01-01T/);
   assert.match(ui, /Array\.from\(\{ length: 7 \}/);
   assert.match(ui, /const HOURS = Array\.from\(\{ length: END_HOUR - START_HOUR \}/);
   assert.match(ui, /HOURS\.map\(\(hour\) => <button/);
   assert.match(ui, /sticky top-0/);
+  assert.match(ui, /HOUR_HEIGHT = 44/);
+  assert.match(ui, /eventTone\(row\)/);
+  assert.match(ui, /Selected slot/);
+  assert.match(ui, /Lesson details/);
   assert.match(ui, /Book Zoom Slot/);
   assert.match(ui, /SheetContent/);
   assert.match(ui, /initialContext/);
@@ -71,6 +77,10 @@ test("weekly board has seven days, empty plus affordance, drawer context, compac
   assert.match(ui, /PENDING/);
   assert.match(ui, /review\("approve"\)/);
   assert.match(ui, /review\("reject"\)/);
+  assert.match(ui, /const start = minutes\(row\.start_time\)/);
+  assert.match(ui, /const end = minutes\(row\.end_time\)/);
+  assert.match(ui, /start === null \|\| end === null \|\| end <= start/);
+  assert.match(ui, /request\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`\)/);
   assert.doesNotMatch(ui, />Available</);
 });
 
