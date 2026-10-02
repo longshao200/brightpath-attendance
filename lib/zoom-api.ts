@@ -29,6 +29,11 @@ export type ZoomMeeting = {
   start_time: string;
   duration: number;
   join_url: string;
+  type?: number;
+  timezone?: string;
+  status?: string;
+  recurrence?: { type?: number; repeat_interval?: number; weekly_days?: string; end_date_time?: string; end_times?: number };
+  occurrences?: Array<{ start_time?: string; duration?: number; status?: string }>;
 };
 
 type ZoomUsersResponse = {
@@ -123,8 +128,13 @@ export async function listZoomUsers(token: string) {
 }
 
 function safeMeeting(meeting: ZoomMeeting): ZoomMeeting {
-  const { id, host_id, topic, start_time, duration, join_url } = meeting;
-  return { id, host_id, topic, start_time, duration, join_url };
+  const { id, host_id, topic, start_time, duration, join_url, type, timezone, status, recurrence, occurrences } = meeting;
+  return { id, host_id, topic, start_time, duration, join_url, type, timezone, status, recurrence, occurrences };
+}
+
+export async function listZoomMeetings(token: string, userId: string) {
+  const result = await zoomRequest<{ meetings?: ZoomMeeting[] }>(`/users/${encodeURIComponent(userId)}/meetings?type=upcoming&page_size=100`, token);
+  return { status: result.status, data: { meetings: (result.data.meetings ?? []).map(safeMeeting) } };
 }
 
 export async function createZoomMeeting(token: string, userId: string, input: CreateZoomMeetingInput) {

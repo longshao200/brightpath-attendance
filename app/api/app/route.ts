@@ -936,6 +936,7 @@ export async function POST(request: Request) {
         const ownedMappings = recovery.calendarMappings.filter((row) => row.google_event_id);
         try { await db.batch([
           db.prepare("DELETE FROM zoom_booking_requests WHERE class_id=?").bind(classId),
+          db.prepare("DELETE FROM zoom_class_mappings WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM lesson_calendar_links WHERE lesson_instance_id IN (SELECT id FROM lesson_instances WHERE class_id=?)").bind(classId),
           db.prepare("DELETE FROM attendance_records WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM attendance_sessions WHERE class_id=?").bind(classId),
