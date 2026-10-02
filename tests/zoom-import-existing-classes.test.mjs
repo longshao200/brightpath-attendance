@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { normalizeZoomMeeting, schedulesMatch } from "../lib/zoom-import.mjs";
+
+const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+const recurring = { id: 987654321, host_id: "zoom-host", topic: "Form 4 Mathematics", type: 8, start_time: "2026-10-06T12:00:00Z", duration: 90, timezone: "Asia/Kuala_Lumpur", status: "waiting", recurrence: { type: 2, repeat_interval: 1, weekly_days: "3", end_times: 12 }, occurrences: [{ start_time: "2026-10-06T12:00:00Z", duration: 90, status: "available" }] };
+
+test("weekly recurring Zoom meetings normalize into BrightPath Malaysia schedule fields", () => {
+  const result = normalizeZoomMeeting(recurring, "Teacher Junwei");
+  assert.deepEqual({ topic: result.topic, meetingId: result.meetingId, hostId: result.hostId, hostName: result.hostName, startDate: result.startDate, weeklyDay: result.weeklyDay, startTime: result.startTime, endTime: result.endTime, duration: result.duration, timezone: result.timezone, recurrenceType: result.recurrenceType, recurrenceInterval: result.recurrenceInterval }, { topic: "Form 4 Mathematics", meetingId: "987654321", hostId: "zoom-host", hostName: "Teacher Junwei", startDate: "2026-10-06", weeklyDay: 2, startTime: "20:00", endTime: "21:30", duration: 90, timezone: "Asia/Kuala_Lumpur", recurrenceType: 2, recurrenceInterval: 1 });
+  assert.equal(result.supported, true);
+  assert.equal(result.occurrences.length, 1);
+  assert.equal(schedulesMatch(result, { weekly_day: 2, start_time: "20:00:00", end_time: "21:30:00" }), true);
+});
+
+test("unsupported recurrence is review-only and never represented as importable", () => {
+  for (const recurrence of [{ type: 1 }, { type: 2, weekly_days: "2,4" }, { type: 3 }]) {
+    const result = normalizeZoomMeeting({ ...recurring, recurrence });
+    assert.equal(result.supported, false);
+    assert.equal(result.unsupportedReason, "Unsupported recurrence");
+  }
+});
+
+test("import API is Main Admin only, fetches safely, and keeps host separate from Teacher selection", async () => {
+  const [route, api, ui] = await Promise.all([read("app/api/zoom-import/route.ts"), read("lib/zoom-api.ts"), read("components/zoom-import.tsx")]);
+  assert.match(route, /user\.role !== "MAIN_ADMIN" \|\| user\.actorRole !== "MAIN_ADMIN"/);
+  assert.match(route, /getZoomAccessToken\(\)/);
+  assert.match(route, /listZoomUsers\(token\)/);
+  assert.match(route, /listZoomMeetings\(token, host\.id\)/);
+  assert.match(api, /type=upcoming&page_size=100/);
+  assert.doesNotMatch(route, /access_token|clientSecret|ZOOM_CLIENT_SECRET/);
+  assert.match(ui, /Select Teacher/);
+  assert.doesNotMatch(ui, /teacherId: selected\.hostId/);
+});
+
+test("durable meeting mapping prevents duplicate links and persists ignored meetings", async () => {
+  const [route, migration] = await Promise.all([read("app/api/zoom-import/route.ts"), read("drizzle-postgres/0011_zoom_class_imports.sql")]);
+  assert.match(migration, /"zoom_meeting_id" text PRIMARY KEY/);
+  assert.match(migration, /'LINKED','IGNORED'/);
+  assert.match(route, /SELECT disposition,class_id FROM zoom_class_mappings WHERE zoom_meeting_id=\?/);
+  assert.match(route, /This Zoom meeting is already linked/);
+  assert.match(route, /'IGNORED','MATCHED'/);
+});
+
+test("linking requires a matching existing Zoom Class and surfaces mismatches", async () => {
+  const route = await read("app/api/zoom-import/route.ts");
+  assert.match(route, /classRow\.platform_type !== "ZOOM"/);
+  assert.match(route, /getZoomMeeting\(token, Number\(meetingId\)\)/);
+  assert.match(route, /!schedulesMatch\(normalized, classRow\)/);
+  assert.match(route, /SCHEDULE_MISMATCH/);
+  assert.doesNotMatch(route, /UPDATE classes SET/);
+});
+
+test("Create from Zoom reuses add_class validation before writing the mapping", async () => {
+  const [ui, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
+  assert.match(ui, /action: "add_class"/);
+  assert.match(ui, /platformType: "ZOOM"/);
+  assert.ok(ui.indexOf('action: "add_class"') < ui.indexOf('await action("link", selected, targetClassId)'));
+  assert.match(appRoute, /case "add_class"/);
+  assert.match(appRoute, /deriveClassWeekday\(startDate\)/);
+  assert.match(appRoute, /EXACT_DUPLICATE_CLASS/);
+});
+
+test("raw Zoom meetings remain outside the authoritative Class Schedule", async () => {
+  const [appRoute, timetable] = await Promise.all([read("app/api/app/route.ts"), read("lib/timetable.ts")]);
+  const get = appRoute.slice(appRoute.indexOf("export async function GET"), appRoute.indexOf("export async function POST"));
+  assert.doesNotMatch(get, /zoom-import|listZoomMeetings/);
+  assert.match(get, /buildEffectiveOccurrences\(classes\.results/);
+  assert.doesNotMatch(timetable, /zoom_class_mappings|ZoomMeeting/);
+});

@@ -202,6 +202,18 @@ export const lessonInstances = brightpath.table("lesson_instances", {
   check("lesson_instances_status_check", sql`${table.status} in ('ACTIVE', 'REPLACED', 'COMPLETED', 'CANCELLED')`),
 ]);
 
+export const zoomClassMappings = brightpath.table("zoom_class_mappings", {
+  zoomMeetingId: text("zoom_meeting_id").primaryKey(),
+  classId: text("class_id").references(() => classes.id),
+  zoomHostId: text("zoom_host_id"),
+  zoomTopicSnapshot: text("zoom_topic_snapshot"),
+  disposition: text("disposition").notNull(),
+  reconciliationState: text("reconciliation_state").notNull().default("MATCHED"),
+  actedByAccountId: text("acted_by_account_id").references(() => accounts.id),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  ...timestamps,
+}, (table) => [index("zoom_class_mappings_class_idx").on(table.classId)]);
+
 export const lessonCalendarLinks = brightpath.table("lesson_calendar_links", {
   id: text("id").primaryKey(),
   lessonInstanceId: text("lesson_instance_id").notNull().references(() => lessonInstances.id),

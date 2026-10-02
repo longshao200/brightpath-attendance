@@ -28,7 +28,8 @@ test("Zoom helper exposes only ID-based CRUD operations", () => {
   }
   assert.match(helper, /`\/meetings\/\$\{meetingId\}`/);
   assert.doesNotMatch(helper, /start_url/);
-  assert.doesNotMatch(helper, /recurrence/);
+  const createOperation = helper.slice(helper.indexOf("export async function createZoomMeeting"), helper.indexOf("export async function getZoomMeeting"));
+  assert.doesNotMatch(createOperation, /recurrence/);
 });
 
 test("Zoom failures retain only safe status and numeric provider code", () => {

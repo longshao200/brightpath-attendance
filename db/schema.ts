@@ -150,6 +150,18 @@ export const lessonInstances = sqliteTable("lesson_instances", {
   ...timestamps,
 }, (table) => [index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate)]);
 
+export const zoomClassMappings = sqliteTable("zoom_class_mappings", {
+  zoomMeetingId: text("zoom_meeting_id").primaryKey(),
+  classId: text("class_id").references(() => classes.id),
+  zoomHostId: text("zoom_host_id"),
+  zoomTopicSnapshot: text("zoom_topic_snapshot"),
+  disposition: text("disposition", { enum: ["LINKED", "IGNORED"] }).notNull(),
+  reconciliationState: text("reconciliation_state", { enum: ["MATCHED", "SCHEDULE_MISMATCH", "UNSUPPORTED_RECURRENCE"] }).notNull().default("MATCHED"),
+  actedByAccountId: text("acted_by_account_id").references(() => accounts.id),
+  lastSeenAt: text("last_seen_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  ...timestamps,
+}, (table) => [index("zoom_class_mappings_class_idx").on(table.classId)]);
+
 export const lessonCalendarLinks = sqliteTable("lesson_calendar_links", {
   id: text("id").primaryKey(),
   lessonInstanceId: text("lesson_instance_id").notNull().references(() => lessonInstances.id),

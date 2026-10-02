@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { addDays, displayTime, minutes, monthDay, startOfWeek, weekday, weekRangeDate } from "@/lib/zoom-schedule-formatters.mjs";
+import { ZoomImport } from "@/components/zoom-import";
 
 type Row = Record<string, unknown>;
 type Context = { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalOccurrenceDate?: string } | null;
@@ -70,11 +71,11 @@ export function ZoomSchedule({ initialContext, clearContext, notify }: { initial
         <h2 className="text-2xl font-semibold tracking-[-0.025em] text-[#123b57]">Zoom Schedule</h2>
         <p className="mt-0.5 text-sm text-slate-500">One shared view for every BrightPath Zoom lesson.</p>
       </div>
-      <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <div className="flex items-center gap-2">{Boolean(data?.canApprove) && <ZoomImport notify={notify} onChanged={load}/>}<div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         <Button aria-label="Previous week" size="icon-sm" variant="ghost" onClick={() => setWeekStart(addDays(weekStart, -7))}><ChevronLeft className="size-4"/></Button>
         <Button size="sm" variant="ghost" className="h-7 px-2.5 text-xs font-semibold text-slate-600" onClick={() => setWeekStart(startOfWeek(today))}>Today</Button>
         <Button aria-label="Next week" size="icon-sm" variant="ghost" onClick={() => setWeekStart(addDays(weekStart, 7))}><ChevronRight className="size-4"/></Button>
-      </div>
+      </div></div>
     </header>
 
     {error && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}

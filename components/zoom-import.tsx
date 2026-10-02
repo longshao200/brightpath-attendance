@@ -1,0 +1,39 @@
+"use client";
+
+import { useState } from "react";
+import { Download, Link2, Video } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+
+type Row = Record<string, unknown>;
+async function json(url: string, init?: RequestInit) { const response = await fetch(url, { ...init, headers: { "content-type": "application/json" } }); const body = await response.json(); if (!response.ok) throw new Error(body.error ?? "Unable to import Zoom meeting."); return body; }
+const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export function ZoomImport({ notify, onChanged }: { notify: (message: string, kind?: "success" | "error") => void; onChanged: () => Promise<void> }) {
+  const [open, setOpen] = useState(false), [loading, setLoading] = useState(false), [data, setData] = useState<{ meetings: Row[]; classes: Row[]; teachers: Row[] }>({ meetings: [], classes: [], teachers: [] });
+  const [selected, setSelected] = useState<Row | null>(null), [mode, setMode] = useState<"link" | "create" | null>(null), [classId, setClassId] = useState(""), [teacherId, setTeacherId] = useState(""), [name, setName] = useState(""), [subject, setSubject] = useState(""), [busy, setBusy] = useState(false);
+  async function load() { setLoading(true); try { setData(await json("/api/zoom-import")); } catch (error) { notify(error instanceof Error ? error.message : "Unable to load Zoom meetings.", "error"); } finally { setLoading(false); } }
+  function choose(meeting: Row, nextMode: "link" | "create") { setSelected(meeting); setMode(nextMode); setClassId(""); setTeacherId(""); setName(String(meeting.topic)); setSubject(String(meeting.topic)); }
+  async function action(actionName: "ignore" | "link", meeting: Row, targetClassId?: string) {
+    await json("/api/zoom-import", { method: "POST", body: JSON.stringify({ action: actionName, meetingId: meeting.meetingId, hostId: meeting.hostId, topic: meeting.topic, classId: targetClassId, meeting }) });
+  }
+  async function ignore(meeting: Row) { setBusy(true); try { await action("ignore", meeting); notify("Zoom meeting ignored."); await load(); } catch (error) { notify(error instanceof Error ? error.message : "Unable to ignore meeting.", "error"); } finally { setBusy(false); } }
+  async function confirm() {
+    if (!selected) return; setBusy(true);
+    try {
+      let targetClassId = classId;
+      if (mode === "create") {
+        if (!selected.supported || !teacherId || !name.trim() || !subject.trim()) throw new Error("Complete the Class details before creating.");
+        const created = await json("/api/app", { method: "POST", body: JSON.stringify({ action: "add_class", mutationId: crypto.randomUUID(), name: name.trim(), subject: subject.trim(), teacherId, startDate: selected.startDate, startTime: selected.startTime, endTime: selected.endTime, platformType: "ZOOM", calendarSyncEnabled: false, notes: `Imported from Zoom meeting ${selected.meetingId}.` }) });
+        targetClassId = String(created.id);
+      }
+      if (!targetClassId) throw new Error("Select a BrightPath Class.");
+      await action("link", selected, targetClassId);
+      notify(mode === "create" ? "Zoom Class created and linked." : "Zoom meeting linked to BrightPath Class.");
+      setSelected(null); setMode(null); await Promise.all([load(), onChanged()]);
+    } catch (error) { notify(error instanceof Error ? error.message : "Unable to import meeting.", "error"); }
+    finally { setBusy(false); }
+  }
+  return <><Button size="sm" variant="outline" className="gap-1.5" onClick={() => { setOpen(true); void load(); }}><Download className="size-3.5"/>Import from Zoom</Button><Sheet open={open} onOpenChange={setOpen}><SheetContent className="w-full overflow-y-auto p-0 sm:max-w-2xl"><SheetHeader className="border-b bg-slate-50 p-6"><SheetTitle>Import from Zoom</SheetTitle><SheetDescription>Review recurring Zoom meetings before linking or creating a BrightPath Class.</SheetDescription></SheetHeader><div className="space-y-4 p-6">{loading && <p className="text-sm text-slate-500">Reading Zoom meetings…</p>}{!loading && !data.meetings.length && <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">No upcoming Zoom meetings were found.</p>}{data.meetings.filter((meeting) => meeting.disposition !== "IGNORED").map((meeting) => <article key={String(meeting.meetingId)} className="rounded-xl border border-slate-200 p-4"><div className="flex items-start justify-between gap-3"><div><h3 className="font-semibold text-slate-900">{String(meeting.topic)}</h3><p className="mt-1 text-sm text-slate-500">{meeting.supported ? `Every ${days[Number(meeting.weeklyDay)]} · ${String(meeting.startTime)}–${String(meeting.endTime)}` : "Unsupported recurrence"}</p><p className="mt-1 text-xs text-slate-400">Host: {String(meeting.hostName)} · Meeting ••••{String(meeting.meetingId).slice(-4)} · {String(meeting.timezone)}</p></div><span className={`rounded px-2 py-1 text-[10px] font-semibold ${meeting.disposition === "LINKED" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{meeting.disposition === "LINKED" ? `Linked: ${String(meeting.className)}` : "Not linked"}</span></div>{meeting.reconciliationState === "SCHEDULE_MISMATCH" && <p className="mt-3 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">Zoom schedule differs from BrightPath. BrightPath was not changed.</p>}{meeting.disposition === "UNLINKED" && <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={!meeting.supported || busy} onClick={() => choose(meeting, "link")}><Link2/>Link existing Class</Button><Button size="sm" disabled={!meeting.supported || busy} onClick={() => choose(meeting, "create")}><Video/>Create Class</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => void ignore(meeting)}>Ignore</Button></div>}</article>)}{selected && <div className="rounded-xl border-2 border-sky-200 bg-sky-50/40 p-4"><h3 className="font-semibold">{mode === "create" ? "Review new Class" : "Link existing Class"}</h3>{mode === "link" ? <label className="mt-3 block text-sm font-medium">BrightPath Class<select className="mt-1.5 h-10 w-full rounded-md border bg-white px-3" value={classId} onChange={(event) => setClassId(event.target.value)}><option value="">Select Class</option>{data.classes.filter((row) => row.platform_type === "ZOOM").map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.name)} · {days[Number(row.weekly_day)]} {String(row.start_time).slice(0,5)}–{String(row.end_time).slice(0,5)}</option>)}</select></label> : <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="text-sm font-medium">Class name<Input className="mt-1" value={name} onChange={(event) => setName(event.target.value)}/></label><label className="text-sm font-medium">Subject<Input className="mt-1" value={subject} onChange={(event) => setSubject(event.target.value)}/></label><label className="text-sm font-medium sm:col-span-2">Teacher<select className="mt-1 h-10 w-full rounded-md border bg-white px-3" value={teacherId} onChange={(event) => setTeacherId(event.target.value)}><option value="">Select Teacher</option>{data.teachers.map((row) => <option key={String(row.id)} value={String(row.id)}>{String(row.english_name)}</option>)}</select></label><p className="text-xs text-slate-600 sm:col-span-2">{days[Number(selected.weeklyDay)]} · {String(selected.startTime)}–{String(selected.endTime)} · Zoom</p></div>}<div className="mt-4 flex justify-end gap-2"><Button variant="ghost" onClick={() => { setSelected(null); setMode(null); }}>Cancel</Button><Button disabled={busy} onClick={() => void confirm()}>{busy ? "Saving…" : mode === "create" ? "Create and link" : "Confirm link"}</Button></div></div>}</div></SheetContent></Sheet></>;
+}
