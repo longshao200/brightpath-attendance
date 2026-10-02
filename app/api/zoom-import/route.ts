@@ -4,7 +4,7 @@ import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, Zo
 import { normalizeZoomMeeting, schedulesMatch } from "@/lib/zoom-import.mjs";
 
 type Row = Record<string, unknown>;
-type ImportStage = "main_admin_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
+type ImportStage = "main_admin_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "get_zoom_meeting_details" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
 const clean = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const safeError = (error: unknown) => error instanceof ZoomApiError ? { error: "Zoom could not load meetings.", providerStatus: error.status, providerCode: error.zoomCode } : { error: error instanceof Error && error.message === "zoom_not_configured" ? "Zoom is not configured." : "Unable to import Zoom meetings." };
 
@@ -36,6 +36,30 @@ function logGetFailure(stage: ImportStage, error: unknown, context: { hostIndex?
   });
 }
 
+function logRecurrenceShape(source: "list" | "detail", meeting: Row) {
+  const runtime = env as unknown as { ENVIRONMENT?: string };
+  if (runtime.ENVIRONMENT !== "staging") return;
+  const recurrence = meeting.recurrence && typeof meeting.recurrence === "object" ? meeting.recurrence as Row : null;
+  const occurrences = Array.isArray(meeting.occurrences) ? meeting.occurrences as Row[] : [];
+  console.info("zoom_import_recurrence_shape", {
+    route: "zoom-import",
+    source,
+    maskedMeetingId: `••••${String(meeting.id ?? "").slice(-4)}`,
+    meetingType: typeof meeting.type === "number" ? meeting.type : null,
+    timezone: typeof meeting.timezone === "string" ? meeting.timezone : null,
+    hasStartTime: typeof meeting.start_time === "string" && Boolean(meeting.start_time),
+    hasDuration: typeof meeting.duration === "number" && Number.isFinite(meeting.duration),
+    hasRecurrence: Boolean(recurrence),
+    recurrenceType: recurrence?.type ?? null,
+    recurrenceInterval: recurrence?.repeat_interval ?? null,
+    recurrenceWeeklyDays: recurrence?.weekly_days ?? null,
+    recurrenceEndType: recurrence?.end_type ?? null,
+    hasOccurrences: occurrences.length > 0,
+    occurrenceCount: occurrences.length,
+    occurrencesHaveStartTime: occurrences.some((occurrence) => typeof occurrence.start_time === "string" && Boolean(occurrence.start_time)),
+  });
+}
+
 async function admin(request: Request) {
   const user = await requireUser(request);
   if (user.role !== "MAIN_ADMIN" || user.actorRole !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Only the Main Admin can import Zoom meetings." }), { status: 403, headers: { "content-type": "application/json" } });
@@ -57,7 +81,20 @@ export async function GET(request: Request) {
     for (const [hostIndex, host] of users.entries()) {
       stage = "list_zoom_meetings";
       context = { hostIndex };
-      meetingGroups.push({ host, meetings: (await listZoomMeetings(token, host.id)).data.meetings });
+      const listedMeetings = (await listZoomMeetings(token, host.id)).data.meetings;
+      const meetings = [];
+      for (const listedMeeting of listedMeetings) {
+        logRecurrenceShape("list", listedMeeting as unknown as Row);
+        if (listedMeeting.type === 8 && Number.isSafeInteger(Number(listedMeeting.id))) {
+          stage = "get_zoom_meeting_details";
+          const detailedMeeting = (await getZoomMeeting(token, Number(listedMeeting.id))).data;
+          logRecurrenceShape("detail", detailedMeeting as unknown as Row);
+          meetings.push(detailedMeeting);
+        } else {
+          meetings.push(listedMeeting);
+        }
+      }
+      meetingGroups.push({ host, meetings });
     }
     context = {};
     stage = "query_zoom_class_mappings";

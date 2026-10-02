@@ -32,7 +32,7 @@ export type ZoomMeeting = {
   type?: number;
   timezone?: string;
   status?: string;
-  recurrence?: { type?: number; repeat_interval?: number; weekly_days?: string; end_date_time?: string; end_times?: number };
+  recurrence?: { type?: number; repeat_interval?: number; weekly_days?: string; end_type?: number; end_date_time?: string; end_times?: number };
   occurrences?: Array<{ start_time?: string; duration?: number; status?: string }>;
 };
 
