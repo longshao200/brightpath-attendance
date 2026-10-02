@@ -17,6 +17,7 @@ export type TimetableLesson = {
   isCovered?: boolean;
   attendanceState?: string;
   platform?: string;
+  platformType?: string;
 };
 
 export type PositionedTimetableLesson = TimetableLesson & { lane: number; laneCount: number };
@@ -97,6 +98,7 @@ export function buildTimetableDataset(
         isSubstitute: String(row.substitute_teacher_id ?? "") === teacherId,
         isCovered: String(row.teacher_id) === teacherId && Boolean(row.substitute_teacher_id),
         attendanceState: String(row.attendance_state ?? ""),
+        platformType: String(row.platform_type ?? classRow?.platform_type ?? "OTHER"),
         platform: timetablePlatformLabel(row.platform_type ?? classRow?.platform_type, row.platform_other_name ?? classRow?.platform_other_name),
       };
     })
