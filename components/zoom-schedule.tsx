@@ -7,19 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { addDays, displayTime, minutes, monthDay, startOfWeek, weekday, weekRangeDate } from "@/lib/zoom-schedule-formatters.mjs";
 
 type Row = Record<string, unknown>;
 type Context = { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalOccurrenceDate?: string } | null;
 const START_HOUR = 8, END_HOUR = 22, HOUR_HEIGHT = 44;
 const HOURS = Array.from({ length: END_HOUR - START_HOUR }, (_, index) => index + START_HOUR);
-const addDays = (date: string, days: number) => { const next = new Date(`${date}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + days); return next.toISOString().slice(0, 10); };
-const startOfWeek = (date: string) => { const day = new Date(`${date}T00:00:00Z`).getUTCDay(); return addDays(date, -((day + 6) % 7)); };
-const minutes = (time: unknown) => { const [hour, minute] = String(time).slice(0, 5).split(":").map(Number); return hour * 60 + minute; };
 const timeValue = (total: number) => `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
-const displayTime = (value: unknown) => new Intl.DateTimeFormat("en-MY", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "UTC" }).format(new Date(`2000-01-01T${String(value).slice(0, 5)}:00Z`));
-const weekRangeDate = (date: string) => new Intl.DateTimeFormat("en-MY", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
-const weekday = (date: string) => new Intl.DateTimeFormat("en-MY", { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
-const monthDay = (date: string) => new Intl.DateTimeFormat("en-MY", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 const lessonType = (row: Row) => String(row.booking_type ?? row.type).replace("REGULAR", "Regular Class").replace("REPLACEMENT", "Replacement").replace("EXTRA", "Extra Lesson");
 const eventTone = (row: Row) => {
   const status = String(row.status);
@@ -105,8 +99,11 @@ export function ZoomSchedule({ initialContext, clearContext, notify }: { initial
             {dates.map((date) => <div key={date} className={`relative border-l border-slate-200 ${date === today ? "bg-[#f7fbfd]" : ""}`} style={{ height: HOURS.length * HOUR_HEIGHT }}>
               {HOURS.map((hour) => <button key={hour} type="button" aria-label={`Book Zoom Slot on ${date} at ${displayTime(`${hour}:00`)}`} onClick={() => openSlot(date, hour * 60)} className="group/slot absolute inset-x-0 flex items-center justify-center border-t border-slate-100 transition-colors hover:bg-sky-50/70 focus-visible:z-10 focus-visible:bg-sky-50 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-sky-600" style={{ top: (hour - START_HOUR) * HOUR_HEIGHT, height: HOUR_HEIGHT }}><span className="grid size-5 scale-75 place-items-center rounded-full border border-sky-200 bg-white text-sky-700 opacity-0 shadow-sm transition-[opacity,transform] group-hover/slot:scale-100 group-hover/slot:opacity-100 group-focus-visible/slot:scale-100 group-focus-visible/slot:opacity-100"><Plus className="size-3"/></span></button>)}
               {items.filter((row) => String(row.lesson_date) === date).map((row) => {
-                const top = (minutes(row.start_time) - START_HOUR * 60) / 60 * HOUR_HEIGHT;
-                const height = Math.max(40, (minutes(row.end_time) - minutes(row.start_time)) / 60 * HOUR_HEIGHT - 2);
+                const start = minutes(row.start_time);
+                const end = minutes(row.end_time);
+                if (start === null || end === null || end <= start) return null;
+                const top = (start - START_HOUR * 60) / 60 * HOUR_HEIGHT;
+                const height = Math.max(40, (end - start) / 60 * HOUR_HEIGHT - 2);
                 return <button key={String(row.id)} type="button" onClick={() => inspect(row)} className={`before:absolute before:inset-y-0 before:left-0 before:w-[3px] absolute inset-x-1 z-20 overflow-hidden rounded-[6px] border py-1 pl-2.5 pr-1.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition-[transform,box-shadow] hover:-translate-y-px hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600 ${eventTone(row)}`} style={{ top, height }}>
                   <span className="block truncate text-[10px] font-semibold leading-3.5">{String(row.class_name)}</span>
                   <span className="block truncate text-[8px] leading-3 tabular-nums opacity-70">{displayTime(row.start_time)}–{displayTime(row.end_time)} · {String(row.teacher_name ?? "Unassigned")}</span>
