@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { createServer } from "vite";
 import { capacityConflict, intervalsOverlap, validateZoomBookingInput } from "../lib/zoom-scheduling.mjs";
+import { displayTime, minutes, monthDay, weekday, weekRangeDate } from "../lib/zoom-schedule-formatters.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -77,6 +82,43 @@ test("weekly board has seven days, empty plus affordance, drawer context, compac
   assert.match(ui, /start === null \|\| end === null \|\| end <= start/);
   assert.match(ui, /request\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`\)/);
   assert.doesNotMatch(ui, />Available</);
+});
+
+test("Zoom Schedule safely normalizes supported times and rejects malformed values", () => {
+  assert.equal(displayTime("8:00"), "8:00 am");
+  assert.equal(displayTime("08:00"), "8:00 am");
+  assert.equal(displayTime("8:30"), "8:30 am");
+  assert.equal(displayTime("16:00"), "4:00 pm");
+  assert.equal(minutes("8:30"), 510);
+  for (const value of [null, undefined, "", "not-a-time", "24:00", "8:99"]) {
+    assert.doesNotThrow(() => displayTime(value));
+    assert.equal(displayTime(value), "—");
+    assert.equal(minutes(value), null);
+  }
+});
+
+test("Zoom Schedule date labels use safe fallbacks for malformed API values", () => {
+  for (const value of [null, undefined, "", "not-a-date", "2026-02-30"]) {
+    assert.doesNotThrow(() => weekRangeDate(value));
+    assert.equal(weekRangeDate(value), "—");
+    assert.equal(weekday(value), "—");
+    assert.equal(monthDay(value), "—");
+  }
+});
+
+test("initial Zoom Schedule render succeeds and leaves the teacher API load reachable", async () => {
+  const root = path.resolve(new URL("..", import.meta.url).pathname);
+  const vite = await createServer({ root, configFile: false, appType: "custom", server: { middlewareMode: true, hmr: false }, resolve: { alias: { "@": root } } });
+  try {
+    const { ZoomSchedule } = await vite.ssrLoadModule("/components/zoom-schedule.tsx");
+    assert.doesNotThrow(() => renderToString(createElement(ZoomSchedule, { initialContext: null, clearContext() {}, notify() {} })));
+  } finally {
+    await vite.close();
+  }
+
+  const ui = await read("components/zoom-schedule.tsx");
+  assert.match(ui, /useEffect\(\(\) => \{ const kickoff = window\.setTimeout\(\(\) => void load\(\), 0\)/);
+  assert.match(ui, /request\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`\)/);
 });
 
 test("Class Detail routes Zoom scheduling while preserving the legacy non-Zoom dialog", async () => {
