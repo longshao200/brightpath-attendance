@@ -1,10 +1,40 @@
+import { env } from "cloudflare:workers";
 import { getDb, requireUser } from "@/lib/server-auth";
 import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZoomApiError } from "@/lib/zoom-api";
 import { normalizeZoomMeeting, schedulesMatch } from "@/lib/zoom-import.mjs";
 
 type Row = Record<string, unknown>;
+type ImportStage = "main_admin_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
 const clean = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const safeError = (error: unknown) => error instanceof ZoomApiError ? { error: "Zoom could not load meetings.", providerStatus: error.status, providerCode: error.zoomCode } : { error: error instanceof Error && error.message === "zoom_not_configured" ? "Zoom is not configured." : "Unable to import Zoom meetings." };
+
+function diagnosticMessage(error: unknown) {
+  if (error instanceof Response) return `HTTP ${error.status} response`;
+  const message = error instanceof Error ? error.message : String(error);
+  return message
+    .replace(/\b(?:postgres(?:ql)?|https?):\/\/\S+/gi, "[redacted-url]")
+    .replace(/\b(?:authorization|password|secret|token|client[_-]?id|account[_-]?id)\s*[:=]\s*\S+/gi, "$1=[redacted]")
+    .replace(/\b(?:basic|bearer)\s+\S+/gi, "$1 [redacted]")
+    .replace(/[\r\n\t]+/g, " ")
+    .slice(0, 300);
+}
+
+function logGetFailure(stage: ImportStage, error: unknown, context: { hostIndex?: number } = {}) {
+  const runtime = env as unknown as { ENVIRONMENT?: string };
+  if (runtime.ENVIRONMENT !== "staging") return;
+  const databaseCode = typeof (error as { code?: unknown })?.code === "string" && /^[A-Z0-9]{5}$/.test((error as { code: string }).code)
+    ? (error as { code: string }).code
+    : undefined;
+  console.error("zoom_import_get_failed", {
+    route: "zoom-import",
+    stage,
+    ...context,
+    errorName: error instanceof Error ? error.name : error instanceof Response ? "Response" : typeof error,
+    errorMessage: diagnosticMessage(error),
+    ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : {}),
+    ...(databaseCode ? { databaseCode } : {}),
+  });
+}
 
 async function admin(request: Request) {
   const user = await requireUser(request);
@@ -13,17 +43,30 @@ async function admin(request: Request) {
 }
 
 export async function GET(request: Request) {
+  let stage: ImportStage = "main_admin_authorization";
+  let context: { hostIndex?: number } = {};
   try {
     await admin(request);
+    stage = "database_initialization";
     const db = getDb();
+    stage = "zoom_oauth_token_acquisition";
     const token = await getZoomAccessToken();
+    stage = "list_zoom_users";
     const users = (await listZoomUsers(token)).data.users;
-    const meetingGroups = await Promise.all(users.map(async (host) => ({ host, meetings: (await listZoomMeetings(token, host.id)).data.meetings })));
-    const [mappings, classes, teachers] = await Promise.all([
-      db.prepare(`SELECT m.*,c.name AS class_name,c.weekly_day,c.start_time,c.end_time FROM zoom_class_mappings m LEFT JOIN classes c ON c.id=m.class_id`).all<Row>(),
-      db.prepare("SELECT id,name,teacher_id,weekly_day,start_date,start_time,end_time,platform_type FROM classes WHERE status='ACTIVE' ORDER BY name").all<Row>(),
-      db.prepare("SELECT id,english_name FROM teachers WHERE status='ACTIVE' ORDER BY english_name").all<Row>(),
-    ]);
+    const meetingGroups = [];
+    for (const [hostIndex, host] of users.entries()) {
+      stage = "list_zoom_meetings";
+      context = { hostIndex };
+      meetingGroups.push({ host, meetings: (await listZoomMeetings(token, host.id)).data.meetings });
+    }
+    context = {};
+    stage = "query_zoom_class_mappings";
+    const mappings = await db.prepare(`SELECT m.*,c.name AS class_name,c.weekly_day,c.start_time,c.end_time FROM zoom_class_mappings m LEFT JOIN classes c ON c.id=m.class_id`).all<Row>();
+    stage = "query_classes";
+    const classes = await db.prepare("SELECT id,name,teacher_id,weekly_day,start_date,start_time,end_time,platform_type FROM classes WHERE status='ACTIVE' ORDER BY name").all<Row>();
+    stage = "query_teachers";
+    const teachers = await db.prepare("SELECT id,english_name FROM teachers WHERE status='ACTIVE' ORDER BY english_name").all<Row>();
+    stage = "meeting_normalization";
     const mappingByMeeting = new Map(mappings.results.map((row) => [String(row.zoom_meeting_id), row]));
     const meetings = meetingGroups.flatMap(({ host, meetings: rows }) => rows.map((meeting) => {
       const normalized = normalizeZoomMeeting(meeting, host.display_name || `${host.first_name ?? ""} ${host.last_name ?? ""}`.trim() || host.email || "Unknown Zoom host");
@@ -33,6 +76,7 @@ export async function GET(request: Request) {
     }));
     return Response.json({ meetings, classes: classes.results, teachers: teachers.results }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
+    logGetFailure(stage, error, context);
     if (error instanceof Response) return error;
     return Response.json(safeError(error), { status: error instanceof ZoomApiError ? 502 : 500 });
   }
