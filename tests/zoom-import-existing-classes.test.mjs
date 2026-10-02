@@ -34,6 +34,27 @@ test("import API is Main Admin only, fetches safely, and keeps host separate fro
   assert.doesNotMatch(ui, /teacherId: selected\.hostId/);
 });
 
+test("staging import diagnostics identify safe GET stages without logging credentials", async () => {
+  const route = await read("app/api/zoom-import/route.ts");
+  for (const stage of ["main_admin_authorization", "database_initialization", "zoom_oauth_token_acquisition", "list_zoom_users", "list_zoom_meetings", "query_zoom_class_mappings", "query_classes", "query_teachers", "meeting_normalization"]) assert.match(route, new RegExp(`stage =? \\"${stage}\\"|\\"${stage}\\"`));
+  assert.match(route, /runtime\.ENVIRONMENT !== "staging"/);
+  assert.match(route, /errorName:/);
+  assert.match(route, /errorMessage: diagnosticMessage\(error\)/);
+  assert.match(route, /providerStatus: error\.status, providerCode: error\.zoomCode/);
+  assert.match(route, /databaseCode/);
+  const diagnosticBlock = route.slice(route.indexOf("function logGetFailure"), route.indexOf("async function admin"));
+  assert.doesNotMatch(diagnosticBlock, /ZOOM_CLIENT_SECRET|ZOOM_CLIENT_ID|ZOOM_ACCOUNT_ID|connectionString|access_token/);
+});
+
+test("failed imports render only an error state while successful empty imports render the empty state", async () => {
+  const ui = await read("components/zoom-import.tsx");
+  assert.match(ui, /setLoadError\(""\)/);
+  assert.match(ui, /setLoadError\(message\)/);
+  assert.match(ui, /!loading && loadError && <p role="alert"/);
+  assert.match(ui, /!loading && !loadError && !data\.meetings\.length/);
+  assert.match(ui, /!loadError && data\.meetings\.filter/);
+});
+
 test("durable meeting mapping prevents duplicate links and persists ignored meetings", async () => {
   const [route, migration] = await Promise.all([read("app/api/zoom-import/route.ts"), read("drizzle-postgres/0011_zoom_class_imports.sql")]);
   assert.match(migration, /"zoom_meeting_id" text PRIMARY KEY/);
