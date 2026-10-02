@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, Download, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, timetableClassColorIndex, TIMETABLE_DAYS, timetableWeekStart, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
@@ -65,6 +65,7 @@ function LessonContent({ lesson }: { lesson: TimetableLesson }) {
     <span className="mt-1 block text-[11px] leading-tight text-slate-600">{lesson.subject}</span>
     <span className="mt-1.5 block whitespace-nowrap text-[10px] font-semibold">{compactTimeRange(lesson)}</span>
     <span className="mt-1 inline-block rounded bg-white/75 px-1.5 py-0.5 text-[8px] font-bold tracking-wide">{operational}</span>
+    {lesson.platformType === "ZOOM" && <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-sky-100 px-1.5 py-0.5 text-[8px] font-bold tracking-wide text-sky-800"><Video className="size-2.5"/>ZOOM</span>}
     {lesson.isSubstitute && <span className="ml-1 inline-block rounded bg-violet-100 px-1.5 py-0.5 text-[8px] font-bold text-violet-800">SUBSTITUTE</span>}
     {lesson.isCovered && lesson.substituteTeacherName && <span className="mt-1 block text-[9px]">Covered by {lesson.substituteTeacherName}</span>}
   </>;
