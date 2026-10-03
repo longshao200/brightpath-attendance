@@ -6,7 +6,8 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { createServer } from "vite";
 import { capacityConflict, intervalsOverlap, validateZoomBookingInput } from "../lib/zoom-scheduling.mjs";
-import { displayTime, minutes, monthDay, weekday, weekRangeDate } from "../lib/zoom-schedule-formatters.mjs";
+import { displayTime, malaysiaToday, minutes, monthDay, startOfWeek, weekday, weekRangeDate, weekRangeLabel } from "../lib/zoom-schedule-formatters.mjs";
+import { ZOOM_SCHEDULE_END_HOUR, ZOOM_SCHEDULE_HOUR_HEIGHT, ZOOM_SCHEDULE_START_HOUR, zoomScheduleGeometry } from "../lib/zoom-schedule-board.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -63,7 +64,7 @@ test("weekly board has seven days, empty plus affordance, drawer context, compac
   assert.match(ui, /const HOURS = Array\.from\(\{ length: END_HOUR - START_HOUR \}/);
   assert.match(ui, /HOURS\.map\(\(hour\) => <button/);
   assert.match(ui, /sticky top-0/);
-  assert.match(ui, /HOUR_HEIGHT = 44/);
+  assert.equal(ZOOM_SCHEDULE_HOUR_HEIGHT, 44);
   assert.match(ui, /eventTone\(row\)/);
   assert.match(ui, /Selected slot/);
   assert.match(ui, /Lesson details/);
@@ -79,9 +80,45 @@ test("weekly board has seven days, empty plus affordance, drawer context, compac
   assert.match(ui, /review\("reject"\)/);
   assert.match(ui, /const start = minutes\(row\.start_time\)/);
   assert.match(ui, /const end = minutes\(row\.end_time\)/);
-  assert.match(ui, /start === null \|\| end === null \|\| end <= start/);
+  assert.match(ui, /const geometry = zoomScheduleGeometry\(start, end\)/);
   assert.match(ui, /request\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`\)/);
   assert.doesNotMatch(ui, />Available</);
+});
+
+test("weekly board spans 6:00 am through the midnight boundary in a bounded scroll viewport", async () => {
+  const ui = await read("components/zoom-schedule.tsx");
+  assert.equal(ZOOM_SCHEDULE_START_HOUR, 6);
+  assert.equal(ZOOM_SCHEDULE_END_HOUR, 24);
+  assert.match(ui, /TIME_LABELS/);
+  assert.match(ui, /hour % 24/);
+  assert.match(ui, /data-schedule-scroll-viewport="true"/);
+  assert.match(ui, /h-\[min\(620px,calc\(100dvh-17rem\)\)\]/);
+  assert.match(ui, /overflow-auto overscroll-contain/);
+  assert.match(ui, /sticky top-0/);
+  assert.match(ui, /grid-cols-\[70px_repeat\(7,minmax\(108px,1fr\)\)\]/);
+  assert.match(ui, /scrollTop = \(14 - START_HOUR\) \* HOUR_HEIGHT/);
+});
+
+test("Zoom lesson geometry stays proportional at 7:00 am and 11:30 pm and clips at midnight", () => {
+  assert.deepEqual(zoomScheduleGeometry(7 * 60, 8 * 60), { top: HOUR_OFFSET(1), height: ZOOM_SCHEDULE_HOUR_HEIGHT - 2 });
+  assert.deepEqual(zoomScheduleGeometry(23 * 60 + 30, 0), { top: HOUR_OFFSET(17.5), height: ZOOM_SCHEDULE_HOUR_HEIGHT / 2 - 2 });
+  assert.deepEqual(zoomScheduleGeometry(23 * 60, 0), { top: HOUR_OFFSET(17), height: ZOOM_SCHEDULE_HOUR_HEIGHT - 2 });
+  assert.equal(zoomScheduleGeometry(24 * 60, 24 * 60 + 30), null);
+  function HOUR_OFFSET(hours) { return hours * ZOOM_SCHEDULE_HOUR_HEIGHT; }
+});
+
+test("Zoom week navigation uses the range trigger and clears stale date focus", async () => {
+  const ui = await read("components/zoom-schedule.tsx");
+  assert.match(ui, /aria-label="Jump to date" aria-expanded=\{datePickerOpen\}/);
+  assert.match(ui, /weekRangeLabel\(weekStart, addDays\(weekStart, 6\)\)/);
+  assert.match(ui, /role="dialog" aria-label="Jump to date"/);
+  assert.match(ui, /aria-label="Select a date" type="date"/);
+  assert.match(ui, /onClick=\{goToday\}>Today<\/Button>/);
+  assert.match(ui, /const changeWeek = \(amount: -7 \| 7\) => \{ setFocusDate\(null\); setDatePickerOpen\(false\); setWeekStart\(addDays\(weekStart, amount\)\); \}/);
+  assert.match(ui, /const chooseDate = \(value: string\).*setWeekStart\(startOfWeek\(value\)\).*setDatePickerOpen\(false\)/);
+  assert.match(ui, /const goToday = \(\) => \{ const malaysiaDate = malaysiaToday\(\)/);
+  assert.doesNotMatch(ui, /onClick=\{\(\) => setWeekStart\(startOfWeek\(today\)\)\}>Today/);
+  assert.doesNotMatch(ui, /Custom Week/);
 });
 
 test("Zoom Schedule safely normalizes supported times and rejects malformed values", () => {
@@ -104,6 +141,12 @@ test("Zoom Schedule date labels use safe fallbacks for malformed API values", ()
     assert.equal(weekday(value), "—");
     assert.equal(monthDay(value), "—");
   }
+});
+
+test("Zoom date navigation resolves cross-month weeks and Today in Malaysia", () => {
+  assert.equal(startOfWeek("2026-10-03"), "2026-09-28");
+  assert.equal(weekRangeLabel("2026-09-28", "2026-10-04"), "28 September–4 October 2026");
+  assert.equal(malaysiaToday(new Date("2026-10-03T16:30:00.000Z")), "2026-10-04");
 });
 
 test("initial Zoom Schedule render succeeds and leaves the teacher API load reachable", async () => {
