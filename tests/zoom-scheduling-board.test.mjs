@@ -180,7 +180,7 @@ test("Class Detail routes Zoom scheduling while preserving the legacy non-Zoom d
   const page = await read("app/page.tsx");
   assert.match(page, /selectedClass\.platform_type === "ZOOM"/);
   assert.match(page, /setZoomContext\(\{ classId:/);
-  assert.match(page, /type: "REPLACEMENT", originalOccurrenceDate/);
+  assert.match(page, /type: "REPLACEMENT", originalLessonId/);
   assert.match(page, /setScheduleLessonTarget\(\{ classRow: selectedClass \}\)/);
   assert.match(page, /<ScheduleLessonDialog/);
   assert.match(page, /<ZoomSchedule/);

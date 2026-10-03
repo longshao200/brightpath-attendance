@@ -45,7 +45,7 @@ export type CreateZoomMeetingInput = {
   startTime: string;
   duration: number;
   timezone?: string;
-  recurrence?: { type: 2; repeatInterval: number; weeklyDays: string };
+  recurrence?: { type: 2; repeatInterval: number; weeklyDays: string; endTimes: number };
 };
 
 export type UpdateZoomMeetingInput = Partial<CreateZoomMeetingInput>;
@@ -147,7 +147,7 @@ export async function createZoomMeeting(token: string, userId: string, input: Cr
       start_time: input.startTime,
       duration: input.duration,
       timezone: input.timezone ?? "UTC",
-      ...(input.recurrence ? { recurrence: { type: input.recurrence.type, repeat_interval: input.recurrence.repeatInterval, weekly_days: input.recurrence.weeklyDays, end_type: 3 } } : {}),
+      ...(input.recurrence ? { recurrence: { type: input.recurrence.type, repeat_interval: input.recurrence.repeatInterval, weekly_days: input.recurrence.weeklyDays, end_times: input.recurrence.endTimes } } : {}),
     }),
   });
   return { status: result.status, data: safeMeeting(result.data) };
@@ -166,7 +166,7 @@ export async function updateZoomMeeting(token: string, meetingId: number, input:
       ...(input.startTime === undefined ? {} : { start_time: input.startTime }),
       ...(input.duration === undefined ? {} : { duration: input.duration }),
       ...(input.timezone === undefined ? {} : { timezone: input.timezone }),
-      ...(input.recurrence === undefined ? {} : { recurrence: { type: input.recurrence.type, repeat_interval: input.recurrence.repeatInterval, weekly_days: input.recurrence.weeklyDays, end_type: 3 } }),
+      ...(input.recurrence === undefined ? {} : { recurrence: { type: input.recurrence.type, repeat_interval: input.recurrence.repeatInterval, weekly_days: input.recurrence.weeklyDays, end_times: input.recurrence.endTimes } }),
     }),
   });
 }

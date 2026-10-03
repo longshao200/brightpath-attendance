@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { getDb, requireUser } from "@/lib/server-auth";
 import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZoomApiError } from "@/lib/zoom-api";
-import { normalizeZoomMeeting, schedulesMatch } from "@/lib/zoom-import.mjs";
+import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch } from "@/lib/zoom-import.mjs";
 import { mapWithConcurrency } from "@/lib/bounded-concurrency.mjs";
 
 type Row = Record<string, unknown>;
@@ -89,9 +89,11 @@ export async function GET(request: Request) {
     const listedEntries = listedGroups.flatMap(({ host, hostIndex, meetings }) => meetings.map((meeting) => ({ host, hostIndex, meeting })));
     const hydratedEntries = await mapWithConcurrency(listedEntries, ZOOM_REQUEST_CONCURRENCY, async ({ host, hostIndex, meeting: listedMeeting }) => {
       logRecurrenceShape("list", listedMeeting as unknown as Row);
-      if (listedMeeting.type === 8 && Number.isSafeInteger(Number(listedMeeting.id))) {
+      const listed = listedMeeting as unknown as Row;
+      const parentMeetingId = listed.parent_meeting_id ?? listed.recurring_meeting_id ?? listed.id;
+      if (listedMeeting.type === 8 && Number.isSafeInteger(Number(parentMeetingId))) {
         try {
-          const detailedMeeting = (await getZoomMeeting(token, Number(listedMeeting.id))).data;
+          const detailedMeeting = (await getZoomMeeting(token, Number(parentMeetingId))).data;
           logRecurrenceShape("detail", detailedMeeting as unknown as Row);
           return { host, meeting: detailedMeeting };
         } catch (error) {
@@ -110,12 +112,12 @@ export async function GET(request: Request) {
     ]);
     stage = "meeting_normalization";
     const mappingByMeeting = new Map(mappings.results.map((row) => [String(row.zoom_meeting_id), row]));
-    const meetings = meetingGroups.flatMap(({ host, meetings: rows }) => rows.map((meeting) => {
+    const meetings = groupZoomImportCandidates(meetingGroups.flatMap(({ host, meetings: rows }) => rows.map((meeting) => {
       const normalized = normalizeZoomMeeting(meeting, host.display_name || `${host.first_name ?? ""} ${host.last_name ?? ""}`.trim() || host.email || "Unknown Zoom host");
       const mapping = mappingByMeeting.get(normalized.meetingId);
       const linkedClass = mapping?.class_id ? classes.results.find((row) => row.id === mapping.class_id) : null;
       return { ...normalized, disposition: mapping?.disposition ?? "UNLINKED", classId: mapping?.class_id ?? null, className: mapping?.class_name ?? null, reconciliationState: linkedClass && !schedulesMatch(normalized, linkedClass) ? "SCHEDULE_MISMATCH" : mapping?.reconciliation_state ?? (normalized.supported ? "MATCHED" : "UNSUPPORTED_RECURRENCE") };
-    }));
+    })));
     return Response.json({ meetings, classes: classes.results, teachers: teachers.results }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     logGetFailure(stage, error, context);
@@ -132,7 +134,7 @@ export async function POST(request: Request) {
     if (!meetingId) return Response.json({ error: "Zoom meeting is required." }, { status: 400 });
     const db = getDb();
     const existing = await db.prepare("SELECT disposition,class_id FROM zoom_class_mappings WHERE zoom_meeting_id=? LIMIT 1").bind(meetingId).first<Row>();
-    if (existing) return Response.json({ error: existing.disposition === "LINKED" ? "This Zoom meeting is already linked." : "This Zoom meeting is already ignored." }, { status: 409 });
+    if (existing) return Response.json({ ok: true, unchanged: true, disposition: existing.disposition, classId: existing.class_id ?? null, message: existing.disposition === "LINKED" ? "Already imported" : "Already ignored" });
     if (action === "ignore") {
       await db.prepare("INSERT INTO zoom_class_mappings (zoom_meeting_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,'IGNORED','MATCHED',?)").bind(meetingId, hostId || null, topic || null, user.id).run();
       return Response.json({ ok: true, disposition: "IGNORED" });
@@ -141,6 +143,8 @@ export async function POST(request: Request) {
       const classId = clean(body.classId);
       const classRow = await db.prepare("SELECT id,weekly_day,start_time,end_time,platform_type FROM classes WHERE id=? AND status='ACTIVE' LIMIT 1").bind(classId).first<Row>();
       if (!classRow || classRow.platform_type !== "ZOOM") return Response.json({ error: "Select an active Zoom Class." }, { status: 400 });
+      const classMapping = await db.prepare("SELECT zoom_meeting_id FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' LIMIT 1").bind(classId).first<Row>();
+      if (classMapping) return Response.json({ error: "This BrightPath Class already has a Zoom meeting." }, { status: 409 });
       const token = await getZoomAccessToken();
       const normalized = normalizeZoomMeeting((await getZoomMeeting(token, Number(meetingId))).data);
       if (!schedulesMatch(normalized, classRow)) return Response.json({ error: "Zoom and BrightPath schedules differ. Keep BrightPath unchanged and review the mismatch before linking.", code: "SCHEDULE_MISMATCH" }, { status: 409 });
