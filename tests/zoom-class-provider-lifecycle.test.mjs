@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { lessonIdentity } from "../lib/lesson-identity.mjs";
+import { validateZoomWeeklyMeeting, zoomWeeklyRecurrence } from "../lib/zoom-recurrence.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -10,10 +11,49 @@ test("non-Zoom creation skips the provider while a Zoom Class requests one recur
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
   assert.match(add, /platform\.platformType === "ZOOM" && !importingExistingZoomMeeting \? await safeReconcileZoomClassMeeting/);
   assert.match(sync, /createZoomMeeting\(token, host\.id, providerInput\(classRow\)\)/);
+  assert.doesNotMatch(sync, /\?\? users\[0\]/);
   assert.equal((sync.match(/createZoomMeeting\(/g) ?? []).length, 1);
   assert.match(api, /type: input\.recurrence \? 8 : 2/);
-  assert.match(sync, /recurrence: \{ type: 2 as const, repeatInterval: 1/);
+  assert.match(sync, /recurrence: zoomWeeklyRecurrence\(classRow\.weekly_day\)/);
   assert.match(sync, /timezone: MALAYSIA_TIMEZONE/);
+});
+
+test("weekly recurrence is one fixed-time meeting with 50 provider occurrences", () => {
+  assert.deepEqual(zoomWeeklyRecurrence(6), { type: 2, repeatInterval: 1, weeklyDays: "7", endTimes: 50 });
+});
+
+test("provider GET verification accepts the next five Malaysia Saturdays", () => {
+  const meeting = {
+    id: 123, type: 8, timezone: "Asia/Kuala_Lumpur", start_time: "2026-10-03T11:02:00",
+    recurrence: { type: 2, repeat_interval: 1, weekly_days: "7", end_times: 50 },
+    occurrences: ["2026-10-03T03:02:00Z", "2026-10-10T03:02:00Z", "2026-10-17T03:02:00Z", "2026-10-24T03:02:00Z", "2026-10-31T03:02:00Z"]
+      .map((start_time) => ({ start_time, status: "available" })),
+  };
+  const result = validateZoomWeeklyMeeting(meeting, { startDate: "2026-10-03", weeklyDays: "7", currentDate: "2026-10-03" });
+  assert.equal(result.valid, true);
+  assert.deepEqual(result.expectedDates, ["2026-10-03", "2026-10-10", "2026-10-17", "2026-10-24", "2026-10-31"]);
+});
+
+test("provider verification rejects a 2xx response that only exposes one occurrence", () => {
+  const result = validateZoomWeeklyMeeting({ type: 8, timezone: "Asia/Kuala_Lumpur", recurrence: { type: 2, repeat_interval: 1, weekly_days: "7" }, occurrences: [{ start_time: "2026-10-03T03:02:00Z" }] }, { startDate: "2026-10-03", weeklyDays: "7", currentDate: "2026-10-03" });
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.includes("occurrence_count"));
+  assert.ok(result.errors.includes("occurrence_dates"));
+});
+
+test("explicit exact-ID reconciliation records provider deletion without deleting the Class", async () => {
+  const [sync, route] = await Promise.all([read("lib/zoom-class-sync.ts"), read("app/api/app/route.ts")]);
+  assert.match(sync, /verifiedMeeting\(token, Number\(existing\.zoom_meeting_id\), classRow\)/);
+  assert.match(sync, /reconciliation_state='PROVIDER_MISSING'/);
+  assert.doesNotMatch(sync.slice(sync.indexOf("export async function inspectZoomClassMeeting"), sync.indexOf("export async function reconcileZoomClassMeeting")), /DELETE FROM classes|DELETE FROM attendance/);
+  assert.match(route, /case "reconcile_zoom_class_provider"/);
+});
+
+test("missing projection recreation replaces the mapping identity and remains idempotent", async () => {
+  const sync = await read("lib/zoom-class-sync.ts");
+  assert.match(sync, /reconciliation_state === "PROVIDER_MISSING"/);
+  assert.match(sync, /UPDATE zoom_class_mappings SET zoom_meeting_id=\?/);
+  assert.ok(sync.indexOf("if (existing?.zoom_meeting_id)") < sync.indexOf("createZoomMeeting(token"));
 });
 
 test("provider mapping is written after creation and existing identity prevents duplicates", async () => {
@@ -21,7 +61,7 @@ test("provider mapping is written after creation and existing identity prevents 
   assert.ok(sync.indexOf("const created = await createZoomMeeting") < sync.indexOf('INSERT INTO zoom_class_mappings'));
   assert.ok(sync.indexOf("if (existing?.zoom_meeting_id)") < sync.indexOf("createZoomMeeting(token"));
   assert.match(sync, /updateZoomMeeting\(token, Number\(existing\.zoom_meeting_id\)/);
-  assert.match(sync, /DELETE FROM zoom_class_mappings[\s\S]*createZoomMeeting/);
+  assert.match(sync, /UPDATE zoom_class_mappings SET zoom_meeting_id=\?/);
   assert.match(sync, /deleteZoomMeeting\(token, created\.data\.id\)\.catch/);
 });
 
@@ -31,7 +71,7 @@ test("provider failures preserve BrightPath writes and expose retry status", asy
   assert.ok(add.indexOf("INSERT INTO classes") < add.indexOf("const zoomSync = platform.platformType"));
   assert.match(route, /case "retry_zoom_class_setup"/);
   assert.match(page, /Zoom Meeting/);
-  assert.match(page, /Setup failed/);
+  assert.match(page, /Select Zoom host to create meeting/);
   assert.match(page, /Retry Zoom setup/);
   assert.match(page, /Class created\. Zoom setup failed\. Retry from Class details\./);
 });
@@ -63,6 +103,13 @@ test("Zoom Schedule uses database subject for regular, extra, replacement and pe
   assert.match(component, /truncate text-\[10px\]/);
   assert.match(component, /selected\.subject \?\? "No subject"/);
   assert.doesNotMatch(route, /getZoomMeeting|listZoomMeetings|getZoomAccessToken/);
+});
+
+test("normal application and Zoom Schedule reads never reconcile every provider meeting", async () => {
+  const [schedule, appRoute] = await Promise.all([read("app/api/zoom-schedule/route.ts"), read("app/api/app/route.ts")]);
+  assert.doesNotMatch(schedule, /getZoomMeeting|inspectZoomClassMeeting/);
+  const loading = appRoute.slice(appRoute.indexOf('if (request.method === "GET")'), appRoute.indexOf('if (request.method !== "POST")'));
+  assert.doesNotMatch(loading, /getZoomMeeting|inspectZoomClassMeeting/);
 });
 
 test("lesson identity supports Chinese and long subjects without deriving from Zoom topic", () => {
