@@ -28,7 +28,7 @@ export declare function timetableIntervalPixels(
   rangeStart: number,
   rangeEnd: number,
   gridHeight: number,
-): Readonly<{ top: number; height: number }>;
+): Readonly<{ offset: number; span: number }>;
 export declare function timetableDateHeaderOffset(toolbarHeight: number): number;
 export declare function positionTimetableIntervals<T extends TimetableInterval>(
   lessons: readonly T[],

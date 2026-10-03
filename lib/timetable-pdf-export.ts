@@ -1,7 +1,7 @@
 import { toCanvas } from "html-to-image";
 import { jsPDF } from "jspdf";
 
-export const TIMETABLE_EXPORT_WIDTH = 1400;
+export const TIMETABLE_EXPORT_WIDTH = 1800;
 export const TIMETABLE_EXPORT_SCALE = 2;
 
 type TimetablePdfExport = Readonly<{
@@ -89,7 +89,7 @@ export async function exportTimetablePdf({ source, teacherName, platformLabel, w
     element.removeAttribute("data-selected-day-header");
     element.removeAttribute("data-selected-day-body");
     element.removeAttribute("aria-current");
-    element.classList.remove("browser-selected-date", "bg-sky-50", "bg-sky-50/40", "border-sky-300", "border-y", "border-l", "border-y-sky-200", "border-l-sky-200", "border-r-sky-200", "ring-1", "ring-inset", "ring-sky-300", "ring-sky-200");
+    element.classList.remove("browser-selected-date", "bg-sky-50", "bg-sky-50/40", "bg-sky-100", "border-sky-300", "border-y", "border-l", "border-y-sky-200", "border-l-sky-200", "border-r-sky-200", "ring-1", "ring-inset", "ring-sky-300", "ring-sky-200");
     if (selectedDayBody) element.classList.remove("border-r");
   });
   Object.assign(exportNode.style, {
@@ -120,8 +120,8 @@ export async function exportTimetablePdf({ source, teacherName, platformLabel, w
       user-select: none !important;
     }
     [data-timetable-export-clone] { border-color: rgb(148 163 184) !important; }
-    [data-timetable-export-clone] [data-timetable-date-header],
-    [data-timetable-export-clone] [data-timetable-time-axis],
+    [data-timetable-export-clone] [data-timetable-time-header],
+    [data-timetable-export-clone] [data-timetable-day-axis],
     [data-timetable-export-clone] [data-timetable-corner] {
       position: relative !important;
       left: auto !important;
