@@ -77,7 +77,7 @@ test("lesson saves remain durable and report only safe calendar sync feedback", 
 
 test("checked Extra lesson sync is registered as Worker background work", () => {
   const extra = apiSource.slice(apiSource.indexOf('if (type === "EXTRA")'), apiSource.indexOf("const weekday", apiSource.indexOf('if (type === "EXTRA")')));
-  assert.match(extra, /if \(calendarSyncEnabled\) waitUntil\(syncLessonToGoogle\(lessonId\)\.then/);
+  assert.match(extra, /if \(calendarSyncEnabled\) waitUntil\(syncLessonToGoogle\(lessonId, \{ operation: "schedule_extra" \}\)\.then/);
   assert.doesNotMatch(extra, /void syncLessonToGoogle/);
 });
 

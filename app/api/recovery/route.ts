@@ -48,7 +48,7 @@ export async function POST(request: Request) {
     const result = await restoreSnapshot(body.snapshotId, user.id);
     const responseBody = result.body as Record<string, unknown>;
     const lessonIds = Array.isArray(responseBody.reconciliationLessonIds) ? responseBody.reconciliationLessonIds.map(String) : [];
-    if (lessonIds.length) waitUntil(Promise.all(lessonIds.map(syncLessonToGoogle)).then(() => undefined).catch(() => undefined));
+    if (lessonIds.length) waitUntil(Promise.all(lessonIds.map((lessonId) => syncLessonToGoogle(lessonId, { operation: "recovery_restore" }))).then(() => undefined).catch(() => undefined));
     const safeBody = { ...responseBody };
     delete safeBody.reconciliationLessonIds;
     return Response.json(safeBody, { status: result.status });
