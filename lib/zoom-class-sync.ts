@@ -141,6 +141,10 @@ export async function removeZoomClassMeeting(classId: string, operation: "archiv
       return { status: "FAILED" as const };
     }
   }
-  await db.prepare("DELETE FROM zoom_class_mappings WHERE zoom_meeting_id=? AND class_id=?").bind(existing.zoom_meeting_id, classId).run();
+  if (operation === "archive") {
+    await db.prepare("UPDATE zoom_class_mappings SET reconciliation_state='PROVIDER_MISSING',updated_at=CURRENT_TIMESTAMP WHERE zoom_meeting_id=? AND class_id=?").bind(existing.zoom_meeting_id, classId).run();
+  } else {
+    await db.prepare("DELETE FROM zoom_class_mappings WHERE zoom_meeting_id=? AND class_id=?").bind(existing.zoom_meeting_id, classId).run();
+  }
   return { status: "REMOVED" as const };
 }

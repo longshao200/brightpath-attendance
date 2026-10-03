@@ -134,6 +134,21 @@ export async function POST(request: Request) {
       const conflicts = capacityConflict(occupancy(schedule.items), { date: lessonDate, start: startTime, end: endTime }, capacity());
       if (conflicts.length) return Response.json({ error: "This Zoom time is already at capacity. Choose another time.", code: "ZOOM_CAPACITY_CONFLICT" }, { status: 409 });
       const bookingId = crypto.randomUUID();
+      if (user.role === "MAIN_ADMIN") {
+        const lessonId = crypto.randomUUID();
+        const statements = [];
+        if (type === "REPLACEMENT") {
+          const original = await eligibleOriginalLesson(classId, clean(body.originalLessonId));
+          if (!original) return Response.json({ error: "The original lesson is no longer eligible for replacement." }, { status: 409 });
+          statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED',reason=COALESCE(?,reason),updated_at=CURRENT_TIMESTAMP WHERE id=? AND class_id=? AND status='ACTIVE'").bind(clean(body.notes) || null, original.id, classId));
+          statements.push(db.prepare("INSERT INTO lesson_instances (id,class_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled) VALUES (?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,0)").bind(lessonId,classId,teacherId,lessonDate,startTime,endTime,original.lesson_date,original.id,clean(body.notes)||null));
+        } else {
+          statements.push(db.prepare("INSERT INTO lesson_instances (id,class_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled) VALUES (?,?,?,'EXTRA','ACTIVE',?,?,?,?,0)").bind(lessonId,classId,teacherId,lessonDate,startTime,endTime,clean(body.notes)||null));
+        }
+        statements.push(db.prepare("INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,notes,status,provider_status,approved_lesson_id,reviewed_by_account_id,reviewed_at) VALUES (?,?,?,?,?,?,?,?,?,'BOOKED','DISABLED',?,?,CURRENT_TIMESTAMP)").bind(bookingId,classId,teacherId,type,lessonDate,startTime,endTime,originalDate||null,clean(body.notes)||null,lessonId,user.id));
+        await db.batch(statements);
+        return Response.json({ ok: true, id: bookingId, status: "BOOKED", lessonId, providerStatus: "DISABLED" }, { status: 201 });
+      }
       await db.prepare(`INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,notes,status,provider_status)
         VALUES (?,?,?,?,?,?,?,?,?,'PENDING','DISABLED')`).bind(bookingId,classId,teacherId,type,lessonDate,startTime,endTime,originalDate || null,clean(body.notes) || null).run();
       return Response.json({ ok: true, id: bookingId, status: "PENDING", providerStatus: "DISABLED" }, { status: 201 });

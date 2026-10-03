@@ -1168,7 +1168,7 @@ export async function POST(request: Request) {
         const reason = text(body.reason) || "Cancelled by Teacher";
         const occurrenceId = text(body.occurrenceId);
         if (occurrenceId) {
-          const occurrence = await db.prepare("SELECT id, class_id, type, status, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
+          const occurrence = await db.prepare("SELECT id, class_id, type, status, lesson_date, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
           if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
           if (["COMPLETED", "REPLACED"].includes(String(occurrence.status))) return Response.json({ error: "This historical lesson state cannot be cancelled." }, { status: 409 });
           if (occurrence.status === "CANCELLED") {
@@ -1182,9 +1182,15 @@ export async function POST(request: Request) {
             statements.unshift(db.prepare("DELETE FROM attendance_records WHERE attendance_session_id=? AND status='PENDING' AND method IS NULL AND check_in_time IS NULL").bind(attendanceConflict.safeEmptySessionId));
             statements.unshift(db.prepare("UPDATE attendance_sessions SET status='VOID', lesson_note=COALESCE(lesson_note, 'Cancelled before Attendance'), closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='OPEN'").bind(attendanceConflict.safeEmptySessionId));
           }
-          if (occurrence.type === "REPLACEMENT" && occurrence.replaces_lesson_id) statements.push(db.prepare("UPDATE lesson_instances SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='REPLACED'").bind(occurrence.replaces_lesson_id));
+          const originalToReactivate = occurrence.type === "REPLACEMENT" && occurrence.replaces_lesson_id
+            ? await db.prepare("SELECT id,lesson_date,start_time,end_time FROM lesson_instances WHERE id=? AND class_id=? AND type='REGULAR' LIMIT 1").bind(occurrence.replaces_lesson_id, classId).first<Record<string, unknown>>()
+            : null;
+          const reactivateOriginal = Boolean(originalToReactivate && !malaysiaLessonTiming(String(originalToReactivate.lesson_date), String(originalToReactivate.start_time), String(originalToReactivate.end_time)).ended);
+          if (reactivateOriginal) statements.push(db.prepare("UPDATE lesson_instances SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='REPLACED'").bind(occurrence.replaces_lesson_id));
+          if (["EXTRA", "REPLACEMENT"].includes(String(occurrence.type))) statements.push(db.prepare("UPDATE zoom_booking_requests SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE approved_lesson_id=? AND status='BOOKED'").bind(occurrenceId));
           await db.batch(statements);
           const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
+          if (reactivateOriginal) deferLifecycleCalendarSync([String(occurrence.replaces_lesson_id)], "restore_lesson");
           return Response.json({ ok: true, ...calendarCleanupFeedback(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed.") });
         }
         if (lessonDate < String(classRow.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(classRow.weekly_day)) return Response.json({ error: "This date is not a valid Regular lesson occurrence." }, { status: 400 });
@@ -1214,7 +1220,7 @@ export async function POST(request: Request) {
         const occurrenceId = required(body.occurrenceId, "Lesson occurrence");
         const occurrence = await db.prepare("SELECT id, class_id, type, status, lesson_date, calendar_sync_enabled, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
         if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
-        if (!['REGULAR', 'EXTRA', 'REPLACEMENT'].includes(String(occurrence.type))) return Response.json({ error: "This Lesson type cannot be restored." }, { status: 409 });
+        if (occurrence.type !== 'REGULAR') return Response.json({ error: "Cancelled Extra and Replacement lessons require a new booking." }, { status: 409 });
         if (!['ACTIVE', 'CANCELLED'].includes(String(occurrence.status))) return Response.json({ error: "Only a CANCELLED Lesson can be restored." }, { status: 409 });
         const alreadyActive = occurrence.status === "ACTIVE";
         if (occurrence.type === "REGULAR") {
@@ -1225,9 +1231,6 @@ export async function POST(request: Request) {
           const attendanceConflict = await lessonCancellationConflict(occurrenceId);
           if (attendanceConflict && "error" in attendanceConflict) return Response.json(attendanceConflict, { status: 409 });
           const restoreStatements = [db.prepare("UPDATE lesson_instances SET status='ACTIVE', reason=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCELLED'").bind(occurrenceId)];
-          if (occurrence.type === "REPLACEMENT" && occurrence.replaces_lesson_id) {
-            restoreStatements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(occurrence.replaces_lesson_id));
-          }
           await db.batch(restoreStatements);
         }
         const calendarEligible = String(occurrence.lesson_date) >= malaysiaNow().date
