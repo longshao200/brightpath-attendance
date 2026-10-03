@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, timetableClassColorIndex, timetablePlatformLabel, TIMETABLE_DAYS, timetableWeekStart, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
-import { timetableIntervalGeometry } from "@/lib/timetable-geometry.mjs";
+import { timetableDateHeaderOffset, timetableGridTemplate, timetableIntervalPixels } from "@/lib/timetable-geometry.mjs";
 
 const HOUR_HEIGHT = 76;
 const TIME_COLUMN_WIDTH = 76;
@@ -70,7 +70,7 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
   const [exporting, setExporting] = useState(false); const [exportError, setExportError] = useState("");
   const [datePickerOpen, setDatePickerOpen] = useState(false); const [focusDate, setFocusDate] = useState<string | null>(null);
   const [platformFilter, setPlatformFilter] = useState("ALL"); const [toolbarHeight, setToolbarHeight] = useState(0);
-  const exportInProgress = useRef(false); const desktopTimetable = useRef<HTMLDivElement>(null); const toolbar = useRef<HTMLDivElement>(null);
+  const exportInProgress = useRef(false); const desktopTimetable = useRef<HTMLDivElement>(null); const toolbar = useRef<HTMLDivElement>(null); const timetableViewport = useRef<HTMLDivElement>(null);
   const weekEnd = addTimetableDays(weekStart, 6); const selectedTeacher = effectiveTeacherId ?? "ALL";
   const teacherScope = role === "TEACHER" ? effectiveTeacherId : selectedTeacher === "ALL" ? null : selectedTeacher;
   const weeklyLessons = buildTimetableDataset(mergeOccurrences(upcoming, attendanceLessons), classes, teacherScope, weekStart, weekEnd);
@@ -81,8 +81,13 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
   const timetableTitle = role === "MAIN_ADMIN" ? "Centre Timetable" : "My Timetable";
 
   useLayoutEffect(() => {
+    const viewport = timetableViewport.current;
+    if (viewport) {
+      viewport.scrollTop = 0;
+      viewport.scrollLeft = 0;
+    }
     if (!toolbar.current) return;
-    const observer = new ResizeObserver(([entry]) => setToolbarHeight(Math.ceil(entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height)));
+    const observer = new ResizeObserver(([entry]) => setToolbarHeight(timetableDateHeaderOffset(entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height)));
     observer.observe(toolbar.current); return () => observer.disconnect();
   }, []);
 
@@ -102,30 +107,33 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
   const changeWeek = (amount: -7 | 7) => { setFocusDate(null); setDatePickerOpen(false); setWeekStart(addTimetableDays(weekStart, amount)); };
   const chooseDate = (value: string) => { if (!value) return; setFocusDate(value); setWeekStart(timetableWeekStart(value)); setDatePickerOpen(false); };
   const sectionStyle = { "--timetable-toolbar-height": `${toolbarHeight}px` } as CSSProperties;
+  const gridTemplateColumns = timetableGridTemplate(TIME_COLUMN_WIDTH, DAY_COLUMN_WIDTH);
 
   return <section style={sectionStyle}>
     <div className="mb-4"><h2 className="text-2xl font-semibold text-slate-900">{role === "TEACHER" ? "My Week" : timetableTitle}</h2><p className="mt-1 text-sm text-slate-500">Weekly schedule · Malaysia time</p></div>
-    <div ref={toolbar} data-timetable-toolbar className="sticky top-0 z-40 mb-4 rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm" aria-label="Timetable week controls">
-      {role === "MAIN_ADMIN" && <div className="mb-2 grid gap-2 border-b border-slate-100 pb-2 sm:grid-cols-2"><label className="text-xs font-semibold text-slate-600">Teacher:<Select value={selectedTeacher} onValueChange={setTeacherId}><SelectTrigger className="mt-1 h-9 bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All Teachers</SelectItem>{teachers.filter((row) => row.status !== "DISABLED").map((row) => <SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_name)}</SelectItem>)}</SelectContent></Select></label><label className="text-xs font-semibold text-slate-600">Platform:<Select value={platformFilter} onValueChange={setPlatformFilter}><SelectTrigger className="mt-1 h-9 bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All Platforms</SelectItem><SelectItem value="ZOOM">Zoom</SelectItem><SelectItem value="GOOGLE_MEET">Google Meet</SelectItem><SelectItem value="MICROSOFT_TEAMS">Microsoft Teams</SelectItem><SelectItem value="OTHER">Other</SelectItem></SelectContent></Select></label></div>}
-      <div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="ghost" onClick={() => changeWeek(-7)}><ChevronLeft /> Previous</Button><Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}><div className="min-w-52 flex-1 text-center"><PopoverTrigger asChild><button type="button" aria-label="Jump to date" aria-expanded={datePickerOpen} className="w-full rounded-md px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700">{rangeLabel(weekStart, weekEnd)}</button></PopoverTrigger><PopoverContent role="dialog" aria-label="Jump to date" align="center" className="w-64 rounded-lg border-slate-200 bg-white p-3 shadow-lg"><label className="block text-xs font-semibold text-slate-600">Select a date<input aria-label="Select a date" type="date" value={focusDate ?? ""} className="mt-2 block w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm" onChange={(event) => chooseDate(event.target.value)} /></label><Button size="sm" variant="ghost" className="mt-2 w-full" onClick={goToday}>Today</Button></PopoverContent></div></Popover><Button size="sm" variant="ghost" onClick={() => changeWeek(7)}>Next <ChevronRight /></Button><Button size="sm" disabled={exporting} onClick={() => void exportPdf()}><Download /> {exporting ? "Generating PDF..." : "Export PDF"}</Button></div>
-    </div>
-    {exportError && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{exportError}</p>}
-    {!lessons.length && <p className="mb-3 rounded-lg bg-slate-50 p-3 text-center text-sm text-slate-500">No lessons scheduled for this week.</p>}
-    <div ref={desktopTimetable} className="overflow-x-auto rounded-xl border border-slate-200 bg-white" data-timetable-layout="weekly-time-grid" data-timetable-capture-source="true">
+    <div ref={timetableViewport} data-timetable-scroll-container className="max-h-[calc(100vh-5rem)] overflow-auto rounded-xl border border-slate-200 bg-white">
+      <div ref={toolbar} data-timetable-toolbar className="sticky left-0 top-0 z-40 border-b border-slate-200 bg-white p-2.5 shadow-sm" aria-label="Timetable week controls">
+        {role === "MAIN_ADMIN" && <div className="mb-2 grid gap-2 border-b border-slate-100 pb-2 sm:grid-cols-2"><label className="text-xs font-semibold text-slate-600">Teacher:<Select value={selectedTeacher} onValueChange={setTeacherId}><SelectTrigger className="mt-1 h-9 bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All Teachers</SelectItem>{teachers.filter((row) => row.status !== "DISABLED").map((row) => <SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_name)}</SelectItem>)}</SelectContent></Select></label><label className="text-xs font-semibold text-slate-600">Platform:<Select value={platformFilter} onValueChange={setPlatformFilter}><SelectTrigger className="mt-1 h-9 bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All Platforms</SelectItem><SelectItem value="ZOOM">Zoom</SelectItem><SelectItem value="GOOGLE_MEET">Google Meet</SelectItem><SelectItem value="MICROSOFT_TEAMS">Microsoft Teams</SelectItem><SelectItem value="OTHER">Other</SelectItem></SelectContent></Select></label></div>}
+        <div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="ghost" onClick={() => changeWeek(-7)}><ChevronLeft /> Previous</Button><div className="min-w-52 flex-1 text-center"><Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}><PopoverTrigger asChild><button type="button" aria-label="Jump to date" className="w-full rounded-md px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700">{rangeLabel(weekStart, weekEnd)}</button></PopoverTrigger><PopoverContent aria-label="Jump to date" className="w-64 p-3" align="center"><label className="block text-xs font-semibold text-slate-600">Select a date<input aria-label="Select a date" type="date" value={focusDate ?? ""} className="mt-2 block w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm" onChange={(event) => chooseDate(event.target.value)} /></label><Button size="sm" variant="ghost" className="mt-2 w-full" onClick={goToday}>Today</Button></PopoverContent></Popover></div><Button size="sm" variant="ghost" onClick={() => changeWeek(7)}>Next <ChevronRight /></Button><Button size="sm" disabled={exporting} onClick={() => void exportPdf()}><Download /> {exporting ? "Generating PDF..." : "Export PDF"}</Button></div>
+      </div>
+      {exportError && <p role="alert" className="m-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{exportError}</p>}
+      {!lessons.length && <p className="m-3 rounded-lg bg-slate-50 p-3 text-center text-sm text-slate-500">No lessons scheduled for this week.</p>}
+      <div ref={desktopTimetable} className="bg-white" data-timetable-layout="weekly-time-grid" data-timetable-capture-source="true">
       <div className="relative min-w-max" style={{ width: TIME_COLUMN_WIDTH + DAY_COLUMN_WIDTH * 7 }}>
-        <div data-timetable-date-header className="sticky z-30 grid border-b border-slate-200 bg-white" style={{ top: "var(--timetable-toolbar-height)", gridTemplateColumns: `${TIME_COLUMN_WIDTH}px repeat(7, ${DAY_COLUMN_WIDTH}px)` }}>
+        <div data-timetable-date-header className="sticky z-30 grid border-b border-slate-200 bg-white" style={{ top: "var(--timetable-toolbar-height)", gridTemplateColumns }}>
           <div data-timetable-corner className="sticky left-0 z-40 flex h-14 items-center justify-center border-r border-slate-200 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-500">Time</div>
           {dates.map(({ day, date }) => <div key={date} data-browser-date-focus={date === focusDate || undefined} data-selected-day-header={date === focusDate || undefined} aria-current={date === focusDate ? "date" : undefined} className={`flex h-14 flex-col items-center justify-center border-r border-slate-200 bg-white last:border-r-0 ${date === focusDate ? "browser-selected-date bg-sky-50 ring-1 ring-inset ring-sky-200" : ""}`}><strong className="text-xs text-slate-700">{day}</strong><span className="mt-0.5 text-[10px] tabular-nums text-slate-400">{date.slice(8)}</span></div>)}
         </div>
-        <div className="grid" style={{ gridTemplateColumns: `${TIME_COLUMN_WIDTH}px repeat(7, ${DAY_COLUMN_WIDTH}px)` }}>
+        <div data-timetable-grid-body className="grid" style={{ gridTemplateColumns }}>
           <div data-timetable-time-axis className="sticky left-0 z-20 border-r border-slate-200 bg-slate-50" style={{ height: gridHeight }}>{hours.map((minute, index) => <span key={minute} className={`absolute right-2 text-[10px] font-medium tabular-nums text-slate-500 ${index === 0 ? "translate-y-1" : index === hours.length - 1 ? "-translate-y-full" : "-translate-y-1/2"}`} style={{ top: index * HOUR_HEIGHT }}>{formatClock(`${String(Math.floor(minute / 60) % 24).padStart(2, "0")}:00`)}</span>)}</div>
           {dates.map(({ date }) => {
             const dayLessons = positionTimetableOverlaps(lessons.filter((lesson) => lesson.date === date));
             return <div key={date} data-browser-date-focus={date === focusDate || undefined} data-selected-day-body={date === focusDate || undefined} className={`relative border-r border-slate-200 last:border-r-0 ${date === focusDate ? "browser-selected-date bg-sky-50/40" : ""}`} style={{ height: gridHeight, backgroundImage: "repeating-linear-gradient(to bottom, rgb(226 232 240 / .8) 0, rgb(226 232 240 / .8) 1px, transparent 1px, transparent 38px)", backgroundSize: "100% 38px" }}>
-              {dayLessons.map((lesson) => { const geometry = timetableIntervalGeometry(lesson.startTime, lesson.endTime, start, end); const laneWidth = 100 / lesson.laneCount; return <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`absolute z-10 overflow-hidden rounded-[3px] border px-1.5 py-1 text-left shadow-[0_1px_2px_rgba(15,23,42,0.08)] focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-sky-600 ${tone(lesson)}`} style={{ top: geometry.offset * gridHeight + 1, height: Math.max(22, geometry.span * gridHeight - 2), left: `calc(${lesson.lane * laneWidth}% + 1px)`, width: `calc(${laneWidth}% - 2px)` }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} /></button>; })}
+              {dayLessons.map((lesson) => { const geometry = timetableIntervalPixels(lesson.startTime, lesson.endTime, start, end, gridHeight); const laneWidth = 100 / lesson.laneCount; return <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`absolute z-10 overflow-hidden rounded-[3px] border px-1.5 py-1 text-left shadow-[0_1px_2px_rgba(15,23,42,0.08)] focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-sky-600 ${tone(lesson)}`} style={{ top: geometry.top + 1, height: Math.max(22, geometry.height - 2), left: `calc(${lesson.lane * laneWidth}% + 1px)`, width: `calc(${laneWidth}% - 2px)` }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} /></button>; })}
             </div>;
           })}
         </div>
+      </div>
       </div>
     </div>
   </section>;
