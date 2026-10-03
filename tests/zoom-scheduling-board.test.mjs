@@ -124,6 +124,9 @@ test("Zoom week navigation uses the range trigger and clears stale date focus", 
   assert.match(ui, /aria-label="Jump to date" aria-expanded=\{datePickerOpen\}/);
   assert.match(ui, /weekRangeLabel\(weekStart, addDays\(weekStart, 6\)\)/);
   assert.match(ui, /role="dialog" aria-label="Jump to date"/);
+  assert.match(ui, /<Popover open=\{datePickerOpen\} onOpenChange=\{setDatePickerOpen\}>/);
+  assert.match(ui, /<PopoverTrigger asChild><button type="button" aria-label="Jump to date" aria-expanded=\{datePickerOpen\}/);
+  assert.match(ui, /<PopoverContent role="dialog" aria-label="Jump to date"/);
   assert.match(ui, /aria-label="Select a date" type="date"/);
   assert.match(ui, /onClick=\{goToday\}>Today<\/Button>/);
   assert.match(ui, /const changeWeek = \(amount: -7 \| 7\) => \{ setFocusDate\(null\); setDatePickerOpen\(false\); setWeekStart\(addDays\(weekStart, amount\)\); \}/);
@@ -131,6 +134,21 @@ test("Zoom week navigation uses the range trigger and clears stale date focus", 
   assert.match(ui, /const goToday = \(\) => \{ const malaysiaDate = malaysiaToday\(\)/);
   assert.doesNotMatch(ui, /onClick=\{\(\) => setWeekStart\(startOfWeek\(today\)\)\}>Today/);
   assert.doesNotMatch(ui, /Custom Week/);
+  assert.doesNotMatch(ui, /document\.addEventListener|window\.addEventListener\("keydown"/);
+});
+
+test("Zoom Schedule ignores stale week loads and serializes booking mutations", async () => {
+  const ui = await read("components/zoom-schedule.tsx");
+  assert.match(ui, /const loadVersion = useRef\(0\), mutationInFlight = useRef\(false\)/);
+  assert.match(ui, /const version = \+\+loadVersion\.current/);
+  assert.match(ui, /if \(version === loadVersion\.current\) setData\(nextData\)/);
+  assert.match(ui, /if \(version === loadVersion\.current\) setError/);
+  assert.match(ui, /if \(version === loadVersion\.current\) setLoading\(false\)/);
+  assert.match(ui, /loadVersion\.current \+= 1/);
+  assert.match(ui, /if \(mutationInFlight\.current\) return/);
+  assert.match(ui, /if \(!selected\?\.booking_id \|\| mutationInFlight\.current\) return/);
+  assert.equal((ui.match(/mutationInFlight\.current = true/g) ?? []).length, 2);
+  assert.equal((ui.match(/mutationInFlight\.current = false/g) ?? []).length, 2);
 });
 
 test("Zoom Schedule safely normalizes supported times and rejects malformed values", () => {
