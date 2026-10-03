@@ -2059,6 +2059,8 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
 
 function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacement, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void }) {
   const removed = classRow.status === "REMOVED" || classRow.status === "ARCHIVED";
+  const [zoomMeetingId, setZoomMeetingId] = useState(String(classRow.zoom_meeting_id ?? ""));
+  const [zoomSyncFailed, setZoomSyncFailed] = useState(Boolean(classRow.platform_type === "ZOOM" && (!classRow.zoom_meeting_id || classRow.zoom_reconciliation_state === "SCHEDULE_MISMATCH")));
   const students = activeRosterForClass(data, classRow.id);
   const studentPreview = buildClassStudentsPreview(students);
   const history = data.history.filter((row) => row.class_id === classRow.id);
@@ -2088,6 +2090,14 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
   const [studentsOpen, setStudentsOpen] = useState(false);
   const lessonLabel = (date: unknown) => new Date(`${String(date)}T00:00:00Z`).toLocaleDateString("en-MY", { weekday: "long", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const studentProfile = (studentId: unknown) => data.students.find((student) => student.id === studentId);
+  async function retryZoomSetup() {
+    setBusy("zoom-setup"); setError("");
+    try {
+      const result = await post({ action: "retry_zoom_class_setup", classId: classRow.id }, false);
+      setZoomMeetingId(String(result.zoomMeetingId ?? zoomMeetingId)); setZoomSyncFailed(false);
+    } catch (err) { setZoomSyncFailed(true); setError(err instanceof Error ? err.message : "Unable to set up the Zoom meeting."); }
+    finally { setBusy(""); }
+  }
   async function removeStudent(studentId: unknown) {
     setBusy(`student:${String(studentId)}`);
     setError("");
@@ -2149,6 +2159,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     return <Button size="sm" variant="outline" onClick={()=>setSubstituteTarget(row)}>Assign Substitute</Button>;
   }
   return <><Dialog open onOpenChange={(value) => !value && close()}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="REMOVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_status} /></DialogHeader>
+    {classRow.platform_type === "ZOOM" && <section className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${zoomSyncFailed ? "border-rose-200 bg-rose-50" : "border-emerald-200 bg-emerald-50"}`}><div><p className="text-xs font-medium text-slate-500">Zoom Meeting</p><p className={`font-semibold ${zoomSyncFailed ? "text-rose-800" : "text-emerald-800"}`}>{zoomSyncFailed ? "Setup failed" : "Created"}</p>{zoomMeetingId && !zoomSyncFailed && <p className="mt-0.5 text-xs text-slate-500">Meeting ••••{zoomMeetingId.slice(-4)}</p>}</div>{zoomSyncFailed && !removed && <Button size="sm" variant="outline" disabled={busy === "zoom-setup"} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Retrying…" : "Retry Zoom setup"}</Button>}</section>}
     {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Removed Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)]">
       <section className="min-w-0"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-sky-700" /> Lessons & Attendance</h3>{!removed && <Button size="sm" variant="outline" onClick={schedule}><Plus /> Replacement / Extra</Button>}</div>
@@ -2371,18 +2382,22 @@ export default function Home() {
     return () => window.clearTimeout(kickoff);
   }, []);
   useEffect(() => {
-    if (!user || user.actorRole !== "TEACHER") return;
+    if (!user || user.actorRole !== "TEACHER" || view !== "settings") return;
     void api("/api/google-calendar").then(setCalendarConnection).catch((error) => showNotice(error instanceof Error ? error.message : "Unable to load Google Calendar status.", "error"));
-  }, [user]);
+  }, [user, view]);
   useEffect(() => {
+    let refreshTimer: number | undefined;
     const refresh = () => {
-      if (document.visibilityState === "visible") void load();
+      if (document.visibilityState !== "visible") return;
+      window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => void load(), 100);
     };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
+      window.clearTimeout(refreshTimer);
     };
   }, [load]);
   useEffect(() => {
@@ -2437,7 +2452,14 @@ export default function Home() {
     });
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
-    if (result.calendarCleanupWarning) showNotice(String(result.calendarCleanupWarning), "error");
+    if (result.zoomCleanupWarning) showNotice(String(result.zoomCleanupWarning), "error");
+    else if (result.zoomSync === "FAILED" && payload.action === "add_class") showNotice("Class created. Zoom setup failed. Retry from Class details.", "error");
+    else if (result.zoomSync === "CREATED" && payload.action === "add_class") showNotice("Class created. Zoom meeting created.");
+    else if (result.zoomSync === "FAILED" && payload.action === "edit_class") showNotice("Class saved. Zoom update failed. Retry from Class details.", "error");
+    else if (result.zoomSync === "FAILED" && payload.action === "restore_class") showNotice("Class restored. Zoom setup failed; retry from Class details.", "error");
+    else if (result.zoomSync === "UPDATED" && payload.action === "retry_zoom_class_setup") showNotice("Zoom meeting updated.");
+    else if (result.zoomSync === "CREATED" && payload.action === "retry_zoom_class_setup") showNotice("Zoom meeting created.");
+    else if (result.calendarCleanupWarning) showNotice(String(result.calendarCleanupWarning), "error");
     else if (payload.action === "restore_class" && result.calendarReconnectRequired) showNotice("Class restored. Reconnect Google Calendar to restore Calendar events.", "error");
     else if (payload.action === "restore_class" && result.calendarSync === "FAILED") showNotice("Class restored, but some Google Calendar events could not be recreated.", "error");
     else if (payload.action === "restore_class") showNotice("Class restored.");

@@ -2,9 +2,11 @@ import { env } from "cloudflare:workers";
 import { getDb, requireUser } from "@/lib/server-auth";
 import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZoomApiError } from "@/lib/zoom-api";
 import { normalizeZoomMeeting, schedulesMatch } from "@/lib/zoom-import.mjs";
+import { mapWithConcurrency } from "@/lib/bounded-concurrency.mjs";
 
 type Row = Record<string, unknown>;
 type ImportStage = "main_admin_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "get_zoom_meeting_details" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
+const ZOOM_REQUEST_CONCURRENCY = 5;
 const clean = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const safeError = (error: unknown) => error instanceof ZoomApiError ? { error: "Zoom could not load meetings.", providerStatus: error.status, providerCode: error.zoomCode } : { error: error instanceof Error && error.message === "zoom_not_configured" ? "Zoom is not configured." : "Unable to import Zoom meetings." };
 
@@ -77,32 +79,35 @@ export async function GET(request: Request) {
     const token = await getZoomAccessToken();
     stage = "list_zoom_users";
     const users = (await listZoomUsers(token)).data.users;
-    const meetingGroups = [];
-    for (const [hostIndex, host] of users.entries()) {
-      stage = "list_zoom_meetings";
-      context = { hostIndex };
-      const listedMeetings = (await listZoomMeetings(token, host.id)).data.meetings;
-      const meetings = [];
-      for (const listedMeeting of listedMeetings) {
-        logRecurrenceShape("list", listedMeeting as unknown as Row);
-        if (listedMeeting.type === 8 && Number.isSafeInteger(Number(listedMeeting.id))) {
-          stage = "get_zoom_meeting_details";
+    stage = "list_zoom_meetings";
+    const listedGroups = await mapWithConcurrency(users, ZOOM_REQUEST_CONCURRENCY, async (host, hostIndex) => ({
+      host,
+      hostIndex,
+      meetings: (await listZoomMeetings(token, host.id)).data.meetings,
+    }));
+    stage = "get_zoom_meeting_details";
+    const listedEntries = listedGroups.flatMap(({ host, hostIndex, meetings }) => meetings.map((meeting) => ({ host, hostIndex, meeting })));
+    const hydratedEntries = await mapWithConcurrency(listedEntries, ZOOM_REQUEST_CONCURRENCY, async ({ host, hostIndex, meeting: listedMeeting }) => {
+      logRecurrenceShape("list", listedMeeting as unknown as Row);
+      if (listedMeeting.type === 8 && Number.isSafeInteger(Number(listedMeeting.id))) {
+        try {
           const detailedMeeting = (await getZoomMeeting(token, Number(listedMeeting.id))).data;
           logRecurrenceShape("detail", detailedMeeting as unknown as Row);
-          meetings.push(detailedMeeting);
-        } else {
-          meetings.push(listedMeeting);
+          return { host, meeting: detailedMeeting };
+        } catch (error) {
+          logGetFailure("get_zoom_meeting_details", error, { hostIndex });
         }
       }
-      meetingGroups.push({ host, meetings });
-    }
+      return { host, meeting: listedMeeting };
+    });
+    const meetingGroups = listedGroups.map(({ host }) => ({ host, meetings: hydratedEntries.filter((entry) => entry.host.id === host.id).map((entry) => entry.meeting) }));
     context = {};
     stage = "query_zoom_class_mappings";
-    const mappings = await db.prepare(`SELECT m.*,c.name AS class_name,c.weekly_day,c.start_time,c.end_time FROM zoom_class_mappings m LEFT JOIN classes c ON c.id=m.class_id`).all<Row>();
-    stage = "query_classes";
-    const classes = await db.prepare("SELECT id,name,teacher_id,weekly_day,start_date,start_time,end_time,platform_type FROM classes WHERE status='ACTIVE' ORDER BY name").all<Row>();
-    stage = "query_teachers";
-    const teachers = await db.prepare("SELECT id,english_name FROM teachers WHERE status='ACTIVE' ORDER BY english_name").all<Row>();
+    const [mappings, classes, teachers] = await Promise.all([
+      db.prepare(`SELECT m.*,c.name AS class_name,c.weekly_day,c.start_time,c.end_time FROM zoom_class_mappings m LEFT JOIN classes c ON c.id=m.class_id`).all<Row>(),
+      db.prepare("SELECT id,name,teacher_id,weekly_day,start_date,start_time,end_time,platform_type FROM classes WHERE status='ACTIVE' ORDER BY name").all<Row>(),
+      db.prepare("SELECT id,english_name FROM teachers WHERE status='ACTIVE' ORDER BY english_name").all<Row>(),
+    ]);
     stage = "meeting_normalization";
     const mappingByMeeting = new Map(mappings.results.map((row) => [String(row.zoom_meeting_id), row]));
     const meetings = meetingGroups.flatMap(({ host, meetings: rows }) => rows.map((meeting) => {
