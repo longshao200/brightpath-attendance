@@ -72,11 +72,47 @@ test("admin selection and effective Teacher scope use one integration path", () 
 });
 
 test("week toolbar and actionable PDF download states are preserved", () => {
-  for (const label of ["Previous Week", "Next Week", "Today", "Custom Week", "Export PDF"]) assert.match(timetable, new RegExp(label));
+  for (const label of ["Previous", "Next", "Today", "Jump to date", "Export PDF"]) assert.match(timetable, new RegExp(label));
+  assert.doesNotMatch(timetable, /Custom Week|Choose date/);
+  assert.doesNotMatch(timetable, /CalendarDays|size="icon-sm"/);
   assert.match(timetable, /type="date"/);
-  assert.match(timetable, /timetableWeekStart\(event\.target\.value\)/);
+  assert.match(timetable, /setWeekStart\(timetableWeekStart\(value\)\)/);
   assert.match(timetable, /Generating PDF\.\.\./);
   assert.match(timetable, /setExportError/);
+});
+
+test("date selection is a weekly jump with browser-only focus", () => {
+  assert.match(timetable, /const \[focusDate, setFocusDate\]/);
+  assert.match(timetable, /setWeekStart\(timetableWeekStart\(value\)\)/);
+  assert.match(timetable, /setFocusDate\(null\)[\s\S]*addTimetableDays\(weekStart, amount\)/);
+  assert.match(timetable, /aria-label="Jump to date"/);
+  assert.match(timetable, /aria-label="Jump to date" aria-expanded=\{datePickerOpen\}[\s\S]*rangeLabel\(weekStart, weekEnd\)/);
+  assert.match(timetable, /data-browser-date-focus/);
+  assert.match(pdfExport, /querySelectorAll<HTMLElement>\("\[data-browser-date-focus\]"\)/);
+  assert.match(pdfExport, /classList\.remove\("browser-selected-date"/);
+});
+
+test("the selected desktop date frames its complete day area", () => {
+  assert.match(timetable, /data-selected-day-header=\{date === focusDate \|\| undefined\}/);
+  assert.match(timetable, /data-selected-day-body=\{date === focusDate \|\| undefined\}/);
+  assert.match(timetable, /data-selected-day-body[\s\S]*browser-selected-date[\s\S]*bg-sky-50\/40/);
+  assert.match(timetable, /data-selected-day-body[\s\S]*dayLessons\.map\(\(lesson\)/);
+  assert.match(timetable, /aria-current=\{date === focusDate \? "date" : undefined\}/);
+  assert.equal((timetable.match(/data-selected-day-header=/g) ?? []).length, 1);
+  assert.equal((timetable.match(/data-selected-day-body=/g) ?? []).length, 1);
+});
+
+test("selected desktop column and range trigger stay out of PDF capture", () => {
+  assert.match(pdfExport, /removeAttribute\("data-selected-day-header"\)/);
+  assert.match(pdfExport, /removeAttribute\("data-selected-day-body"\)/);
+  assert.match(pdfExport, /"bg-sky-50\/40"/);
+  assert.ok(timetable.indexOf('aria-label="Timetable week controls"') < timetable.indexOf('data-timetable-capture-source="true"'));
+});
+
+test("cancelled cards preserve lesson type separately from status", () => {
+  assert.match(timetable, />\{lesson\.type\}<\/span>/);
+  assert.match(timetable, /lesson\.status === "CANCELLED" \? "CANCELLED"/);
+  assert.doesNotMatch(timetable, /lesson\.status === "CANCELLED" \? "CANCELLED" : lesson\.type/);
 });
 
 test("PDF export clones only the authoritative browser timetable at a deterministic width", () => {

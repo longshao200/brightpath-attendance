@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, Download, Video } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, timetableClassColorIndex, TIMETABLE_DAYS, timetableWeekStart, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
@@ -60,7 +60,7 @@ function LessonContent({ lesson }: { lesson: TimetableLesson }) {
   return <>
     <div className="flex items-start justify-between gap-1">
       <strong className={`block text-xs leading-tight ${lesson.status === "CANCELLED" ? "line-through decoration-slate-400" : ""}`}>{lesson.className}</strong>
-      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[8px] font-bold tracking-wide ${typeBadge(lesson)}`}>{lesson.status === "CANCELLED" ? "CANCELLED" : lesson.type}</span>
+      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[8px] font-bold tracking-wide ${typeBadge(lesson)}`}>{lesson.type}</span>
     </div>
     <span className="mt-1 block text-[11px] leading-tight text-slate-600">{lesson.subject}</span>
     <span className="mt-1.5 block whitespace-nowrap text-[10px] font-semibold">{compactTimeRange(lesson)}</span>
@@ -74,7 +74,8 @@ function LessonContent({ lesson }: { lesson: TimetableLesson }) {
 export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teachers, classes, upcoming, attendanceLessons, weekStart, setWeekStart, openLesson }: { role: "MAIN_ADMIN" | "TEACHER"; effectiveTeacherId: string | null; setTeacherId: (value: string) => void; teachers: Record<string, unknown>[]; classes: Record<string, unknown>[]; upcoming: Record<string, unknown>[]; attendanceLessons: Record<string, unknown>[]; weekStart: string; setWeekStart: (value: string) => void; openLesson?: (lesson: TimetableLesson) => void }) {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
-  const [customWeekOpen, setCustomWeekOpen] = useState(false);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [focusDate, setFocusDate] = useState<string | null>(null);
   const exportInProgress = useRef(false);
   const desktopTimetable = useRef<HTMLDivElement>(null);
   const weekEnd = addTimetableDays(weekStart, 6);
@@ -112,8 +113,13 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
 
   const goToday = () => {
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
+    setFocusDate(today);
     setWeekStart(timetableWeekStart(today));
+    setDatePickerOpen(false);
   };
+
+  const changeWeek = (amount: -7 | 7) => { setFocusDate(null); setDatePickerOpen(false); setWeekStart(addTimetableDays(weekStart, amount)); };
+  const chooseDate = (value: string) => { if (!value) return; setFocusDate(value); setWeekStart(timetableWeekStart(value)); setDatePickerOpen(false); };
 
   return <section>
     <div className="mb-4">
@@ -122,12 +128,12 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
     </div>
     {role === "MAIN_ADMIN" && <label className="mb-4 block max-w-sm text-sm font-semibold text-slate-700">Teacher:<Select value={selectedTeacher} onValueChange={setTeacherId}><SelectTrigger className="mt-2 h-10 bg-white"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent>{teachers.filter((row) => row.status !== "DISABLED").map((row) => <SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_name)}</SelectItem>)}</SelectContent></Select></label>}
     <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm" aria-label="Timetable week controls">
-      <Button size="sm" variant="ghost" onClick={() => setWeekStart(addTimetableDays(weekStart, -7))}><ChevronLeft /> Previous Week</Button>
-      <strong className="min-w-52 flex-1 text-center text-sm text-slate-700">{rangeLabel(weekStart, weekEnd)}</strong>
-      <Button size="sm" variant="ghost" onClick={() => setWeekStart(addTimetableDays(weekStart, 7))}>Next Week <ChevronRight /></Button>
-      <Button size="sm" variant="outline" onClick={goToday}><CalendarDays /> Today</Button>
-      <Button size="sm" variant="outline" aria-expanded={customWeekOpen} onClick={() => setCustomWeekOpen((open) => !open)}><CalendarRange /> Custom Week</Button>
-      {customWeekOpen && <label className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-600">Choose date<input aria-label="Choose a date within the custom week" type="date" className="bg-transparent text-sm text-slate-800 outline-none" onChange={(event) => { if (event.target.value) { setWeekStart(timetableWeekStart(event.target.value)); setCustomWeekOpen(false); } }} /></label>}
+      <Button size="sm" variant="ghost" onClick={() => changeWeek(-7)}><ChevronLeft /> Previous</Button>
+      <div className="relative min-w-52 flex-1 text-center">
+        <button type="button" aria-label="Jump to date" aria-expanded={datePickerOpen} className="w-full rounded-md px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" onClick={() => setDatePickerOpen((open) => !open)}>{rangeLabel(weekStart, weekEnd)}</button>
+        {datePickerOpen && <div role="dialog" aria-label="Jump to date" className="absolute right-0 z-20 mt-2 w-64 rounded-lg border border-slate-200 bg-white p-3 shadow-lg"><label className="block text-xs font-semibold text-slate-600">Select a date<input aria-label="Select a date" type="date" value={focusDate ?? ""} className="mt-2 block w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm text-slate-800" onChange={(event) => chooseDate(event.target.value)} /></label><Button size="sm" variant="ghost" className="mt-2 w-full" onClick={goToday}>Today</Button></div>}
+      </div>
+      <Button size="sm" variant="ghost" onClick={() => changeWeek(7)}>Next <ChevronRight /></Button>
       <Button size="sm" disabled={!selectedTeacher || exporting} onClick={() => void exportPdf()}><Download /> {exporting ? "Generating PDF..." : "Export PDF"}</Button>
     </div>
     {exportError && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{exportError}</p>}
@@ -145,8 +151,8 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
             const lanes = Math.max(1, ...dayLessons.map((lesson) => lesson.laneCount));
             const rowHeight = Math.max(86, lanes * 84);
             return [
-              <div key={`${day}-label`} className={`flex items-center justify-center border-r border-t border-slate-200 bg-slate-50 px-2 text-center ${dayLessons.length ? "" : "text-slate-400"}`} style={{ height: rowHeight }}><div><strong className="block text-sm">{day}</strong><span className="text-[10px]">{date.slice(8)}</span></div></div>,
-              <div key={day} className="relative border-t border-slate-200" style={{ height: rowHeight, backgroundImage: "linear-gradient(to right, rgb(226 232 240 / .45) 1px, transparent 1px)", backgroundSize: `${100 / slots}% 100%` }}>
+              <div key={`${day}-label`} data-browser-date-focus={date === focusDate || undefined} data-selected-day-header={date === focusDate || undefined} aria-current={date === focusDate ? "date" : undefined} className={`flex items-center justify-center border-r border-t border-slate-200 px-2 text-center ${date === focusDate ? "browser-selected-date border-y border-l border-y-sky-200 border-l-sky-200 bg-sky-50/40" : "bg-slate-50"} ${dayLessons.length ? "" : "text-slate-400"}`} style={{ height: rowHeight }}><div><strong className="block text-sm">{day}</strong><span className="text-[10px]">{date.slice(8)}</span></div></div>,
+              <div key={day} data-browser-date-focus={date === focusDate || undefined} data-selected-day-body={date === focusDate || undefined} className={`relative border-t border-slate-200 ${date === focusDate ? "browser-selected-date border-y border-r border-y-sky-200 border-r-sky-200 bg-sky-50/40" : ""}`} style={{ height: rowHeight, backgroundImage: "linear-gradient(to right, rgb(226 232 240 / .45) 1px, transparent 1px)", backgroundSize: `${100 / slots}% 100%` }}>
                 {dayLessons.map((lesson) => { const geometry = timetableIntervalGeometry(lesson.startTime, lesson.endTime, start, end); return <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`absolute overflow-hidden rounded-[2px] border px-2 py-1.5 text-left focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-sky-600 ${tone(lesson)}`} style={{ left: `${geometry.offset * 100}%`, width: `${geometry.span * 100}%`, top: lesson.lane * 84 + 1, height: 82 }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} /></button>; })}
               </div>,
             ];
@@ -154,7 +160,7 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
         </div>
       </div>
       <div className="space-y-3 md:hidden" data-timetable-layout="mobile-agenda">
-        {TIMETABLE_DAYS.map((day, index) => { const date = addTimetableDays(weekStart, index); const dayLessons = lessons.filter((lesson) => lesson.date === date); return <section key={day} className="rounded-xl border border-slate-200 bg-white"><header className="flex items-center justify-between border-b border-slate-100 px-3 py-2"><strong className="text-sm">{day}</strong><span className="text-xs text-slate-400">{date}</span></header><div className="space-y-2 p-2">{dayLessons.length ? dayLessons.map((lesson) => <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`block w-full rounded-md border p-3 text-left text-xs ${tone(lesson)}`}><LessonContent lesson={lesson} /></button>) : <p className="px-2 py-1 text-xs text-slate-400">No lessons</p>}</div></section>; })}
+        {TIMETABLE_DAYS.map((day, index) => { const date = addTimetableDays(weekStart, index); const dayLessons = lessons.filter((lesson) => lesson.date === date); const focused = date === focusDate; return <section key={day} data-browser-date-focus={focused || undefined} aria-current={focused ? "date" : undefined} className={`rounded-xl border bg-white ${focused ? "browser-selected-date border-sky-300 ring-1 ring-sky-200" : "border-slate-200"}`}><header className="flex items-center justify-between border-b border-slate-100 px-3 py-2"><strong className="text-sm">{day}</strong><span className="text-xs text-slate-400">{date}</span></header><div className="space-y-2 p-2">{dayLessons.length ? dayLessons.map((lesson) => <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`block w-full rounded-md border p-3 text-left text-xs ${tone(lesson)}`}><LessonContent lesson={lesson} /></button>) : <p className="px-2 py-1 text-xs text-slate-400">No lessons</p>}</div></section>; })}
       </div>
     </>}
   </section>;

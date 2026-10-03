@@ -82,6 +82,15 @@ export async function exportTimetablePdf({ source, teacherName, weekLabel, weekS
   const exportNode = source.cloneNode(true) as HTMLElement;
   exportNode.dataset.timetableExportClone = "true";
   exportNode.classList.remove("hidden", "overflow-x-auto", "md:block");
+  exportNode.querySelectorAll<HTMLElement>("[data-browser-date-focus]").forEach((element) => {
+    const selectedDayBody = element.hasAttribute("data-selected-day-body");
+    element.removeAttribute("data-browser-date-focus");
+    element.removeAttribute("data-selected-day-header");
+    element.removeAttribute("data-selected-day-body");
+    element.removeAttribute("aria-current");
+    element.classList.remove("browser-selected-date", "bg-sky-50", "bg-sky-50/40", "border-sky-300", "border-y", "border-l", "border-y-sky-200", "border-l-sky-200", "border-r-sky-200", "ring-1", "ring-inset", "ring-sky-300", "ring-sky-200");
+    if (selectedDayBody) element.classList.remove("border-r");
+  });
   Object.assign(exportNode.style, {
     display: "block",
     height: "auto",
