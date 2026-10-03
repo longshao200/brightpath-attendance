@@ -2895,7 +2895,7 @@ export default function Home() {
               <Menu />
             </Button>
             <div>
-              <h1 className="font-semibold">{user.role === "TEACHER" && view === "timetable" ? "My Timetable" : user.role === "MAIN_ADMIN" && view === "timetable" ? "Teacher Timetable" : user.role === "TEACHER" && view === "classes" ? "My Classes" : user.role === "TEACHER" && view === "attendance" ? "My Attendance" : labels[view]}</h1>
+              <h1 className="font-semibold">{user.role === "TEACHER" && view === "timetable" ? "My Timetable" : user.role === "MAIN_ADMIN" && view === "timetable" ? "Centre Timetable" : user.role === "TEACHER" && view === "classes" ? "My Classes" : user.role === "TEACHER" && view === "attendance" ? "My Attendance" : labels[view]}</h1>
             </div>
           </div>
           {(view === "dashboard" || view === "attendance") && actions}

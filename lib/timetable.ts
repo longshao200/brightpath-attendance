@@ -11,6 +11,7 @@ export type TimetableLesson = {
   type: string;
   status: string;
   teacherId: string;
+  teacherName: string;
   substituteTeacherId?: string | null;
   substituteTeacherName?: string | null;
   isSubstitute?: boolean;
@@ -90,15 +91,15 @@ export function positionTimetableOverlaps(lessons: TimetableLesson[]): Positione
 export function buildTimetableDataset(
   occurrences: Record<string, unknown>[],
   classes: Record<string, unknown>[],
-  teacherId: string,
+  teacherId: string | null,
   weekStart: string,
   weekEnd: string,
 ): TimetableLesson[] {
   const classMap = new Map(classes.map((row) => [String(row.id), row]));
   return occurrences
     .filter((row) => String(row.lesson_date) >= weekStart && String(row.lesson_date) <= weekEnd)
-    .filter((row) => String(row.teacher_id) === teacherId || String(row.substitute_teacher_id ?? "") === teacherId)
-    .filter((row) => String(row.occurrence_status ?? row.status ?? "ACTIVE") !== "REPLACED")
+    .filter((row) => !teacherId || String(row.teacher_id) === teacherId || String(row.substitute_teacher_id ?? "") === teacherId)
+    .filter((row) => !RESOLVED_LESSON_STATUSES.has(String(row.occurrence_status ?? row.status ?? "ACTIVE")))
     .map((row) => {
       const classRow = classMap.get(String(row.class_id));
       const occurrenceStatus = String(row.occurrence_status ?? row.status ?? "ACTIVE");
@@ -113,10 +114,11 @@ export function buildTimetableDataset(
         type: String(row.type ?? "REGULAR"),
         status: occurrenceStatus,
         teacherId: String(row.teacher_id),
+        teacherName: String(row.substitute_teacher_name ?? row.teacher_name ?? classRow?.teacher_name ?? "Unassigned Teacher"),
         substituteTeacherId: row.substitute_teacher_id ? String(row.substitute_teacher_id) : null,
         substituteTeacherName: row.substitute_teacher_name ? String(row.substitute_teacher_name) : null,
-        isSubstitute: String(row.substitute_teacher_id ?? "") === teacherId,
-        isCovered: String(row.teacher_id) === teacherId && Boolean(row.substitute_teacher_id),
+        isSubstitute: Boolean(row.substitute_teacher_id) && (!teacherId || String(row.substitute_teacher_id) === teacherId),
+        isCovered: Boolean(teacherId) && String(row.teacher_id) === teacherId && Boolean(row.substitute_teacher_id),
         attendanceState: String(row.attendance_state ?? ""),
         platformType: String(row.platform_type ?? classRow?.platform_type ?? "OTHER"),
         platform: timetablePlatformLabel(row.platform_type ?? classRow?.platform_type, row.platform_other_name ?? classRow?.platform_other_name),

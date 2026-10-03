@@ -45,8 +45,8 @@ test("Class Schedule deduplicates shared projections and marks only Zoom lesson 
   assert.match(component, /new Map<string, Record<string, unknown>>\(\)/);
   assert.match(component, /rows\.set\(String\(row\.occurrence_key\), row\)/g);
   assert.match(model, /platformType: String\(row\.platform_type \?\? classRow\?\.platform_type \?\? "OTHER"\)/);
-  assert.match(component, /lesson\.platformType === "ZOOM"/);
-  assert.match(component, />ZOOM<\/span>/);
+  assert.match(component, /compactPlatformLabel\(lesson\.platformType\)/);
+  assert.match(component, /platformType === "ZOOM"/);
   assert.doesNotMatch(component, /lesson\.platformType !== "ZOOM"/);
 });
 
@@ -59,5 +59,5 @@ test("regular, Extra and Replacement occurrences retain the existing timetable p
   assert.match(appRoute, /type: "REGULAR"/);
   assert.match(appRoute, /const occurrences[^;]+instances\.map/);
   assert.match(model, /row\.type \?\? "REGULAR"/);
-  assert.match(model, /String\(row\.occurrence_status \?\? row\.status \?\? "ACTIVE"\) !== "REPLACED"/);
+  assert.match(model, /!RESOLVED_LESSON_STATUSES\.has\(String\(row\.occurrence_status \?\? row\.status \?\? "ACTIVE"\)\)/);
 });

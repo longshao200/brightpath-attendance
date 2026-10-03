@@ -7,6 +7,7 @@ export const TIMETABLE_EXPORT_SCALE = 2;
 type TimetablePdfExport = Readonly<{
   source: HTMLElement;
   teacherName: string;
+  platformLabel: string;
   weekLabel: string;
   weekStart: string;
   onDiagnostic?: (diagnostic: TimetablePdfDiagnostic) => void;
@@ -39,7 +40,7 @@ function nextPaint() {
  * second time. The temporary fixed-width clone makes exports deterministic on
  * desktop and mobile while keeping surrounding application UI out of the PDF.
  */
-export async function exportTimetablePdf({ source, teacherName, weekLabel, weekStart, onDiagnostic }: TimetablePdfExport) {
+export async function exportTimetablePdf({ source, teacherName, platformLabel, weekLabel, weekStart, onDiagnostic }: TimetablePdfExport) {
   const sourceStyle = getComputedStyle(source);
   const sourceDiagnostic = {
     offsetWidth: source.offsetWidth,
@@ -163,7 +164,7 @@ export async function exportTimetablePdf({ source, teacherName, weekLabel, weekS
     pdf.text("Weekly Timetable", margin, 18);
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(9);
-    pdf.text(`Teacher: ${teacherName}`, margin, 26);
+    pdf.text(`Teacher: ${teacherName}  |  Platform: ${platformLabel}`, margin, 26);
     pdf.text(`Week: ${weekLabel}`, pageWidth / 2, 26, { align: "center" });
     const image = await runStage("toDataURL", () => canvas.toDataURL("image/jpeg", 0.96), { clone, canvas: canvasDiagnostic });
     await runStage("addImage", () => pdf.addImage(image, "JPEG", margin + (availableWidth - imageWidth) / 2, imageTop, imageWidth, imageHeight, undefined, "FAST"), { clone, canvas: canvasDiagnostic });

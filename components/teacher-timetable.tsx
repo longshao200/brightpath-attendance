@@ -1,10 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Video } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, timetableClassColorIndex, TIMETABLE_DAYS, timetableWeekStart, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
+import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, timetableClassColorIndex, timetablePlatformLabel, TIMETABLE_DAYS, timetableWeekStart, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
 import { timetableIntervalGeometry } from "@/lib/timetable-geometry.mjs";
 
 const CLASS_TONES = [
@@ -40,7 +40,6 @@ function compactTimeRange(lesson: TimetableLesson) {
 }
 
 function tone(lesson: TimetableLesson) {
-  if (lesson.status === "CANCELLED") return "border-slate-300 bg-slate-100 text-slate-500";
   if (lesson.isCovered) return "border-slate-300 bg-slate-100 text-slate-500";
   if (lesson.attendanceState === "NOT_RECORDED") return "border-orange-300 bg-orange-50 text-orange-950";
   if (lesson.attendanceState === "AVAILABLE" || lesson.attendanceState === "OPEN") return "border-emerald-500 bg-emerald-50 text-emerald-950 ring-2 ring-emerald-200";
@@ -49,23 +48,25 @@ function tone(lesson: TimetableLesson) {
 }
 
 function typeBadge(lesson: TimetableLesson) {
-  if (lesson.status === "CANCELLED") return "bg-slate-200 text-slate-600";
   if (lesson.type === "EXTRA") return "bg-teal-100 text-teal-800";
   if (lesson.type === "REPLACEMENT") return "bg-amber-100 text-amber-800";
   return "bg-white/70 text-slate-600";
 }
 
+function compactPlatformLabel(platformType?: string) {
+  if (platformType === "GOOGLE_MEET") return "MEET";
+  if (platformType === "MICROSOFT_TEAMS") return "TEAMS";
+  if (platformType === "ZOOM") return "ZOOM";
+  return "OTHER";
+}
+
 function LessonContent({ lesson }: { lesson: TimetableLesson }) {
-  const operational = lesson.status === "CANCELLED" ? "CANCELLED" : lesson.isCovered ? "SUBSTITUTED" : lesson.attendanceState === "NOT_RECORDED" ? "ATTENDANCE REQUIRED" : lesson.attendanceState === "CLOSED" ? "COMPLETED" : lesson.attendanceState === "AVAILABLE" || lesson.attendanceState === "OPEN" ? "NOW" : "UPCOMING";
   return <>
-    <div className="flex items-start justify-between gap-1">
-      <strong className={`block text-xs leading-tight ${lesson.status === "CANCELLED" ? "line-through decoration-slate-400" : ""}`}>{lesson.className}</strong>
-      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[8px] font-bold tracking-wide ${typeBadge(lesson)}`}>{lesson.type}</span>
-    </div>
+    <strong className="block truncate text-xs leading-tight">{lesson.className}</strong>
     <span className="mt-1 block text-[11px] leading-tight text-slate-600">{lesson.subject}</span>
-    <span className="mt-1.5 block whitespace-nowrap text-[10px] font-semibold">{compactTimeRange(lesson)}</span>
-    <span className="mt-1 inline-block rounded bg-white/75 px-1.5 py-0.5 text-[8px] font-bold tracking-wide">{operational}</span>
-    {lesson.platformType === "ZOOM" && <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-sky-100 px-1.5 py-0.5 text-[8px] font-bold tracking-wide text-sky-800"><Video className="size-2.5"/>ZOOM</span>}
+    <span className="mt-1 block truncate text-[10px] font-medium text-slate-700">{lesson.teacherName}</span>
+    <span className={`mt-1.5 inline-block rounded px-1.5 py-0.5 text-[8px] font-bold tracking-wide ${typeBadge(lesson)}`}>{lesson.type}</span>
+    <span className="ml-1 inline-block rounded bg-white/75 px-1.5 py-0.5 text-[8px] font-bold tracking-wide">{compactPlatformLabel(lesson.platformType)}</span>
     {lesson.isSubstitute && <span className="ml-1 inline-block rounded bg-violet-100 px-1.5 py-0.5 text-[8px] font-bold text-violet-800">SUBSTITUTE</span>}
     {lesson.isCovered && lesson.substituteTeacherName && <span className="mt-1 block text-[9px]">Covered by {lesson.substituteTeacherName}</span>}
   </>;
@@ -76,15 +77,18 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
   const [exportError, setExportError] = useState("");
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [focusDate, setFocusDate] = useState<string | null>(null);
+  const [platformFilter, setPlatformFilter] = useState("ALL");
   const exportInProgress = useRef(false);
   const desktopTimetable = useRef<HTMLDivElement>(null);
   const weekEnd = addTimetableDays(weekStart, 6);
-  const selectedTeacher = effectiveTeacherId ?? "";
-  const lessons = selectedTeacher ? buildTimetableDataset(mergeOccurrences(upcoming, attendanceLessons), classes, selectedTeacher, weekStart, weekEnd) : [];
+  const selectedTeacher = effectiveTeacherId ?? "ALL";
+  const teacherScope = role === "TEACHER" ? effectiveTeacherId : selectedTeacher === "ALL" ? null : selectedTeacher;
+  const weeklyLessons = buildTimetableDataset(mergeOccurrences(upcoming, attendanceLessons), classes, teacherScope, weekStart, weekEnd);
+  const lessons = platformFilter === "ALL" ? weeklyLessons : weeklyLessons.filter((lesson) => lesson.platformType === platformFilter);
   const { start, end } = visibleTimetableRange(lessons);
   const hours = Array.from({ length: (end - start) / 60 }, (_, index) => start + index * 60);
   const slots = (end - start) / 30;
-  const timetableTitle = role === "MAIN_ADMIN" ? "Teacher Timetable" : "My Timetable";
+  const timetableTitle = role === "MAIN_ADMIN" ? "Centre Timetable" : "My Timetable";
 
   async function exportPdf() {
     if (exportInProgress.current || !desktopTimetable.current) return;
@@ -93,14 +97,15 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
     setExportError("");
     const diagnosticsEnabled = process.env.NODE_ENV !== "production" || window.location.hostname.startsWith("brightpath-attendance-staging.");
     try {
-      const teacherName = teachers.find((row) => String(row.id) === selectedTeacher)?.english_name ?? "My Timetable";
+      const teacherName = selectedTeacher === "ALL" ? "All Teachers" : teachers.find((row) => String(row.id) === selectedTeacher)?.english_name ?? "My Timetable";
       const { exportTimetablePdf } = await import("@/lib/timetable-pdf-export");
       await exportTimetablePdf({
         source: desktopTimetable.current,
         teacherName: String(teacherName),
         weekLabel: rangeLabel(weekStart, weekEnd),
         weekStart,
-        onDiagnostic: diagnosticsEnabled ? (diagnostic) => console.debug("timetable_pdf_export_stage", { role, selectedTeacher, teacherName, ...diagnostic }) : undefined,
+        platformLabel: platformFilter === "ALL" ? "All Platforms" : timetablePlatformLabel(platformFilter),
+        onDiagnostic: diagnosticsEnabled ? (diagnostic) => console.debug("timetable_pdf_export_stage", { role, selectedTeacher, platformFilter, teacherName, ...diagnostic }) : undefined,
       });
     } catch (error) {
       if (diagnosticsEnabled) console.error("timetable_pdf_export_failed", { role, selectedTeacher, error });
@@ -126,7 +131,7 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
       <h2 className="text-2xl font-semibold text-slate-900">{role === "TEACHER" ? "My Week" : timetableTitle}</h2>
       <p className="mt-1 text-sm text-slate-500">Weekly schedule · Malaysia time</p>
     </div>
-    {role === "MAIN_ADMIN" && <label className="mb-4 block max-w-sm text-sm font-semibold text-slate-700">Teacher:<Select value={selectedTeacher} onValueChange={setTeacherId}><SelectTrigger className="mt-2 h-10 bg-white"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent>{teachers.filter((row) => row.status !== "DISABLED").map((row) => <SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_name)}</SelectItem>)}</SelectContent></Select></label>}
+    {role === "MAIN_ADMIN" && <div className="mb-4 grid max-w-2xl gap-3 sm:grid-cols-2"><label className="block text-sm font-semibold text-slate-700">Teacher:<Select value={selectedTeacher} onValueChange={setTeacherId}><SelectTrigger className="mt-2 h-10 bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All Teachers</SelectItem>{teachers.filter((row) => row.status !== "DISABLED").map((row) => <SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_name)}</SelectItem>)}</SelectContent></Select></label><label className="block text-sm font-semibold text-slate-700">Platform:<Select value={platformFilter} onValueChange={setPlatformFilter}><SelectTrigger className="mt-2 h-10 bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All Platforms</SelectItem><SelectItem value="ZOOM">Zoom</SelectItem><SelectItem value="GOOGLE_MEET">Google Meet</SelectItem><SelectItem value="MICROSOFT_TEAMS">Microsoft Teams</SelectItem><SelectItem value="OTHER">Other</SelectItem></SelectContent></Select></label></div>}
     <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm" aria-label="Timetable week controls">
       <Button size="sm" variant="ghost" onClick={() => changeWeek(-7)}><ChevronLeft /> Previous</Button>
       <div className="relative min-w-52 flex-1 text-center">
@@ -134,10 +139,10 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
         {datePickerOpen && <div role="dialog" aria-label="Jump to date" className="absolute right-0 z-20 mt-2 w-64 rounded-lg border border-slate-200 bg-white p-3 shadow-lg"><label className="block text-xs font-semibold text-slate-600">Select a date<input aria-label="Select a date" type="date" value={focusDate ?? ""} className="mt-2 block w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm text-slate-800" onChange={(event) => chooseDate(event.target.value)} /></label><Button size="sm" variant="ghost" className="mt-2 w-full" onClick={goToday}>Today</Button></div>}
       </div>
       <Button size="sm" variant="ghost" onClick={() => changeWeek(7)}>Next <ChevronRight /></Button>
-      <Button size="sm" disabled={!selectedTeacher || exporting} onClick={() => void exportPdf()}><Download /> {exporting ? "Generating PDF..." : "Export PDF"}</Button>
+      <Button size="sm" disabled={exporting} onClick={() => void exportPdf()}><Download /> {exporting ? "Generating PDF..." : "Export PDF"}</Button>
     </div>
     {exportError && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{exportError}</p>}
-    {!selectedTeacher ? <div className="rounded-xl border border-dashed bg-white p-10 text-center text-slate-500">Select a Teacher to view their weekly timetable.</div> : <>
+    <>
       {!lessons.length && <p className="mb-3 rounded-lg bg-slate-50 p-3 text-center text-sm text-slate-500">No lessons scheduled for this week.</p>}
       <div ref={desktopTimetable} className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white md:block" data-timetable-layout="desktop-grid" data-timetable-capture-source="true">
         <div className="min-w-[1180px]" style={{ display: "grid", gridTemplateColumns: "84px 1fr" }}>
@@ -162,6 +167,6 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
       <div className="space-y-3 md:hidden" data-timetable-layout="mobile-agenda">
         {TIMETABLE_DAYS.map((day, index) => { const date = addTimetableDays(weekStart, index); const dayLessons = lessons.filter((lesson) => lesson.date === date); const focused = date === focusDate; return <section key={day} data-browser-date-focus={focused || undefined} aria-current={focused ? "date" : undefined} className={`rounded-xl border bg-white ${focused ? "browser-selected-date border-sky-300 ring-1 ring-sky-200" : "border-slate-200"}`}><header className="flex items-center justify-between border-b border-slate-100 px-3 py-2"><strong className="text-sm">{day}</strong><span className="text-xs text-slate-400">{date}</span></header><div className="space-y-2 p-2">{dayLessons.length ? dayLessons.map((lesson) => <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`block w-full rounded-md border p-3 text-left text-xs ${tone(lesson)}`}><LessonContent lesson={lesson} /></button>) : <p className="px-2 py-1 text-xs text-slate-400">No lessons</p>}</div></section>; })}
       </div>
-    </>}
+    </>
   </section>;
 }

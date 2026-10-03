@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import ts from "typescript";
+
+const timetableSource = readFileSync(new URL("../lib/timetable.ts", import.meta.url), "utf8").replace(
+  'import { positionTimetableIntervals, timetableMinutes, timetableVisibleRange } from "./timetable-geometry.mjs";',
+  `const timetableMinutes = (value) => { const [hours, minutes] = String(value).slice(0, 5).split(":").map(Number); return hours * 60 + minutes; };
+  const timetableVisibleRange = () => ({ start: 480, end: 1080 });
+  const positionTimetableIntervals = (lessons) => { const laneEnds = []; const positioned = [...lessons].sort((a, b) => timetableMinutes(a.startTime) - timetableMinutes(b.startTime) || timetableMinutes(a.endTime) - timetableMinutes(b.endTime) || String(a.key).localeCompare(String(b.key))).map((lesson) => { const start = timetableMinutes(lesson.startTime); let lane = laneEnds.findIndex((end) => end <= start); if (lane < 0) lane = laneEnds.length; laneEnds[lane] = timetableMinutes(lesson.endTime); return { ...lesson, lane }; }); const laneCount = Math.max(1, laneEnds.length); return positioned.map((lesson) => ({ ...lesson, laneCount })); };`,
+);
+const compiledTimetable = ts.transpileModule(timetableSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+const { buildTimetableDataset, positionTimetableOverlaps } = await import(`data:text/javascript;base64,${Buffer.from(compiledTimetable).toString("base64")}`);
+
+const classes = [
+  { id: "class-a", name: "S3C Mathematics", subject: "Mathematics", teacher_name: "Huang Teacher", platform_type: "ZOOM" },
+  { id: "class-b", name: "Form 4 Add Math", subject: "Additional Mathematics", teacher_name: "Tina", platform_type: "GOOGLE_MEET" },
+  { id: "class-c", name: "Science Lab", subject: "Science", teacher_name: "Farah", platform_type: "MICROSOFT_TEAMS" },
+  { id: "class-d", name: "Language Studio", subject: "English", teacher_name: "Amir", platform_type: "OTHER", platform_other_name: "In person" },
+];
+
+const occurrence = (overrides) => ({
+  occurrence_key: overrides.id,
+  class_id: overrides.class_id,
+  teacher_id: overrides.teacher_id,
+  lesson_date: "2026-09-28",
+  start_time: "09:00",
+  end_time: "10:00",
+  type: "REGULAR",
+  occurrence_status: "ACTIVE",
+  ...overrides,
+});
+
+const occurrences = [
+  occurrence({ id: "zoom", class_id: "class-a", teacher_id: "teacher-a" }),
+  occurrence({ id: "meet", class_id: "class-b", teacher_id: "teacher-b", type: "EXTRA" }),
+  occurrence({ id: "teams", class_id: "class-c", teacher_id: "teacher-c", type: "REPLACEMENT" }),
+  occurrence({ id: "other", class_id: "class-d", teacher_id: "teacher-d" }),
+  occurrence({ id: "cancelled-extra", class_id: "class-a", teacher_id: "teacher-a", type: "EXTRA", occurrence_status: "CANCELLED" }),
+  occurrence({ id: "covered-regular", class_id: "class-b", teacher_id: "teacher-b", occurrence_status: "REPLACED" }),
+];
+
+test("centre scope includes multiple teachers, lesson types, and every supported platform", () => {
+  const lessons = buildTimetableDataset(occurrences, classes, null, "2026-09-28", "2026-10-04");
+  assert.deepEqual(lessons.map((lesson) => lesson.key), ["meet", "other", "zoom", "teams"]);
+  assert.deepEqual(new Set(lessons.map((lesson) => lesson.teacherName)), new Set(["Huang Teacher", "Tina", "Farah", "Amir"]));
+  assert.deepEqual(new Set(lessons.map((lesson) => lesson.platformType)), new Set(["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"]));
+  assert.deepEqual(new Set(lessons.map((lesson) => lesson.type)), new Set(["REGULAR", "EXTRA", "REPLACEMENT"]));
+});
+
+test("teacher scope cannot materialize another teacher's timetable", () => {
+  const lessons = buildTimetableDataset(occurrences, classes, "teacher-a", "2026-09-28", "2026-10-04");
+  assert.deepEqual(lessons.map((lesson) => lesson.key), ["zoom"]);
+  const route = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+  assert.match(route, /lessonTeacherFilter = user\.role === "TEACHER"/);
+  assert.match(route, /li\.substitute_teacher_id = \?/);
+  assert.match(route, /user\.role === "TEACHER" \? \[user\.teacherId, user\.teacherId\] : \[\]/);
+});
+
+test("platform filtering narrows the same bounded weekly dataset", () => {
+  const lessons = buildTimetableDataset(occurrences, classes, null, "2026-09-28", "2026-10-04");
+  assert.deepEqual(lessons.filter((lesson) => lesson.platformType === "GOOGLE_MEET").map((lesson) => lesson.key), ["meet"]);
+});
+
+test("simultaneous centre lessons receive deterministic visible lanes", () => {
+  const lessons = buildTimetableDataset(occurrences, classes, null, "2026-09-28", "2026-10-04");
+  const positioned = positionTimetableOverlaps(lessons);
+  assert.equal(positioned.length, 4);
+  assert.deepEqual(positioned.map((lesson) => lesson.lane), [0, 1, 2, 3]);
+  assert.ok(positioned.every((lesson) => lesson.laneCount === 4));
+});
