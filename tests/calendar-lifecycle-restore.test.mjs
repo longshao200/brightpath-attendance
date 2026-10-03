@@ -39,7 +39,7 @@ test("retry and Archive/Restore round trips remain mapping and provider idempote
   assert.match(calendar, /ON CONFLICT\(lesson_instance_id, provider\) DO NOTHING/);
   assert.match(calendar, /googleEventIdForLesson\(String\(lesson\.id\)\)/);
   assert.match(calendar, /createError\.status !== 409/);
-  assert.match(calendar, /sync_status IN \('FAILED','PENDING'\)/);
+  assert.match(calendar, /WHERE id=\? AND google_event_id IS NULL/);
   assert.match(calendar, /WHERE li\.id=\? AND c\.status='ACTIVE'/);
 });
 

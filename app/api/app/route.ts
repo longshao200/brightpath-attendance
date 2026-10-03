@@ -436,7 +436,7 @@ export async function GET(request: Request) {
         .prepare(
           `SELECT ar.id, ar.attendance_session_id AS session_id, ar.student_id, ar.student_name_snapshot AS student_name,
         ar.status, ar.method, ar.check_in_time, ar.updated_at, s.class_id, s.teacher_id, s.lesson_note,
-        li.lesson_date, li.start_time, li.end_time, li.type, c.name AS class_name, t.english_name AS teacher_name
+        li.lesson_date, li.start_time, li.end_time, li.type, li.status AS lesson_status, c.name AS class_name, t.english_name AS teacher_name
         FROM attendance_records ar
         JOIN attendance_sessions s ON s.id=ar.attendance_session_id
         JOIN lesson_instances li ON li.id=s.lesson_instance_id
