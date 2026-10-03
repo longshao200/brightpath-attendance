@@ -57,7 +57,7 @@ test("import API is Main Admin only, fetches safely, and keeps host separate fro
   assert.match(route, /getZoomAccessToken\(\)/);
   assert.match(route, /listZoomUsers\(token\)/);
   assert.match(route, /listZoomMeetings\(token, host\.id\)/);
-  assert.match(route, /getZoomMeeting\(token, Number\(listedMeeting\.id\)\)/);
+  assert.match(route, /getZoomMeeting\(token, Number\(parentMeetingId\)\)/);
   assert.match(api, /type=upcoming&page_size=100/);
   assert.doesNotMatch(route, /access_token|clientSecret|ZOOM_CLIENT_SECRET/);
   assert.match(ui, /Select Teacher/);
@@ -95,7 +95,7 @@ test("durable meeting mapping prevents duplicate links and persists ignored meet
   assert.match(migration, /"zoom_meeting_id" text PRIMARY KEY/);
   assert.match(migration, /'LINKED','IGNORED'/);
   assert.match(route, /SELECT disposition,class_id FROM zoom_class_mappings WHERE zoom_meeting_id=\?/);
-  assert.match(route, /This Zoom meeting is already linked/);
+  assert.match(route, /Already imported/);
   assert.match(route, /'IGNORED','MATCHED'/);
 });
 

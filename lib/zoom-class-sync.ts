@@ -77,7 +77,7 @@ export async function inspectZoomClassMeeting(classId: string, actedByAccountId:
   }
 }
 
-export async function reconcileZoomClassMeeting(classId: string, actedByAccountId: string) {
+export async function reconcileZoomClassMeeting(classId: string, actedByAccountId: string, requestedHostId?: string) {
   const db = getDb();
   const classRow = await activeClass(classId);
   if (!classRow || classRow.status !== "ACTIVE" || classRow.platform_type !== "ZOOM") return { status: "SKIPPED" as const };
@@ -97,8 +97,10 @@ export async function reconcileZoomClassMeeting(classId: string, actedByAccountI
     }
   }
   const users = (await listZoomUsers(token)).data.users;
-  const host = users.find((user) => user.id === existing?.zoom_host_id) ?? users[0];
-  if (!host) throw new Error("zoom_no_active_host");
+  const requiredHostId = requestedHostId?.trim() || String(existing?.zoom_host_id ?? "");
+  if (!requiredHostId) throw new Error("zoom_host_required");
+  const host = users.find((user) => user.id === requiredHostId);
+  if (!host) throw new Error("zoom_host_unavailable");
   const created = await createZoomMeeting(token, host.id, providerInput(classRow));
   let verification;
   try {
@@ -117,8 +119,8 @@ export async function reconcileZoomClassMeeting(classId: string, actedByAccountI
   return { status: "CREATED" as const, meetingId: String(created.data.id), occurrenceCount: verification.occurrenceCount };
 }
 
-export async function safeReconcileZoomClassMeeting(classId: string, actedByAccountId: string) {
-  try { return await reconcileZoomClassMeeting(classId, actedByAccountId); }
+export async function safeReconcileZoomClassMeeting(classId: string, actedByAccountId: string, requestedHostId?: string) {
+  try { return await reconcileZoomClassMeeting(classId, actedByAccountId, requestedHostId); }
   catch (error) {
     safeLog("reconcile", classId, error);
     await getDb().prepare("UPDATE zoom_class_mappings SET reconciliation_state='SCHEDULE_MISMATCH',acted_by_account_id=?,updated_at=CURRENT_TIMESTAMP WHERE class_id=? AND disposition='LINKED'").bind(actedByAccountId, classId).run().catch(() => undefined);

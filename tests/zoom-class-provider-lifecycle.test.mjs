@@ -11,6 +11,7 @@ test("non-Zoom creation skips the provider while a Zoom Class requests one recur
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
   assert.match(add, /platform\.platformType === "ZOOM" && !importingExistingZoomMeeting \? await safeReconcileZoomClassMeeting/);
   assert.match(sync, /createZoomMeeting\(token, host\.id, providerInput\(classRow\)\)/);
+  assert.doesNotMatch(sync, /\?\? users\[0\]/);
   assert.equal((sync.match(/createZoomMeeting\(/g) ?? []).length, 1);
   assert.match(api, /type: input\.recurrence \? 8 : 2/);
   assert.match(sync, /recurrence: zoomWeeklyRecurrence\(classRow\.weekly_day\)/);
@@ -70,7 +71,7 @@ test("provider failures preserve BrightPath writes and expose retry status", asy
   assert.ok(add.indexOf("INSERT INTO classes") < add.indexOf("const zoomSync = platform.platformType"));
   assert.match(route, /case "retry_zoom_class_setup"/);
   assert.match(page, /Zoom Meeting/);
-  assert.match(page, /Setup failed/);
+  assert.match(page, /Select Zoom host to create meeting/);
   assert.match(page, /Retry Zoom setup/);
   assert.match(page, /Class created\. Zoom setup failed\. Retry from Class details\./);
 });
