@@ -72,11 +72,28 @@ test("admin selection and effective Teacher scope use one integration path", () 
 });
 
 test("week toolbar and actionable PDF download states are preserved", () => {
-  for (const label of ["Previous Week", "Next Week", "Today", "Custom Week", "Export PDF"]) assert.match(timetable, new RegExp(label));
+  for (const label of ["Previous", "Next", "Today", "Jump to date", "Export PDF"]) assert.match(timetable, new RegExp(label));
+  assert.doesNotMatch(timetable, /Custom Week|Choose date/);
   assert.match(timetable, /type="date"/);
-  assert.match(timetable, /timetableWeekStart\(event\.target\.value\)/);
+  assert.match(timetable, /setWeekStart\(timetableWeekStart\(value\)\)/);
   assert.match(timetable, /Generating PDF\.\.\./);
   assert.match(timetable, /setExportError/);
+});
+
+test("date selection is a weekly jump with browser-only focus", () => {
+  assert.match(timetable, /const \[focusDate, setFocusDate\]/);
+  assert.match(timetable, /setWeekStart\(timetableWeekStart\(value\)\)/);
+  assert.match(timetable, /setFocusDate\(null\)[\s\S]*addTimetableDays\(weekStart, amount\)/);
+  assert.match(timetable, /aria-label="Jump to date"/);
+  assert.match(timetable, /data-browser-date-focus/);
+  assert.match(pdfExport, /querySelectorAll<HTMLElement>\("\[data-browser-date-focus\]"\)/);
+  assert.match(pdfExport, /classList\.remove\("browser-selected-date"/);
+});
+
+test("cancelled cards preserve lesson type separately from status", () => {
+  assert.match(timetable, />\{lesson\.type\}<\/span>/);
+  assert.match(timetable, /lesson\.status === "CANCELLED" \? "CANCELLED"/);
+  assert.doesNotMatch(timetable, /lesson\.status === "CANCELLED" \? "CANCELLED" : lesson\.type/);
 });
 
 test("PDF export clones only the authoritative browser timetable at a deterministic width", () => {

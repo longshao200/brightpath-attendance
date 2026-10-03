@@ -18,7 +18,27 @@ export type TimetableLesson = {
   attendanceState?: string;
   platform?: string;
   platformType?: string;
+  originalOccurrenceDate?: string | null;
 };
+
+export const RESOLVED_LESSON_STATUSES = new Set(["CANCELLED", "REPLACED"]);
+
+/** Lesson identity and lifecycle are deliberately separate dimensions. */
+export function isResolvedLesson(lesson: Pick<TimetableLesson, "status" | "attendanceState" | "isCovered">) {
+  return RESOLVED_LESSON_STATUSES.has(lesson.status) ||
+    RESOLVED_LESSON_STATUSES.has(lesson.attendanceState ?? "") ||
+    lesson.attendanceState === "CLOSED" || Boolean(lesson.isCovered);
+}
+
+/** The authoritative Dashboard Action Required predicate. */
+export function isActionRequiredLesson(
+  lesson: Pick<TimetableLesson, "status" | "attendanceState" | "isCovered">,
+  primaryStatus: string,
+  calendarSyncStatus = "",
+) {
+  if (isResolvedLesson(lesson)) return false;
+  return primaryStatus === "NOW" || primaryStatus === "ATTENDANCE REQUIRED" || calendarSyncStatus === "FAILED";
+}
 
 export type PositionedTimetableLesson = TimetableLesson & { lane: number; laneCount: number };
 export const TIMETABLE_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
@@ -100,6 +120,7 @@ export function buildTimetableDataset(
         attendanceState: String(row.attendance_state ?? ""),
         platformType: String(row.platform_type ?? classRow?.platform_type ?? "OTHER"),
         platform: timetablePlatformLabel(row.platform_type ?? classRow?.platform_type, row.platform_other_name ?? classRow?.platform_other_name),
+        originalOccurrenceDate: row.original_occurrence_date ? String(row.original_occurrence_date) : null,
       };
     })
     .sort((a, b) => `${a.date} ${a.startTime} ${a.className}`.localeCompare(`${b.date} ${b.startTime} ${b.className}`));
