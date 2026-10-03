@@ -24,7 +24,7 @@ test("Class writes do not await serial calendar I/O (controlled 8-lesson timing)
   assert.ok(serialElapsed >= 100, `serial baseline was ${serialElapsed}ms`);
   assert.ok(responseElapsed < 10, `deferred response took ${responseElapsed}ms`);
   assert.match(action("add_class", "edit_class"), /deferClassCalendarSync\(materialized\.createdIds/);
-  assert.match(action("edit_class", "void_empty_class_sessions"), /deferClassCalendarSync\(materialized\.lessonIds/);
+  assert.match(action("edit_class", "void_empty_class_sessions"), /deferClassCalendarSync\(calendarSyncEnabled \? materialized\.lessonIds : \[\]/);
   assert.doesNotMatch(materialization, /await deleteFutureRegularGoogleEvent/);
 });
 

@@ -1,5 +1,8 @@
 import { consumeOauthState, googleConfig, optionalGoogleJson, safeGoogleJson, settingsRedirect } from "@/lib/google-calendar-oauth";
 import { getDb } from "@/lib/server-auth";
+import { syncLessonToGoogle } from "@/lib/google-calendar-sync";
+import { currentMalaysiaDate } from "@/lib/regular-lesson-dates.mjs";
+import { waitUntil } from "cloudflare:workers";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +28,8 @@ export async function GET(request: Request) {
     ]);
     const expiresAt = typeof tokens.expires_in === "number" ? new Date(Date.now() + tokens.expires_in * 1000).toISOString() : null;
     const refreshToken = typeof tokens.refresh_token === "string" && tokens.refresh_token ? tokens.refresh_token : null;
-    await getDb().prepare(
+    const db = getDb();
+    await db.prepare(
       `INSERT INTO teacher_calendar_connections
        (id, teacher_id, provider, google_account_email, calendar_id, calendar_name, access_token, refresh_token, token_expires_at)
        VALUES (?, ?, 'GOOGLE', ?, ?, ?, ?, ?, ?)
@@ -35,6 +39,12 @@ export async function GET(request: Request) {
          refresh_token=COALESCE(excluded.refresh_token, teacher_calendar_connections.refresh_token),
          token_expires_at=excluded.token_expires_at, updated_at=CURRENT_TIMESTAMP`,
     ).bind(crypto.randomUUID(), user.teacherId, typeof identity?.email === "string" ? identity.email : null, typeof calendar?.id === "string" ? calendar.id : "primary", typeof calendar?.summary === "string" ? calendar.summary : "Primary calendar", accessToken, refreshToken, expiresAt).run();
+    const retryable = await db.prepare(`SELECT li.id FROM lesson_instances li JOIN classes c ON c.id=li.class_id
+      WHERE li.teacher_id=? AND li.lesson_date>=? AND li.status='ACTIVE' AND c.status='ACTIVE'
+        AND li.calendar_sync_enabled=1 AND li.type IN ('REGULAR','EXTRA','REPLACEMENT')
+        AND (li.type!='REGULAR' OR c.calendar_sync_enabled=1)
+      ORDER BY li.lesson_date,li.id`).bind(user.teacherId, currentMalaysiaDate()).all<Record<string, unknown>>();
+    if (retryable.results.length) waitUntil(Promise.all(retryable.results.map((row) => syncLessonToGoogle(String(row.id), { operation: "google_reconnect" }))).then(() => undefined));
     return settingsRedirect(request, "connected");
   } catch (error) {
     if (error instanceof Response) return error;

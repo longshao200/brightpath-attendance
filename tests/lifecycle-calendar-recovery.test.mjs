@@ -15,7 +15,7 @@ test("Replacement persists Calendar intent and reconciles the original mapping b
   assert.match(page, /calendarSyncDefaultEnabled/);
   assert.match(action, /'REPLACEMENT'[\s\S]*calendar_sync_enabled/);
   assert.match(action, /deleteOwnedFutureGoogleEvent\(originalId, String\(originalDate\)\)/);
-  assert.match(action, /calendarSyncEnabled \? syncLessonToGoogle\(replacementId\)/);
+  assert.match(action, /cleanup\.status === "FAILED"[\s\S]*calendarSyncEnabled \? syncLessonToGoogle\(replacementId, \{ operation: "schedule_replacement" \}\)/);
   assert.match(calendar, /lesson_calendar_links[\s\S]*google_event_id/);
 });
 
