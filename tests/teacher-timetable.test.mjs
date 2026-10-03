@@ -30,11 +30,10 @@ test("duration and half-hour offsets map proportionally across the grid", () => 
 test("lesson blocks are embedded grid cells with preserved types", () => {
   assert.match(timetable, /rounded-\[2px\] border px-2 py-1\.5/);
   assert.doesNotMatch(timetable, /hover:shadow|hover:-translate/);
-  assert.match(timetable, /line-through decoration-slate-400/);
-  for (const type of ["EXTRA", "REPLACEMENT", "CANCELLED"]) assert.match(timetable, new RegExp(type));
+  for (const type of ["EXTRA", "REPLACEMENT"]) assert.match(timetable, new RegExp(type));
   assert.match(model, /row\.type \?\? "REGULAR"/);
   assert.match(model, /classRow\?\.display_name \?\?/);
-  assert.match(model, /!== "REPLACED"/);
+  assert.match(model, /RESOLVED_LESSON_STATUSES\.has/);
   assert.match(model, /export function timetableClassColorIndex/);
   assert.match(timetable, /CLASS_TONES\[timetableClassColorIndex/);
 });
@@ -65,10 +64,19 @@ test("lesson click opens the existing class lesson panel", () => {
 });
 
 test("admin selection and effective Teacher scope use one integration path", () => {
-  assert.match(timetable, /role === "MAIN_ADMIN" && <label/);
-  assert.match(timetable, /role === "MAIN_ADMIN" \? "Teacher Timetable" : "My Timetable"/);
+  assert.match(timetable, /role === "MAIN_ADMIN" && <div/);
+  assert.match(timetable, /role === "MAIN_ADMIN" \? "Centre Timetable" : "My Timetable"/);
+  assert.match(timetable, /<SelectItem value="ALL">All Teachers<\/SelectItem>/);
+  assert.match(timetable, /effectiveTeacherId \?\? "ALL"/);
   assert.match(page, /user\.role === "TEACHER" \? user\.teacherId : timetableTeacherId/);
   assert.equal((page.match(/<TeacherTimetable /g) ?? []).length, 1);
+});
+
+test("admin platform filter defaults to every database-backed platform", () => {
+  assert.match(timetable, /useState\("ALL"\)/);
+  for (const value of ["All Platforms", "ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"]) assert.match(timetable, new RegExp(value));
+  assert.match(timetable, /weeklyLessons\.filter\(\(lesson\) => lesson\.platformType === platformFilter\)/);
+  assert.doesNotMatch(timetable, /fetch\(|zoom.*api|meet.*api|teams.*api/i);
 });
 
 test("week toolbar and actionable PDF download states are preserved", () => {
@@ -109,10 +117,10 @@ test("selected desktop column and range trigger stay out of PDF capture", () => 
   assert.ok(timetable.indexOf('aria-label="Timetable week controls"') < timetable.indexOf('data-timetable-capture-source="true"'));
 });
 
-test("cancelled cards preserve lesson type separately from status", () => {
+test("lesson cards keep lesson type separate and resolved lifecycle rows out of the grid", () => {
   assert.match(timetable, />\{lesson\.type\}<\/span>/);
-  assert.match(timetable, /lesson\.status === "CANCELLED" \? "CANCELLED"/);
-  assert.doesNotMatch(timetable, /lesson\.status === "CANCELLED" \? "CANCELLED" : lesson\.type/);
+  assert.match(model, /RESOLVED_LESSON_STATUSES = new Set\(\["CANCELLED", "REPLACED"\]\)/);
+  assert.match(model, /!RESOLVED_LESSON_STATUSES\.has/);
 });
 
 test("PDF export clones only the authoritative browser timetable at a deterministic width", () => {
@@ -142,6 +150,7 @@ test("PDF is high-resolution A4 landscape with a compact header and proportional
   assert.match(pdfExport, /format: "a4"/);
   assert.match(pdfExport, /BrightPath Tuition Centre/);
   assert.match(pdfExport, /Weekly Timetable/);
+  assert.match(pdfExport, /Platform: \$\{platformLabel\}/);
   assert.match(pdfExport, /Math\.min\(availableWidth \/ canvas\.width, availableHeight \/ canvas\.height\)/);
 });
 
