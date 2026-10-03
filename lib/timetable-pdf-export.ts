@@ -101,6 +101,8 @@ export async function exportTimetablePdf({ source, teacherName, platformLabel, w
     background: "white",
     visibility: "visible",
   });
+  exportNode.scrollTop = 0;
+  exportNode.scrollLeft = 0;
   exportNode.querySelectorAll<HTMLElement>("button, [tabindex]").forEach((element) => {
     element.tabIndex = -1;
     element.style.pointerEvents = "none";
@@ -118,6 +120,13 @@ export async function exportTimetablePdf({ source, teacherName, platformLabel, w
       user-select: none !important;
     }
     [data-timetable-export-clone] { border-color: rgb(148 163 184) !important; }
+    [data-timetable-export-clone] [data-timetable-date-header],
+    [data-timetable-export-clone] [data-timetable-time-axis],
+    [data-timetable-export-clone] [data-timetable-corner] {
+      position: relative !important;
+      left: auto !important;
+      top: auto !important;
+    }
     [data-timetable-export-clone] [title] { pointer-events: none !important; }
   `;
   host.append(printStyles, exportNode);
