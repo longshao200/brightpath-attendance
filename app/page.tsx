@@ -2371,18 +2371,22 @@ export default function Home() {
     return () => window.clearTimeout(kickoff);
   }, []);
   useEffect(() => {
-    if (!user || user.actorRole !== "TEACHER") return;
+    if (!user || user.actorRole !== "TEACHER" || view !== "settings") return;
     void api("/api/google-calendar").then(setCalendarConnection).catch((error) => showNotice(error instanceof Error ? error.message : "Unable to load Google Calendar status.", "error"));
-  }, [user]);
+  }, [user, view]);
   useEffect(() => {
+    let refreshTimer: number | undefined;
     const refresh = () => {
-      if (document.visibilityState === "visible") void load();
+      if (document.visibilityState !== "visible") return;
+      window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => void load(), 100);
     };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
+      window.clearTimeout(refreshTimer);
     };
   }, [load]);
   useEffect(() => {
