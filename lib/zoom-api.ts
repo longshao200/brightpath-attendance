@@ -45,6 +45,7 @@ export type CreateZoomMeetingInput = {
   startTime: string;
   duration: number;
   timezone?: string;
+  recurrence?: { type: 2; repeatInterval: number; weeklyDays: string };
 };
 
 export type UpdateZoomMeetingInput = Partial<CreateZoomMeetingInput>;
@@ -142,10 +143,11 @@ export async function createZoomMeeting(token: string, userId: string, input: Cr
     method: "POST",
     body: JSON.stringify({
       topic: input.topic,
-      type: 2,
+      type: input.recurrence ? 8 : 2,
       start_time: input.startTime,
       duration: input.duration,
       timezone: input.timezone ?? "UTC",
+      ...(input.recurrence ? { recurrence: { type: input.recurrence.type, repeat_interval: input.recurrence.repeatInterval, weekly_days: input.recurrence.weeklyDays, end_type: 3 } } : {}),
     }),
   });
   return { status: result.status, data: safeMeeting(result.data) };
@@ -164,6 +166,7 @@ export async function updateZoomMeeting(token: string, meetingId: number, input:
       ...(input.startTime === undefined ? {} : { start_time: input.startTime }),
       ...(input.duration === undefined ? {} : { duration: input.duration }),
       ...(input.timezone === undefined ? {} : { timezone: input.timezone }),
+      ...(input.recurrence === undefined ? {} : { recurrence: { type: input.recurrence.type, repeat_interval: input.recurrence.repeatInterval, weekly_days: input.recurrence.weeklyDays, end_type: 3 } }),
     }),
   });
 }

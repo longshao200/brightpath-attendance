@@ -81,7 +81,7 @@ export function ZoomImport({ notify, onChanged }: { notify: (message: string, ki
       let targetClassId = classId || pendingCreatedClassId;
       let targetClassName = data.classes.find((row) => String(row.id) === targetClassId)?.name;
       if (mode === "create" && !targetClassId) {
-        const created = await json("/api/app", { method: "POST", body: JSON.stringify({ action: "add_class", mutationId: crypto.randomUUID(), name: name.trim(), subject: subject.trim(), teacherId, startDate: selected.startDate, startTime: selected.startTime, endTime: selected.endTime, platformType: "ZOOM", calendarSyncEnabled: false, notes: `Imported from Zoom meeting ${selected.meetingId}.` }) });
+        const created = await json("/api/app", { method: "POST", body: JSON.stringify({ action: "add_class", mutationId: crypto.randomUUID(), name: name.trim(), subject: subject.trim(), teacherId, startDate: selected.startDate, startTime: selected.startTime, endTime: selected.endTime, platformType: "ZOOM", skipZoomProviderSetup: true, calendarSyncEnabled: false, notes: `Imported from Zoom meeting ${selected.meetingId}.` }) });
         targetClassId = String(created.id); targetClassName = name.trim(); setPendingCreatedClassId(targetClassId);
       }
       await action("link", selected, targetClassId);
