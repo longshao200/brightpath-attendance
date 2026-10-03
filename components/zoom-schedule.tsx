@@ -1,20 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Plus, Video, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import { addDays, displayTime, minutes, monthDay, startOfWeek, weekday, weekRangeDate } from "@/lib/zoom-schedule-formatters.mjs";
+import { addDays, displayTime, malaysiaToday, minutes, monthDay, startOfWeek, weekday, weekRangeLabel } from "@/lib/zoom-schedule-formatters.mjs";
+import { ZOOM_SCHEDULE_END_HOUR as END_HOUR, ZOOM_SCHEDULE_HOUR_HEIGHT as HOUR_HEIGHT, ZOOM_SCHEDULE_START_HOUR as START_HOUR, zoomScheduleGeometry } from "@/lib/zoom-schedule-board.mjs";
 import { lessonIdentity } from "@/lib/lesson-identity.mjs";
 import { ZoomImport } from "@/components/zoom-import";
 
 type Row = Record<string, unknown>;
 type Context = { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalOccurrenceDate?: string } | null;
-const START_HOUR = 8, END_HOUR = 22, HOUR_HEIGHT = 44;
 const HOURS = Array.from({ length: END_HOUR - START_HOUR }, (_, index) => index + START_HOUR);
+const TIME_LABELS = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, index) => index + START_HOUR);
 const timeValue = (total: number) => `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 const lessonType = (row: Row) => String(row.booking_type ?? row.type).replace("REGULAR", "Regular Class").replace("REPLACEMENT", "Replacement").replace("EXTRA", "Extra Lesson");
 const eventTone = (row: Row) => {
@@ -35,8 +36,9 @@ async function request(url: string, init?: RequestInit) {
 }
 
 export function ZoomSchedule({ initialContext, clearContext, notify }: { initialContext: Context; clearContext: () => void; notify: (message: string, kind?: "success" | "error") => void }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = malaysiaToday();
   const [weekStart, setWeekStart] = useState(() => startOfWeek(today));
+  const [datePickerOpen, setDatePickerOpen] = useState(false), [focusDate, setFocusDate] = useState<string | null>(null);
   const [data, setData] = useState<Row | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState("");
   const [drawer, setDrawer] = useState(false), [busy, setBusy] = useState(false), [selected, setSelected] = useState<Row | null>(null);
   const [form, setForm] = useState({ type: "EXTRA", classId: "", teacherId: "", lessonDate: "", startTime: "16:00", endTime: "17:00", originalOccurrenceDate: "", notes: "" });
@@ -45,6 +47,17 @@ export function ZoomSchedule({ initialContext, clearContext, notify }: { initial
   const classes = (data?.classes as Row[] | undefined) ?? [], items = (data?.items as Row[] | undefined) ?? [];
   const bookableClasses = data?.teacherId ? classes.filter((row) => String(row.teacher_id) === String(data.teacherId)) : classes;
   const dates = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
+  const scheduleViewport = useRef<HTMLDivElement>(null), initialScrollSet = useRef(false);
+
+  useEffect(() => {
+    if (!scheduleViewport.current || initialScrollSet.current) return;
+    scheduleViewport.current.scrollTop = (14 - START_HOUR) * HOUR_HEIGHT;
+    initialScrollSet.current = true;
+  }, []);
+
+  const changeWeek = (amount: -7 | 7) => { setFocusDate(null); setDatePickerOpen(false); setWeekStart(addDays(weekStart, amount)); };
+  const chooseDate = (value: string) => { if (!value) return; setFocusDate(value); setWeekStart(startOfWeek(value)); setDatePickerOpen(false); };
+  const goToday = () => { const malaysiaDate = malaysiaToday(); setFocusDate(malaysiaDate); setWeekStart(startOfWeek(malaysiaDate)); setDatePickerOpen(false); };
 
   function openSlot(date: string, minute: number) {
     const start = Math.max(START_HOUR * 60, Math.min((END_HOUR - 1) * 60, Math.round(minute / 30) * 30));
@@ -72,40 +85,45 @@ export function ZoomSchedule({ initialContext, clearContext, notify }: { initial
         <h2 className="text-2xl font-semibold tracking-[-0.025em] text-[#123b57]">Zoom Schedule</h2>
         <p className="mt-0.5 text-sm text-slate-500">One shared view for every BrightPath Zoom lesson.</p>
       </div>
-      <div className="flex items-center gap-2">{Boolean(data?.canApprove) && <ZoomImport notify={notify} onChanged={load}/>}<div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-        <Button aria-label="Previous week" size="icon-sm" variant="ghost" onClick={() => setWeekStart(addDays(weekStart, -7))}><ChevronLeft className="size-4"/></Button>
-        <Button size="sm" variant="ghost" className="h-7 px-2.5 text-xs font-semibold text-slate-600" onClick={() => setWeekStart(startOfWeek(today))}>Today</Button>
-        <Button aria-label="Next week" size="icon-sm" variant="ghost" onClick={() => setWeekStart(addDays(weekStart, 7))}><ChevronRight className="size-4"/></Button>
-      </div></div>
+      {Boolean(data?.canApprove) && <ZoomImport notify={notify} onChanged={load}/>}
     </header>
 
     {error && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
 
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_12px_40px_rgba(14,58,90,0.07)]">
-      <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#f8fafc] px-4 py-2.5">
-        <div className="flex items-center gap-3">
-          <span className="grid size-8 place-items-center rounded-lg bg-[#0e3a5a] text-white"><CalendarDays className="size-4"/></span>
-          <div><p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">Week view</p><p className="text-sm font-semibold tabular-nums text-slate-800">{weekRangeDate(weekStart)} <span className="font-normal text-slate-400">to</span> {weekRangeDate(addDays(weekStart, 6))}</p></div>
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#f8fafc] px-4 py-2.5" aria-label="Zoom Schedule week controls">
+        <div className="flex min-w-0 flex-1 items-center gap-1 sm:max-w-xl">
+          <Button aria-label="Previous week" size="sm" variant="ghost" onClick={() => changeWeek(-7)}><ChevronLeft className="size-4"/><span className="hidden sm:inline">Previous</span></Button>
+          <div className="relative min-w-0 flex-1 text-center">
+            <button type="button" aria-label="Jump to date" aria-expanded={datePickerOpen} className="w-full rounded-md px-2 py-1.5 text-xs font-semibold tabular-nums text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 sm:text-sm" onClick={() => setDatePickerOpen((open) => !open)}><CalendarDays className="mr-1.5 inline size-3.5 -translate-y-px text-slate-400"/>{weekRangeLabel(weekStart, addDays(weekStart, 6))}</button>
+            {datePickerOpen && <div role="dialog" aria-label="Jump to date" className="absolute left-1/2 z-40 mt-2 w-64 -translate-x-1/2 rounded-lg border border-slate-200 bg-white p-3 text-left shadow-lg"><label className="block text-xs font-semibold text-slate-600">Select a date<input aria-label="Select a date" type="date" value={focusDate ?? ""} className="mt-2 block w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm text-slate-800" onChange={(event) => chooseDate(event.target.value)}/></label><Button size="sm" variant="ghost" className="mt-2 w-full" onClick={goToday}>Today</Button></div>}
+          </div>
+          <Button aria-label="Next week" size="sm" variant="ghost" onClick={() => changeWeek(7)}><span className="hidden sm:inline">Next</span><ChevronRight className="size-4"/></Button>
         </div>
         <div className="flex items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs text-slate-500 ring-1 ring-slate-200"><Video className="size-3.5 text-sky-700"/><strong className="font-semibold text-slate-800">{String(data?.capacity ?? 1)}</strong> concurrent {Number(data?.capacity ?? 1) === 1 ? "room" : "rooms"}</div>
       </div>
 
-      <div className="max-h-[calc(100dvh-17rem)] min-h-[420px] overflow-auto scrollbar-thin">
+      <div ref={scheduleViewport} data-schedule-scroll-viewport="true" className="h-[min(620px,calc(100dvh-17rem))] min-h-[420px] overflow-auto overscroll-contain scrollbar-thin">
         <div className="min-w-[860px]">
           <div className="sticky top-0 z-30 grid grid-cols-[70px_repeat(7,minmax(108px,1fr))] border-b border-slate-200 bg-white/95 shadow-[0_1px_0_rgba(15,23,42,0.04)] backdrop-blur">
             <div className="flex items-center justify-center text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-400">Time</div>
-            {dates.map((date) => <div key={date} className={`border-l border-slate-200 px-2 py-2 text-center ${date === today ? "bg-[#eaf5fb]" : ""}`}><div className={`text-[10px] font-semibold uppercase tracking-[0.12em] ${date === today ? "text-sky-700" : "text-slate-400"}`}>{weekday(date)}</div><div className={`mt-0.5 text-xs font-semibold tabular-nums ${date === today ? "text-[#123b57]" : "text-slate-700"}`}>{monthDay(date)}{date === today && <span className="ml-1.5 rounded bg-[#0e3a5a] px-1 py-0.5 text-[8px] uppercase tracking-wide text-white">Today</span>}</div></div>)}
+            {dates.map((date) => <div key={date} aria-current={date === focusDate ? "date" : undefined} className={`border-l border-slate-200 px-2 py-2 text-center ${date === focusDate ? "bg-sky-100 ring-1 ring-inset ring-sky-300" : date === today ? "bg-[#eaf5fb]" : ""}`}><div className={`text-[10px] font-semibold uppercase tracking-[0.12em] ${date === today ? "text-sky-700" : "text-slate-400"}`}>{weekday(date)}</div><div className={`mt-0.5 text-xs font-semibold tabular-nums ${date === today ? "text-[#123b57]" : "text-slate-700"}`}>{monthDay(date)}{date === today && <span className="ml-1.5 rounded bg-[#0e3a5a] px-1 py-0.5 text-[8px] uppercase tracking-wide text-white">Today</span>}</div></div>)}
           </div>
           <div className="grid grid-cols-[70px_repeat(7,minmax(108px,1fr))] bg-white">
-            <div className="relative bg-[#fafbfd]" style={{ height: HOURS.length * HOUR_HEIGHT }}>{HOURS.map((hour) => <span key={hour} className="absolute right-3 -translate-y-1/2 text-[10px] font-medium tabular-nums text-slate-400" style={{ top: (hour - START_HOUR) * HOUR_HEIGHT }}>{displayTime(`${String(hour).padStart(2, "0")}:00`)}</span>)}</div>
-            {dates.map((date) => <div key={date} className={`relative border-l border-slate-200 ${date === today ? "bg-[#f7fbfd]" : ""}`} style={{ height: HOURS.length * HOUR_HEIGHT }}>
+            <div className="relative bg-[#fafbfd]" style={{ height: HOURS.length * HOUR_HEIGHT }}>{TIME_LABELS.map((hour) => {
+              const boundary = hour === START_HOUR ? "start" : hour === END_HOUR ? "end" : undefined;
+              const boundaryPosition = boundary === "start" ? "translate-y-1" : boundary === "end" ? "-translate-y-full -mt-1" : "-translate-y-1/2";
+              return <span key={hour} data-time-boundary={boundary} className={`absolute right-3 text-[10px] font-medium tabular-nums text-slate-400 ${boundaryPosition}`} style={{ top: (hour - START_HOUR) * HOUR_HEIGHT }}>{displayTime(`${String(hour % 24).padStart(2, "0")}:00`)}</span>;
+            })}</div>
+            {dates.map((date) => <div key={date} data-selected-day-body={date === focusDate || undefined} className={`relative border-l border-slate-200 ${date === focusDate ? "bg-sky-50/50 ring-1 ring-inset ring-sky-200" : date === today ? "bg-[#f7fbfd]" : ""}`} style={{ height: HOURS.length * HOUR_HEIGHT }}>
               {HOURS.map((hour) => <button key={hour} type="button" aria-label={`Book Zoom Slot on ${date} at ${displayTime(`${hour}:00`)}`} onClick={() => openSlot(date, hour * 60)} className="group/slot absolute inset-x-0 flex items-center justify-center border-t border-slate-100 transition-colors hover:bg-sky-50/70 focus-visible:z-10 focus-visible:bg-sky-50 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-sky-600" style={{ top: (hour - START_HOUR) * HOUR_HEIGHT, height: HOUR_HEIGHT }}><span className="grid size-5 scale-75 place-items-center rounded-full border border-sky-200 bg-white text-sky-700 opacity-0 shadow-sm transition-[opacity,transform] group-hover/slot:scale-100 group-hover/slot:opacity-100 group-focus-visible/slot:scale-100 group-focus-visible/slot:opacity-100"><Plus className="size-3"/></span></button>)}
               {items.filter((row) => String(row.lesson_date) === date).map((row) => {
                 const start = minutes(row.start_time);
                 const end = minutes(row.end_time);
-                if (start === null || end === null || end <= start) return null;
-                const top = (start - START_HOUR * 60) / 60 * HOUR_HEIGHT;
-                const height = Math.max(40, (end - start) / 60 * HOUR_HEIGHT - 2);
+                if (start === null || end === null) return null;
+                const geometry = zoomScheduleGeometry(start, end);
+                if (!geometry) return null;
+                const { top, height } = geometry;
                 return <button key={String(row.id)} type="button" onClick={() => inspect(row)} className={`before:absolute before:inset-y-0 before:left-0 before:w-[3px] absolute inset-x-1 z-20 overflow-hidden rounded-[6px] border py-1 pl-2.5 pr-1.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition-[transform,box-shadow] hover:-translate-y-px hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600 ${eventTone(row)}`} style={{ top, height }}>
                   <span className="block truncate text-[10px] font-semibold leading-3.5" title={lessonIdentity(row)}>{lessonIdentity(row)}</span>
                   <span className="block truncate text-[8px] leading-3 tabular-nums opacity-70">{displayTime(row.start_time)}–{displayTime(row.end_time)} · {String(row.teacher_name ?? "Unassigned")}</span>
