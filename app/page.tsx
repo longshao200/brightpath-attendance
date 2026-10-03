@@ -2064,7 +2064,9 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
 function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacement, editScheduled, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; editScheduled: (lesson: Record<string, unknown>) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void }) {
   const removed = classRow.status === "REMOVED" || classRow.status === "ARCHIVED";
   const [zoomMeetingId, setZoomMeetingId] = useState(String(classRow.zoom_meeting_id ?? ""));
-  const [zoomSyncFailed, setZoomSyncFailed] = useState(Boolean(classRow.platform_type === "ZOOM" && (!classRow.zoom_meeting_id || classRow.zoom_reconciliation_state === "SCHEDULE_MISMATCH")));
+  const initialZoomState = !classRow.zoom_meeting_id ? "FAILED" : classRow.zoom_reconciliation_state === "PROVIDER_MISSING" ? "MISSING" : classRow.zoom_reconciliation_state === "SCHEDULE_MISMATCH" ? "FAILED" : "HEALTHY";
+  const [zoomProviderState, setZoomProviderState] = useState(initialZoomState);
+  const zoomSyncFailed = zoomProviderState !== "HEALTHY";
   const students = activeRosterForClass(data, classRow.id);
   const studentPreview = buildClassStudentsPreview(students);
   const history = data.history.filter((row) => row.class_id === classRow.id);
@@ -2098,8 +2100,16 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     setBusy("zoom-setup"); setError("");
     try {
       const result = await post({ action: "retry_zoom_class_setup", classId: classRow.id }, false);
-      setZoomMeetingId(String(result.zoomMeetingId ?? zoomMeetingId)); setZoomSyncFailed(false);
-    } catch (err) { setZoomSyncFailed(true); setError(err instanceof Error ? err.message : "Unable to set up the Zoom meeting."); }
+      setZoomMeetingId(String(result.zoomMeetingId ?? zoomMeetingId)); setZoomProviderState("HEALTHY");
+    } catch (err) { setZoomProviderState("FAILED"); setError(err instanceof Error ? err.message : "Unable to set up the Zoom meeting."); }
+    finally { setBusy(""); }
+  }
+  async function checkZoomMeeting() {
+    setBusy("zoom-check"); setError("");
+    try {
+      const result = await post({ action: "reconcile_zoom_class_provider", classId: classRow.id }, false);
+      setZoomProviderState(result.zoomProviderStatus === "MISSING" ? "MISSING" : "HEALTHY");
+    } catch (err) { setZoomProviderState("FAILED"); setError(err instanceof Error ? err.message : "Unable to check the Zoom meeting."); }
     finally { setBusy(""); }
   }
   async function removeStudent(studentId: unknown) {
@@ -2163,7 +2173,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     return <Button size="sm" variant="outline" onClick={()=>setSubstituteTarget(row)}>Assign Substitute</Button>;
   }
   return <><Dialog open onOpenChange={(value) => !value && close()}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="REMOVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_status} /></DialogHeader>
-    {classRow.platform_type === "ZOOM" && <section className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${zoomSyncFailed ? "border-rose-200 bg-rose-50" : "border-emerald-200 bg-emerald-50"}`}><div><p className="text-xs font-medium text-slate-500">Zoom Meeting</p><p className={`font-semibold ${zoomSyncFailed ? "text-rose-800" : "text-emerald-800"}`}>{zoomSyncFailed ? "Setup failed" : "Created"}</p>{zoomMeetingId && !zoomSyncFailed && <p className="mt-0.5 text-xs text-slate-500">Meeting ••••{zoomMeetingId.slice(-4)}</p>}</div>{zoomSyncFailed && !removed && <Button size="sm" variant="outline" disabled={busy === "zoom-setup"} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Retrying…" : "Retry Zoom setup"}</Button>}</section>}
+    {classRow.platform_type === "ZOOM" && <section className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${zoomSyncFailed ? "border-rose-200 bg-rose-50" : "border-emerald-200 bg-emerald-50"}`}><div><p className="text-xs font-medium text-slate-500">Zoom Meeting</p><p className={`font-semibold ${zoomSyncFailed ? "text-rose-800" : "text-emerald-800"}`}>{zoomProviderState === "MISSING" ? "Zoom meeting missing" : zoomProviderState === "FAILED" ? "Setup failed" : "Created"}</p>{zoomMeetingId && <p className="mt-0.5 text-xs text-slate-500">Meeting ••••{zoomMeetingId.slice(-4)}</p>}</div>{!removed && <div className="flex flex-wrap gap-2">{zoomProviderState === "HEALTHY" && <Button size="sm" variant="outline" disabled={busy === "zoom-check"} onClick={() => void checkZoomMeeting()}>{busy === "zoom-check" ? "Checking…" : "Check Zoom status"}</Button>}{zoomSyncFailed && <Button size="sm" variant="outline" disabled={busy === "zoom-setup"} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Recreating…" : zoomProviderState === "MISSING" ? "Recreate Zoom Meeting" : "Retry Zoom setup"}</Button>}</div>}</section>}
     {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Removed Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)]">
       <section className="min-w-0"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-sky-700" /> Lessons & Attendance</h3>{!removed && <Button size="sm" variant="outline" onClick={schedule}><Plus /> Replacement / Extra</Button>}</div>

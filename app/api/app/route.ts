@@ -6,7 +6,7 @@ import { deleteFutureRegularGoogleEvent, deleteOwnedFutureGoogleEvent, deleteOwn
 import { normalizePlatform } from "@/lib/platform.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
-import { removeZoomClassMeeting, safeReconcileZoomClassMeeting } from "@/lib/zoom-class-sync";
+import { inspectZoomClassMeeting, removeZoomClassMeeting, safeReconcileZoomClassMeeting } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 
 type Payload = Record<string, unknown> & { action?: string };
@@ -912,6 +912,13 @@ export async function POST(request: Request) {
         if (classRow.platform_type !== "ZOOM") return Response.json({ error: "Only Zoom Classes can create a Zoom meeting." }, { status: 400 });
         const zoomSync = await safeReconcileZoomClassMeeting(classId, user.id);
         return Response.json({ ok: zoomSync.status !== "FAILED", classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
+      }
+      case "reconcile_zoom_class_provider": {
+        const classId = required(body.classId, "Class");
+        const classRow = await ensureClassAccess(user, classId);
+        if (classRow.platform_type !== "ZOOM") return Response.json({ error: "Only Zoom Classes can be checked." }, { status: 400 });
+        const inspection = await inspectZoomClassMeeting(classId, user.id);
+        return Response.json({ ok: inspection.status === "MATCHED", classId, zoomProviderStatus: inspection.status, zoomMeetingId: inspection.meetingId ?? null, occurrenceCount: inspection.occurrenceCount ?? null }, { status: inspection.status === "FAILED" ? 502 : 200 });
       }
       case "void_empty_class_sessions": {
         const classId = required(body.classId, "Class");
