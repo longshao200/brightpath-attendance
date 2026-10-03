@@ -104,7 +104,7 @@ export async function syncLessonToGoogle(lessonInstanceId: string): Promise<Sync
       linkId = String(link.id);
       if (!link.google_event_id) {
         const claimed = await db.prepare(`UPDATE lesson_calendar_links SET sync_status='PENDING',
-          last_error_code=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND sync_status IN ('FAILED','PENDING')`).bind(linkId).run();
+          last_error_code=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND google_event_id IS NULL`).bind(linkId).run();
         if (claimed.meta.changes !== 1) return { status: "SKIPPED" };
       }
     }
