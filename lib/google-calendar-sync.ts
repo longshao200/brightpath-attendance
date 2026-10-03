@@ -1,6 +1,7 @@
 import { getDb } from "@/lib/server-auth";
 import { GoogleRequestError, googleConfig, safeGoogleJson } from "@/lib/google-calendar-oauth";
 import { buildGoogleLessonEvent, googleEventIdForLesson, isGoogleSyncableLesson } from "@/lib/google-calendar-event.mjs";
+import { reconcileGoogleEvent } from "@/lib/google-calendar-reconcile.mjs";
 
 export type SyncResult = { status: "SYNCED" | "FAILED" | "SKIPPED"; errorCode?: string };
 
@@ -74,7 +75,7 @@ async function markFailed(linkId: string | null, errorCode: string) {
     updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(errorCode, linkId).run().catch(() => undefined);
 }
 
-export async function syncLessonToGoogle(lessonInstanceId: string): Promise<SyncResult> {
+export async function syncLessonToGoogle(lessonInstanceId: string, context: { operation?: string } = {}): Promise<SyncResult> {
   let linkId: string | null = null;
   try {
     const db = getDb();
@@ -82,12 +83,21 @@ export async function syncLessonToGoogle(lessonInstanceId: string): Promise<Sync
       li.lesson_date, li.start_time, li.end_time, li.calendar_sync_enabled, c.calendar_sync_enabled AS class_calendar_sync_enabled, c.name AS class_name, c.subject
       FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? AND c.status='ACTIVE' LIMIT 1`)
       .bind(lessonInstanceId).first<Record<string, unknown>>();
-    if (!lesson || !lesson.teacher_id || !isGoogleSyncableLesson(lesson)) return { status: "SKIPPED" };
-    if (!Boolean(lesson.calendar_sync_enabled) || (lesson.type === "REGULAR" && !Boolean(lesson.class_calendar_sync_enabled))) return { status: "SKIPPED" };
+    if (!lesson || !lesson.teacher_id || !isGoogleSyncableLesson(lesson)) {
+      console.info("google_calendar_reconcile_skipped", { lessonInstanceId, operation: context.operation ?? "lesson_sync", reason: "LESSON_INELIGIBLE" });
+      return { status: "SKIPPED" };
+    }
+    if (!Boolean(lesson.calendar_sync_enabled) || (lesson.type === "REGULAR" && !Boolean(lesson.class_calendar_sync_enabled))) {
+      console.info("google_calendar_reconcile_skipped", { lessonInstanceId, classId: String(lesson.class_id), teacherId: String(lesson.teacher_id), operation: context.operation ?? "lesson_sync", reason: "AUTO_SYNC_OFF", lessonSyncEnabled: Boolean(lesson.calendar_sync_enabled), classSyncEnabled: Boolean(lesson.class_calendar_sync_enabled) });
+      return { status: "SKIPPED" };
+    }
     const connection = await db.prepare(`SELECT teacher_id, calendar_id, access_token, refresh_token, token_expires_at
       FROM teacher_calendar_connections WHERE teacher_id=? AND provider='GOOGLE' LIMIT 1`)
       .bind(lesson.teacher_id).first<Record<string, unknown>>();
-    if (!connection) return { status: "SKIPPED" };
+    if (!connection) {
+      console.info("google_calendar_reconcile_skipped", { lessonInstanceId, classId: String(lesson.class_id), teacherId: String(lesson.teacher_id), operation: context.operation ?? "lesson_sync", reason: "CONNECTION_NOT_FOUND" });
+      return { status: "SKIPPED" };
+    }
 
     let link = await db.prepare(`SELECT id, google_calendar_id, google_event_id, sync_status
       FROM lesson_calendar_links WHERE lesson_instance_id=? AND provider='GOOGLE' LIMIT 1`)
@@ -116,40 +126,34 @@ export async function syncLessonToGoogle(lessonInstanceId: string): Promise<Sync
     let eventId = typeof link.google_event_id === "string" ? link.google_event_id : null;
     const baseUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(savedCalendarId)}/events`;
     const headers = { authorization: `Bearer ${accessToken}`, "content-type": "application/json" };
-    const deterministicEventId = googleEventIdForLesson(String(lesson.id));
-    let googleEvent: Record<string, unknown>;
-    if (eventId) {
-      try {
-        googleEvent = await safeGoogleJson(`${baseUrl}/${encodeURIComponent(eventId)}`, { method: "PATCH", headers, body: JSON.stringify(event) });
-      } catch (error) {
-        if (!(error instanceof GoogleRequestError) || error.status !== 404) throw error;
-        eventId = null;
-        try {
-          googleEvent = await safeGoogleJson(baseUrl, { method: "POST", headers, body: JSON.stringify({ id: deterministicEventId, ...event }) });
-        } catch (createError) {
-          if (!(createError instanceof GoogleRequestError) || createError.status !== 409) throw createError;
-          googleEvent = await safeGoogleJson(`${baseUrl}/${encodeURIComponent(deterministicEventId)}`, { method: "PATCH", headers, body: JSON.stringify(event) });
-        }
-      }
-    } else {
-      try {
-        googleEvent = await safeGoogleJson(baseUrl, { method: "POST", headers, body: JSON.stringify({ id: deterministicEventId, ...event }) });
-      } catch (error) {
-        if (!(error instanceof GoogleRequestError) || error.status !== 409) throw error;
-        googleEvent = await safeGoogleJson(`${baseUrl}/${encodeURIComponent(deterministicEventId)}`, { method: "PATCH", headers, body: JSON.stringify(event) });
-      }
-    }
-    const savedEventId = eventId ?? (typeof googleEvent.id === "string" ? googleEvent.id : deterministicEventId);
+    let attemptEventId = googleEventIdForLesson(String(lesson.id), linkId);
+    const rotateAttempt = async () => {
+      const nextLinkId = crypto.randomUUID();
+      const rotated = await db.prepare(`UPDATE lesson_calendar_links SET id=?, google_event_id=NULL, sync_status='PENDING',
+        last_error_code=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND teacher_id=?`).bind(nextLinkId, linkId, lesson.teacher_id).run();
+      if (rotated.meta.changes !== 1) throw new CalendarSyncError("MAPPING_ROTATION_FAILED");
+      linkId = nextLinkId;
+      eventId = null;
+      attemptEventId = googleEventIdForLesson(String(lesson.id), linkId);
+      console.info("google_calendar_reconcile_stale_mapping", { lessonInstanceId, classId: String(lesson.class_id), teacherId: String(lesson.teacher_id), operation: context.operation ?? "lesson_sync", providerEventMissing: true });
+      return attemptEventId;
+    };
+    console.info("google_calendar_reconcile_provider_attempt", { lessonInstanceId, classId: String(lesson.class_id), teacherId: String(lesson.teacher_id), operation: context.operation ?? "lesson_sync", mappingFound: Boolean(link), previousSyncStatus: link?.sync_status ? String(link.sync_status) : null, requestMethod: eventId ? "PATCH" : "POST" });
+    const googleEvent = await reconcileGoogleEvent({ request: safeGoogleJson, baseUrl, headers, event, existingEventId: eventId, eventIdForAttempt: attemptEventId, rotateAttempt }) as Record<string, unknown>;
+    const savedEventId = typeof googleEvent.id === "string" ? googleEvent.id : attemptEventId;
     if (!savedEventId) throw new CalendarSyncError("GOOGLE_EVENT_ID_MISSING");
-    await db.prepare(`UPDATE lesson_calendar_links SET google_calendar_id=?, google_event_id=?,
+    const mappingWrite = await db.prepare(`UPDATE lesson_calendar_links SET google_calendar_id=?, google_event_id=?,
       sync_status='SYNCED', last_synced_at=CURRENT_TIMESTAMP, last_error_code=NULL, updated_at=CURRENT_TIMESTAMP
       WHERE id=? AND teacher_id=?`).bind(savedCalendarId, savedEventId, linkId, lesson.teacher_id).run();
+    if (mappingWrite.meta.changes !== 1) throw new CalendarSyncError("MAPPING_WRITE_FAILED");
+    console.info("google_calendar_reconcile_succeeded", { lessonInstanceId, classId: String(lesson.class_id), teacherId: String(lesson.teacher_id), operation: context.operation ?? "lesson_sync", providerEventReturned: Boolean(savedEventId), mappingWriteSucceeded: true });
     return { status: "SYNCED" };
   } catch (error) {
     const errorCode = error instanceof CalendarSyncError ? error.code : googleErrorCode(error);
     await markFailed(linkId, errorCode);
     console.warn("google_calendar_sync_failed", {
       lessonInstanceId,
+      operation: context.operation ?? "lesson_sync",
       errorCode,
       googleHttpStatus: error instanceof GoogleRequestError ? error.status : null,
       googleReason: error instanceof GoogleRequestError ? error.reason : null,

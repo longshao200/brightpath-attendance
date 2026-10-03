@@ -63,7 +63,7 @@ function deferClassCalendarSync(lessonIds: string[], operation: "add_class" | "e
 function deferLifecycleCalendarSync(lessonIds: string[], operation: "restore_class" | "restore_lesson") {
   const uniqueIds = [...new Set(lessonIds)];
   if (!uniqueIds.length) return;
-  waitUntil(runBoundedCalendarCleanup(uniqueIds, syncLessonToGoogle).then((summary) => {
+  waitUntil(runBoundedCalendarCleanup(uniqueIds, (lessonId) => syncLessonToGoogle(lessonId, { operation })).then((summary) => {
     console.info("brightpath_deferred_calendar_lifecycle_sync", { operation, lessons: uniqueIds.length, ...summary });
     if (summary.results.some((result) => result.errorCode === "GOOGLE_SCOPE_REQUIRED")) {
       console.warn("brightpath_calendar_reconnect_required", { operation });

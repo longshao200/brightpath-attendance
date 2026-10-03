@@ -44,11 +44,10 @@ test("screen and PDF share Teacher report semantics", () => {
 
 test("PDF renders whole strings and identifies Export All Student rows", () => {
   assert.match(pdf, /0 Tc 0 Tw 1 0 0 1/);
-  assert.match(pdf, /safe\(value\)/);
   assert.match(pdf, /utf16Hex\(value\)/);
-  assert.match(pdf, /Tj ET/);
+  assert.match(pdf, /\$\{safe\(value\)\}\)\`/);
   assert.match(pdf, /headers:\["Student","Date","Class","Status"\]/);
-  assert.match(pdf, /newPage:index>0/);
+  assert.ok(pdf.indexOf('heading:"ATTENDANCE SUMMARY"') < pdf.indexOf('heading:"DETAILED ATTENDANCE"'));
 });
 
 test("mutations reconcile targeted state and instrument critical paths", () => {
