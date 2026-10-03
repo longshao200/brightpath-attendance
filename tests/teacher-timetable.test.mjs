@@ -90,6 +90,16 @@ test("date jump focuses the complete selected day column without changing card g
   assert.equal((timetable.match(/data-selected-day-body=/g) ?? []).length, 1);
 });
 
+test("timetable week picker uses a controlled accessible popover dismissal lifecycle", () => {
+  assert.match(timetable, /<Popover open=\{datePickerOpen\} onOpenChange=\{setDatePickerOpen\}>/);
+  assert.match(timetable, /<PopoverTrigger asChild><button type="button" aria-label="Jump to date" aria-expanded=\{datePickerOpen\}/);
+  assert.match(timetable, /<PopoverContent role="dialog" aria-label="Jump to date"/);
+  assert.match(timetable, /const chooseDate = \(value: string\).*setFocusDate\(value\).*setWeekStart\(timetableWeekStart\(value\)\).*setDatePickerOpen\(false\)/);
+  assert.match(timetable, /const goToday = \(\) => \{ const today = new Date\(\)\.toLocaleDateString\("en-CA", \{ timeZone: "Asia\/Kuala_Lumpur" \}\).*setFocusDate\(today\).*setWeekStart\(timetableWeekStart\(today\)\).*setDatePickerOpen\(false\)/);
+  assert.match(timetable, /const changeWeek = \(amount: -7 \| 7\) => \{ setFocusDate\(null\); setDatePickerOpen\(false\); setWeekStart\(addTimetableDays\(weekStart, amount\)\); \}/);
+  assert.doesNotMatch(timetable, /document\.addEventListener|window\.addEventListener/);
+});
+
 test("responsive layout keeps the same wide weekly grid with horizontal scrolling", () => {
   assert.match(timetable, /className="overflow-x-auto/);
   assert.match(timetable, /data-timetable-layout="weekly-time-grid"/);
