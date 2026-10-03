@@ -4,13 +4,25 @@ Date: 3 October 2026. Scope: staging source only. No deployment, credential, Clo
 
 ## Root cause and previous flow
 
-`add_class` normalized `platformType=ZOOM` and persisted it only as BrightPath Class metadata. It materialized BrightPath Regular lesson rows and optionally synchronized Google Calendar, but never called `createZoomMeeting`. Consequently, the database-driven Zoom Schedule correctly displayed the Class even though the connected Zoom account had no meeting.
-
-The previous flow was: save Class → materialize BrightPath lessons → return success. Zoom was not part of the flow.
+At the start of this audit, `add_class` already saved the Class and materialized its Regular lessons before calling `createZoomMeeting` once. It requested meeting type 8, the Class start time, weekly recurrence type 2, the derived Zoom weekday, interval 1, and `Asia/Kuala_Lumpur`. It persisted one mapping and edits updated that exact meeting ID. The defect was the unsupported recurrence ending field and the absence of response verification, not a five-meeting fan-out.
 
 ## New creation and source-of-truth flow
 
-The new flow is: save the authoritative BrightPath Class → materialize its Regular lessons → request provider setup → create one type-8 weekly Zoom meeting → persist the returned meeting and host identifiers in `zoom_class_mappings` → return an explicit `CREATED` or `FAILED` status.
+The flow is: save the authoritative BrightPath Class → materialize its Regular lessons → request provider setup → create one type-8 weekly Zoom meeting with 50 occurrences → GET that exact meeting ID → validate its recurrence and next five weekly Malaysia dates → persist the returned meeting and host identifiers in `zoom_class_mappings` → return an explicit `CREATED` or `FAILED` status.
+
+## Recurrence incident (October 2026)
+
+The former request sent `end_type: 3`. Zoom's meeting recurrence API does not define `end_type`; it defines mutually exclusive `end_times` or `end_date_time`, and `end_times` defaults to one. Zoom could therefore accept the POST while materializing only one occurrence. The fixed request is a type-8 fixed-time meeting in `Asia/Kuala_Lumpur`, with recurrence `{ type: 2, repeat_interval: 1, weekly_days: <1..7>, end_times: 50 }`. BrightPath does not create one provider meeting per lesson.
+
+A POST or PATCH success is not sufficient. BrightPath immediately GETs `/meetings/{exactMeetingId}` and requires type 8, weekly interval 1, the matching weekday, Malaysia timezone, and at least the next five expected weekly dates in `occurrences`. An invalid projection is compensated after create and reported as setup failure.
+
+## Provider deletion reconciliation
+
+The integration previously had outbound create/update/delete only. No webhook, poller, page-load verification, or manual exact-ID health check existed, so deletion in Zoom could not change database state. The fix adds a deliberately explicit **Check Zoom status** action in Class Detail. It performs one GET for the stored exact meeting ID; it never searches by topic or schedule and normal application/Zoom Schedule loading remains provider-read-free.
+
+A provider 404/Zoom code 3001 retains the mapping and Class, changes `reconciliation_state` to `PROVIDER_MISSING`, and shows **Zoom meeting missing** plus **Recreate Zoom Meeting**. Recreation creates and verifies one replacement recurring meeting, then updates the existing mapping row to its new exact ID. The Class identity, lessons, attendance, and history are untouched. Repeated retries update a healthy mapped meeting instead of creating another. Archive and permanent-delete cleanup remain separate intentional lifecycle operations.
+
+No migration is needed: `reconciliation_state` is an existing PostgreSQL text column and the existing mapping row can represent the missing provider projection. The local schema's TypeScript enum was extended for parity only.
 
 The meeting uses the BrightPath Class name and subject, start date, local start/end times, derived duration, weekly day, and `Asia/Kuala_Lumpur`. It is one recurring provider meeting per Regular Class, not one meeting per materialized lesson. BrightPath remains authoritative; Zoom Schedule cards continue to read BrightPath classes and lessons without live provider calls.
 

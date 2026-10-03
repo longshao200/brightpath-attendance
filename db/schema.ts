@@ -156,7 +156,7 @@ export const zoomClassMappings = sqliteTable("zoom_class_mappings", {
   zoomHostId: text("zoom_host_id"),
   zoomTopicSnapshot: text("zoom_topic_snapshot"),
   disposition: text("disposition", { enum: ["LINKED", "IGNORED"] }).notNull(),
-  reconciliationState: text("reconciliation_state", { enum: ["MATCHED", "SCHEDULE_MISMATCH", "UNSUPPORTED_RECURRENCE"] }).notNull().default("MATCHED"),
+  reconciliationState: text("reconciliation_state", { enum: ["MATCHED", "SCHEDULE_MISMATCH", "UNSUPPORTED_RECURRENCE", "PROVIDER_MISSING"] }).notNull().default("MATCHED"),
   actedByAccountId: text("acted_by_account_id").references(() => accounts.id),
   lastSeenAt: text("last_seen_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   ...timestamps,
