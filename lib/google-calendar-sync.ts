@@ -138,7 +138,7 @@ export async function syncLessonToGoogle(lessonInstanceId: string, context: { op
       console.info("google_calendar_reconcile_stale_mapping", { lessonInstanceId, classId: String(lesson.class_id), teacherId: String(lesson.teacher_id), operation: context.operation ?? "lesson_sync", providerEventMissing: true });
       return attemptEventId;
     };
-    console.info("google_calendar_reconcile_provider_attempt", { lessonInstanceId, classId: String(lesson.class_id), teacherId: String(lesson.teacher_id), operation: context.operation ?? "lesson_sync", mappingFound: Boolean(link), previousSyncStatus: link?.sync_status ? String(link.sync_status) : null, requestMethod: eventId ? "PATCH" : "POST" });
+    console.info("google_calendar_reconcile_provider_attempt", { lessonInstanceId, classId: String(lesson.class_id), teacherId: String(lesson.teacher_id), lessonType: String(lesson.type), syncPreference: Boolean(lesson.calendar_sync_enabled), operation: context.operation ?? "lesson_sync", mappingFound: Boolean(link), previousSyncStatus: link?.sync_status ? String(link.sync_status) : null, requestMethod: eventId ? "PATCH" : "POST" });
     const googleEvent = await reconcileGoogleEvent({ request: safeGoogleJson, baseUrl, headers, event, existingEventId: eventId, eventIdForAttempt: attemptEventId, rotateAttempt }) as Record<string, unknown>;
     const savedEventId = typeof googleEvent.id === "string" ? googleEvent.id : attemptEventId;
     if (!savedEventId) throw new CalendarSyncError("GOOGLE_EVENT_ID_MISSING");

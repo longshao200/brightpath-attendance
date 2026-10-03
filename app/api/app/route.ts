@@ -7,6 +7,7 @@ import { normalizePlatform } from "@/lib/platform.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
 import { removeZoomClassMeeting, safeReconcileZoomClassMeeting } from "@/lib/zoom-class-sync";
+import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 
 type Payload = Record<string, unknown> & { action?: string };
 
@@ -363,6 +364,8 @@ export async function GET(request: Request) {
         ).all(),
       db
         .prepare(`SELECT c.*, t.english_name AS teacher_name,
+        EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE') AS teacher_calendar_connected,
+        COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE' LIMIT 1),0) AS teacher_calendar_sync_default_enabled,
         (SELECT m.zoom_meeting_id FROM zoom_class_mappings m WHERE m.class_id=c.id AND m.disposition='LINKED' LIMIT 1) AS zoom_meeting_id,
         (SELECT m.reconciliation_state FROM zoom_class_mappings m WHERE m.class_id=c.id AND m.disposition='LINKED' LIMIT 1) AS zoom_reconciliation_state,
         CASE WHEN c.calendar_sync_enabled=0 THEN 'CALENDAR_OFF'
@@ -384,6 +387,8 @@ export async function GET(request: Request) {
         .prepare(
           `SELECT c.*, CASE WHEN c.status='ARCHIVED' THEN 'REMOVED' ELSE c.status END AS status,
             t.english_name AS teacher_name,
+            EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE') AS teacher_calendar_connected,
+            COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE' LIMIT 1),0) AS teacher_calendar_sync_default_enabled,
             (SELECT m.zoom_meeting_id FROM zoom_class_mappings m WHERE m.class_id=c.id AND m.disposition='LINKED' LIMIT 1) AS zoom_meeting_id,
             (SELECT m.reconciliation_state FROM zoom_class_mappings m WHERE m.class_id=c.id AND m.disposition='LINKED' LIMIT 1) AS zoom_reconciliation_state,
             CASE WHEN c.calendar_sync_enabled=0 THEN 'CALENDAR_OFF'
@@ -454,7 +459,7 @@ export async function GET(request: Request) {
       loadActiveClassRoster(db, user),
       db
         .prepare(
-          `SELECT li.id, li.class_id, li.teacher_id, li.substitute_teacher_id, li.substitute_reason, li.type, li.status, li.lesson_date, li.start_time, li.end_time, li.original_occurrence_date, li.replaces_lesson_id, li.reason,
+          `SELECT li.id, li.class_id, li.teacher_id, li.substitute_teacher_id, li.substitute_reason, li.type, li.status, li.lesson_date, li.start_time, li.end_time, li.original_occurrence_date, li.replaces_lesson_id, li.reason, li.calendar_sync_enabled,
         c.name AS class_name, c.subject, c.platform_type, c.platform_other_name, t.english_name AS teacher_name, st.english_name AS substitute_teacher_name
         FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id LEFT JOIN teachers st ON st.id=li.substitute_teacher_id
         WHERE li.lesson_date>=?${lessonTeacherFilter}
@@ -859,10 +864,13 @@ export async function POST(request: Request) {
         const malaysia = malaysiaNow();
         const materialized = await materializeFutureRegularLessons(db, classId, malaysia.date, 8);
         if (calendarSyncEnabled) deferClassCalendarSync(materialized.createdIds, "add_class");
-        const teacher = assignedTeacherId ? await db.prepare("SELECT english_name FROM teachers WHERE id=? LIMIT 1").bind(assignedTeacherId).first<Record<string, unknown>>() : null;
+        const teacher = assignedTeacherId ? await db.prepare(`SELECT t.english_name,
+          EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=t.id AND tc.provider='GOOGLE') AS calendar_connected,
+          COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=t.id AND tc.provider='GOOGLE' LIMIT 1),0) AS calendar_sync_default_enabled
+          FROM teachers t WHERE t.id=? LIMIT 1`).bind(assignedTeacherId).first<Record<string, unknown>>() : null;
         const importingExistingZoomMeeting = body.skipZoomProviderSetup === true && user.role === "MAIN_ADMIN";
         const zoomSync = platform.platformType === "ZOOM" && !importingExistingZoomMeeting ? await safeReconcileZoomClassMeeting(classId, user.id) : { status: "SKIPPED" as const };
-        const createdClass = { id: classId, name: className, subject, teacher_id: assignedTeacherId, teacher_name: teacher?.english_name ?? null, weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: platform.platformOtherName ?? platform.platformType, platform_type: platform.platformType, platform_other_name: platform.platformOtherName, calendar_sync_enabled: calendarSyncEnabled ? 1 : 0, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0, zoom_meeting_id: zoomSync.meetingId ?? null };
+        const createdClass = { id: classId, name: className, subject, teacher_id: assignedTeacherId, teacher_name: teacher?.english_name ?? null, teacher_calendar_connected: Boolean(teacher?.calendar_connected), teacher_calendar_sync_default_enabled: Boolean(teacher?.calendar_sync_default_enabled), weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: platform.platformOtherName ?? platform.platformType, platform_type: platform.platformType, platform_other_name: platform.platformOtherName, calendar_sync_enabled: calendarSyncEnabled ? 1 : 0, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0, zoom_meeting_id: zoomSync.meetingId ?? null };
         // add_class is reconciled locally by the client rather than following the
         // mutation with the expensive whole-app query. Return the same effective
         // occurrences used by GET so a class beginning today is immediately
@@ -891,6 +899,8 @@ export async function POST(request: Request) {
         // Calendar is an external projection, not part of the authoritative Class write.
         deferClassCalendarSync(calendarSyncEnabled ? materialized.lessonIds : [], "edit_class", calendarSyncEnabled ? [...materialized.changedIds, ...materialized.removedIds] : materialized.lessonIds);
         const savedClass = await db.prepare(`SELECT c.*, t.english_name AS teacher_name,
+          EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE') AS teacher_calendar_connected,
+          COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE' LIMIT 1),0) AS teacher_calendar_sync_default_enabled,
           (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=c.id AND e.status='ACTIVE' AND st.status='ACTIVE') AS student_count
           FROM classes c LEFT JOIN teachers t ON t.id=c.teacher_id WHERE c.id=? LIMIT 1`).bind(classId).first<Record<string, unknown>>();
         const zoomSync = platform.platformType === "ZOOM" ? await safeReconcileZoomClassMeeting(classId, user.id) : { status: "SKIPPED" as const };
@@ -1089,12 +1099,12 @@ export async function POST(request: Request) {
         if ((similarLesson || regularOnDate) && body.allowSimilar !== true) return Response.json({ error: "Another lesson already exists on this date.", code: "SIMILAR_LESSON", existingLesson: similarLesson ?? regularOnDate }, { status: 409 });
         if (type === "EXTRA") {
           const lessonId = id();
-          const calendarSyncEnabled = body.calendarSyncEnabled === true || body.calendarSyncEnabled === "true" || body.calendarSyncEnabled === "on";
+          const calendarSyncEnabled = lessonCalendarSyncRequested(body.calendarSyncEnabled);
           await db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, lesson_date, start_time, end_time, reason, calendar_sync_enabled) VALUES (?, ?, ?, 'EXTRA', ?, ?, ?, ?, ?)").bind(lessonId, classId, classRow.teacher_id, lessonDate, startTime, endTime, reason, calendarSyncEnabled ? 1 : 0).run();
           // Keep the external write alive after the durable lesson response is sent.
           // An unregistered promise may be cancelled by the Workers runtime, leaving
           // the reserved link without a confirmed Google event.
-          if (calendarSyncEnabled) waitUntil(syncLessonToGoogle(lessonId).then(() => undefined));
+          if (calendarSyncEnabled) waitUntil(syncLessonToGoogle(lessonId, { operation: "schedule_extra" }).then(() => undefined));
           return Response.json({ ok: true, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED" }, { status: 201 });
         }
         const weekday = new Date(`${originalDate}T00:00:00Z`).getUTCDay();
@@ -1109,7 +1119,7 @@ export async function POST(request: Request) {
         }
         const originalId = original ? String(original.id) : id();
         const replacementId = id();
-        const calendarSyncEnabled = body.calendarSyncEnabled === true || body.calendarSyncEnabled === "true" || body.calendarSyncEnabled === "on";
+        const calendarSyncEnabled = lessonCalendarSyncRequested(body.calendarSyncEnabled);
         const statements = [];
         if (original) statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED', reason=COALESCE(?, reason), updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACTIVE','CANCELLED')").bind(reason, originalId));
         else statements.push(db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, status, lesson_date, start_time, end_time, reason) VALUES (?, ?, ?, 'REGULAR', 'REPLACED', ?, ?, ?, ?)").bind(originalId, classId, classRow.teacher_id, originalDate, classRow.start_time, classRow.end_time, reason));
@@ -1119,6 +1129,26 @@ export async function POST(request: Request) {
           ? cleanup
           : calendarSyncEnabled ? syncLessonToGoogle(replacementId, { operation: "schedule_replacement" }) : { status: "SKIPPED" as const }).catch(() => ({ status: "FAILED" as const })));
         return Response.json({ ok: true, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED" }, { status: 201 });
+      }
+      case "edit_scheduled_lesson": {
+        const classId = required(body.classId, "Class");
+        await ensureClassAccess(user, classId);
+        const occurrenceId = required(body.occurrenceId, "Lesson occurrence");
+        const occurrence = await db.prepare(`SELECT id,class_id,type,status,lesson_date FROM lesson_instances
+          WHERE id=? AND class_id=? LIMIT 1`).bind(occurrenceId, classId).first<Record<string, unknown>>();
+        if (!occurrence || !["EXTRA", "REPLACEMENT"].includes(String(occurrence.type)) || occurrence.status !== "ACTIVE") return Response.json({ error: "Only an active Extra or Replacement Lesson can be edited." }, { status: 409 });
+        if (String(occurrence.lesson_date) < malaysiaNow().date) return Response.json({ error: "Past lessons cannot be edited." }, { status: 409 });
+        if (await db.prepare("SELECT id FROM attendance_sessions WHERE lesson_instance_id=? LIMIT 1").bind(occurrenceId).first()) return Response.json({ error: "A Lesson with Attendance cannot be edited." }, { status: 409 });
+        const lessonDate = required(body.lessonDate, "Lesson Date");
+        if (lessonDate < malaysiaNow().date) return Response.json({ error: "Past lessons cannot be edited." }, { status: 409 });
+        const startTime = required(body.startTime, "Start Time");
+        const endTime = required(body.endTime, "End Time");
+        const calendarSyncEnabled = lessonCalendarSyncRequested(body.calendarSyncEnabled);
+        await db.prepare(`UPDATE lesson_instances SET lesson_date=?,start_time=?,end_time=?,reason=?,calendar_sync_enabled=?,updated_at=CURRENT_TIMESTAMP
+          WHERE id=? AND class_id=? AND status='ACTIVE'`).bind(lessonDate, startTime, endTime, text(body.reason) || null, calendarSyncEnabled ? 1 : 0, occurrenceId, classId).run();
+        if (calendarSyncEnabled) waitUntil(syncLessonToGoogle(occurrenceId, { operation: "edit_scheduled_lesson" }).then(() => undefined));
+        else waitUntil(deleteOwnedFutureGoogleEvent(occurrenceId, "0000-01-01").then(() => undefined));
+        return Response.json({ ok: true, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED" });
       }
       case "cancel_lesson": {
         const classId = required(body.classId, "Class");

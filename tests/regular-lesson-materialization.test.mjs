@@ -94,7 +94,7 @@ test("deferred Google failure is logged and does not undo Class persistence", ()
 
 test("EXTRA synchronization remains on its existing direct path", () => {
   const extra = appApi.slice(appApi.indexOf('if (type === "EXTRA")'));
-  assert.match(extra, /waitUntil\(syncLessonToGoogle\(lessonId\)/);
+  assert.match(extra, /waitUntil\(syncLessonToGoogle\(lessonId, \{ operation: "schedule_extra" \}\)/);
   assert.doesNotMatch(materializer, /type='EXTRA'|type, 'EXTRA'/);
 });
 
