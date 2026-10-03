@@ -60,7 +60,7 @@ test("import API is Main Admin only, fetches safely, and keeps host separate fro
   assert.match(route, /getZoomMeeting\(token, Number\(parentMeetingId\)\)/);
   assert.match(api, /type=upcoming&page_size=100/);
   assert.doesNotMatch(route, /access_token|clientSecret|ZOOM_CLIENT_SECRET/);
-  assert.match(ui, /Select Teacher/);
+  assert.match(ui, /Assign selected to Teacher/);
   assert.doesNotMatch(ui, /teacherId: selected\.hostId/);
 });
 
@@ -108,14 +108,13 @@ test("linking requires a matching existing Zoom Class and surfaces mismatches", 
   assert.doesNotMatch(route, /UPDATE classes SET/);
 });
 
-test("Create from Zoom reuses add_class validation before writing the mapping", async () => {
+test("bulk import from Zoom reuses add_class validation before writing the mapping", async () => {
   const [ui, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
   assert.match(ui, /action: "add_class"/);
   assert.match(ui, /platformType: "ZOOM"/);
-  assert.match(ui, /startDate: selected\.startDate, startTime: selected\.startTime, endTime: selected\.endTime/);
-  assert.match(ui, /setName\(String\(meeting\.topic\)\)/);
-  assert.match(ui, /disabled=\{!meeting\.supported \|\| busy\}/);
-  assert.ok(ui.indexOf('action: "add_class"') < ui.indexOf('await action("link", selected, targetClassId)'));
+  assert.match(ui, /startDate: meeting\.startDate, startTime: meeting\.startTime, endTime: meeting\.endTime/);
+  assert.match(ui, /name: String\(meeting\.topic\)/);
+  assert.ok(ui.indexOf('action: "add_class"') < ui.indexOf('await action("link", meeting, String\(created\.id\)\)'));
   assert.match(appRoute, /case "add_class"/);
   assert.match(appRoute, /deriveClassWeekday\(startDate\)/);
   assert.match(appRoute, /EXACT_DUPLICATE_CLASS/);

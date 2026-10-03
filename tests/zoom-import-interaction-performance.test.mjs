@@ -11,18 +11,19 @@ test("Zoom import editors render inside the selected meeting card and support sw
   assert.ok(ui.indexOf("{editor(meeting)}") < ui.indexOf("</article>"));
   assert.match(ui, /String\(selected\.meetingId\) !== String\(meeting\.meetingId\)/);
   assert.match(ui, /function cancel\(\)/);
-  assert.match(ui, /setSelected\(null\); setMode\(null\)/);
+  assert.match(ui, /setSelected\(null\); setEditorError\(""\)/);
   assert.match(ui, /editorFocusRef\.current\?\.focus\(\)/);
 });
 
-test("create and link editors expose required fields and visible mutation states", async () => {
+test("link editor exposes explicit selection and visible mutation states", async () => {
   const ui = await read("components/zoom-import.tsx");
-  for (const label of ["Class name", "Subject", "Teacher", "Start date", "Weekly day", "Start time", "End time", "Platform", "Create and link", "Confirm link", "Saving…"]) assert.match(ui, new RegExp(label));
-  assert.match(ui, /disabled=\{busy \|\| !confirmValid\}/);
-  assert.match(ui, /if \(!selected \|\| !mode \|\| busy \|\| !confirmValid\) return/);
+  for (const label of ["Link existing Class", "BrightPath Zoom Class", "Confirm link", "Saving…"]) assert.match(ui, new RegExp(label));
+  assert.match(ui, /disabled=\{busy \|\| !classId\}/);
+  assert.match(ui, /if \(!selected \|\| busy \|\| !classId\) return/);
   assert.match(ui, /setEditorError\(message\)/);
   assert.match(ui, /Your entries have been kept; you can retry/);
   assert.match(ui, /markMeeting\(selected, "LINKED"/);
+  assert.doesNotMatch(ui, />Create Class<|Create and link/);
   assert.doesNotMatch(ui, /await Promise\.all\(\[load\(\), onChanged\(\)\]\)/);
 });
 
