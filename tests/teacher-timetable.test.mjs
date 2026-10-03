@@ -79,6 +79,17 @@ test("one opaque sticky toolbar contains filters and week navigation for applica
   assert.match(timetable, /--timetable-toolbar-height/);
 });
 
+test("week range uses the controlled Radix popover lifecycle inside the sticky toolbar", () => {
+  assert.match(timetable, /import \{ Popover, PopoverContent, PopoverTrigger \} from "@\/components\/ui\/popover"/);
+  assert.match(timetable, /<Popover open=\{datePickerOpen\} onOpenChange=\{setDatePickerOpen\}>/);
+  assert.match(timetable, /<PopoverTrigger asChild>/);
+  assert.match(timetable, /<PopoverContent aria-label="Jump to date"/);
+  assert.doesNotMatch(timetable, /onClick=\{\(\) => setDatePickerOpen\(\(open\) => !open\)\}/);
+  assert.match(timetable, /const chooseDate = \(value: string\) => \{ if \(!value\) return; setFocusDate\(value\); setWeekStart\(timetableWeekStart\(value\)\); setDatePickerOpen\(false\); \}/);
+  assert.match(timetable, /const goToday = \(\) => \{[^\n]*setDatePickerOpen\(false\); \}/);
+  assert.match(timetable, /const changeWeek = \(amount: -7 \| 7\) => \{ setFocusDate\(null\); setDatePickerOpen\(false\); setWeekStart/);
+});
+
 test("date header stacks below the measured toolbar and sticky time/corner layers are ordered", () => {
   assert.equal(timetableDateHeaderOffset(73.2), 74);
   assert.equal(timetableDateHeaderOffset(0), 0);
