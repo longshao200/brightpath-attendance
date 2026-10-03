@@ -21,6 +21,15 @@ export declare function timetableIntervalGeometry(
   rangeStart: number,
   rangeEnd: number,
 ): TimetableIntervalGeometry;
+export declare function timetableGridTemplate(timeColumnWidth: number, dayColumnWidth: number, dayCount?: number): string;
+export declare function timetableIntervalPixels(
+  startTime: string,
+  endTime: string,
+  rangeStart: number,
+  rangeEnd: number,
+  gridHeight: number,
+): Readonly<{ top: number; height: number }>;
+export declare function timetableDateHeaderOffset(toolbarHeight: number): number;
 export declare function positionTimetableIntervals<T extends TimetableInterval>(
   lessons: readonly T[],
 ): readonly PositionedTimetableInterval<T>[];

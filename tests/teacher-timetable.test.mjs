@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { positionTimetableIntervals, timetableIntervalGeometry, timetableVisibleRange } from "../lib/timetable-geometry.mjs";
+import { positionTimetableIntervals, timetableDateHeaderOffset, timetableGridTemplate, timetableIntervalGeometry, timetableIntervalPixels, timetableVisibleRange } from "../lib/timetable-geometry.mjs";
 
 const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
 const timetable = readFileSync(new URL("../components/teacher-timetable.tsx", import.meta.url), "utf8");
@@ -12,7 +12,10 @@ const lesson = (key, startTime, endTime) => ({ key, startTime, endTime });
 
 test("weekly timetable uses Monday-Sunday horizontal date columns and a vertical time axis", () => {
   assert.match(model, /TIMETABLE_DAYS = \["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"\]/);
-  assert.match(timetable, /gridTemplateColumns: `\$\{TIME_COLUMN_WIDTH\}px repeat\(7, \$\{DAY_COLUMN_WIDTH\}px\)`/);
+  assert.equal(timetableGridTemplate(76, 150), "76px repeat(7, 150px)");
+  assert.match(timetable, /const gridTemplateColumns = timetableGridTemplate\(TIME_COLUMN_WIDTH, DAY_COLUMN_WIDTH\)/);
+  assert.match(timetable, /data-timetable-date-header[^\n]*style=\{\{ top: "var\(--timetable-toolbar-height\)", gridTemplateColumns \}\}/);
+  assert.match(timetable, /data-timetable-grid-body[^\n]*style=\{\{ gridTemplateColumns \}\}/);
   assert.match(timetable, /data-timetable-date-header/);
   assert.match(timetable, /data-timetable-time-axis/);
   assert.match(timetable, /dates\.map\(\(\{ day, date \}\)/);
@@ -33,8 +36,12 @@ test("start and duration produce proportional vertical geometry with 30-minute p
   const halfHour = timetableIntervalGeometry("11:30", "12:30", 360, 1440);
   assert.equal(halfHour.offset, 5.5 / 18);
   assert.equal(halfHour.span, 1 / 18);
-  assert.match(timetable, /top: geometry\.offset \* gridHeight/);
-  assert.match(timetable, /height: Math\.max\(22, geometry\.span \* gridHeight - 2\)/);
+  assert.deepEqual(timetableIntervalPixels("06:00", "06:30", 360, 1440, 1368), { top: 0, height: 38 });
+  const afternoon = timetableIntervalPixels("17:00", "18:30", 360, 1440, 1368);
+  assert.ok(Math.abs(afternoon.top - 836) < Number.EPSILON * 836);
+  assert.equal(afternoon.height, 114);
+  assert.match(timetable, /top: geometry\.top \+ 1/);
+  assert.match(timetable, /height: Math\.max\(22, geometry\.height - 2\)/);
 });
 
 test("overlapping lessons retain deterministic, visible side-by-side lanes", () => {
@@ -64,7 +71,7 @@ test("admin and teacher share the grid while retaining role scope and default fi
 });
 
 test("one opaque sticky toolbar contains filters and week navigation for applicable roles", () => {
-  assert.match(timetable, /data-timetable-toolbar className="sticky top-0 z-40/);
+  assert.match(timetable, /data-timetable-toolbar className="sticky left-0 top-0 z-40/);
   assert.match(timetable, /bg-white/);
   assert.ok(timetable.indexOf('role === "MAIN_ADMIN"') < timetable.indexOf("Previous"));
   for (const label of ["Previous", "Next", "Today", "Jump to date", "Export PDF"]) assert.match(timetable, new RegExp(label));
@@ -73,12 +80,32 @@ test("one opaque sticky toolbar contains filters and week navigation for applica
 });
 
 test("date header stacks below the measured toolbar and sticky time/corner layers are ordered", () => {
+  assert.equal(timetableDateHeaderOffset(73.2), 74);
+  assert.equal(timetableDateHeaderOffset(0), 0);
   assert.match(timetable, /data-timetable-date-header className="sticky z-30/);
   assert.match(timetable, /top: "var\(--timetable-toolbar-height\)"/);
   assert.match(timetable, /data-timetable-time-axis className="sticky left-0 z-20[^\n]*bg-slate-50/);
   assert.match(timetable, /data-timetable-corner className="sticky left-0 z-40[^\n]*bg-slate-100/);
   assert.match(timetable, /absolute z-10 overflow-hidden/);
-  assert.doesNotMatch(timetable, /overflow-y-(auto|scroll)|max-h-|h-screen/);
+  assert.match(timetable, /data-timetable-scroll-container className="max-h-\[calc\(100vh-5rem\)\] overflow-auto/);
+  assert.equal((timetable.match(/overflow-auto/g) ?? []).length, 1);
+  assert.doesNotMatch(timetable, /translateY|scrollIntoView/);
+});
+
+test("the timetable has one scroll origin, starts at 6 AM, and has no duplicated toolbar spacer", () => {
+  assert.match(timetable, /viewport\.scrollTop = 0/);
+  assert.match(timetable, /viewport\.scrollLeft = 0/);
+  assert.equal((timetable.match(/scrollTop =/g) ?? []).length, 1);
+  assert.doesNotMatch(timetable, /data-timetable-toolbar[^\n]*\bmb-/);
+  assert.doesNotMatch(timetable, /toolbarHeight[^\n]*(geometry|gridHeight|scrollTop)/);
+  assert.match(timetable, /const hours = Array\.from\(\{ length: \(end - start\) \/ 60 \+ 1 \}/);
+  assert.match(timetable, /data-timetable-time-axis[^\n]*style=\{\{ height: gridHeight \}\}/);
+});
+
+test("Timetable does not inherit Zoom Schedule's afternoon initial scroll", () => {
+  const zoomSchedule = readFileSync(new URL("../components/zoom-schedule.tsx", import.meta.url), "utf8");
+  assert.match(zoomSchedule, /scrollTop = \(14 - START_HOUR\) \* HOUR_HEIGHT/);
+  assert.doesNotMatch(timetable, /14 - START_HOUR|scheduleViewport|START_HOUR/);
 });
 
 test("date jump focuses the complete selected day column without changing card geometry", () => {
@@ -90,8 +117,8 @@ test("date jump focuses the complete selected day column without changing card g
   assert.equal((timetable.match(/data-selected-day-body=/g) ?? []).length, 1);
 });
 
-test("responsive layout keeps the same wide weekly grid with horizontal scrolling", () => {
-  assert.match(timetable, /className="overflow-x-auto/);
+test("responsive layout keeps the same wide weekly grid inside the unified scroll viewport", () => {
+  assert.match(timetable, /data-timetable-scroll-container/);
   assert.match(timetable, /data-timetable-layout="weekly-time-grid"/);
   assert.match(timetable, /min-w-max/);
   assert.doesNotMatch(timetable, /md:hidden|mobile-agenda/);
