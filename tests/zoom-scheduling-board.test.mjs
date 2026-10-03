@@ -97,6 +97,18 @@ test("weekly board spans 6:00 am through the midnight boundary in a bounded scro
   assert.match(ui, /sticky top-0/);
   assert.match(ui, /grid-cols-\[70px_repeat\(7,minmax\(108px,1fr\)\)\]/);
   assert.match(ui, /scrollTop = \(14 - START_HOUR\) \* HOUR_HEIGHT/);
+  assert.match(ui, /initialScrollSet\.current/);
+  assert.doesNotMatch(ui, /onScroll=/);
+});
+
+test("top and bottom boundary labels stay inside the scroll body while the weekday header remains sticky", async () => {
+  const ui = await read("components/zoom-schedule.tsx");
+  assert.match(ui, /sticky top-0 z-30 grid grid-cols-\[70px_repeat\(7,minmax\(108px,1fr\)\)\]/);
+  assert.match(ui, /boundary === "start" \? "translate-y-1"/);
+  assert.match(ui, /boundary === "end" \? "-translate-y-full -mt-1"/);
+  assert.match(ui, /data-time-boundary=\{boundary\}/);
+  assert.match(ui, /style=\{\{ top: \(hour - START_HOUR\) \* HOUR_HEIGHT \}\}/);
+  assert.match(ui, /style=\{\{ top: \(hour - START_HOUR\) \* HOUR_HEIGHT, height: HOUR_HEIGHT \}\}/);
 });
 
 test("Zoom lesson geometry stays proportional at 7:00 am and 11:30 pm and clips at midnight", () => {
