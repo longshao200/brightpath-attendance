@@ -29,8 +29,8 @@ test("empty Today copy is compact and non-promotional",()=>{
 test("Action Required is prioritized and limited to three by default",()=>{
   assert.match(board,/>Action Required</);
   assert.match(board,/"ATTENDANCE REQUIRED" \? 0/);
-  assert.match(board,/lesson\.isSubstitute \? 2/);
-  assert.match(board,/lesson\.type === "REPLACEMENT" \? 3/);
+  assert.match(board,/isActionRequiredLesson\(lesson, primaryStatus/);
+  assert.doesNotMatch(board,/lesson\.isSubstitute \|\| lesson\.type === "REPLACEMENT"/);
   assert.match(board,/actions\.slice\(0, allActions \? undefined : 3\)/);
   assert.match(board,/View all \(\$\{actions\.length\}\)/);
   assert.match(board,/No action required/);
@@ -69,7 +69,7 @@ test("Schedule Board keeps filters left and week navigation above the board",()=
   assert.match(board,/data-selected-column=\{isSelected\|\|undefined\}/);
   assert.match(board,/data-selected-day=\{isSelected\|\|undefined\}/);
   assert.match(board,/isSelected\?"border-sky-300 bg-sky-50\/60"/);
-  assert.match(board,/const changeWeek = \(amount: -7 \| 7\).*addTimetableDays\(selectedDate, amount\).*setSelectedDate\(date\).*timetableWeekStart\(date\)/);
+  assert.match(board,/const changeWeek = \(amount: -7 \| 7\).*setSelectedDate\(""\).*addTimetableDays\(props\.weekStart, amount\)/);
   assert.match(board,/timetableWeekStart\(now\.date\) === props\.weekStart \? now\.date : props\.weekStart/);
   assert.match(board,/today\?"TODAY · ":""/);
   assert.match(board,/This week:.*lessons/s);
@@ -88,7 +88,7 @@ test("desktop is seven columns while mobile is a day agenda",()=>{
 });
 
 test("lesson detail defers secondary data and exposes contextual actions",()=>{
-  for(const label of ["Platform","Students","Attendance","Lesson note","Calendar","Substitute"]) assert.match(board,new RegExp(`>${label}<`));
+  for(const label of ["Platform","Students","Status","Lesson note","Calendar","Substitute"]) assert.match(board,new RegExp(`>${label}<`));
   assert.match(board,/Open Platform/);
   assert.match(board,/View Attendance/);
   assert.match(board,/Complete Attendance/);
