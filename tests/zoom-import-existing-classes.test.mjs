@@ -85,9 +85,9 @@ test("failed imports render only an error state while successful empty imports r
   const ui = await read("components/zoom-import.tsx");
   assert.match(ui, /setLoadError\(""\)/);
   assert.match(ui, /setLoadError\(message\)/);
-  assert.match(ui, /!loading && loadError && <p role="alert"/);
-  assert.match(ui, /!loading && !loadError && !data\.meetings\.length/);
-  assert.match(ui, /!loadError && data\.meetings\.filter/);
+  assert.match(ui, /!loading && loadError && <div role="alert"/);
+  assert.match(ui, /!loading && !loadError && !data\.meetings\.filter/);
+  assert.match(ui, /!loading && !loadError && data\.meetings\.filter/);
 });
 
 test("durable meeting mapping prevents duplicate links and persists ignored meetings", async () => {
