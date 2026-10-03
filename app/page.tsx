@@ -2324,7 +2324,7 @@ export default function Home() {
   const [deleteClassTarget, setDeleteClassTarget] = useState<Record<string, unknown> | null>(null);
   const [manageClass, setManageClass] = useState<Record<string, unknown> | null>(null);
   const [scheduleLessonTarget, setScheduleLessonTarget] = useState<{ classRow: Record<string, unknown>; originalLesson?: Record<string, unknown>; editLesson?: Record<string, unknown>; replacementOnly?: boolean; reason?: string } | null>(null);
-  const [zoomContext, setZoomContext] = useState<{ classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalOccurrenceDate?: string } | null>(null);
+  const [zoomContext, setZoomContext] = useState<{ classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string } | null>(null);
   const [historyClassFilter, setHistoryClassFilter] = useState<string | null>(null);
   const [historyTeacherFilter, setHistoryTeacherFilter] = useState("all");
   const [historyStudentFilter, setHistoryStudentFilter] = useState("all");
@@ -3320,7 +3320,7 @@ export default function Home() {
           }}
           scheduleReplacement={(lesson, reason) => {
             if (selectedClass.platform_type === "ZOOM") {
-              setZoomContext({ classId: String(selectedClass.id), teacherId: String(selectedClass.teacher_id ?? ""), type: "REPLACEMENT", originalOccurrenceDate: String(lesson.original_occurrence_date ?? lesson.lesson_date ?? "") });
+              setZoomContext({ classId: String(selectedClass.id), teacherId: String(selectedClass.teacher_id ?? ""), type: "REPLACEMENT", originalLessonId: String(lesson.occurrence_id ?? "") });
               setSelectedClass(null);
               setView("zoom");
               return;
