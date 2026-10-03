@@ -42,7 +42,7 @@ test("recurring detail hydration is bounded and an individual failure falls back
   const route = await read("app/api/zoom-import/route.ts");
   assert.match(route, /ZOOM_REQUEST_CONCURRENCY = 5/);
   assert.match(route, /mapWithConcurrency\(listedEntries, ZOOM_REQUEST_CONCURRENCY/);
-  assert.match(route, /getZoomMeeting\(token, Number\(listedMeeting\.id\)\)/);
+  assert.match(route, /getZoomMeeting\(token, Number\(parentMeetingId\)\)/);
   assert.match(route, /catch \(error\)[\s\S]*logGetFailure\("get_zoom_meeting_details"[\s\S]*return \{ host, meeting: listedMeeting \}/);
 });
 

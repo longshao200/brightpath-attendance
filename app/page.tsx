@@ -431,6 +431,8 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
   const [studentClassId, setStudentClassId] = useState(initialClassId);
   const [classMutationId] = useState(() => crypto.randomUUID());
   const [platformType, setPlatformType] = useState("ZOOM");
+  const [zoomHosts, setZoomHosts] = useState<Record<string, unknown>[]>([]);
+  const [zoomHostsError, setZoomHostsError] = useState("");
   const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(Boolean(calendarConnection?.calendarSyncDefaultEnabled));
   const titles = {
     student: "Add Student",
@@ -439,6 +441,10 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
     enrol: "Enrol Student",
     session: "Start QR Attendance",
   };
+  useEffect(() => {
+    if (!open || kind !== "class" || data.user.role !== "MAIN_ADMIN" || platformType !== "ZOOM") return;
+    void api("/api/zoom-hosts").then((result) => { setZoomHosts((result.hosts as Record<string, unknown>[]) ?? []); setZoomHostsError(""); }).catch((cause) => setZoomHostsError(cause instanceof Error ? cause.message : "Unable to load Zoom hosts."));
+  }, [open, kind, data.user.role, platformType]);
   async function handle(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -547,6 +553,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
               <Field label="Start Time *" name="startTime" type="time" required defaultValue={defaults.start} />
               <Field label="End Time *" name="endTime" type="time" required defaultValue={defaults.end} />
               <label className="block text-sm font-medium text-slate-700">Platform *<Select name="platformType" value={platformType} onValueChange={setPlatformType}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ZOOM">Zoom</SelectItem><SelectItem value="GOOGLE_MEET">Google Meet</SelectItem><SelectItem value="MICROSOFT_TEAMS">Microsoft Teams</SelectItem><SelectItem value="OTHER">Other</SelectItem></SelectContent></Select></label>
+              {platformType === "ZOOM" && data.user.role === "MAIN_ADMIN" && <label className="block text-sm font-medium text-slate-700">Zoom Host *<Select name="zoomHostId" required><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select active Zoom host" /></SelectTrigger><SelectContent>{zoomHosts.map((host) => <SelectItem key={String(host.id)} value={String(host.id)}>{String(host.name)}</SelectItem>)}</SelectContent></Select>{zoomHostsError && <span className="mt-1 block text-xs text-rose-700">{zoomHostsError}</span>}</label>}
               {platformType === "OTHER" && <Field label="Other Platform *" name="platformOtherName" required />}
               <Field label="Notes" name="notes" />
               {Boolean(calendarConnection?.connected) && <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value)=>setCalendarSyncEnabled(value===true)} /> Sync to Google Calendar</label>}
@@ -2061,10 +2068,18 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
   </DialogContent></Dialog>;
 }
 
-function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacement, editScheduled, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>) => Promise<Record<string, unknown>>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; editScheduled: (lesson: Record<string, unknown>) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void }) {
+function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacement, editScheduled, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; editScheduled: (lesson: Record<string, unknown>) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void }) {
   const removed = classRow.status === "REMOVED" || classRow.status === "ARCHIVED";
   const [zoomMeetingId, setZoomMeetingId] = useState(String(classRow.zoom_meeting_id ?? ""));
-  const [zoomSyncFailed, setZoomSyncFailed] = useState(Boolean(classRow.platform_type === "ZOOM" && (!classRow.zoom_meeting_id || classRow.zoom_reconciliation_state === "SCHEDULE_MISMATCH")));
+  const initialZoomState = !classRow.zoom_meeting_id ? "FAILED" : classRow.zoom_reconciliation_state === "PROVIDER_MISSING" ? "MISSING" : classRow.zoom_reconciliation_state === "SCHEDULE_MISMATCH" ? "FAILED" : "HEALTHY";
+  const [zoomProviderState, setZoomProviderState] = useState(initialZoomState);
+  const [retryZoomHostId, setRetryZoomHostId] = useState("");
+  const [retryZoomHosts, setRetryZoomHosts] = useState<Record<string, unknown>[]>([]);
+  const zoomSyncFailed = zoomProviderState !== "HEALTHY";
+  useEffect(() => {
+    if (!zoomSyncFailed || removed || data.user.role !== "MAIN_ADMIN") return;
+    void api("/api/zoom-hosts").then((result) => setRetryZoomHosts((result.hosts as Record<string, unknown>[]) ?? [])).catch(() => setRetryZoomHosts([]));
+  }, [zoomSyncFailed, removed, data.user.role]);
   const students = activeRosterForClass(data, classRow.id);
   const studentPreview = buildClassStudentsPreview(students);
   const history = data.history.filter((row) => row.class_id === classRow.id);
@@ -2097,9 +2112,17 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
   async function retryZoomSetup() {
     setBusy("zoom-setup"); setError("");
     try {
-      const result = await post({ action: "retry_zoom_class_setup", classId: classRow.id }, false);
-      setZoomMeetingId(String(result.zoomMeetingId ?? zoomMeetingId)); setZoomSyncFailed(false);
-    } catch (err) { setZoomSyncFailed(true); setError(err instanceof Error ? err.message : "Unable to set up the Zoom meeting."); }
+      const result = await post({ action: "retry_zoom_class_setup", classId: classRow.id, zoomHostId: retryZoomHostId }, false);
+      setZoomMeetingId(String(result.zoomMeetingId ?? zoomMeetingId)); setZoomProviderState("HEALTHY");
+    } catch (err) { setZoomProviderState("FAILED"); setError(err instanceof Error ? err.message : "Unable to set up the Zoom meeting."); }
+    finally { setBusy(""); }
+  }
+  async function checkZoomMeeting() {
+    setBusy("zoom-check"); setError("");
+    try {
+      const result = await post({ action: "reconcile_zoom_class_provider", classId: classRow.id }, false);
+      setZoomProviderState(result.zoomProviderStatus === "MISSING" ? "MISSING" : "HEALTHY");
+    } catch (err) { setZoomProviderState("FAILED"); setError(err instanceof Error ? err.message : "Unable to check the Zoom meeting."); }
     finally { setBusy(""); }
   }
   async function removeStudent(studentId: unknown) {
@@ -2152,7 +2175,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button><Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></>;
     if (state === "UPCOMING") return <>{["EXTRA","REPLACEMENT"].includes(String(row.type))&&<Button size="sm" variant="outline" onClick={()=>editScheduled(row)}><Pencil/> Edit Lesson</Button>}<Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></>;
     if (state === "OPEN" && session) return <Button size="sm" onClick={()=>{close();openLive(session);}}><Eye/> Continue Attendance</Button>;
-    if (state === "CANCELLED" && row.type !== "REPLACEMENT") return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
+    if (state === "CANCELLED" && row.type === "REGULAR") return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
     if (state === "REPLACED") { const replacement=linkedReplacement(row); return replacement ? <Button size="sm" variant="outline" onClick={()=>setReplacedLessonTarget({original:row,replacement})}><Eye/> View Replacement</Button> : <span className="px-2 py-1 text-sm text-slate-500">Replacement unavailable</span>; }
     if (state === "CANCELLED") return <span className="px-2 py-1 text-sm text-slate-500">No Attendance action</span>;
     return <span className="px-2 py-1 text-sm text-slate-400">No action yet</span>;
@@ -2163,7 +2186,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     return <Button size="sm" variant="outline" onClick={()=>setSubstituteTarget(row)}>Assign Substitute</Button>;
   }
   return <><Dialog open onOpenChange={(value) => !value && close()}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="REMOVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_status} /></DialogHeader>
-    {classRow.platform_type === "ZOOM" && <section className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${zoomSyncFailed ? "border-rose-200 bg-rose-50" : "border-emerald-200 bg-emerald-50"}`}><div><p className="text-xs font-medium text-slate-500">Zoom Meeting</p><p className={`font-semibold ${zoomSyncFailed ? "text-rose-800" : "text-emerald-800"}`}>{zoomSyncFailed ? "Setup failed" : "Created"}</p>{zoomMeetingId && !zoomSyncFailed && <p className="mt-0.5 text-xs text-slate-500">Meeting ••••{zoomMeetingId.slice(-4)}</p>}</div>{zoomSyncFailed && !removed && <Button size="sm" variant="outline" disabled={busy === "zoom-setup"} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Retrying…" : "Retry Zoom setup"}</Button>}</section>}
+    {classRow.platform_type === "ZOOM" && <section className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ${zoomSyncFailed ? "border-rose-200 bg-rose-50" : "border-emerald-200 bg-emerald-50"}`}><div><p className="text-xs font-medium text-slate-500">Zoom Meeting</p><p className={`font-semibold ${zoomSyncFailed ? "text-rose-800" : "text-emerald-800"}`}>{zoomProviderState === "MISSING" ? "Zoom meeting missing" : zoomProviderState === "FAILED" ? "Select Zoom host to create meeting" : "Created"}</p>{zoomMeetingId && <p className="mt-0.5 text-xs text-slate-500">Meeting ••••{zoomMeetingId.slice(-4)}</p>}</div>{!removed && <div className="flex flex-wrap gap-2">{zoomProviderState === "HEALTHY" && <Button size="sm" variant="outline" disabled={busy === "zoom-check"} onClick={() => void checkZoomMeeting()}>{busy === "zoom-check" ? "Checking…" : "Check Zoom status"}</Button>}{zoomSyncFailed && <><select aria-label="Zoom Host" className="h-9 rounded-md border bg-white px-2 text-sm" value={retryZoomHostId} onChange={(event)=>setRetryZoomHostId(event.target.value)}><option value="">Select Zoom host</option>{retryZoomHosts.map((host)=><option key={String(host.id)} value={String(host.id)}>{String(host.name)}</option>)}</select><Button size="sm" variant="outline" disabled={busy === "zoom-setup" || !retryZoomHostId} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Recreating…" : zoomProviderState === "MISSING" ? "Recreate Zoom Meeting" : "Retry Zoom setup"}</Button></>}</div>}</section>}
     {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Removed Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)]">
       <section className="min-w-0"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-sky-700" /> Lessons & Attendance</h3>{!removed && <Button size="sm" variant="outline" onClick={schedule}><Plus /> Replacement / Extra</Button>}</div>
@@ -2314,7 +2337,7 @@ export default function Home() {
   const [deleteClassTarget, setDeleteClassTarget] = useState<Record<string, unknown> | null>(null);
   const [manageClass, setManageClass] = useState<Record<string, unknown> | null>(null);
   const [scheduleLessonTarget, setScheduleLessonTarget] = useState<{ classRow: Record<string, unknown>; originalLesson?: Record<string, unknown>; editLesson?: Record<string, unknown>; replacementOnly?: boolean; reason?: string } | null>(null);
-  const [zoomContext, setZoomContext] = useState<{ classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalOccurrenceDate?: string } | null>(null);
+  const [zoomContext, setZoomContext] = useState<{ classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string } | null>(null);
   const [historyClassFilter, setHistoryClassFilter] = useState<string | null>(null);
   const [historyTeacherFilter, setHistoryTeacherFilter] = useState("all");
   const [historyStudentFilter, setHistoryStudentFilter] = useState("all");
@@ -3310,7 +3333,7 @@ export default function Home() {
           }}
           scheduleReplacement={(lesson, reason) => {
             if (selectedClass.platform_type === "ZOOM") {
-              setZoomContext({ classId: String(selectedClass.id), teacherId: String(selectedClass.teacher_id ?? ""), type: "REPLACEMENT", originalOccurrenceDate: String(lesson.original_occurrence_date ?? lesson.lesson_date ?? "") });
+              setZoomContext({ classId: String(selectedClass.id), teacherId: String(selectedClass.teacher_id ?? ""), type: "REPLACEMENT", originalLessonId: String(lesson.occurrence_id ?? "") });
               setSelectedClass(null);
               setView("zoom");
               return;

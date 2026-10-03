@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+
+test("Main Admin creates BOOKED Extra or Replacement directly after shared capacity validation", async () => {
+  const route = await read("app/api/zoom-schedule/route.ts");
+  const submit = route.slice(route.indexOf('if (body.action === "submit")'), route.indexOf('if (body.action === "approve")'));
+  assert.ok(submit.indexOf("capacityConflict") < submit.indexOf('user.role === "MAIN_ADMIN"'));
+  assert.match(submit, /'BOOKED','DISABLED'/);
+  assert.match(submit, /'EXTRA','ACTIVE'/);
+  assert.match(submit, /'REPLACEMENT','ACTIVE'/);
+  assert.match(submit, /status: "BOOKED"/);
+});
+
+test("Teacher submission remains PENDING and original coverage changes only when booked", async () => {
+  const route = await read("app/api/zoom-schedule/route.ts");
+  const submit = route.slice(route.indexOf('if (body.action === "submit")'), route.indexOf('if (body.action === "approve")'));
+  const pendingInsert = submit.lastIndexOf("INSERT INTO zoom_booking_requests");
+  assert.ok(pendingInsert > submit.indexOf('user.role === "MAIN_ADMIN"'));
+  assert.match(submit.slice(pendingInsert), /'PENDING','DISABLED'/);
+  assert.doesNotMatch(submit.slice(pendingInsert), /status='REPLACED'/);
+});
+
+test("role-aware Zoom UI uses create wording for Admin and request wording for Teacher", async () => {
+  const ui = await read("components/zoom-schedule.tsx");
+  assert.match(ui, /data\?\.canApprove \? "Create Zoom Lesson" : "Request Zoom Slot"/);
+  assert.match(ui, /data\?\.canApprove \? "Create Zoom Lesson" : "Submit Request"/);
+  assert.doesNotMatch(ui, /Submit booking/);
+});
+
+test("cancelled Extra and Replacement are terminal and release booked capacity", async () => {
+  const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
+  const cancel = route.slice(route.indexOf('case "cancel_lesson"'), route.indexOf('case "restore_lesson"'));
+  const restore = route.slice(route.indexOf('case "restore_lesson"'), route.indexOf('case "start_session"'));
+  assert.match(cancel, /UPDATE zoom_booking_requests SET status='CANCELLED'/);
+  assert.match(restore, /occurrence\.type !== 'REGULAR'/);
+  assert.match(page, /state === "CANCELLED" && row\.type === "REGULAR"/);
+});
+
+test("cancelling a future Replacement reactivates the same exact Regular identity only", async () => {
+  const route = await read("app/api/app/route.ts");
+  const cancel = route.slice(route.indexOf('case "cancel_lesson"'), route.indexOf('case "restore_lesson"'));
+  assert.match(cancel, /SELECT id,lesson_date,start_time,end_time FROM lesson_instances WHERE id=\? AND class_id=\? AND type='REGULAR'/);
+  assert.match(cancel, /malaysiaLessonTiming[\s\S]*\.ended/);
+  assert.match(cancel, /UPDATE lesson_instances SET status='ACTIVE'[\s\S]*status='REPLACED'/);
+  assert.doesNotMatch(cancel, /INSERT INTO lesson_instances[\s\S]*'REGULAR', 'ACTIVE'/);
+});
+
+test("archive is explicit provider deletion that preserves mapping evidence for restore", async () => {
+  const sync = await read("lib/zoom-class-sync.ts");
+  assert.match(sync, /operation === "archive"/);
+  assert.match(sync, /reconciliation_state='PROVIDER_MISSING'/);
+  assert.match(sync, /else \{[\s\S]*DELETE FROM zoom_class_mappings/);
+  assert.doesNotMatch(sync.slice(sync.indexOf("export async function inspectZoomClassMeeting"), sync.indexOf("export async function reconcileZoomClassMeeting")), /deleteZoomMeeting/);
+});

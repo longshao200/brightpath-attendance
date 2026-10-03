@@ -23,13 +23,15 @@ test("Class Schedule consumes finalized Zoom lessons from the authoritative effe
   assert.match(approval, /status='BOOKED'/);
 });
 
-test("pending and rejected Zoom requests remain resource bookings rather than Class Schedule lessons", async () => {
+test("Teacher pending and rejected Zoom requests remain resource bookings rather than Class Schedule lessons", async () => {
   const zoomRoute = await read("app/api/zoom-schedule/route.ts");
   const submission = zoomRoute.slice(zoomRoute.indexOf('if (body.action === "submit")'), zoomRoute.indexOf('if (body.action === "approve")'));
   const rejection = zoomRoute.slice(zoomRoute.indexOf('if (body.action === "reject")'));
 
   assert.match(submission, /INSERT INTO zoom_booking_requests/);
-  assert.doesNotMatch(submission, /INSERT INTO lesson_instances/);
+  const teacherPending = submission.slice(submission.lastIndexOf("INSERT INTO zoom_booking_requests"));
+  assert.match(teacherPending, /'PENDING','DISABLED'/);
+  assert.doesNotMatch(teacherPending, /INSERT INTO lesson_instances/);
   assert.match(rejection, /status='REJECTED'/);
   assert.doesNotMatch(rejection, /INSERT INTO lesson_instances/);
 });
