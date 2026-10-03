@@ -80,6 +80,14 @@ test("valid callback stores one connection and preserves a prior refresh token",
   assert.match(migration, /teacher_id" text NOT NULL UNIQUE/);
 });
 
+test("successful reconnect retries every eligible future lesson through the shared reconciler", () => {
+  assert.match(callback, /li\.status='ACTIVE'/);
+  assert.match(callback, /li\.type IN \('REGULAR','EXTRA','REPLACEMENT'\)/);
+  assert.match(callback, /li\.type!='REGULAR' OR c\.calendar_sync_enabled=1/);
+  assert.match(callback, /waitUntil\(Promise\.all/);
+  assert.match(callback, /syncLessonToGoogle\(String\(row\.id\), \{ operation: "google_reconnect" \}\)/);
+});
+
 test("tokens are not returned by status API or rendered in UI", () => {
   assert.doesNotMatch(status, /access_token|refreshToken:/);
   assert.doesNotMatch(page, /accessToken|refreshToken|access_token|refresh_token/);

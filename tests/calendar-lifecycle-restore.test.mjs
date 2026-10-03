@@ -11,7 +11,7 @@ const restoreLesson = api.match(/case "restore_lesson"[\s\S]*?case "start_sessio
 test("Class restore commits BrightPath state before scheduling Calendar restoration", () => {
   assert.ok(restoreClass.indexOf("UPDATE classes SET status='ACTIVE'") < restoreClass.indexOf("deferLifecycleCalendarSync"));
   assert.match(restoreClass, /calendar_sync_enabled[\s\S]*calendarSync: "SKIPPED"/);
-  assert.match(api, /waitUntil\(runBoundedCalendarCleanup\(uniqueIds, syncLessonToGoogle\)/);
+  assert.match(api, /waitUntil\(runBoundedCalendarCleanup\(uniqueIds, \(lessonId\) => syncLessonToGoogle\(lessonId, \{ operation \}\)\)/);
   assert.doesNotMatch(restoreClass, /await syncLessonToGoogle/);
 });
 
@@ -37,9 +37,9 @@ test("individual supported lesson restore is also deferred and never recreates h
 
 test("retry and Archive/Restore round trips remain mapping and provider idempotent", () => {
   assert.match(calendar, /ON CONFLICT\(lesson_instance_id, provider\) DO NOTHING/);
-  assert.match(calendar, /googleEventIdForLesson\(String\(lesson\.id\)\)/);
-  assert.match(calendar, /createError\.status !== 409/);
-  assert.match(calendar, /sync_status IN \('FAILED','PENDING'\)/);
+  assert.match(calendar, /googleEventIdForLesson\(String\(lesson\.id\), linkId\)/);
+  assert.match(calendar, /reconcileGoogleEvent/);
+  assert.match(calendar, /WHERE id=\? AND google_event_id IS NULL/);
   assert.match(calendar, /WHERE li\.id=\? AND c\.status='ACTIVE'/);
 });
 

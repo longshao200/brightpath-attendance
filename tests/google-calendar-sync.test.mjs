@@ -9,6 +9,7 @@ const regular = {
 };
 const extra = { ...regular, id: "lesson-2", type: "EXTRA", class_name: "S1C", subject: "English" };
 const syncSource = await readFile(new URL("../lib/google-calendar-sync.ts", import.meta.url), "utf8");
+const reconcileSource = await readFile(new URL("../lib/google-calendar-reconcile.mjs", import.meta.url), "utf8");
 const apiSource = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const pageSource = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
 const migration = await readFile(new URL("../drizzle-postgres/0005_google_calendar_lesson_links.sql", import.meta.url), "utf8");
@@ -45,10 +46,10 @@ test("mapping reservation is idempotent and existing events use PATCH", () => {
   assert.match(syncSource, /ON CONFLICT\(lesson_instance_id, provider\) DO NOTHING/);
   assert.match(syncSource, /reserved\.meta\.changes !== 1/);
   assert.equal(googleEventIdForLesson("550E8400-E29B-41D4-A716-446655440000"), "brightpath550e8400e29b41d4a716446655440000");
-  assert.match(syncSource, /method: "POST"/);
-  assert.match(syncSource, /error\.status !== 409/);
-  assert.match(syncSource, /method: "PATCH"/);
-  assert.match(syncSource, /encodeURIComponent\(eventId\)/);
+  assert.match(reconcileSource, /method: "POST"/);
+  assert.match(reconcileSource, /hasStatus\(error, 409\)/);
+  assert.match(reconcileSource, /method: "PATCH"/);
+  assert.match(reconcileSource, /encodeURIComponent\(existingEventId\)/);
   assert.match(migration, /UNIQUE INDEX "lesson_calendar_links_lesson_provider_unique"/);
 });
 
@@ -76,7 +77,7 @@ test("lesson saves remain durable and report only safe calendar sync feedback", 
 
 test("checked Extra lesson sync is registered as Worker background work", () => {
   const extra = apiSource.slice(apiSource.indexOf('if (type === "EXTRA")'), apiSource.indexOf("const weekday", apiSource.indexOf('if (type === "EXTRA")')));
-  assert.match(extra, /if \(calendarSyncEnabled\) waitUntil\(syncLessonToGoogle\(lessonId\)\.then/);
+  assert.match(extra, /if \(calendarSyncEnabled\) waitUntil\(syncLessonToGoogle\(lessonId, \{ operation: "schedule_extra" \}\)\.then/);
   assert.doesNotMatch(extra, /void syncLessonToGoogle/);
 });
 
@@ -87,7 +88,7 @@ test("assigned Teacher connection is used for both Teacher and Main Admin action
 });
 
 test("disconnected Teachers skip without a failed mapping and Google calls stay server-side", () => {
-  assert.match(syncSource, /if \(!connection\) return \{ status: "SKIPPED" \}/);
+  assert.match(syncSource, /if \(!connection\)[\s\S]*reason: "CONNECTION_NOT_FOUND"[\s\S]*status: "SKIPPED"/);
   assert.match(syncSource, /https:\/\/www\.googleapis\.com\/calendar\/v3\/calendars/);
   assert.doesNotMatch(pageSource, /googleapis\.com\/calendar\/v3|Bearer /);
 });
