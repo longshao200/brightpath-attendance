@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Plus, Video, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -42,8 +43,9 @@ export function ZoomSchedule({ initialContext, clearContext, notify }: { initial
   const [data, setData] = useState<Row | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState("");
   const [drawer, setDrawer] = useState(false), [busy, setBusy] = useState(false), [selected, setSelected] = useState<Row | null>(null);
   const [form, setForm] = useState({ type: "EXTRA", classId: "", teacherId: "", lessonDate: "", startTime: "16:00", endTime: "17:00", originalLessonId: "", notes: "" });
-  const load = useCallback(async () => { setLoading(true); setError(""); try { setData(await request(`/api/zoom-schedule?weekStart=${weekStart}`)); } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load Zoom Schedule."); } finally { setLoading(false); } }, [weekStart]);
-  useEffect(() => { const kickoff = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(kickoff); }, [load]);
+  const loadVersion = useRef(0), mutationInFlight = useRef(false);
+  const load = useCallback(async () => { const version = ++loadVersion.current; setLoading(true); setError(""); try { const nextData = await request(`/api/zoom-schedule?weekStart=${weekStart}`); if (version === loadVersion.current) setData(nextData); } catch (cause) { if (version === loadVersion.current) setError(cause instanceof Error ? cause.message : "Unable to load Zoom Schedule."); } finally { if (version === loadVersion.current) setLoading(false); } }, [weekStart]);
+  useEffect(() => { const kickoff = window.setTimeout(() => void load(), 0); return () => { window.clearTimeout(kickoff); loadVersion.current += 1; }; }, [load]);
   const classes = (data?.classes as Row[] | undefined) ?? [], items = (data?.items as Row[] | undefined) ?? [];
   const bookableClasses = data?.teacherId ? classes.filter((row) => String(row.teacher_id) === String(data.teacherId)) : classes;
   const replacementSourceLessons = ((data?.replacementSourceLessons as Row[] | undefined) ?? []).filter((row) => String(row.class_id) === form.classId);
@@ -68,16 +70,19 @@ export function ZoomSchedule({ initialContext, clearContext, notify }: { initial
   }
   function inspect(row: Row) { setSelected(row); setDrawer(true); }
   async function submit(event: React.FormEvent) {
-    event.preventDefault(); setBusy(true);
+    event.preventDefault();
+    if (mutationInFlight.current) return;
+    mutationInFlight.current = true; setBusy(true);
     try { await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action: "submit", ...form }) }); setDrawer(false); clearContext(); notify(data?.canApprove ? "Zoom lesson created." : "Zoom slot request submitted for approval."); await load(); }
     catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to submit booking.", "error"); }
-    finally { setBusy(false); }
+    finally { mutationInFlight.current = false; setBusy(false); }
   }
   async function review(action: "approve" | "reject") {
-    if (!selected?.booking_id) return; setBusy(true);
+    if (!selected?.booking_id || mutationInFlight.current) return;
+    mutationInFlight.current = true; setBusy(true);
     try { await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action, bookingId: selected.booking_id }) }); setDrawer(false); notify(action === "approve" ? "Zoom booking approved." : "Zoom booking rejected."); await load(); }
     catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to review booking.", "error"); }
-    finally { setBusy(false); }
+    finally { mutationInFlight.current = false; setBusy(false); }
   }
 
   return <section className="mx-auto max-w-[1480px]">
@@ -95,10 +100,7 @@ export function ZoomSchedule({ initialContext, clearContext, notify }: { initial
       <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#f8fafc] px-4 py-2.5" aria-label="Zoom Schedule week controls">
         <div className="flex min-w-0 flex-1 items-center gap-1 sm:max-w-xl">
           <Button aria-label="Previous week" size="sm" variant="ghost" onClick={() => changeWeek(-7)}><ChevronLeft className="size-4"/><span className="hidden sm:inline">Previous</span></Button>
-          <div className="relative min-w-0 flex-1 text-center">
-            <button type="button" aria-label="Jump to date" aria-expanded={datePickerOpen} className="w-full rounded-md px-2 py-1.5 text-xs font-semibold tabular-nums text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 sm:text-sm" onClick={() => setDatePickerOpen((open) => !open)}><CalendarDays className="mr-1.5 inline size-3.5 -translate-y-px text-slate-400"/>{weekRangeLabel(weekStart, addDays(weekStart, 6))}</button>
-            {datePickerOpen && <div role="dialog" aria-label="Jump to date" className="absolute left-1/2 z-40 mt-2 w-64 -translate-x-1/2 rounded-lg border border-slate-200 bg-white p-3 text-left shadow-lg"><label className="block text-xs font-semibold text-slate-600">Select a date<input aria-label="Select a date" type="date" value={focusDate ?? ""} className="mt-2 block w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm text-slate-800" onChange={(event) => chooseDate(event.target.value)}/></label><Button size="sm" variant="ghost" className="mt-2 w-full" onClick={goToday}>Today</Button></div>}
-          </div>
+          <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}><div className="min-w-0 flex-1 text-center"><PopoverTrigger asChild><button type="button" aria-label="Jump to date" aria-expanded={datePickerOpen} className="w-full rounded-md px-2 py-1.5 text-xs font-semibold tabular-nums text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 sm:text-sm"><CalendarDays className="mr-1.5 inline size-3.5 -translate-y-px text-slate-400"/>{weekRangeLabel(weekStart, addDays(weekStart, 6))}</button></PopoverTrigger><PopoverContent role="dialog" aria-label="Jump to date" align="center" className="w-64 rounded-lg border-slate-200 bg-white p-3 text-left shadow-lg"><label className="block text-xs font-semibold text-slate-600">Select a date<input aria-label="Select a date" type="date" value={focusDate ?? ""} className="mt-2 block w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm text-slate-800" onChange={(event) => chooseDate(event.target.value)}/></label><Button size="sm" variant="ghost" className="mt-2 w-full" onClick={goToday}>Today</Button></PopoverContent></div></Popover>
           <Button aria-label="Next week" size="sm" variant="ghost" onClick={() => changeWeek(7)}><span className="hidden sm:inline">Next</span><ChevronRight className="size-4"/></Button>
         </div>
         <div className="flex items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs text-slate-500 ring-1 ring-slate-200"><Video className="size-3.5 text-sky-700"/><strong className="font-semibold text-slate-800">{String(data?.capacity ?? 1)}</strong> concurrent {Number(data?.capacity ?? 1) === 1 ? "room" : "rooms"}</div>

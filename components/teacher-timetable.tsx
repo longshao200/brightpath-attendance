@@ -139,6 +139,7 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
           </div>
         </div>
       </div>
+      </div>
     </div>
   </section>;
 }
