@@ -1,6 +1,12 @@
+import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
+
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const MIGRATIONS_SCHEMA = "drizzle";
+const MIGRATIONS_TABLE = "__drizzle_migrations";
 
 export function safeMigrationDiagnostic(error) {
   const rawMessage = error instanceof Error ? error.message : String(error);
@@ -11,12 +17,72 @@ export function safeMigrationDiagnostic(error) {
     .replace(/[\r\n\t]+/g, " ")
     .slice(0, 300);
   const code = typeof error?.code === "string" && /^[A-Z0-9]{5}$/.test(error.code) ? error.code : undefined;
-  return {
-    operation: "staging_postgres_migrate",
-    errorName: error instanceof Error ? error.name : typeof error,
-    errorMessage,
-    ...(code ? { databaseCode: code } : {}),
-  };
+  return { operation: "staging_postgres_migrate", errorName: error instanceof Error ? error.name : typeof error, errorMessage, ...(code ? { databaseCode: code } : {}) };
+}
+
+export async function loadMigrationPlan(root = projectRoot) {
+  const folder = resolve(root, "drizzle-postgres");
+  const journal = JSON.parse(await readFile(resolve(folder, "meta/_journal.json"), "utf8"));
+  const legacy = JSON.parse(await readFile(resolve(folder, "meta/_legacy-untracked.json"), "utf8"));
+  if (!Array.isArray(journal.entries) || !Array.isArray(legacy.tags)) throw new Error("Migration metadata is invalid.");
+  const files = (await readdir(folder)).filter((name) => /^\d{4}_.+\.sql$/.test(name)).map((name) => name.slice(0, -4)).sort();
+  const journalTags = journal.entries.map((entry) => entry.tag);
+  const duplicateTags = journalTags.filter((tag, index) => journalTags.indexOf(tag) !== index);
+  if (duplicateTags.length) throw new Error(`Migration journal contains duplicate tags: ${[...new Set(duplicateTags)].join(", ")}`);
+  for (const [index, entry] of journal.entries.entries()) {
+    if (entry.idx !== index || !Number.isSafeInteger(entry.when) || typeof entry.tag !== "string") throw new Error(`Migration journal entry ${index} has invalid ordering metadata.`);
+    if (index > 0 && entry.when <= journal.entries[index - 1].when) throw new Error(`Migration journal timestamp is not increasing at ${entry.tag}.`);
+  }
+  const missingFiles = journalTags.filter((tag) => !files.includes(tag));
+  if (missingFiles.length) throw new Error(`Migration journal references missing files: ${missingFiles.join(", ")}`);
+  const unknownLegacy = legacy.tags.filter((tag) => !files.includes(tag) || journalTags.includes(tag));
+  if (unknownLegacy.length) throw new Error(`Legacy migration metadata is invalid: ${unknownLegacy.join(", ")}`);
+  const undiscoverable = files.filter((tag) => !journalTags.includes(tag) && !legacy.tags.includes(tag));
+  if (undiscoverable.length) throw new Error(`Migration files are not discoverable from the journal: ${undiscoverable.join(", ")}`);
+
+  const plan = [];
+  for (const entry of journal.entries) {
+    const sql = await readFile(resolve(folder, `${entry.tag}.sql`), "utf8");
+    plan.push({ tag: entry.tag, index: entry.idx, createdAt: entry.when, hash: createHash("sha256").update(sql).digest("hex"), statements: sql.split("--> statement-breakpoint").map((statement) => statement.trim()).filter(Boolean) });
+  }
+  return plan;
+}
+
+const historySql = `SELECT id, hash, created_at FROM "${MIGRATIONS_SCHEMA}"."${MIGRATIONS_TABLE}" ORDER BY created_at, id`;
+
+export async function runMigrationPlan(client, plan, logger = console) {
+  await client.query(`CREATE SCHEMA IF NOT EXISTS "${MIGRATIONS_SCHEMA}"`);
+  await client.query(`CREATE TABLE IF NOT EXISTS "${MIGRATIONS_SCHEMA}"."${MIGRATIONS_TABLE}" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)`);
+  const before = await client.query(historySql);
+  const appliedHashes = new Set(before.rows.map((row) => String(row.hash)));
+  const expectedHashes = new Set(plan.map((migration) => migration.hash));
+  const pending = plan.filter((migration) => !appliedHashes.has(migration.hash));
+  logger.log(`Expected migrations: ${plan.length}`);
+  logger.log(`Already applied: ${plan.length - pending.length}`);
+  logger.log(`Pending: ${pending.length}`);
+
+  for (const migration of pending) {
+    logger.log(`Applying: ${migration.tag}`);
+    await client.query("BEGIN");
+    try {
+      for (const statement of migration.statements) await client.query(statement);
+      await client.query(`INSERT INTO "${MIGRATIONS_SCHEMA}"."${MIGRATIONS_TABLE}" (hash, created_at) VALUES ($1, $2)`, [migration.hash, migration.createdAt]);
+      await client.query("COMMIT");
+      logger.log(`Applied successfully: ${migration.tag}`);
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    }
+  }
+
+  const after = await client.query(historySql);
+  const recorded = new Set(after.rows.map((row) => String(row.hash)));
+  const remaining = plan.filter((migration) => !recorded.has(migration.hash));
+  logger.log(`Remaining unapplied: ${remaining.length}`);
+  if (remaining.length) throw new Error(`Expected migrations remain unapplied: ${remaining.map((migration) => migration.tag).join(", ")}`);
+  const unexpectedPendingHash = pending.find((migration) => !expectedHashes.has(migration.hash));
+  if (unexpectedPendingHash) throw new Error("Migration plan identity verification failed.");
+  return { expected: plan.length, alreadyApplied: plan.length - pending.length, applied: pending.length, remaining: remaining.length };
 }
 
 async function main() {
@@ -26,15 +92,11 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-
   const pool = new pg.Pool({ connectionString, max: 1 });
   try {
-    await migrate(drizzle(pool), {
-      migrationsFolder: "drizzle-postgres",
-      migrationsSchema: "drizzle",
-      migrationsTable: "__drizzle_migrations",
-    });
-    console.log("Staging PostgreSQL migrations applied successfully.");
+    const plan = await loadMigrationPlan();
+    await runMigrationPlan(pool, plan);
+    console.log("Staging PostgreSQL migration verification succeeded.");
   } catch (error) {
     console.error("staging_migration_failed", safeMigrationDiagnostic(error));
     process.exitCode = 1;

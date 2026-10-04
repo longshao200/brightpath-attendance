@@ -1,0 +1,10 @@
+{
+  "reason": "These pre-baseline SQL artifacts describe changes already present when staging history was baselined. They are retained for audit but are not executable journal migrations.",
+  "tags": [
+    "0003_email_notifications_v1",
+    "0006_teacher_scheduling_preferences",
+    "0007_lifecycle_recovery",
+    "0008_lesson_substitute_teacher",
+    "0010_zoom_scheduling"
+  ]
+}
