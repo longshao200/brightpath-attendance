@@ -24,6 +24,9 @@ interface Env {
   ZOOM_ACCOUNT_ID?: string;
   ZOOM_CLIENT_ID?: string;
   ZOOM_CLIENT_SECRET?: string;
+  ZOOM_ACCOUNT_2_ACCOUNT_ID?: string;
+  ZOOM_ACCOUNT_2_CLIENT_ID?: string;
+  ZOOM_ACCOUNT_2_CLIENT_SECRET?: string;
   IMAGES: {
     input(stream: ReadableStream): {
       transform(options: Record<string, unknown>): {

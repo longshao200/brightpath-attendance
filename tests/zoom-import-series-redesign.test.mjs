@@ -49,7 +49,7 @@ test("import bypasses provider creation, materializes Class lessons, and maps ex
   assert.match(ui, /skipZoomProviderSetup: true/);
   assert.doesNotMatch(ui, /createZoomMeeting/);
   assert.match(appRoute, /materializeFutureRegularLessons\(db, classId, malaysia\.date, 8\)/);
-  assert.match(importRoute, /INSERT INTO zoom_class_mappings \(zoom_meeting_id,class_id/);
+  assert.match(importRoute, /INSERT INTO zoom_class_mappings \(provider_account_key,zoom_meeting_id,class_id/);
   assert.match(importRoute, /Already imported/);
   assert.match(importRoute, /This BrightPath Class already has a Zoom meeting/);
 });

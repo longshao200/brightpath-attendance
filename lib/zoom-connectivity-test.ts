@@ -8,6 +8,7 @@ import {
   ZoomApiError,
   type ZoomMeeting,
   type ZoomUser,
+  ZOOM_ACCOUNT_1,
 } from "@/lib/zoom-api";
 
 const TEST_TOPIC = "[BRIGHTPATH TEST] Zoom API Connectivity";
@@ -64,9 +65,9 @@ function selectHost(users: ZoomUser[]) {
  * If any post-create stage fails, cleanup still targets only the returned meeting ID.
  */
 export async function runZoomConnectivityTest(): Promise<ZoomConnectivityResult> {
-  const oauth = await getZoomAccessTokenResult();
+  const oauth = await getZoomAccessTokenResult(ZOOM_ACCOUNT_1);
   const token = oauth.token;
-  const listed = await listZoomUsers(token);
+  const listed = await listZoomUsers(ZOOM_ACCOUNT_1, token);
   const host = selectHost(listed.data.users);
   if (!host) throw new Error("zoom_no_active_host");
 
@@ -75,7 +76,7 @@ export async function runZoomConnectivityTest(): Promise<ZoomConnectivityResult>
   let deleted = false;
 
   try {
-    const created = await createZoomMeeting(token, host.id, {
+    const created = await createZoomMeeting(ZOOM_ACCOUNT_1, token, host.id, {
       topic: TEST_TOPIC,
       startTime,
       duration: 15,
@@ -84,19 +85,19 @@ export async function runZoomConnectivityTest(): Promise<ZoomConnectivityResult>
     meetingId = created.data.id;
     assertMeeting(created.data, { topic: TEST_TOPIC, startTime, hostId: host.id });
 
-    const read = await getZoomMeeting(token, meetingId);
+    const read = await getZoomMeeting(ZOOM_ACCOUNT_1, token, meetingId);
     assertMeeting(read.data, { topic: TEST_TOPIC, startTime, hostId: host.id });
 
-    const updated = await updateZoomMeeting(token, meetingId, { topic: UPDATED_TEST_TOPIC });
-    const readAfterUpdate = await getZoomMeeting(token, meetingId);
+    const updated = await updateZoomMeeting(ZOOM_ACCOUNT_1, token, meetingId, { topic: UPDATED_TEST_TOPIC });
+    const readAfterUpdate = await getZoomMeeting(ZOOM_ACCOUNT_1, token, meetingId);
     assertMeeting(readAfterUpdate.data, { topic: UPDATED_TEST_TOPIC, startTime, hostId: host.id });
 
-    const removed = await deleteZoomMeeting(token, meetingId);
+    const removed = await deleteZoomMeeting(ZOOM_ACCOUNT_1, token, meetingId);
     deleted = true;
 
     let readAfterDeleteStatus: number;
     try {
-      await getZoomMeeting(token, meetingId);
+      await getZoomMeeting(ZOOM_ACCOUNT_1, token, meetingId);
       throw new Error("zoom_deleted_meeting_still_available");
     } catch (error) {
       if (!(error instanceof ZoomApiError) || (error.status !== 404 && error.zoomCode !== 3001)) throw error;
@@ -133,7 +134,7 @@ export async function runZoomConnectivityTest(): Promise<ZoomConnectivityResult>
   } catch (error) {
     if (meetingId !== null && !deleted) {
       try {
-        await deleteZoomMeeting(token, meetingId);
+        await deleteZoomMeeting(ZOOM_ACCOUNT_1, token, meetingId);
       } catch (cleanupError) {
         throw new ZoomConnectivityCleanupError(
           meetingId,
