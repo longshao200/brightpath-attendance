@@ -53,7 +53,8 @@ test("server route enforces access, ownership, shared schedule, approval, reject
   assert.match(route, /status='BOOKED'/);
   assert.match(route, /status='REJECTED'/);
   assert.match(route, /teacherId !== classRow\.teacher_id/);
-  assert.doesNotMatch(route, /zoom-api|ZOOM_CLIENT|oauth|api\.zoom\.us/i);
+  const scheduleRead = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
+  assert.doesNotMatch(scheduleRead, /getZoomMeeting|listZoomMeetings|getZoomAccessToken|createZoomMeeting|api\.zoom\.us/i);
 });
 
 test("weekly board has seven days, empty plus affordance, drawer context, compact statuses and admin review", async () => {
@@ -145,7 +146,7 @@ test("Zoom Schedule ignores stale week loads and serializes booking mutations", 
   assert.match(ui, /if \(version === loadVersion\.current\) setError/);
   assert.match(ui, /if \(version === loadVersion\.current\) setLoading\(false\)/);
   assert.match(ui, /loadVersion\.current \+= 1/);
-  assert.match(ui, /if \(mutationInFlight\.current\) return/);
+  assert.match(ui, /if \(mutationInFlight\.current \|\| !selectedAccountKey\) return/);
   assert.match(ui, /if \(!selected\?\.booking_id \|\| mutationInFlight\.current\) return/);
   assert.equal((ui.match(/mutationInFlight\.current = true/g) ?? []).length, 2);
   assert.equal((ui.match(/mutationInFlight\.current = false/g) ?? []).length, 2);

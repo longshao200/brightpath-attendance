@@ -4,6 +4,8 @@ import { capacityConflict, validateZoomBookingInput } from "@/lib/zoom-schedulin
 import { eligibleZoomReplacementLessons } from "@/lib/zoom-replacement-booking.mjs";
 import { withZoomAccountLabel } from "@/lib/zoom-account-occupancy.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
+import { createOrVerifyZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
+import { ZoomApiError } from "@/lib/zoom-api";
 
 type Row = Record<string, unknown>;
 type User = Awaited<ReturnType<typeof requireUser>>;
@@ -43,7 +45,8 @@ async function scheduleRows(start: string, end: string) {
     db.prepare(`SELECT li.id,li.class_id,li.teacher_id,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.reason,
       c.name AS class_name,c.subject,t.english_name AS teacher_name,
       CASE WHEN li.type='REGULAR' THEN m.provider_account_key ELSE booking.provider_account_key END AS provider_account_key,
-      CASE WHEN li.type='REGULAR' THEN m.zoom_meeting_id ELSE NULL END AS zoom_meeting_id
+      CASE WHEN li.type='REGULAR' THEN m.zoom_meeting_id ELSE booking.provider_meeting_id END AS zoom_meeting_id,
+      CASE WHEN li.type='REGULAR' THEN NULL ELSE booking.provider_meeting_id END AS provider_meeting_id
       FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id
       LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND m.disposition='LINKED'
       LEFT JOIN zoom_booking_requests booking ON booking.approved_lesson_id=li.id AND booking.status='BOOKED'
@@ -103,8 +106,24 @@ async function eligibleOriginalLesson(classId: string, lessonId: string, ignored
 
 function occupancy(items: Row[]) {
   return items.filter((row) => !["CANCELLED", "REJECTED", "REPLACED"].includes(String(row.status))).map((row) => ({
-    bookingId: row.booking_id, date: String(row.lesson_date), start: String(row.start_time), end: String(row.end_time), active: true,
+    bookingId: row.booking_id, providerAccountKey: row.provider_account_key, date: String(row.lesson_date), start: String(row.start_time), end: String(row.end_time), active: true,
   }));
+}
+
+function requestedAccount(value: unknown) {
+  const key = clean(value);
+  if (!ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === key)) throw new Error("Select an available Zoom account.");
+  return key;
+}
+
+function accountConflicts(items: Row[], interval: { date: string; start: string; end: string }, providerAccountKey: string, excludedBookingId = "") {
+  return capacityConflict(occupancy(items).filter((item) => item.providerAccountKey === providerAccountKey), interval, 1, excludedBookingId);
+}
+
+function safeProviderError(error: unknown) {
+  return error instanceof ZoomApiError
+    ? { error: "Zoom meeting creation or verification failed. The booking remains recoverable.", providerStatus: error.status, providerCode: error.zoomCode }
+    : { error: "Zoom meeting creation or verification failed. The booking remains recoverable." };
 }
 
 export async function GET(request: Request) {
@@ -127,7 +146,7 @@ export async function POST(request: Request) {
     const body = await request.json() as Row;
     const db = getDb();
     if (body.action === "submit") {
-      const classId = clean(body.classId), type = clean(body.type), lessonDate = clean(body.lessonDate), startTime = clean(body.startTime), endTime = clean(body.endTime);
+      const classId = clean(body.classId), type = clean(body.type), lessonDate = clean(body.lessonDate), startTime = clean(body.startTime), endTime = clean(body.endTime), providerAccountKey = requestedAccount(body.providerAccountKey);
       validateZoomBookingInput({ type, lessonDate, startTime, endTime });
       const classRow = await db.prepare("SELECT * FROM classes WHERE id=? AND status='ACTIVE' AND platform_type='ZOOM' LIMIT 1").bind(classId).first<Row>();
       if (!classRow || (user.role === "TEACHER" && classRow.teacher_id !== user.teacherId)) return Response.json({ error: "Zoom Class not found or access denied." }, { status: 403 });
@@ -141,10 +160,27 @@ export async function POST(request: Request) {
         originalDate = String(original.lesson_date);
       }
       const schedule = await scheduleRows(lessonDate, lessonDate);
-      const conflicts = capacityConflict(occupancy(schedule.items), { date: lessonDate, start: startTime, end: endTime }, capacity());
-      if (conflicts.length) return Response.json({ error: "This Zoom time is already at capacity. Choose another time.", code: "ZOOM_CAPACITY_CONFLICT" }, { status: 409 });
-      const bookingId = crypto.randomUUID();
+      const conflicts = accountConflicts(schedule.items, { date: lessonDate, start: startTime, end: endTime }, providerAccountKey);
+      if (conflicts.length) return Response.json({ error: "The selected Zoom account is busy for this time.", code: "ZOOM_ACCOUNT_BUSY", providerAccountKey }, { status: 409 });
+      const submittedId = clean(body.bookingId);
+      const bookingId = /^[0-9a-f-]{36}$/i.test(submittedId) ? submittedId : crypto.randomUUID();
       if (user.role === "MAIN_ADMIN") {
+        const existing = await db.prepare("SELECT id,status,provider_status,provider_account_key,provider_meeting_id,approved_lesson_id FROM zoom_booking_requests WHERE id=? LIMIT 1").bind(bookingId).first<Row>();
+        if (existing?.status === "BOOKED") return Response.json({ ok: true, id: bookingId, status: "BOOKED", lessonId: existing.approved_lesson_id, providerStatus: existing.provider_status, providerMeetingId: existing.provider_meeting_id });
+        if (existing?.provider_status === "CREATING") return Response.json({ error: "Zoom meeting creation is already in progress." }, { status: 409 });
+        if (!existing) await db.prepare("INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,notes,status,provider_status,provider_account_key,reviewed_by_account_id) VALUES (?,?,?,?,?,?,?,?,?,'PENDING','CREATING',?,?)")
+          .bind(bookingId,classId,teacherId,type,lessonDate,startTime,endTime,originalDate||null,clean(body.notes)||null,providerAccountKey,user.id).run();
+        else {
+          const claimed = await db.prepare("UPDATE zoom_booking_requests SET provider_status='CREATING',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND provider_account_key=? AND provider_status IN ('DISABLED','FAILED','PROVIDER_MISSING')").bind(bookingId,providerAccountKey).run();
+          if (claimed.meta.changes !== 1) return Response.json({ error: "This Zoom lesson is already being created. Refresh before retrying." }, { status: 409 });
+        }
+        const providerBooking = await db.prepare("SELECT z.*,c.name AS class_name,c.subject FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id WHERE z.id=? LIMIT 1").bind(bookingId).first<Row>();
+        if (!providerBooking) return Response.json({ error: "Unable to prepare the Zoom booking." }, { status: 500 });
+        try { await createOrVerifyZoomBookingMeeting(providerBooking); }
+        catch (error) {
+          await db.prepare("UPDATE zoom_booking_requests SET provider_status=CASE WHEN provider_status='PROVIDER_MISSING' THEN provider_status ELSE 'FAILED' END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(bookingId).run().catch(() => undefined);
+          return Response.json(safeProviderError(error), { status: 502 });
+        }
         const lessonId = crypto.randomUUID();
         const statements = [];
         if (type === "REPLACEMENT") {
@@ -155,37 +191,62 @@ export async function POST(request: Request) {
         } else {
           statements.push(db.prepare("INSERT INTO lesson_instances (id,class_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled) VALUES (?,?,?,'EXTRA','ACTIVE',?,?,?,?,0)").bind(lessonId,classId,teacherId,lessonDate,startTime,endTime,clean(body.notes)||null));
         }
-        statements.push(db.prepare("INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,notes,status,provider_status,approved_lesson_id,reviewed_by_account_id,reviewed_at) VALUES (?,?,?,?,?,?,?,?,?,'BOOKED','DISABLED',?,?,CURRENT_TIMESTAMP)").bind(bookingId,classId,teacherId,type,lessonDate,startTime,endTime,originalDate||null,clean(body.notes)||null,lessonId,user.id));
-        await db.batch(statements);
-        return Response.json({ ok: true, id: bookingId, status: "BOOKED", lessonId, providerStatus: "DISABLED" }, { status: 201 });
+        statements.push(db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',provider_status='BOOKED',approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND provider_account_key=? AND provider_meeting_id IS NOT NULL").bind(lessonId,user.id,bookingId,providerAccountKey));
+        try { await db.batch(statements); }
+        catch (error) {
+          await db.prepare("UPDATE zoom_booking_requests SET provider_status='FAILED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(bookingId).run().catch(() => undefined);
+          throw error;
+        }
+        const completed = await db.prepare("SELECT provider_meeting_id FROM zoom_booking_requests WHERE id=? AND status='BOOKED' LIMIT 1").bind(bookingId).first<Row>();
+        return Response.json({ ok: true, id: bookingId, status: "BOOKED", lessonId, providerStatus: "BOOKED", providerAccountKey, providerMeetingId: completed?.provider_meeting_id }, { status: 201 });
       }
-      await db.prepare(`INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,notes,status,provider_status)
-        VALUES (?,?,?,?,?,?,?,?,?,'PENDING','DISABLED')`).bind(bookingId,classId,teacherId,type,lessonDate,startTime,endTime,originalDate || null,clean(body.notes) || null).run();
+      const existingRequest = await db.prepare("SELECT id,status,provider_account_key FROM zoom_booking_requests WHERE id=? LIMIT 1").bind(bookingId).first<Row>();
+      if (!existingRequest) await db.prepare(`INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,notes,status,provider_status,provider_account_key)
+        VALUES (?,?,?,?,?,?,?,?,?,'PENDING','DISABLED',?)`).bind(bookingId,classId,teacherId,type,lessonDate,startTime,endTime,originalDate || null,clean(body.notes) || null,providerAccountKey).run();
       return Response.json({ ok: true, id: bookingId, status: "PENDING", providerStatus: "DISABLED" }, { status: 201 });
     }
     if (body.action === "approve") {
       if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can approve Zoom bookings." }, { status: 403 });
       const bookingId = clean(body.bookingId);
-      const booking = await db.prepare(`SELECT z.*,c.teacher_id AS class_teacher_id,c.start_date,c.weekly_day,c.start_time AS class_start_time,c.end_time AS class_end_time
+      const booking = await db.prepare(`SELECT z.*,c.name AS class_name,c.subject,c.teacher_id AS class_teacher_id,c.start_date,c.weekly_day,c.start_time AS class_start_time,c.end_time AS class_end_time
         FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id WHERE z.id=? AND z.status='PENDING' AND c.status='ACTIVE' AND c.platform_type='ZOOM' LIMIT 1`).bind(bookingId).first<Row>();
       if (!booking) return Response.json({ error: "Pending booking not found." }, { status: 404 });
+      const providerAccountKey = requestedAccount(body.providerAccountKey ?? booking.provider_account_key);
       const schedule = await scheduleRows(String(booking.lesson_date), String(booking.lesson_date));
-      const conflicts = capacityConflict(occupancy(schedule.items), { date: String(booking.lesson_date), start: String(booking.start_time), end: String(booking.end_time) }, capacity(), bookingId);
-      if (conflicts.length) return Response.json({ error: "This Zoom time is now at capacity. The booking was not approved.", code: "ZOOM_CAPACITY_CONFLICT" }, { status: 409 });
+      const conflicts = accountConflicts(schedule.items, { date: String(booking.lesson_date), start: String(booking.start_time), end: String(booking.end_time) }, providerAccountKey, bookingId);
+      if (conflicts.length) return Response.json({ error: "The selected Zoom account is now busy. Select an available account explicitly.", code: "ZOOM_ACCOUNT_BUSY", providerAccountKey }, { status: 409 });
+      if (booking.provider_meeting_id && booking.provider_account_key !== providerAccountKey) return Response.json({ error: "A persisted Zoom meeting cannot be moved to another provider account." }, { status: 409 });
+      let eligibleApprovalOriginal: Row | null = null;
+      if (booking.lesson_type === "REPLACEMENT") {
+        const original = await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND type='REGULAR' AND lesson_date=? LIMIT 1").bind(booking.class_id,booking.original_occurrence_date).first<Row>();
+        eligibleApprovalOriginal = original ? await eligibleOriginalLesson(String(booking.class_id), String(original.id), bookingId) ?? null : null;
+        if (!eligibleApprovalOriginal) return Response.json({ error: "The original lesson is no longer eligible for replacement." }, { status: 409 });
+      }
+      const claimed = await db.prepare("UPDATE zoom_booking_requests SET provider_account_key=?,provider_status='CREATING',reviewed_by_account_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND provider_status IN ('DISABLED','FAILED','PROVIDER_MISSING')")
+        .bind(providerAccountKey,user.id,bookingId).run();
+      if (claimed.meta.changes !== 1) return Response.json({ error: "This booking is already being reviewed. Refresh before retrying." }, { status: 409 });
+      const providerBooking = { ...booking, provider_account_key: providerAccountKey };
+      try { await createOrVerifyZoomBookingMeeting(providerBooking); }
+      catch (error) {
+        await db.prepare("UPDATE zoom_booking_requests SET provider_status=CASE WHEN provider_status='PROVIDER_MISSING' THEN provider_status ELSE 'FAILED' END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(bookingId).run().catch(() => undefined);
+        return Response.json(safeProviderError(error), { status: 502 });
+      }
       const lessonId = crypto.randomUUID();
       const statements = [];
       if (booking.lesson_type === "REPLACEMENT") {
         const originalDate = String(booking.original_occurrence_date);
-        const original = await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND type='REGULAR' AND lesson_date=? LIMIT 1").bind(booking.class_id, originalDate).first<Row>();
-        const eligibleOriginal = original ? await eligibleOriginalLesson(String(booking.class_id), String(original.id), bookingId) : null;
-        if (!eligibleOriginal) return Response.json({ error: "The original lesson is no longer eligible for replacement." }, { status: 409 });
-        const originalId = String(eligibleOriginal.id);
+        const originalId = String(eligibleApprovalOriginal?.id);
         statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED',reason=COALESCE(?,reason),updated_at=CURRENT_TIMESTAMP WHERE id=? AND class_id=? AND status='ACTIVE'").bind(booking.notes,originalId,booking.class_id));
         statements.push(db.prepare("INSERT INTO lesson_instances (id,class_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled) VALUES (?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,0)").bind(lessonId,booking.class_id,booking.teacher_id,booking.lesson_date,booking.start_time,booking.end_time,originalDate,originalId,booking.notes));
       } else statements.push(db.prepare("INSERT INTO lesson_instances (id,class_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled) VALUES (?,?,?,'EXTRA','ACTIVE',?,?,?,?,0)").bind(lessonId,booking.class_id,booking.teacher_id,booking.lesson_date,booking.start_time,booking.end_time,booking.notes));
-      statements.push(db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(lessonId,user.id,bookingId));
-      await db.batch(statements);
-      return Response.json({ ok: true, status: "BOOKED", lessonId, providerStatus: "DISABLED" });
+      statements.push(db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',provider_status='BOOKED',approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND provider_account_key=? AND provider_meeting_id IS NOT NULL").bind(lessonId,user.id,bookingId,providerAccountKey));
+      try { await db.batch(statements); }
+      catch (error) {
+        await db.prepare("UPDATE zoom_booking_requests SET provider_status='FAILED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(bookingId).run().catch(() => undefined);
+        throw error;
+      }
+      const completed = await db.prepare("SELECT provider_meeting_id FROM zoom_booking_requests WHERE id=? AND status='BOOKED' LIMIT 1").bind(bookingId).first<Row>();
+      return Response.json({ ok: true, status: "BOOKED", lessonId, providerStatus: "BOOKED", providerAccountKey, providerMeetingId: completed?.provider_meeting_id });
     }
     if (body.action === "reject") {
       if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can reject Zoom bookings." }, { status: 403 });
