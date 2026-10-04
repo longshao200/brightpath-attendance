@@ -6,8 +6,8 @@ const helper = await readFile(new URL("../lib/zoom-api.ts", import.meta.url), "u
 const worker = await readFile(new URL("../worker/index.ts", import.meta.url), "utf8");
 const wrangler = await readFile(new URL("../wrangler.staging.jsonc", import.meta.url), "utf8");
 
-test("staging declares all Zoom Server-to-Server OAuth bindings", () => {
-  for (const binding of ["ZOOM_ACCOUNT_ID", "ZOOM_CLIENT_ID", "ZOOM_CLIENT_SECRET"]) {
+test("staging declares both Zoom Server-to-Server OAuth binding sets", () => {
+  for (const binding of ["ZOOM_ACCOUNT_ID", "ZOOM_CLIENT_ID", "ZOOM_CLIENT_SECRET", "ZOOM_ACCOUNT_2_ACCOUNT_ID", "ZOOM_ACCOUNT_2_CLIENT_ID", "ZOOM_ACCOUNT_2_CLIENT_SECRET"]) {
     assert.match(worker, new RegExp(`${binding}\\?: string`));
     assert.match(wrangler, new RegExp(`"${binding}"`));
   }

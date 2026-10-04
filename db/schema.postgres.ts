@@ -203,7 +203,8 @@ export const lessonInstances = brightpath.table("lesson_instances", {
 ]);
 
 export const zoomClassMappings = brightpath.table("zoom_class_mappings", {
-  zoomMeetingId: text("zoom_meeting_id").primaryKey(),
+  providerAccountKey: text("provider_account_key").notNull(),
+  zoomMeetingId: text("zoom_meeting_id").notNull(),
   classId: text("class_id").references(() => classes.id),
   zoomHostId: text("zoom_host_id"),
   zoomTopicSnapshot: text("zoom_topic_snapshot"),
@@ -212,7 +213,35 @@ export const zoomClassMappings = brightpath.table("zoom_class_mappings", {
   actedByAccountId: text("acted_by_account_id").references(() => accounts.id),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   ...timestamps,
-}, (table) => [index("zoom_class_mappings_class_idx").on(table.classId)]);
+}, (table) => [
+  uniqueIndex("zoom_class_mappings_provider_identity_unique").on(table.providerAccountKey, table.zoomMeetingId),
+  uniqueIndex("zoom_class_mappings_linked_class_unique").on(table.classId),
+  index("zoom_class_mappings_class_idx").on(table.classId),
+  check("zoom_class_mappings_provider_account_check", sql`${table.providerAccountKey} in ('ZOOM_ACCOUNT_1', 'ZOOM_ACCOUNT_2')`),
+]);
+
+export const zoomBookingRequests = brightpath.table("zoom_booking_requests", {
+  id: text("id").primaryKey(),
+  classId: text("class_id").notNull().references(() => classes.id),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  lessonType: text("lesson_type").notNull(),
+  lessonDate: date("lesson_date", { mode: "string" }).notNull(),
+  startTime: time("start_time", { withTimezone: false }).notNull(),
+  endTime: time("end_time", { withTimezone: false }).notNull(),
+  originalOccurrenceDate: date("original_occurrence_date", { mode: "string" }),
+  notes: text("notes"),
+  status: text("status").notNull().default("PENDING"),
+  providerStatus: text("provider_status").notNull().default("DISABLED"),
+  providerAccountKey: text("provider_account_key"),
+  approvedLessonId: text("approved_lesson_id").references(() => lessonInstances.id),
+  reviewedByAccountId: text("reviewed_by_account_id").references(() => accounts.id),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "string" }),
+  ...timestamps,
+}, (table) => [
+  index("zoom_booking_requests_schedule_idx").on(table.lessonDate, table.status),
+  index("zoom_booking_requests_teacher_idx").on(table.teacherId),
+  check("zoom_booking_requests_provider_account_check", sql`${table.providerAccountKey} is null or ${table.providerAccountKey} in ('ZOOM_ACCOUNT_1', 'ZOOM_ACCOUNT_2')`),
+]);
 
 export const lessonCalendarLinks = brightpath.table("lesson_calendar_links", {
   id: text("id").primaryKey(),

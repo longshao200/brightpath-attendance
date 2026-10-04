@@ -151,7 +151,8 @@ export const lessonInstances = sqliteTable("lesson_instances", {
 }, (table) => [index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate)]);
 
 export const zoomClassMappings = sqliteTable("zoom_class_mappings", {
-  zoomMeetingId: text("zoom_meeting_id").primaryKey(),
+  providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"] }).notNull(),
+  zoomMeetingId: text("zoom_meeting_id").notNull(),
   classId: text("class_id").references(() => classes.id),
   zoomHostId: text("zoom_host_id"),
   zoomTopicSnapshot: text("zoom_topic_snapshot"),
@@ -160,7 +161,33 @@ export const zoomClassMappings = sqliteTable("zoom_class_mappings", {
   actedByAccountId: text("acted_by_account_id").references(() => accounts.id),
   lastSeenAt: text("last_seen_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   ...timestamps,
-}, (table) => [index("zoom_class_mappings_class_idx").on(table.classId)]);
+}, (table) => [
+  uniqueIndex("zoom_class_mappings_provider_identity_unique").on(table.providerAccountKey, table.zoomMeetingId),
+  uniqueIndex("zoom_class_mappings_linked_class_unique").on(table.classId),
+  index("zoom_class_mappings_class_idx").on(table.classId),
+]);
+
+export const zoomBookingRequests = sqliteTable("zoom_booking_requests", {
+  id: text("id").primaryKey(),
+  classId: text("class_id").notNull().references(() => classes.id),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  lessonType: text("lesson_type", { enum: ["REPLACEMENT", "EXTRA"] }).notNull(),
+  lessonDate: text("lesson_date").notNull(),
+  startTime: text("start_time").notNull(),
+  endTime: text("end_time").notNull(),
+  originalOccurrenceDate: text("original_occurrence_date"),
+  notes: text("notes"),
+  status: text("status", { enum: ["PENDING", "BOOKED", "REJECTED", "CANCELLED"] }).notNull().default("PENDING"),
+  providerStatus: text("provider_status", { enum: ["DISABLED"] }).notNull().default("DISABLED"),
+  providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"] }),
+  approvedLessonId: text("approved_lesson_id").references(() => lessonInstances.id),
+  reviewedByAccountId: text("reviewed_by_account_id").references(() => accounts.id),
+  reviewedAt: text("reviewed_at"),
+  ...timestamps,
+}, (table) => [
+  index("zoom_booking_requests_schedule_idx").on(table.lessonDate, table.status),
+  index("zoom_booking_requests_teacher_idx").on(table.teacherId),
+]);
 
 export const lessonCalendarLinks = sqliteTable("lesson_calendar_links", {
   id: text("id").primaryKey(),
