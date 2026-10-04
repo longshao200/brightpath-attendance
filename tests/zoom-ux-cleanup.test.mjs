@@ -39,7 +39,7 @@ test("Link and Ignore retain exact provider identity and do not create Classes",
 test("booking drawer uses clicked slot date without a duplicate editable Date", async () => {
   const ui = await read("components/zoom-schedule.tsx");
   const drawer = ui.slice(ui.indexOf("<Sheet open={drawer}"));
-  assert.match(ui, /function openSlot\(date: string, minute: number\)/);
+  assert.match(ui, /function openSlot\(date: string, minute: number, providerAccountKey: string\)/);
   assert.match(ui, /lessonDate: date/);
   assert.match(ui, /JSON\.stringify\(\{ action: "submit", \.\.\.form, providerAccountKey: selectedAccountKey \}\)/);
   assert.match(drawer, />Selected slot</);

@@ -100,7 +100,7 @@ test("Zoom Schedule uses database subject for regular, extra, replacement and pe
   assert.match(route, /c\.name AS class_name,c\.subject/);
   assert.match(route, /class_name: classRow\.name, subject: classRow\.subject/);
   assert.match(component, /title=\{lessonIdentity\(row\)\}/);
-  assert.match(component, /truncate text-\[10px\]/);
+  assert.match(component, /line-clamp-2 block text-\[10px\]/);
   assert.match(component, /selected\.subject \?\? "No subject"/);
   assert.doesNotMatch(route, /getZoomMeeting|listZoomMeetings|getZoomAccessToken/);
 });
