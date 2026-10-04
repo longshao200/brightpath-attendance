@@ -254,6 +254,18 @@ export async function POST(request: Request) {
       if (result.meta.changes !== 1) return Response.json({ error: "Pending booking not found." }, { status: 404 });
       return Response.json({ ok: true, status: "REJECTED" });
     }
+    if (body.action === "cancel") {
+      const bookingId = clean(body.bookingId);
+      const booking = await db.prepare("SELECT id,teacher_id,status,provider_status,provider_account_key,provider_meeting_id FROM zoom_booking_requests WHERE id=? LIMIT 1").bind(bookingId).first<Row>();
+      if (!booking || booking.status !== "PENDING") return Response.json({ error: "Pending booking not found." }, { status: 404 });
+      if (user.role !== "MAIN_ADMIN" && String(booking.teacher_id) !== String(user.teacherId)) return Response.json({ error: "You cannot cancel this Zoom request." }, { status: 403 });
+      if (booking.provider_meeting_id || !["DISABLED", "FAILED"].includes(String(booking.provider_status))) {
+        return Response.json({ error: "This request has provider resources and must be cancelled as a Zoom lesson." }, { status: 409 });
+      }
+      const result = await db.prepare("UPDATE zoom_booking_requests SET status='CANCELLED',provider_status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND provider_meeting_id IS NULL").bind(bookingId).run();
+      if (result.meta.changes !== 1) return Response.json({ error: "The request changed before it could be cancelled." }, { status: 409 });
+      return Response.json({ ok: true, status: "CANCELLED" });
+    }
     return Response.json({ error: "Unsupported Zoom booking action." }, { status: 400 });
   } catch (error) {
     if (error instanceof Response) return error;

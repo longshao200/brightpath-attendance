@@ -6,10 +6,12 @@ import { zoomScheduleLaneGeometry } from "../lib/zoom-schedule-board.mjs";
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const lesson = (id, account, start, end, date = "2026-10-09") => ({ id, provider_account_key: account, lesson_date: date, start_time: start, end_time: end, status: "ACTIVE" });
 
-test("single-account cards use full width while true cross-account overlaps use deterministic lanes", () => {
+test("every provider card stays in its fixed account lane", () => {
   for (const account of ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"]) {
     const geometry = zoomScheduleLaneGeometry([lesson(account, account, "19:30", "21:30")]);
-    assert.deepEqual(geometry.get(account), { left: 4, width: "calc(100% - 8px)", lane: 0 });
+    assert.deepEqual(geometry.get(account), account === "ZOOM_ACCOUNT_1"
+      ? { left: 4, width: "calc(50% - 6px)", lane: 1 }
+      : { left: "calc(50% + 2px)", width: "calc(50% - 6px)", lane: 2 });
   }
   const geometry = zoomScheduleLaneGeometry([
     lesson("a1", "ZOOM_ACCOUNT_1", "19:30", "21:30"),
@@ -17,19 +19,16 @@ test("single-account cards use full width while true cross-account overlaps use 
   ]);
   assert.deepEqual(geometry.get("a1"), { left: 4, width: "calc(50% - 6px)", lane: 1 });
   assert.deepEqual(geometry.get("a2"), { left: "calc(50% + 2px)", width: "calc(50% - 6px)", lane: 2 });
-  assert.deepEqual(zoomScheduleLaneGeometry([
-    lesson("early", "ZOOM_ACCOUNT_1", "18:00", "19:00"),
-    lesson("late", "ZOOM_ACCOUNT_2", "19:00", "20:00"),
-  ]).get("early"), { left: 4, width: "calc(100% - 8px)", lane: 0 });
+  assert.deepEqual(zoomScheduleLaneGeometry([lesson("early", "ZOOM_ACCOUNT_1", "18:00", "19:00")]).get("early"), { left: 4, width: "calc(50% - 6px)", lane: 1 });
 });
 
 test("shared Teacher and Admin schedule prioritizes class details and exposes a radio-like account selector", async () => {
   const ui = await read("components/zoom-schedule.tsx");
   const card = ui.slice(ui.indexOf('data-zoom-card="true"'), ui.indexOf("</button>;", ui.indexOf('data-zoom-card="true"')));
-  assert.ok(card.indexOf("lessonIdentity(row)") < card.indexOf("provider_account_label"));
-  assert.ok(card.indexOf("displayTime(row.start_time)") < card.indexOf("provider_account_label"));
-  assert.ok(card.indexOf("teacher_name") < card.indexOf("provider_account_label"));
-  assert.match(card, /eventLabel\(row\).*provider_account_label/s);
+  assert.ok(card.indexOf("lessonIdentity(row)") < card.indexOf("displayTime(row.start_time)"));
+  assert.ok(card.indexOf("displayTime(row.start_time)") < card.indexOf("teacher_name"));
+  assert.ok(card.indexOf("teacher_name") < card.indexOf("eventLabel(row)"));
+  assert.doesNotMatch(card, /provider_account_label/);
   assert.match(ui, /2 accounts/);
   assert.match(ui, /one meeting each/);
   assert.doesNotMatch(ui, /1 concurrent room/i);
