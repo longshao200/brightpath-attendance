@@ -41,3 +41,8 @@ test("Resend and reset UI use staging environment configuration", () => {
   assert.match(resetPage, /Confirm Password/);
   assert.match(resetPage, /fetch\("\/api\/auth\/reset-password"/);
 });
+
+test("password reset email has one compatibility wrapper over the shared recovery sender", () => {
+  assert.equal(mailer.match(/export function sendPasswordResetEmail\(/g)?.length, 1);
+  assert.match(mailer, /return sendRecoveryEmail\(email, resetUrl, "PASSWORD_RESET"\);/);
+});
