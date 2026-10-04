@@ -1,5 +1,5 @@
 import { getPasswordResetEnvironment } from "@/lib/password-reset-email";
-import { GENERIC_RECOVERY_MESSAGE, isRecoveryPurpose, requestTeacherRecovery, tokenMatchesPurpose } from "@/lib/account-recovery";
+import { GENERIC_RECOVERY_MESSAGE, isRecoveryPurpose, RECOVERY_RESEND_COOLDOWN_SECONDS, requestAccountRecovery, tokenMatchesPurpose } from "@/lib/account-recovery";
 import { getDb, hashPassword, sha256 } from "@/lib/server-auth";
 
 export async function POST(request: Request) {
@@ -8,9 +8,9 @@ export async function POST(request: Request) {
     const body = await request.json() as { action?: string; email?: string; purpose?: string; token?: string; password?: string };
     if (!isRecoveryPurpose(body.purpose)) return Response.json({ error: "Choose a valid recovery option." }, { status: 400 });
     if (body.action === "request") {
-      try { await requestTeacherRecovery(body.email, body.purpose); }
+      try { await requestAccountRecovery(body.email, body.purpose); }
       catch (error) { console.error("Unable to send recovery email.", { errorType: error instanceof Error ? error.name : "unknown" }); }
-      return Response.json({ message: GENERIC_RECOVERY_MESSAGE });
+      return Response.json({ ok: true, message: GENERIC_RECOVERY_MESSAGE, resendAvailableInSeconds: RECOVERY_RESEND_COOLDOWN_SECONDS });
     }
 
     const token = body.token ?? "";
@@ -21,9 +21,9 @@ export async function POST(request: Request) {
       const consumeUsernameToken = body.purpose === "USERNAME_RECOVERY";
       const account = await db.prepare(
         `SELECT a.id, a.username FROM password_reset_tokens pr
-         JOIN accounts a ON a.id=pr.account_id JOIN teachers t ON t.id=a.teacher_id
+         JOIN accounts a ON a.id=pr.account_id LEFT JOIN teachers t ON t.id=a.teacher_id
          WHERE pr.token_hash=? AND pr.used_at IS NULL AND pr.expires_at>CURRENT_TIMESTAMP
-           AND a.role='TEACHER' AND a.status='ACTIVE' AND t.status='ACTIVE' LIMIT 1`,
+           AND a.status='ACTIVE' AND (a.role='MAIN_ADMIN' OR (a.role='TEACHER' AND t.status='ACTIVE')) LIMIT 1`,
       ).bind(tokenHash).first<Record<string, unknown>>();
       if (!account) return Response.json({ error: "This recovery link is invalid, expired, or already used." }, { status: 400 });
       if (consumeUsernameToken) {
@@ -42,8 +42,10 @@ export async function POST(request: Request) {
          WHERE token_hash=? AND used_at IS NULL AND expires_at>CURRENT_TIMESTAMP RETURNING account_id
        ), updated_account AS (
          UPDATE accounts a SET password_hash=?, password_salt=?, session_version=session_version+1, updated_at=CURRENT_TIMESTAMP
-         FROM consumed c, teachers t
-         WHERE a.id=c.account_id AND t.id=a.teacher_id AND a.role='TEACHER' AND a.status='ACTIVE' AND t.status='ACTIVE' RETURNING a.id, a.username
+         FROM consumed c
+         WHERE a.id=c.account_id AND a.status='ACTIVE' AND (a.role='MAIN_ADMIN' OR
+           (a.role='TEACHER' AND EXISTS (SELECT 1 FROM teachers t WHERE t.id=a.teacher_id AND t.status='ACTIVE')))
+         RETURNING a.id, a.username
        ), revoked_sessions AS (DELETE FROM auth_sessions WHERE account_id IN (SELECT id FROM updated_account)),
        invalidated_tokens AS (UPDATE password_reset_tokens SET used_at=CURRENT_TIMESTAMP WHERE account_id IN (SELECT id FROM updated_account) AND used_at IS NULL),
        audit AS (INSERT INTO audit_logs (id, account_id, action, entity_type, entity_id)

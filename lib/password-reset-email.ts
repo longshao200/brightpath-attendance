@@ -20,6 +20,13 @@ export function getPasswordResetEnvironment() {
 
 type RecoveryPurpose = "PASSWORD_RESET" | "USERNAME_RECOVERY" | "ACCOUNT_RECOVERY";
 
+export class RecoveryEmailProviderError extends Error {
+  constructor(public readonly providerStatus: number | null) {
+    super(providerStatus ? `Resend rejected the recovery email (${providerStatus}).` : "Resend could not be reached.");
+    this.name = "RecoveryEmailProviderError";
+  }
+}
+
 const recoveryEmailCopy: Record<RecoveryPurpose, { subject: string; instruction: string }> = {
   PASSWORD_RESET: { subject: "Reset your BrightPath password", instruction: "Verify your email to reset your BrightPath password." },
   USERNAME_RECOVERY: { subject: "View your BrightPath username", instruction: "Verify your email to view your BrightPath username." },
@@ -29,20 +36,31 @@ const recoveryEmailCopy: Record<RecoveryPurpose, { subject: string; instruction:
 export async function sendRecoveryEmail(email: string, recoveryUrl: string, purpose: RecoveryPurpose) {
   const configuration = getPasswordResetEnvironment();
   const copy = recoveryEmailCopy[purpose];
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${configuration.apiKey}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      from: configuration.from,
-      to: [email],
-      subject: copy.subject,
-      text: `${copy.instruction}\n\nContinue using this one-time link:\n${recoveryUrl}\n\nThis link expires in 1 hour. If you did not request it, you can ignore this email.`,
-    }),
-  });
-  if (!response.ok) throw new Error(`Resend rejected the password reset email (${response.status}).`);
+  let response: Response;
+  try {
+    response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${configuration.apiKey}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        from: configuration.from,
+        to: [email],
+        subject: copy.subject,
+        text: `${copy.instruction}\n\nContinue using this one-time link:\n${recoveryUrl}\n\nThis link expires in 1 hour. If you did not request it, you can ignore this email.`,
+      }),
+    });
+  } catch {
+    throw new RecoveryEmailProviderError(null);
+  }
+  if (!response.ok) throw new RecoveryEmailProviderError(response.status);
+  const result = await response.json().catch(() => null) as { id?: unknown } | null;
+  return { providerStatus: response.status, messageId: typeof result?.id === "string" ? result.id : null };
+}
+
+export function sendPasswordResetEmail(email: string, resetUrl: string) {
+  return sendRecoveryEmail(email, resetUrl, "PASSWORD_RESET");
 }
 
 export function sendPasswordResetEmail(email: string, resetUrl: string) {

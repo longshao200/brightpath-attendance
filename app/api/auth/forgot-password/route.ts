@@ -17,7 +17,7 @@ export async function POST(request: Request) {
          (a.role='MAIN_ADMIN' AND a.recovery_email IS NOT NULL AND LOWER(a.recovery_email)=?)) LIMIT 1`,
     ).bind(email, email).first<Record<string, unknown>>();
     if (account) {
-      const recent = await db.prepare("SELECT id FROM password_reset_tokens WHERE account_id=? AND created_at>CURRENT_TIMESTAMP-INTERVAL '60 seconds' LIMIT 1").bind(account.id).first();
+      const recent = await db.prepare("SELECT id FROM password_reset_tokens WHERE account_id=? AND created_at>CURRENT_TIMESTAMP-INTERVAL '30 seconds' LIMIT 1").bind(account.id).first();
       if (!recent) {
         const token = randomToken(32);
         const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();

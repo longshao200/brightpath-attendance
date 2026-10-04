@@ -8,7 +8,7 @@ const core = await readFile(new URL("../lib/account-recovery.ts", import.meta.ur
 const mailer = await readFile(new URL("../lib/password-reset-email.ts", import.meta.url), "utf8");
 const login = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
 
-test("all three Teacher recovery choices start with registered email only", () => {
+test("all three shared recovery choices start with registered email only", () => {
   for (const label of ["Forgot Password", "Forgot Username", "Recover Account"]) assert.match(page, new RegExp(label));
   assert.match(page, /Registered Email/);
   assert.match(page, /Send verification email/);
@@ -16,12 +16,28 @@ test("all three Teacher recovery choices start with registered email only", () =
   assert.match(login, /href="\/account-recovery"/);
 });
 
-test("requests are neutral, Teacher-only, active-only, and account-rate-limited", () => {
+test("Teacher and Main Admin use their existing active account email sources", () => {
   assert.match(core, /If the email matches an account, recovery instructions have been sent\./);
-  assert.match(core, /a\.role='TEACHER' AND a\.status='ACTIVE' AND t\.status='ACTIVE'/);
-  assert.match(core, /created_at>CURRENT_TIMESTAMP-INTERVAL '60 seconds'/);
+  assert.match(core, /a\.role='TEACHER'[\s\S]*t\.status='ACTIVE'[\s\S]*LOWER\(t\.email\)=\?/);
+  assert.match(core, /a\.role='MAIN_ADMIN' AND a\.recovery_email IS NOT NULL AND LOWER\(a\.recovery_email\)=\?/);
+  assert.match(core, /a\.status='ACTIVE'/);
+  assert.match(api, /a\.role='MAIN_ADMIN' OR \(a\.role='TEACHER' AND t\.status='ACTIVE'\)/);
+  assert.match(core, /LEFT JOIN teachers t ON t\.id=a\.teacher_id/);
   assert.doesNotMatch(core, /INSERT INTO teachers/);
   assert.doesNotMatch(core, /SELECT[^`]*username/i);
+});
+
+test("first request is immediate and repeat requests use a visible neutral 30-second cooldown", () => {
+  assert.match(core, /RECOVERY_RESEND_COOLDOWN_SECONDS = 30/);
+  assert.match(core, /created_at>CURRENT_TIMESTAMP-INTERVAL '30 seconds'/);
+  assert.match(api, /resendAvailableInSeconds: RECOVERY_RESEND_COOLDOWN_SECONDS/);
+  assert.match(page, /role="timer"/);
+  assert.match(page, /Resend available in \$\{resendAvailableInSeconds\}s/);
+  assert.match(page, /disabled=\{requesting \|\| resendAvailableInSeconds > 0\}/);
+  assert.match(page, /Math\.max\(0, seconds - 1\)/);
+  assert.match(page, /setResendAvailableInSeconds\(Number\(result\.resendAvailableInSeconds \?\? 30\)\)/);
+  assert.match(page, /sendRecoveryRequest\(recoveryEmail\)/);
+  assert.doesNotMatch(api, /accountExists|accountRole|username.*resendAvailableInSeconds/);
 });
 
 test("purpose-bound hashed links expire and cannot cross recovery actions", () => {
@@ -51,6 +67,13 @@ test("password recovery reuses hashing, revokes sessions, and consumes every out
   assert.match(api, /password\.length < 6/);
 });
 
+test("password recovery keeps both active roles eligible without reactivation or account creation", () => {
+  assert.match(api, /a\.status='ACTIVE' AND \(a\.role='MAIN_ADMIN' OR/);
+  assert.match(api, /EXISTS \(SELECT 1 FROM teachers t WHERE t\.id=a\.teacher_id AND t\.status='ACTIVE'\)/);
+  assert.doesNotMatch(api + core, /SET status='ACTIVE'/);
+  assert.doesNotMatch(api + core, /INSERT INTO accounts/);
+});
+
 test("purpose-specific mail reuses the staging Resend transport without exposing username", () => {
   assert.match(core, /sendRecoveryEmail/);
   assert.match(mailer, /https:\/\/api\.resend\.com\/emails/);
@@ -58,4 +81,12 @@ test("purpose-specific mail reuses the staging Resend transport without exposing
   assert.match(mailer, /Verify your email to view your BrightPath username/);
   assert.match(mailer, /Verify your email to recover your BrightPath account/);
   assert.doesNotMatch(mailer, /Hello \$\{username\}/);
+});
+
+test("delivery observability contains only staging-safe metadata", () => {
+  assert.match(core, /recovery_email_delivery/);
+  assert.match(core, /maskedEmail\(recipient\)/);
+  assert.match(core, /providerStatus/);
+  assert.match(core, /providerMessageId/);
+  assert.doesNotMatch(core, /console\.(?:info|error)\([^\n]*(?:token|tokenHash|apiKey|authorization|password)/i);
 });
