@@ -17,6 +17,7 @@ jobs:
   validate-and-deploy:
     name: Validate and deploy BrightPath staging
     runs-on: ubuntu-latest
+    environment: staging
     timeout-minutes: 20
     steps:
       - name: Check out main
@@ -39,6 +40,9 @@ jobs:
 
       - name: Run automated tests
         run: node --test tests/*.test.mjs
+
+      - name: Verify canonical staging Wrangler config
+        run: npm run diagnose:staging-config
 
       - name: Deploy staging Worker
         run: npm run deploy:staging
