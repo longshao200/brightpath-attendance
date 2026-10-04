@@ -7,6 +7,7 @@
   },
   "scripts": {
     "install:ci": "bash scripts/install-ci.sh",
+    "postinstall": "node scripts/patch-wrangler-strict-r2.mjs",
     "dev": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vite",
     "build": "bash scripts/build-verified.sh",
     "start": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
@@ -16,6 +17,8 @@
     "db:generate:staging": "bash scripts/sites-env.sh -- drizzle-kit generate --config drizzle.postgres.config.ts",
     "db:migrate:staging": "bash scripts/sites-env.sh -- node scripts/migrate-postgres-staging.mjs",
     "bootstrap:staging-admin": "node scripts/bootstrap-staging-admin.mjs",
+    "diagnose:staging-config": "node scripts/diagnose-staging-wrangler-config.mjs",
+    "patch:wrangler-strict-r2": "node scripts/patch-wrangler-strict-r2.mjs",
     "deploy:staging": "bash scripts/sites-env.sh -- wrangler deploy --config wrangler.staging.jsonc --strict"
   },
   "dependencies": {

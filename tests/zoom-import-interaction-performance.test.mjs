@@ -9,7 +9,7 @@ test("Zoom import editors render inside the selected meeting card and support sw
   const ui = await read("components/zoom-import.tsx");
   assert.match(ui, /\{editor\(meeting\)\}/);
   assert.ok(ui.indexOf("{editor(meeting)}") < ui.indexOf("</article>"));
-  assert.match(ui, /String\(selected\.meetingId\) !== String\(meeting\.meetingId\)/);
+  assert.match(ui, /candidateKey\(selected\) !== candidateKey\(meeting\)/);
   assert.match(ui, /function cancel\(\)/);
   assert.match(ui, /setSelected\(null\); setEditorError\(""\)/);
   assert.match(ui, /editorFocusRef\.current\?\.focus\(\)/);
@@ -43,7 +43,7 @@ test("recurring detail hydration is bounded and an individual failure falls back
   const route = await read("app/api/zoom-import/route.ts");
   assert.match(route, /ZOOM_REQUEST_CONCURRENCY = 5/);
   assert.match(route, /mapWithConcurrency\(listedEntries, ZOOM_REQUEST_CONCURRENCY/);
-  assert.match(route, /getZoomMeeting\(token, Number\(parentMeetingId\)\)/);
+  assert.match(route, /getZoomMeeting\(providerAccountKey, token, Number\(parentMeetingId\)\)/);
   assert.match(route, /catch \(error\)[\s\S]*logGetFailure\("get_zoom_meeting_details"[\s\S]*return \{ host, meeting: listedMeeting \}/);
 });
 

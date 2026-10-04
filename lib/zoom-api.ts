@@ -1,16 +1,25 @@
 import { env } from "cloudflare:workers";
+import { ZoomTokenCache } from "@/lib/zoom-token-cache.mjs";
 
 const ZOOM_OAUTH_URL = "https://zoom.us/oauth/token";
 const ZOOM_API_URL = "https://api.zoom.us/v2";
 
-type ZoomEnvironment = {
+export type ZoomProviderAccountKey = "ZOOM_ACCOUNT_1" | "ZOOM_ACCOUNT_2";
+export const ZOOM_ACCOUNT_1: ZoomProviderAccountKey = "ZOOM_ACCOUNT_1";
+export const ZOOM_ACCOUNT_2: ZoomProviderAccountKey = "ZOOM_ACCOUNT_2";
+
+export type ZoomEnvironment = {
   ZOOM_ACCOUNT_ID?: string;
   ZOOM_CLIENT_ID?: string;
   ZOOM_CLIENT_SECRET?: string;
+  ZOOM_ACCOUNT_2_ACCOUNT_ID?: string;
+  ZOOM_ACCOUNT_2_CLIENT_ID?: string;
+  ZOOM_ACCOUNT_2_CLIENT_SECRET?: string;
 };
 
 type ZoomTokenResponse = {
   access_token?: unknown;
+  expires_in?: unknown;
 };
 
 export type ZoomUser = {
@@ -63,14 +72,23 @@ export class ZoomApiError extends Error {
   }
 }
 
-function zoomConfig(runtime: ZoomEnvironment = env as unknown as ZoomEnvironment) {
-  const accountId = runtime.ZOOM_ACCOUNT_ID?.trim();
-  const clientId = runtime.ZOOM_CLIENT_ID?.trim();
-  const clientSecret = runtime.ZOOM_CLIENT_SECRET?.trim();
+export function zoomConfig(providerAccountKey: ZoomProviderAccountKey, runtime: ZoomEnvironment = env as unknown as ZoomEnvironment) {
+  const values = providerAccountKey === ZOOM_ACCOUNT_1
+    ? { accountId: runtime.ZOOM_ACCOUNT_ID, clientId: runtime.ZOOM_CLIENT_ID, clientSecret: runtime.ZOOM_CLIENT_SECRET }
+    : { accountId: runtime.ZOOM_ACCOUNT_2_ACCOUNT_ID, clientId: runtime.ZOOM_ACCOUNT_2_CLIENT_ID, clientSecret: runtime.ZOOM_ACCOUNT_2_CLIENT_SECRET };
+  const accountId = values.accountId?.trim();
+  const clientId = values.clientId?.trim();
+  const clientSecret = values.clientSecret?.trim();
   if (!accountId || !clientId || !clientSecret) throw new Error("zoom_not_configured");
   return { accountId, clientId, clientSecret };
 }
 
+const tokenCache = new ZoomTokenCache();
+const TOKEN_SAFETY_WINDOW_MS = 60_000;
+
+export function clearZoomTokenCache(providerAccountKey?: ZoomProviderAccountKey) {
+  tokenCache.clear(providerAccountKey);
+}
 async function safeZoomError(response: Response) {
   try {
     const payload = await response.json() as { code?: unknown };
@@ -80,7 +98,7 @@ async function safeZoomError(response: Response) {
   }
 }
 
-async function zoomRequest<T>(path: string, token: string, init: RequestInit = {}): Promise<{ status: number; data: T }> {
+async function zoomRequest<T>(providerAccountKey: ZoomProviderAccountKey, path: string, token: string, init: RequestInit = {}): Promise<{ status: number; data: T }> {
   const response = await fetch(`${ZOOM_API_URL}${path}`, {
     ...init,
     headers: {
@@ -94,8 +112,10 @@ async function zoomRequest<T>(path: string, token: string, init: RequestInit = {
   return { status: response.status, data };
 }
 
-export async function getZoomAccessTokenResult(runtime?: ZoomEnvironment): Promise<{ status: number; token: string }> {
-  const { accountId, clientId, clientSecret } = zoomConfig(runtime);
+export async function getZoomAccessTokenResult(providerAccountKey: ZoomProviderAccountKey, runtime?: ZoomEnvironment): Promise<{ status: number; token: string }> {
+  const cached = tokenCache.get(providerAccountKey, Date.now(), TOKEN_SAFETY_WINDOW_MS);
+  if (cached) return { status: 200, token: cached };
+  const { accountId, clientId, clientSecret } = zoomConfig(providerAccountKey, runtime);
   const credentials = btoa(`${clientId}:${clientSecret}`);
   const body = new URLSearchParams({ grant_type: "account_credentials", account_id: accountId });
   const response = await fetch(ZOOM_OAUTH_URL, {
@@ -109,15 +129,17 @@ export async function getZoomAccessTokenResult(runtime?: ZoomEnvironment): Promi
   if (!response.ok) throw new ZoomApiError(response.status, await safeZoomError(response));
   const payload = await response.json() as ZoomTokenResponse;
   if (typeof payload.access_token !== "string" || !payload.access_token) throw new ZoomApiError(502);
+  const expiresIn = typeof payload.expires_in === "number" && payload.expires_in > 0 ? payload.expires_in : 3600;
+  tokenCache.set(providerAccountKey, payload.access_token, Date.now() + expiresIn * 1000);
   return { status: response.status, token: payload.access_token };
 }
 
-export async function getZoomAccessToken(runtime?: ZoomEnvironment): Promise<string> {
-  return (await getZoomAccessTokenResult(runtime)).token;
+export async function getZoomAccessToken(providerAccountKey: ZoomProviderAccountKey, runtime?: ZoomEnvironment): Promise<string> {
+  return (await getZoomAccessTokenResult(providerAccountKey, runtime)).token;
 }
 
-export async function listZoomUsers(token: string) {
-  const result = await zoomRequest<ZoomUsersResponse>("/users?status=active&page_size=100", token);
+export async function listZoomUsers(providerAccountKey: ZoomProviderAccountKey, token: string) {
+  const result = await zoomRequest<ZoomUsersResponse>(providerAccountKey, "/users?status=active&page_size=100", token);
   return {
     status: result.status,
     data: {
@@ -133,13 +155,13 @@ function safeMeeting(meeting: ZoomMeeting): ZoomMeeting {
   return { id, host_id, topic, start_time, duration, join_url, type, timezone, status, recurrence, occurrences };
 }
 
-export async function listZoomMeetings(token: string, userId: string) {
-  const result = await zoomRequest<{ meetings?: ZoomMeeting[] }>(`/users/${encodeURIComponent(userId)}/meetings?type=upcoming&page_size=100`, token);
+export async function listZoomMeetings(providerAccountKey: ZoomProviderAccountKey, token: string, userId: string) {
+  const result = await zoomRequest<{ meetings?: ZoomMeeting[] }>(providerAccountKey, `/users/${encodeURIComponent(userId)}/meetings?type=upcoming&page_size=100`, token);
   return { status: result.status, data: { meetings: (result.data.meetings ?? []).map(safeMeeting) } };
 }
 
-export async function createZoomMeeting(token: string, userId: string, input: CreateZoomMeetingInput) {
-  const result = await zoomRequest<ZoomMeeting>(`/users/${encodeURIComponent(userId)}/meetings`, token, {
+export async function createZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, userId: string, input: CreateZoomMeetingInput) {
+  const result = await zoomRequest<ZoomMeeting>(providerAccountKey, `/users/${encodeURIComponent(userId)}/meetings`, token, {
     method: "POST",
     body: JSON.stringify({
       topic: input.topic,
@@ -153,13 +175,13 @@ export async function createZoomMeeting(token: string, userId: string, input: Cr
   return { status: result.status, data: safeMeeting(result.data) };
 }
 
-export async function getZoomMeeting(token: string, meetingId: number) {
-  const result = await zoomRequest<ZoomMeeting>(`/meetings/${meetingId}`, token);
+export async function getZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number) {
+  const result = await zoomRequest<ZoomMeeting>(providerAccountKey, `/meetings/${meetingId}`, token);
   return { status: result.status, data: safeMeeting(result.data) };
 }
 
-export async function updateZoomMeeting(token: string, meetingId: number, input: UpdateZoomMeetingInput) {
-  return zoomRequest<void>(`/meetings/${meetingId}`, token, {
+export async function updateZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number, input: UpdateZoomMeetingInput) {
+  return zoomRequest<void>(providerAccountKey, `/meetings/${meetingId}`, token, {
     method: "PATCH",
     body: JSON.stringify({
       ...(input.topic === undefined ? {} : { topic: input.topic }),
@@ -171,6 +193,6 @@ export async function updateZoomMeeting(token: string, meetingId: number, input:
   });
 }
 
-export async function deleteZoomMeeting(token: string, meetingId: number) {
-  return zoomRequest<void>(`/meetings/${meetingId}`, token, { method: "DELETE" });
+export async function deleteZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number) {
+  return zoomRequest<void>(providerAccountKey, `/meetings/${meetingId}`, token, { method: "DELETE" });
 }

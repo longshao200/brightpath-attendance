@@ -17,7 +17,7 @@ test("single and multiple candidate creation stays in the bulk workflow", async 
   const ui = await read("components/zoom-import.tsx");
   assert.match(ui, /Assign selected to Teacher/);
   assert.match(ui, /Import \{checked\.length\} Classes/);
-  assert.match(ui, /subjects\[String\(meeting\.meetingId\)\]\?\.trim\(\)/);
+  assert.match(ui, /subjects\[candidateKey\(meeting\)\]\?\.trim\(\)/);
   assert.match(ui, /for \(const meeting of candidates\)/);
   assert.match(ui, /teacherId: assignedTeacherId/);
   assert.match(ui, /skipZoomProviderSetup: true/);
