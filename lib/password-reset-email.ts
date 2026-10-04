@@ -62,3 +62,7 @@ export async function sendRecoveryEmail(email: string, recoveryUrl: string, purp
 export function sendPasswordResetEmail(email: string, resetUrl: string) {
   return sendRecoveryEmail(email, resetUrl, "PASSWORD_RESET");
 }
+
+export function sendPasswordResetEmail(email: string, resetUrl: string) {
+  return sendRecoveryEmail(email, resetUrl, "PASSWORD_RESET");
+}
