@@ -36,9 +36,13 @@ test("Resend and reset UI use staging environment configuration", () => {
   for (const variable of ["RESEND_API_KEY", "PASSWORD_RESET_FROM_EMAIL", "APP_BASE_URL"]) assert.match(mailer, new RegExp(variable));
   assert.match(mailer, /ENVIRONMENT !== "staging"/);
   assert.match(mailer, /https:\/\/api\.resend\.com\/emails/);
-  assert.match(loginPage, /Send Reset Link/);
-  assert.match(loginPage, /Back to Sign In/);
+  assert.match(loginPage, /Forgot Password \/ Username\?/);
   assert.match(resetPage, /New Password/);
   assert.match(resetPage, /Confirm Password/);
   assert.match(resetPage, /fetch\("\/api\/auth\/reset-password"/);
+});
+
+test("password reset email has one compatibility wrapper over the shared recovery sender", () => {
+  assert.equal(mailer.match(/export function sendPasswordResetEmail\(/g)?.length, 1);
+  assert.match(mailer, /return sendRecoveryEmail\(email, resetUrl, "PASSWORD_RESET"\);/);
 });
