@@ -8,6 +8,7 @@ import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regul
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
 import { inspectZoomClassMeeting, removeZoomClassMeeting, safeReconcileZoomClassMeeting } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
+import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 
 type Payload = Record<string, unknown> & { action?: string };
 
@@ -1186,8 +1187,15 @@ export async function POST(request: Request) {
             ? await db.prepare("SELECT id,lesson_date,start_time,end_time FROM lesson_instances WHERE id=? AND class_id=? AND type='REGULAR' LIMIT 1").bind(occurrence.replaces_lesson_id, classId).first<Record<string, unknown>>()
             : null;
           const reactivateOriginal = Boolean(originalToReactivate && !malaysiaLessonTiming(String(originalToReactivate.lesson_date), String(originalToReactivate.start_time), String(originalToReactivate.end_time)).ended);
+          if (["EXTRA", "REPLACEMENT"].includes(String(occurrence.type))) {
+            const zoomBooking = await db.prepare("SELECT id,provider_account_key,provider_meeting_id,provider_status FROM zoom_booking_requests WHERE approved_lesson_id=? AND status='BOOKED' LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
+            if (zoomBooking?.provider_meeting_id) {
+              try { await removeZoomBookingMeeting(zoomBooking); }
+              catch { return Response.json({ error: "The Zoom meeting could not be removed. The lesson remains active." }, { status: 502 }); }
+            }
+          }
           if (reactivateOriginal) statements.push(db.prepare("UPDATE lesson_instances SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='REPLACED'").bind(occurrence.replaces_lesson_id));
-          if (["EXTRA", "REPLACEMENT"].includes(String(occurrence.type))) statements.push(db.prepare("UPDATE zoom_booking_requests SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE approved_lesson_id=? AND status='BOOKED'").bind(occurrenceId));
+          if (["EXTRA", "REPLACEMENT"].includes(String(occurrence.type))) statements.push(db.prepare("UPDATE zoom_booking_requests SET status='CANCELLED',provider_status=CASE WHEN provider_meeting_id IS NULL THEN 'CANCELLED' ELSE provider_status END,updated_at=CURRENT_TIMESTAMP WHERE approved_lesson_id=? AND status='BOOKED'").bind(occurrenceId));
           await db.batch(statements);
           const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
           if (reactivateOriginal) deferLifecycleCalendarSync([String(occurrence.replaces_lesson_id)], "restore_lesson");

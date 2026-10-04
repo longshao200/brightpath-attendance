@@ -39,7 +39,8 @@ test("schedule payload derives Regular identity from mapping and one-off identit
   assert.match(route, /CASE WHEN li\.type='REGULAR' THEN m\.provider_account_key ELSE booking\.provider_account_key END/);
   assert.match(route, /booking\.approved_lesson_id=li\.id AND booking\.status='BOOKED'/);
   assert.match(route, /items: items\.map\(withZoomAccountLabel\)/);
-  assert.doesNotMatch(route, /getZoomMeeting|listZoomMeetings|getZoomAccessToken/);
+  const scheduleRead = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
+  assert.doesNotMatch(scheduleRead, /getZoomMeeting|listZoomMeetings|getZoomAccessToken|createZoomMeeting/);
 });
 
 test("combined weekly UI preserves orientation, guards and safe account labels", async () => {
@@ -49,7 +50,7 @@ test("combined weekly UI preserves orientation, guards and safe account labels",
   assert.match(ui, /data-schedule-scroll-viewport/);
   assert.match(ui, /loadVersion/); assert.match(ui, /mutationInFlight/);
   assert.match(ui, /Zoom Account 1|provider_account_label/);
-  assert.match(ui, /Zoom availability/); assert.match(ui, /selectedAvailability\.full \? "FULL"/);
+  assert.match(ui, /Zoom availability/); assert.match(ui, /availability\.full \? "FULL"/);
   assert.doesNotMatch(ui, /ZOOM_CLIENT_SECRET|ZOOM_ACCOUNT_ID|access_token/);
 });
 
