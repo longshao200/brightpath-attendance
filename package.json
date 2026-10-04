@@ -20,7 +20,6 @@
     "bootstrap:staging-admin": "node scripts/bootstrap-staging-admin.mjs",
     "diagnose:staging-config": "node scripts/diagnose-staging-wrangler-config.mjs",
     "patch:wrangler-strict-r2": "node scripts/patch-wrangler-strict-r2.mjs",
-    "predeploy:staging": "node scripts/patch-wrangler-strict-r2.mjs",
     "deploy:staging": "bash scripts/sites-env.sh -- wrangler deploy --config wrangler.staging.jsonc --strict"
   },
   "dependencies": {
