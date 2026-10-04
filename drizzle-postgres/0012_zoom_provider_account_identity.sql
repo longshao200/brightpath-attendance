@@ -1,0 +1,10 @@
+ALTER TABLE "brightpath"."zoom_class_mappings" ADD COLUMN "provider_account_key" text;
+UPDATE "brightpath"."zoom_class_mappings" SET "provider_account_key"='ZOOM_ACCOUNT_1' WHERE "provider_account_key" IS NULL;
+ALTER TABLE "brightpath"."zoom_class_mappings" ALTER COLUMN "provider_account_key" SET NOT NULL;
+ALTER TABLE "brightpath"."zoom_class_mappings" ADD CONSTRAINT "zoom_class_mappings_provider_account_check" CHECK ("provider_account_key" IN ('ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'));
+ALTER TABLE "brightpath"."zoom_class_mappings" DROP CONSTRAINT "zoom_class_mappings_pkey";
+ALTER TABLE "brightpath"."zoom_class_mappings" ADD CONSTRAINT "zoom_class_mappings_pkey" PRIMARY KEY ("provider_account_key","zoom_meeting_id");
+CREATE UNIQUE INDEX "zoom_class_mappings_provider_identity_unique" ON "brightpath"."zoom_class_mappings" ("provider_account_key","zoom_meeting_id");
+CREATE UNIQUE INDEX "zoom_class_mappings_linked_class_unique" ON "brightpath"."zoom_class_mappings" ("class_id") WHERE "disposition"='LINKED';
+ALTER TABLE "brightpath"."zoom_booking_requests" ADD COLUMN "provider_account_key" text;
+ALTER TABLE "brightpath"."zoom_booking_requests" ADD CONSTRAINT "zoom_booking_requests_provider_account_check" CHECK ("provider_account_key" IS NULL OR "provider_account_key" IN ('ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'));
