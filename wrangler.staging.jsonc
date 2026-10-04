@@ -35,7 +35,10 @@
       "GOOGLE_CLIENT_SECRET",
        "ZOOM_ACCOUNT_ID",
        "ZOOM_CLIENT_ID",
-       "ZOOM_CLIENT_SECRET"
+       "ZOOM_CLIENT_SECRET",
+       "ZOOM_ACCOUNT_2_ACCOUNT_ID",
+       "ZOOM_ACCOUNT_2_CLIENT_ID",
+       "ZOOM_ACCOUNT_2_CLIENT_SECRET"
     ]
   },
   "triggers": {

@@ -10,7 +10,7 @@ test("non-Zoom creation skips the provider while a Zoom Class requests one recur
   const [route, sync, api] = await Promise.all([read("app/api/app/route.ts"), read("lib/zoom-class-sync.ts"), read("lib/zoom-api.ts")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
   assert.match(add, /platform\.platformType === "ZOOM" && !importingExistingZoomMeeting \? await safeReconcileZoomClassMeeting/);
-  assert.match(sync, /createZoomMeeting\(token, host\.id, providerInput\(classRow\)\)/);
+  assert.match(sync, /createZoomMeeting\(providerAccountKey, token, host\.id, providerInput\(classRow\)\)/);
   assert.doesNotMatch(sync, /\?\? users\[0\]/);
   assert.equal((sync.match(/createZoomMeeting\(/g) ?? []).length, 1);
   assert.match(api, /type: input\.recurrence \? 8 : 2/);
@@ -43,7 +43,7 @@ test("provider verification rejects a 2xx response that only exposes one occurre
 
 test("explicit exact-ID reconciliation records provider deletion without deleting the Class", async () => {
   const [sync, route] = await Promise.all([read("lib/zoom-class-sync.ts"), read("app/api/app/route.ts")]);
-  assert.match(sync, /verifiedMeeting\(token, Number\(existing\.zoom_meeting_id\), classRow\)/);
+  assert.match(sync, /verifiedMeeting\(providerAccountKey, token, Number\(existing\.zoom_meeting_id\), classRow\)/);
   assert.match(sync, /reconciliation_state='PROVIDER_MISSING'/);
   assert.doesNotMatch(sync.slice(sync.indexOf("export async function inspectZoomClassMeeting"), sync.indexOf("export async function reconcileZoomClassMeeting")), /DELETE FROM classes|DELETE FROM attendance/);
   assert.match(route, /case "reconcile_zoom_class_provider"/);
@@ -53,16 +53,16 @@ test("missing projection recreation replaces the mapping identity and remains id
   const sync = await read("lib/zoom-class-sync.ts");
   assert.match(sync, /reconciliation_state === "PROVIDER_MISSING"/);
   assert.match(sync, /UPDATE zoom_class_mappings SET zoom_meeting_id=\?/);
-  assert.ok(sync.indexOf("if (existing?.zoom_meeting_id)") < sync.indexOf("createZoomMeeting(token"));
+  assert.ok(sync.indexOf("if (existing?.zoom_meeting_id)") < sync.indexOf("createZoomMeeting(providerAccountKey, token"));
 });
 
 test("provider mapping is written after creation and existing identity prevents duplicates", async () => {
   const sync = await read("lib/zoom-class-sync.ts");
   assert.ok(sync.indexOf("const created = await createZoomMeeting") < sync.indexOf('INSERT INTO zoom_class_mappings'));
-  assert.ok(sync.indexOf("if (existing?.zoom_meeting_id)") < sync.indexOf("createZoomMeeting(token"));
-  assert.match(sync, /updateZoomMeeting\(token, Number\(existing\.zoom_meeting_id\)/);
+  assert.ok(sync.indexOf("if (existing?.zoom_meeting_id)") < sync.indexOf("createZoomMeeting(providerAccountKey, token"));
+  assert.match(sync, /updateZoomMeeting\(providerAccountKey, token, Number\(existing\.zoom_meeting_id\)/);
   assert.match(sync, /UPDATE zoom_class_mappings SET zoom_meeting_id=\?/);
-  assert.match(sync, /deleteZoomMeeting\(token, created\.data\.id\)\.catch/);
+  assert.match(sync, /deleteZoomMeeting\(providerAccountKey, token, created\.data\.id\)\.catch/);
 });
 
 test("provider failures preserve BrightPath writes and expose retry status", async () => {

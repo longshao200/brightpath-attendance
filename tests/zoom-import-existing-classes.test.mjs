@@ -54,10 +54,10 @@ test("unsupported recurrence states provide specific safe reasons", () => {
 test("import API is Main Admin only, fetches safely, and keeps host separate from Teacher selection", async () => {
   const [route, api, ui] = await Promise.all([read("app/api/zoom-import/route.ts"), read("lib/zoom-api.ts"), read("components/zoom-import.tsx")]);
   assert.match(route, /user\.role !== "MAIN_ADMIN" \|\| user\.actorRole !== "MAIN_ADMIN"/);
-  assert.match(route, /getZoomAccessToken\(\)/);
-  assert.match(route, /listZoomUsers\(token\)/);
-  assert.match(route, /listZoomMeetings\(token, host\.id\)/);
-  assert.match(route, /getZoomMeeting\(token, Number\(parentMeetingId\)\)/);
+  assert.match(route, /getZoomAccessToken\(providerAccountKey\)/);
+  assert.match(route, /listZoomUsers\(providerAccountKey, token\)/);
+  assert.match(route, /listZoomMeetings\(providerAccountKey, token, host\.id\)/);
+  assert.match(route, /getZoomMeeting\(providerAccountKey, token, Number\(parentMeetingId\)\)/);
   assert.match(api, /type=upcoming&page_size=100/);
   assert.doesNotMatch(route, /access_token|clientSecret|ZOOM_CLIENT_SECRET/);
   assert.match(ui, /Assign selected to Teacher/);
@@ -91,10 +91,10 @@ test("failed imports render only an error state while successful empty imports r
 });
 
 test("durable meeting mapping prevents duplicate links and persists ignored meetings", async () => {
-  const [route, migration] = await Promise.all([read("app/api/zoom-import/route.ts"), read("drizzle-postgres/0011_zoom_class_imports.sql")]);
-  assert.match(migration, /"zoom_meeting_id" text PRIMARY KEY/);
-  assert.match(migration, /'LINKED','IGNORED'/);
-  assert.match(route, /SELECT disposition,class_id FROM zoom_class_mappings WHERE zoom_meeting_id=\?/);
+  const [route, migration] = await Promise.all([read("app/api/zoom-import/route.ts"), read("drizzle-postgres/0012_zoom_provider_account_identity.sql")]);
+  assert.match(migration, /PRIMARY KEY \("provider_account_key","zoom_meeting_id"\)/);
+  assert.match(migration, /zoom_class_mappings_linked_class_unique/);
+  assert.match(route, /SELECT disposition,class_id FROM zoom_class_mappings WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
   assert.match(route, /Already imported/);
   assert.match(route, /'IGNORED','MATCHED'/);
 });
@@ -102,7 +102,7 @@ test("durable meeting mapping prevents duplicate links and persists ignored meet
 test("linking requires a matching existing Zoom Class and surfaces mismatches", async () => {
   const route = await read("app/api/zoom-import/route.ts");
   assert.match(route, /classRow\.platform_type !== "ZOOM"/);
-  assert.match(route, /getZoomMeeting\(token, Number\(meetingId\)\)/);
+  assert.match(route, /getZoomMeeting\(providerAccountKey, token, Number\(meetingId\)\)/);
   assert.match(route, /!schedulesMatch\(normalized, classRow\)/);
   assert.match(route, /SCHEDULE_MISMATCH/);
   assert.doesNotMatch(route, /UPDATE classes SET/);

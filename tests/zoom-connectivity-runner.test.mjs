@@ -17,8 +17,8 @@ test("Zoom connectivity runner is staging-only and Main Admin actor-only", () =>
 test("runner performs one exact-ID create, read, update, read, delete, and final read", () => {
   assert.equal((runner.match(/createZoomMeeting\(/g) ?? []).length, 1);
   assert.equal((runner.match(/updateZoomMeeting\(/g) ?? []).length, 1);
-  assert.equal((runner.match(/getZoomMeeting\(token, meetingId\)/g) ?? []).length, 3);
-  assert.equal((runner.match(/deleteZoomMeeting\(token, meetingId\)/g) ?? []).length, 2);
+  assert.equal((runner.match(/getZoomMeeting\(ZOOM_ACCOUNT_1, token, meetingId\)/g) ?? []).length, 3);
+  assert.equal((runner.match(/deleteZoomMeeting\(ZOOM_ACCOUNT_1, token, meetingId\)/g) ?? []).length, 2);
   assert.match(runner, /\[BRIGHTPATH TEST\] Zoom API Connectivity/);
   assert.match(runner, /error\.status !== 404 && error\.zoomCode !== 3001/);
   assert.doesNotMatch(runner, /listZoomMeetings|start_url|recurrence/);

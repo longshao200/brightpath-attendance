@@ -50,6 +50,13 @@
       "when": 1790952113983,
       "tag": "0011_zoom_class_imports",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1791158400000,
+      "tag": "0012_zoom_provider_account_identity",
+      "breakpoints": true
     }
   ]
 }
