@@ -4,11 +4,11 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("Main Admin creates BOOKED Extra or Replacement directly after shared capacity validation", async () => {
+test("Main Admin creates provider-backed Extra or Replacement directly after account capacity validation", async () => {
   const route = await read("app/api/zoom-schedule/route.ts");
   const submit = route.slice(route.indexOf('if (body.action === "submit")'), route.indexOf('if (body.action === "approve")'));
-  assert.ok(submit.indexOf("capacityConflict") < submit.indexOf('user.role === "MAIN_ADMIN"'));
-  assert.match(submit, /'BOOKED','DISABLED'/);
+  assert.ok(submit.indexOf("accountConflicts") < submit.indexOf('user.role === "MAIN_ADMIN"'));
+  assert.match(submit, /createOrVerifyZoomBookingMeeting/);
   assert.match(submit, /'EXTRA','ACTIVE'/);
   assert.match(submit, /'REPLACEMENT','ACTIVE'/);
   assert.match(submit, /status: "BOOKED"/);
@@ -20,6 +20,7 @@ test("Teacher submission remains PENDING and original coverage changes only when
   const pendingInsert = submit.lastIndexOf("INSERT INTO zoom_booking_requests");
   assert.ok(pendingInsert > submit.indexOf('user.role === "MAIN_ADMIN"'));
   assert.match(submit.slice(pendingInsert), /'PENDING','DISABLED'/);
+  assert.match(submit.slice(pendingInsert), /providerAccountKey/);
   assert.doesNotMatch(submit.slice(pendingInsert), /status='REPLACED'/);
 });
 
@@ -35,6 +36,7 @@ test("cancelled Extra and Replacement are terminal and release booked capacity",
   const cancel = route.slice(route.indexOf('case "cancel_lesson"'), route.indexOf('case "restore_lesson"'));
   const restore = route.slice(route.indexOf('case "restore_lesson"'), route.indexOf('case "start_session"'));
   assert.match(cancel, /UPDATE zoom_booking_requests SET status='CANCELLED'/);
+  assert.match(cancel, /removeZoomBookingMeeting/);
   assert.match(restore, /occurrence\.type !== 'REGULAR'/);
   assert.match(page, /state === "CANCELLED" && row\.type === "REGULAR"/);
 });

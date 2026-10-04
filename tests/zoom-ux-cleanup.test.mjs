@@ -41,7 +41,7 @@ test("booking drawer uses clicked slot date without a duplicate editable Date", 
   const drawer = ui.slice(ui.indexOf("<Sheet open={drawer}"));
   assert.match(ui, /function openSlot\(date: string, minute: number\)/);
   assert.match(ui, /lessonDate: date/);
-  assert.match(ui, /JSON\.stringify\(\{ action: "submit", \.\.\.form \}\)/);
+  assert.match(ui, /JSON\.stringify\(\{ action: "submit", \.\.\.form, providerAccountKey: selectedAccountKey \}\)/);
   assert.match(drawer, />Selected slot</);
   assert.doesNotMatch(drawer, /type="date"/);
   assert.match(drawer, /value=\{form\.startTime\}/);
@@ -54,7 +54,7 @@ test("Replacement source and actor-specific semantics remain independent of sele
   assert.match(ui, /data\?\.canApprove \? "Create Zoom Lesson" : "Request Zoom Slot"/);
   assert.match(ui, /data\?\.canApprove \? "Create Zoom Lesson" : "Submit Request"/);
   assert.match(route, /const classId = clean\(body\.classId\), type = clean\(body\.type\), lessonDate = clean\(body\.lessonDate\)/);
-  assert.match(route, /capacityConflict\(occupancy\(schedule\.items\), \{ date: lessonDate/);
+  assert.match(route, /accountConflicts\(schedule\.items, \{ date: lessonDate, start: startTime, end: endTime \}, providerAccountKey\)/);
   assert.match(route, /user\.role === "MAIN_ADMIN"[\s\S]*status: "BOOKED"/);
   assert.match(route, /status: "PENDING"/);
 });

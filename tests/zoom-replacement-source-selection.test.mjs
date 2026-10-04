@@ -29,7 +29,7 @@ test("Replacement drawer submits exact lesson identity and keeps replacement sch
   assert.match(ui, /No eligible upcoming lessons are available to replace/);
   assert.doesNotMatch(ui, /value=\{form\.originalOccurrenceDate\}/);
   assert.match(ui, /lessonDate: date/);
-  assert.match(ui, /JSON\.stringify\(\{ action: "submit", \.\.\.form \}\)/);
+  assert.match(ui, /JSON\.stringify\(\{ action: "submit", \.\.\.form, providerAccountKey: selectedAccountKey \}\)/);
   assert.doesNotMatch(ui, /type="date" required value=\{form\.lessonDate\}/);
   assert.match(ui, /value=\{form\.startTime\}/);
   assert.match(ui, /value=\{form\.endTime\}/);
@@ -46,8 +46,8 @@ test("backend validates source identity and persists the exact replacement relat
   assert.match(route, /'REPLACEMENT','ACTIVE'[\s\S]*originalDate,originalId/);
 });
 
-test("Zoom capacity and concurrent-room conflict path is unchanged", async () => {
+test("Zoom capacity uses the selected account and excludes the booking under review", async () => {
   const route = await read("app/api/zoom-schedule/route.ts");
-  assert.match(route, /capacityConflict\(occupancy\(schedule\.items\)/);
-  assert.match(route, /capacity\(\), bookingId/);
+  assert.match(route, /accountConflicts\(schedule\.items, \{ date: lessonDate, start: startTime, end: endTime \}, providerAccountKey\)/);
+  assert.match(route, /accountConflicts\(schedule\.items,[\s\S]*providerAccountKey, bookingId\)/);
 });
