@@ -18,8 +18,17 @@ export function getPasswordResetEnvironment() {
   return { apiKey: runtime.RESEND_API_KEY, from: runtime.PASSWORD_RESET_FROM_EMAIL, baseUrl };
 }
 
-export async function sendPasswordResetEmail(email: string, resetUrl: string, username: string) {
+type RecoveryPurpose = "PASSWORD_RESET" | "USERNAME_RECOVERY" | "ACCOUNT_RECOVERY";
+
+const recoveryEmailCopy: Record<RecoveryPurpose, { subject: string; instruction: string }> = {
+  PASSWORD_RESET: { subject: "Reset your BrightPath password", instruction: "Verify your email to reset your BrightPath password." },
+  USERNAME_RECOVERY: { subject: "View your BrightPath username", instruction: "Verify your email to view your BrightPath username." },
+  ACCOUNT_RECOVERY: { subject: "Recover your BrightPath account", instruction: "Verify your email to recover your BrightPath account." },
+};
+
+export async function sendRecoveryEmail(email: string, recoveryUrl: string, purpose: RecoveryPurpose) {
   const configuration = getPasswordResetEnvironment();
+  const copy = recoveryEmailCopy[purpose];
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -29,9 +38,13 @@ export async function sendPasswordResetEmail(email: string, resetUrl: string, us
     body: JSON.stringify({
       from: configuration.from,
       to: [email],
-      subject: "Reset your BrightPath password",
-      text: `Hello ${username},\n\nReset your BrightPath password using this one-time link:\n${resetUrl}\n\nThis link expires in 1 hour. If you did not request it, you can ignore this email.`,
+      subject: copy.subject,
+      text: `${copy.instruction}\n\nContinue using this one-time link:\n${recoveryUrl}\n\nThis link expires in 1 hour. If you did not request it, you can ignore this email.`,
     }),
   });
   if (!response.ok) throw new Error(`Resend rejected the password reset email (${response.status}).`);
+}
+
+export function sendPasswordResetEmail(email: string, resetUrl: string) {
+  return sendRecoveryEmail(email, resetUrl, "PASSWORD_RESET");
 }
