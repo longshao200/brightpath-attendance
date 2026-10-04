@@ -1,6 +1,50 @@
 import pg from "pg";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
 const quoteIdentifier = (value) => `"${String(value).replaceAll('"', '""')}"`;
+const expectedMigrationTag = "0013_zoom_one_off_provider_foundation";
+const safeFingerprint = (value) => createHash("sha256").update(String(value)).digest("hex").slice(0, 12);
+
+function connectionIdentity(connectionString) {
+  const parsed = new URL(connectionString);
+  return {
+    host: parsed.hostname.toLowerCase(),
+    port: parsed.port || "5432",
+    database: parsed.pathname.replace(/^\//, ""),
+    user: decodeURIComponent(parsed.username),
+  };
+}
+
+const identityFingerprint = (identity) => safeFingerprint(`${identity.host}:${identity.port}/${identity.database}:${identity.user}`);
+
+async function workerDatabaseIdentity(connectionString) {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+  if (!accountId || !apiToken) return { checked: false, reason: "Cloudflare read credentials unavailable" };
+  const config = JSON.parse(await readFile(new URL("../wrangler.staging.jsonc", import.meta.url), "utf8"));
+  const configuredId = String(config.hyperdrive?.find((binding) => binding.binding === "HYPERDRIVE")?.id ?? "");
+  const headers = { authorization: `Bearer ${apiToken}` };
+  const [bindingsResponse, hyperdriveResponse] = await Promise.all([
+    fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/workers/services/brightpath-attendance-staging/environments/production/bindings`, { headers }),
+    fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/hyperdrive/configs/${encodeURIComponent(configuredId)}`, { headers }),
+  ]);
+  if (!bindingsResponse.ok || !hyperdriveResponse.ok) return { checked: false, reason: `Cloudflare read failed (${bindingsResponse.status}/${hyperdriveResponse.status})` };
+  const bindings = await bindingsResponse.json();
+  const hyperdrive = await hyperdriveResponse.json();
+  const deployed = (bindings.result ?? []).find((binding) => binding.name === "HYPERDRIVE");
+  const deployedId = String(deployed?.id ?? deployed?.config_id ?? "");
+  const origin = hyperdrive.result?.origin;
+  if (!origin?.host || !origin?.database || !origin?.user) return { checked: false, reason: "Hyperdrive origin metadata unavailable" };
+  const workerIdentity = { host: String(origin.host).toLowerCase(), port: String(origin.port ?? 5432), database: String(origin.database), user: String(origin.user) };
+  return {
+    checked: true,
+    deployedBindingMatchesConfig: deployedId === configuredId,
+    migrationIdentityFingerprint: identityFingerprint(connectionIdentity(connectionString)),
+    workerIdentityFingerprint: identityFingerprint(workerIdentity),
+    migrationAndWorkerDatabaseMatch: identityFingerprint(connectionIdentity(connectionString)) === identityFingerprint(workerIdentity),
+  };
+}
 
 export async function inspectStagingMigrationState(connectionString = process.env.STAGING_DATABASE_URL) {
   if (!connectionString) throw new Error("Staging database connection is unavailable.");
@@ -11,6 +55,38 @@ export async function inspectStagingMigrationState(connectionString = process.en
     await client.connect();
     connected = true;
     await client.query("BEGIN TRANSACTION READ ONLY");
+
+    const expectedMigrationSql = await readFile(new URL(`../drizzle-postgres/${expectedMigrationTag}.sql`, import.meta.url));
+    const expectedMigrationHash = createHash("sha256").update(expectedMigrationSql).digest("hex");
+    const [identity, columns, constraints, indexes] = await Promise.all([
+      client.query("SELECT current_database() AS database_name, current_schema() AS current_schema, inet_server_addr()::text AS server_address, inet_server_port() AS server_port"),
+      client.query(`SELECT column_name,is_nullable,data_type,column_default FROM information_schema.columns WHERE table_schema='brightpath' AND table_name='zoom_booking_requests' ORDER BY ordinal_position`),
+      client.query(`SELECT conname,pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='brightpath.zoom_booking_requests'::regclass ORDER BY conname`),
+      client.query(`SELECT indexname,indexdef FROM pg_indexes WHERE schemaname='brightpath' AND tablename='zoom_booking_requests' ORDER BY indexname`),
+    ]);
+    const database = identity.rows[0] ?? {};
+    const providerMeetingColumn = columns.rows.find((row) => row.column_name === "provider_meeting_id");
+    const providerStatusConstraint = constraints.rows.find((row) => String(row.definition).includes("provider_status"));
+    const providerIdentityIndex = indexes.rows.find((row) => row.indexname === "zoom_booking_requests_provider_identity_unique");
+    const expectedStates = ["DISABLED", "CREATING", "BOOKED", "PROVIDER_MISSING", "FAILED", "CANCELLED"];
+
+    console.log("=== SAFE DATABASE IDENTITY ===");
+    console.table([{
+      database_name: database.database_name,
+      current_schema: database.current_schema,
+      server_fingerprint: safeFingerprint(`${database.server_address}:${database.server_port}`),
+    }]);
+    console.log("=== PHASE 4 BOOKING SCHEMA ===");
+    console.table([{
+      table: "brightpath.zoom_booking_requests",
+      provider_meeting_id_exists: Boolean(providerMeetingColumn),
+      provider_meeting_id_nullable: providerMeetingColumn?.is_nullable === "YES",
+      provider_meeting_id_has_no_default: providerMeetingColumn?.column_default == null,
+      provider_status_constraint: providerStatusConstraint?.definition ?? "MISSING",
+      provider_status_phase4_states: expectedStates.every((state) => String(providerStatusConstraint?.definition ?? "").includes(state)),
+      provider_identity_index_exists: Boolean(providerIdentityIndex),
+      provider_identity_index_is_partial_unique: /CREATE UNIQUE INDEX[\s\S]*\(provider_account_key, provider_meeting_id\)[\s\S]*WHERE \(provider_meeting_id IS NOT NULL\)/i.test(String(providerIdentityIndex?.indexdef ?? "")),
+    }]);
 
     console.log("=== MIGRATION HISTORY TABLES ===");
     const historyTables = await client.query(`
@@ -30,7 +106,8 @@ export async function inspectStagingMigrationState(connectionString = process.en
       const history = await client.query(
         `SELECT id, hash, created_at FROM ${quoteIdentifier(schema)}.${quoteIdentifier(table)} ORDER BY created_at, id`,
       );
-      console.table(history.rows);
+      console.table(history.rows.slice(-5).map((entry) => ({ id: entry.id, hash_prefix: String(entry.hash).slice(0, 12), created_at: entry.created_at, is_expected_0013: entry.hash === expectedMigrationHash })));
+      console.log(`${expectedMigrationTag} recorded:`, history.rows.some((entry) => entry.hash === expectedMigrationHash));
     }
 
     console.log("=== RELEVANT BRIGHTPATH TABLES ===");
@@ -49,6 +126,9 @@ export async function inspectStagingMigrationState(connectionString = process.en
     console.log("=== SEARCH PATH ===");
     const searchPath = await client.query("SELECT current_setting('search_path') AS search_path");
     console.table(searchPath.rows);
+
+    console.log("=== WORKER DATABASE COMPARISON ===");
+    console.table([await workerDatabaseIdentity(connectionString)]);
   } finally {
     if (connected) {
       await client.query("ROLLBACK").catch(() => undefined);
