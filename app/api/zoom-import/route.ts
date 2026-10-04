@@ -1,8 +1,9 @@
 import { env } from "cloudflare:workers";
 import { getDb, requireUser } from "@/lib/server-auth";
-import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
+import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
 import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch } from "@/lib/zoom-import.mjs";
 import { mapWithConcurrency } from "@/lib/bounded-concurrency.mjs";
+import { zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
 
 type Row = Record<string, unknown>;
 type ImportStage = "main_admin_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "get_zoom_meeting_details" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
@@ -69,6 +70,33 @@ async function admin(request: Request) {
   return user;
 }
 
+async function loadProviderAccount(providerAccountKey: ZoomProviderAccountKey) {
+  const token = await getZoomAccessToken(providerAccountKey);
+  const users = (await listZoomUsers(providerAccountKey, token)).data.users;
+  const listedGroups = await mapWithConcurrency(users, ZOOM_REQUEST_CONCURRENCY, async (host, hostIndex) => ({
+    host,
+    hostIndex,
+    meetings: (await listZoomMeetings(providerAccountKey, token, host.id)).data.meetings,
+  }));
+  const listedEntries = listedGroups.flatMap(({ host, hostIndex, meetings }) => meetings.map((meeting) => ({ host, hostIndex, meeting })));
+  const hydratedEntries = await mapWithConcurrency(listedEntries, ZOOM_REQUEST_CONCURRENCY, async ({ host, hostIndex, meeting: listedMeeting }) => {
+    logRecurrenceShape("list", listedMeeting as unknown as Row);
+    const listed = listedMeeting as unknown as Row;
+    const parentMeetingId = listed.parent_meeting_id ?? listed.recurring_meeting_id ?? listed.id;
+    if (listedMeeting.type === 8 && Number.isSafeInteger(Number(parentMeetingId))) {
+      try {
+        const detailedMeeting = (await getZoomMeeting(providerAccountKey, token, Number(parentMeetingId))).data;
+        logRecurrenceShape("detail", detailedMeeting as unknown as Row);
+        return { host, meeting: detailedMeeting };
+      } catch (error) {
+        logGetFailure("get_zoom_meeting_details", error, { hostIndex });
+      }
+    }
+    return { host, meeting: listedMeeting };
+  });
+  return listedGroups.flatMap(({ host }) => hydratedEntries.filter((entry) => entry.host.id === host.id).map((entry) => normalizeZoomMeeting(entry.meeting, host.display_name || `${host.first_name ?? ""} ${host.last_name ?? ""}`.trim() || host.email || "Unknown Zoom host", providerAccountKey)));
+}
+
 export async function GET(request: Request) {
   let stage: ImportStage = "main_admin_authorization";
   let context: { hostIndex?: number } = {};
@@ -77,34 +105,8 @@ export async function GET(request: Request) {
     stage = "database_initialization";
     const db = getDb();
     stage = "zoom_oauth_token_acquisition";
-    const providerAccountKey = ZOOM_ACCOUNT_1;
-    const token = await getZoomAccessToken(providerAccountKey);
-    stage = "list_zoom_users";
-    const users = (await listZoomUsers(providerAccountKey, token)).data.users;
-    stage = "list_zoom_meetings";
-    const listedGroups = await mapWithConcurrency(users, ZOOM_REQUEST_CONCURRENCY, async (host, hostIndex) => ({
-      host,
-      hostIndex,
-      meetings: (await listZoomMeetings(providerAccountKey, token, host.id)).data.meetings,
-    }));
-    stage = "get_zoom_meeting_details";
-    const listedEntries = listedGroups.flatMap(({ host, hostIndex, meetings }) => meetings.map((meeting) => ({ host, hostIndex, meeting })));
-    const hydratedEntries = await mapWithConcurrency(listedEntries, ZOOM_REQUEST_CONCURRENCY, async ({ host, hostIndex, meeting: listedMeeting }) => {
-      logRecurrenceShape("list", listedMeeting as unknown as Row);
-      const listed = listedMeeting as unknown as Row;
-      const parentMeetingId = listed.parent_meeting_id ?? listed.recurring_meeting_id ?? listed.id;
-      if (listedMeeting.type === 8 && Number.isSafeInteger(Number(parentMeetingId))) {
-        try {
-          const detailedMeeting = (await getZoomMeeting(providerAccountKey, token, Number(parentMeetingId))).data;
-          logRecurrenceShape("detail", detailedMeeting as unknown as Row);
-          return { host, meeting: detailedMeeting };
-        } catch (error) {
-          logGetFailure("get_zoom_meeting_details", error, { hostIndex });
-        }
-      }
-      return { host, meeting: listedMeeting };
-    });
-    const meetingGroups = listedGroups.map(({ host }) => ({ host, meetings: hydratedEntries.filter((entry) => entry.host.id === host.id).map((entry) => entry.meeting) }));
+    const providerKeys = [ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2] as const;
+    const providerResults = await Promise.allSettled(providerKeys.map((key) => loadProviderAccount(key)));
     context = {};
     stage = "query_zoom_class_mappings";
     const [mappings, classes, teachers] = await Promise.all([
@@ -114,13 +116,14 @@ export async function GET(request: Request) {
     ]);
     stage = "meeting_normalization";
     const mappingByMeeting = new Map(mappings.results.map((row) => [`${String(row.provider_account_key)}:${String(row.zoom_meeting_id)}`, row]));
-    const meetings = groupZoomImportCandidates(meetingGroups.flatMap(({ host, meetings: rows }) => rows.map((meeting) => {
-      const normalized = normalizeZoomMeeting(meeting, host.display_name || `${host.first_name ?? ""} ${host.last_name ?? ""}`.trim() || host.email || "Unknown Zoom host", providerAccountKey);
+    const normalizedRows = providerResults.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+    const meetings = groupZoomImportCandidates(normalizedRows.map((normalized) => {
       const mapping = mappingByMeeting.get(`${normalized.providerAccountKey}:${normalized.meetingId}`);
       const linkedClass = mapping?.class_id ? classes.results.find((row) => row.id === mapping.class_id) : null;
-      return { ...normalized, disposition: mapping?.disposition ?? "UNLINKED", classId: mapping?.class_id ?? null, className: mapping?.class_name ?? null, reconciliationState: linkedClass && !schedulesMatch(normalized, linkedClass) ? "SCHEDULE_MISMATCH" : mapping?.reconciliation_state ?? (normalized.supported ? "MATCHED" : "UNSUPPORTED_RECURRENCE") };
-    })));
-    return Response.json({ meetings, classes: classes.results, teachers: teachers.results }, { headers: { "Cache-Control": "private, no-store" } });
+      return { ...normalized, providerAccountLabel: zoomProviderAccountLabel(normalized.providerAccountKey), disposition: mapping?.disposition ?? "UNLINKED", classId: mapping?.class_id ?? null, className: mapping?.class_name ?? null, reconciliationState: linkedClass && !schedulesMatch(normalized, linkedClass) ? "SCHEDULE_MISMATCH" : mapping?.reconciliation_state ?? (normalized.supported ? "MATCHED" : "UNSUPPORTED_RECURRENCE") };
+    }));
+    const accounts = providerKeys.map((key, index) => ({ providerAccountKey: key, label: zoomProviderAccountLabel(key), status: providerResults[index].status === "fulfilled" ? "LOADED" : "ERROR", candidateCount: meetings.filter((meeting) => meeting.providerAccountKey === key && meeting.disposition !== "IGNORED" && meeting.supported).length, ...(providerResults[index].status === "rejected" ? { error: "Unable to load provider meetings." } : {}) }));
+    return Response.json({ meetings, accounts, classes: classes.results, teachers: teachers.results, partial: accounts.some((account) => account.status === "ERROR") }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     logGetFailure(stage, error, context);
     if (error instanceof Response) return error;

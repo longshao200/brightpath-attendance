@@ -87,7 +87,7 @@ test("failed imports render only an error state while successful empty imports r
   assert.match(ui, /setLoadError\(message\)/);
   assert.match(ui, /!loading && loadError && <div role="alert"/);
   assert.match(ui, /!loading && !loadError && !data\.meetings\.filter/);
-  assert.match(ui, /!loading && !loadError && data\.meetings\.filter/);
+  assert.match(ui, /!loading && !loadError && accountSections\.map/);
 });
 
 test("durable meeting mapping prevents duplicate links and persists ignored meetings", async () => {
