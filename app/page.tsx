@@ -1989,7 +1989,20 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const responsibleTeacherId = String(lesson.teacher_id ?? classRow.teacher_id);
-  const teachers = data.teachers.filter((teacher) => teacher.status === "ACTIVE" && String(teacher.id) !== responsibleTeacherId);
+  const responsibleTeacher = data.teachers.find((teacher) => String(teacher.id) === responsibleTeacherId);
+  const candidates = data.teachers
+    .filter((teacher) => teacher.status === "ACTIVE" && String(teacher.id) !== responsibleTeacherId)
+    .map((teacher) => {
+      const teacherId = String(teacher.id);
+      const brightPathConflict = data.upcoming.some((row) =>
+        String(row.occurrence_id ?? row.id ?? "") !== String(lesson.occurrence_id ?? lesson.id ?? "") &&
+        String(row.lesson_date) === String(lesson.lesson_date) &&
+        String(row.occurrence_status ?? row.status) === "ACTIVE" &&
+        (String(row.substitute_teacher_id ?? row.teacher_id ?? "") === teacherId) &&
+        String(row.start_time) < String(lesson.end_time) &&
+        String(lesson.start_time) < String(row.end_time));
+      return { teacher, brightPathConflict };
+    });
   async function assign() {
     if (!teacherId) { setError("Select an Active Teacher."); return; }
     setBusy(true);
@@ -2004,8 +2017,8 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
     }
   }
   return <Dialog open onOpenChange={(open) => !open && !busy && close()}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>{lesson.substitute_teacher_id ? "Change Substitute Teacher" : "Assign Substitute Teacher"}</DialogTitle><DialogDescription>Choose an Active Teacher to replace the responsible Teacher for this lesson only.</DialogDescription></DialogHeader>
-    <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm"><div><dt className="text-xs text-slate-500">Lesson</dt><dd className="font-semibold">{String(classRow.name)}</dd></div><div><dt className="text-xs text-slate-500">Subject</dt><dd>{String(classRow.subject)}</dd></div><div><dt className="text-xs text-slate-500">Date</dt><dd>{formatLessonDate(lesson.lesson_date)}</dd></div><div><dt className="text-xs text-slate-500">Time</dt><dd>{String(lesson.start_time)} – {String(lesson.end_time)}</dd></div></dl>
-    <label className="text-sm font-medium text-slate-700">Substitute Teacher *<Select value={teacherId} onValueChange={(value)=>{setTeacherId(value);setError("");}}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent>{teachers.map((teacher)=><SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
+    <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm"><div><dt className="text-xs text-slate-500">Lesson</dt><dd className="font-semibold">{String(classRow.name)}</dd></div><div><dt className="text-xs text-slate-500">Subject</dt><dd>{String(classRow.subject)}</dd></div><div><dt className="text-xs text-slate-500">Date</dt><dd>{formatLessonDate(lesson.lesson_date)}</dd></div><div><dt className="text-xs text-slate-500">Time</dt><dd>{String(lesson.start_time)} – {String(lesson.end_time)}</dd></div><div><dt className="text-xs text-slate-500">Responsible Teacher</dt><dd>{String(responsibleTeacher?.english_name ?? lesson.teacher_name ?? classRow.teacher_name ?? "Unassigned")}</dd></div>{lesson.substitute_teacher_id&&<div><dt className="text-xs text-slate-500">Current Substitute</dt><dd>{String(lesson.substitute_teacher_name ?? "Assigned Teacher")}</dd></div>}</dl>
+    <label className="text-sm font-medium text-slate-700">Substitute Teacher *<Select value={teacherId} onValueChange={(value)=>{setTeacherId(value);setError("");}}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent>{candidates.map(({teacher,brightPathConflict})=><SelectItem key={String(teacher.id)} value={String(teacher.id)} disabled={brightPathConflict}>{String(teacher.english_name)} · {brightPathConflict ? "Busy — another BrightPath lesson" : "Available in BrightPath"}</SelectItem>)}</SelectContent></Select><p className="mt-1 text-xs font-normal text-slate-500">Availability is checked against BrightPath lessons for this exact interval. Google Calendar availability is not shown unless it can be verified.</p></label>
     <label className="text-sm font-medium text-slate-700">Reason <span className="font-normal text-slate-400">(optional)</span><Textarea value={reason} onChange={(event)=>setReason(event.target.value)} className="mt-2 min-h-20 rounded-xl" /></label>
     {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
     <div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy || !teacherId} onClick={()=>void assign()}>{busy ? "Assigning…" : "Assign"}</Button></div>
@@ -2321,8 +2334,17 @@ export default function Home() {
       if (version !== dataVersion.current) return;
       setData(result);
       setUser(result.user);
+      setSelectedClass((current) => current
+        ? [...result.classes, ...result.removedClasses].find((row: Record<string, unknown>) => String(row.id) === String(current.id)) ?? null
+        : null);
+      setSelectedStudent((current) => current
+        ? result.students.find((row: Record<string, unknown>) => String(row.id) === String(current.id)) ?? null
+        : null);
+      setSelectedTeacher((current) => current
+        ? result.teachers.find((row: Record<string, unknown>) => String(row.id) === String(current.id)) ?? null
+        : null);
       setBootstrapUnavailable(false);
-      return true;
+      return result as Data;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setUser(null);
@@ -2502,10 +2524,11 @@ export default function Home() {
     if (payload.action === "archive_student" && result.status === "ACTIVE") setData((current) => current ? { ...current, students: current.students.map((row) => String(row.id) === String(result.studentId) ? { ...row, status: "ACTIVE" } : row), summary: { ...current.summary, students: current.summary.students + 1 } } : current);
     if (payload.action === "edit_student") setData((current) => current ? { ...current, students: current.students.map((row) => String(row.id) === String(payload.studentId) ? { ...row, english_full_name: payload.englishFullName, preferred_name: payload.preferredName, phone: payload.phone, guardian_name: payload.guardianName, guardian_contact: payload.guardianContact, school: payload.school, level: payload.level, notes: payload.notes, status: payload.status ?? row.status } : row) } : current);
     const targetedActions = new Set(["add_student", "edit_student", "archive_student", "bulk_students", "bulk_permanent_remove_students", "add_class", "edit_class", "enrol_student", "remove_enrolment", "start_session", "set_attendance", "save_lesson_note"]);
+    const schedulingActions = new Set(["add_class", "edit_class", "schedule_lesson", "edit_scheduled_lesson", "cancel_lesson", "restore_lesson", "assign_substitute", "remove_substitute", "remove_class", "restore_class", "permanent_delete_class", "retry_zoom_class_setup", "reconcile_zoom_class_provider"]);
     if (payload.action === "close_session" && result.session) {
       setData((current) => current ? { ...current, sessions: current.sessions.filter((row) => row.id !== (result.session as Record<string, unknown>).id) } : current);
       if (refresh) void load(version);
-    } else if (refresh && !targetedActions.has(String(payload.action))) {
+    } else if (refresh && (schedulingActions.has(String(payload.action)) || !targetedActions.has(String(payload.action)))) {
       const refreshed = await load(version);
       if (!refreshed) showNotice("Saved. Latest data could not be refreshed yet. Retry Refresh when convenient.", "error");
     }
@@ -3365,25 +3388,8 @@ export default function Home() {
           classRow={editClass}
           data={data}
           submit={async (payload) => {
-            await post(payload);
-            const teacherId = payload.teacherId === "__unassigned" ? null : payload.teacherId || null;
-            if (returnClassId) setSelectedClass({
-                ...editClass,
-                name: payload.name,
-                subject: payload.subject,
-                teacher_id: teacherId,
-                teacher_name: data.teachers.find((t) => t.id === teacherId)?.english_name ?? editClass.teacher_name ?? null,
-                teacher_calendar_connected: data.teachers.find((t) => t.id === teacherId)?.calendar_connected ?? editClass.teacher_calendar_connected ?? false,
-                teacher_calendar_sync_default_enabled: data.teachers.find((t) => t.id === teacherId)?.calendar_sync_default_enabled ?? editClass.teacher_calendar_sync_default_enabled ?? false,
-                weekly_day: payload.weeklyDay,
-                start_date: payload.startDate ?? editClass.start_date,
-                start_time: payload.startTime,
-                end_time: payload.endTime,
-                location: payload.location,
-                calendar_sync_enabled: payload.calendarSyncEnabled === true || payload.calendarSyncEnabled === "true" ? 1 : 0,
-                notes: payload.notes,
-                status: editClass.status,
-              });
+            const result = await post(payload);
+            if (returnClassId && result.class) setSelectedClass(result.class as Record<string, unknown>);
           }}
           close={(saved) => {
             if (returnClassId) {
