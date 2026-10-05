@@ -38,7 +38,7 @@ test("schedule selects one account and gives each day one full-width lane", asyn
   assert.match(ui, /aria-checked=\{chosen\}/);
   assert.match(ui, /visibleItems = items\.filter/);
   assert.match(ui, /openSlot\(date, hour \* 60, boardAccount\)/);
-  assert.match(ui, /grid-cols-\[54px_repeat\(7,minmax\(0,1fr\)\)\]/);
+  assert.match(ui, /grid-cols-\[68px_repeat\(7,minmax\(0,1fr\)\)\]/);
   assert.match(ui, /lg:min-w-0/);
   assert.doesNotMatch(ui, /title="Zoom Account 1">A1/);
   assert.doesNotMatch(ui, /title="Zoom Account 2">A2/);
