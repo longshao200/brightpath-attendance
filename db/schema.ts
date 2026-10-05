@@ -238,6 +238,7 @@ export const zoomBookingRequests = sqliteTable("zoom_booking_requests", {
   index("zoom_booking_requests_schedule_idx").on(table.lessonDate, table.status),
   index("zoom_booking_requests_teacher_idx").on(table.teacherId),
   uniqueIndex("zoom_booking_requests_provider_identity_unique").on(table.providerAccountKey, table.providerMeetingId).where(sql`${table.providerMeetingId} is not null`),
+  uniqueIndex("zoom_booking_requests_live_replacement_source_unique").on(table.classId, table.originalOccurrenceDate).where(sql`${table.lessonType} = 'REPLACEMENT' and ${table.status} in ('PENDING', 'BOOKED')`),
 ]);
 
 export const lessonCalendarLinks = sqliteTable("lesson_calendar_links", {

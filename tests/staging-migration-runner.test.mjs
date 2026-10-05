@@ -9,7 +9,7 @@ import { loadMigrationPlan, runMigrationPlan, safeMigrationDiagnostic } from "..
 
 const silentLogger = { log() {} };
 
-function mockClient({ recorded = [], failSql = "", hideInserted = false } = {}) {
+function mockClient({ recorded = [], failSql = "", hideInserted = false, weeklyStartDate = null } = {}) {
   const calls = [];
   const history = [...recorded];
   return {
@@ -19,6 +19,7 @@ function mockClient({ recorded = [], failSql = "", hideInserted = false } = {}) 
       calls.push({ sql, params });
       if (sql.includes(failSql) && failSql) throw new Error("postgresql://admin:secret@staging.invalid/brightpath failed");
       if (sql.startsWith("SELECT id, hash, created_at")) return { rows: history.map((hash, index) => ({ id: index + 1, hash, created_at: index + 1 })) };
+      if (sql.includes("information_schema.columns") && sql.includes("class_weekly_slots")) return { rows: weeklyStartDate ? [weeklyStartDate] : [] };
       if (sql.startsWith("INSERT INTO") && !hideInserted) history.push(params[0]);
       return { rows: [] };
     },
@@ -47,7 +48,8 @@ test("staging migration diagnostics retain useful PostgreSQL errors and redact c
 
 test("pending 0014 and future journal migrations are discovered generically", async () => {
   const plan = await loadMigrationPlan();
-  assert.equal(plan.at(-1).tag, "0015_weekly_schedule_start_date");
+  assert.equal(plan.find(({ tag }) => tag === "0015_weekly_schedule_start_date")?.tag, "0015_weekly_schedule_start_date");
+  assert.equal(plan.at(-1).tag, "0016_replacement_source_reservation");
   const root = await fixture({
     entries: [{ idx: 0, when: 1, tag: "0013_current", breakpoints: true }, { idx: 1, when: 2, tag: "0014_future", breakpoints: true }],
     files: { "0013_current": "SELECT 13;", "0014_future": "SELECT 14;" },
@@ -64,6 +66,12 @@ test("runner applies unrecorded journal migrations and skips exact recorded hash
   assert.deepEqual(result, { expected: 2, alreadyApplied: 1, applied: 1, remaining: 0 });
   assert.equal(client.calls.filter(({ sql }) => sql === "SELECT 12").length, 0);
   assert.equal(client.calls.filter(({ sql }) => sql === "SELECT 13").length, 1);
+});
+
+test("runner stops on start_date migration history/schema drift in either direction", async () => {
+  const item = migration("0015_weekly_schedule_start_date", "ALTER TABLE example ADD COLUMN start_date date", 15);
+  await assert.rejects(runMigrationPlan(mockClient({ recorded: [item.hash] }), [item], silentLogger), /history=applied, column=missing/);
+  await assert.rejects(runMigrationPlan(mockClient({ weeklyStartDate: { data_type: "date", is_nullable: "YES" } }), [item], silentLogger), /history=pending, column=present/);
 });
 
 test("migration is recorded only after SQL succeeds and failure leaves it unapplied", async () => {

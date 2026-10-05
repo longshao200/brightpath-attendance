@@ -153,6 +153,17 @@ export async function POST(request: Request) {
       if (!classRow || (user.role === "TEACHER" && classRow.teacher_id !== user.teacherId)) return Response.json({ error: "Zoom Class not found or access denied." }, { status: 403 });
       const teacherId = user.role === "TEACHER" ? user.teacherId : clean(body.teacherId) || classRow.teacher_id;
       if (!teacherId || teacherId !== classRow.teacher_id) return Response.json({ error: "Booking Teacher must own the selected Class." }, { status: 400 });
+      const submittedId = clean(body.bookingId);
+      const bookingId = /^[0-9a-f-]{36}$/i.test(submittedId) ? submittedId : crypto.randomUUID();
+      const retriedRequest = await db.prepare("SELECT id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,status,provider_status,provider_account_key,provider_meeting_id,approved_lesson_id FROM zoom_booking_requests WHERE id=? LIMIT 1").bind(bookingId).first<Row>();
+      if (retriedRequest) {
+        const sameMutation = String(retriedRequest.class_id) === classId && String(retriedRequest.teacher_id) === String(teacherId)
+          && String(retriedRequest.lesson_type) === type && String(retriedRequest.lesson_date) === lessonDate
+          && String(retriedRequest.start_time).slice(0, 5) === startTime.slice(0, 5) && String(retriedRequest.end_time).slice(0, 5) === endTime.slice(0, 5);
+        if (!sameMutation) return Response.json({ error: "This booking mutation ID is already used by another request." }, { status: 409 });
+        if (retriedRequest.status === "PENDING" || retriedRequest.status === "BOOKED") return Response.json({ ok: true, id: bookingId, status: retriedRequest.status, providerStatus: retriedRequest.provider_status, providerMeetingId: retriedRequest.provider_meeting_id, lessonId: retriedRequest.approved_lesson_id, retried: true });
+        return Response.json({ error: "This booking request is no longer pending." }, { status: 409 });
+      }
       let originalDate = "";
       if (type === "REPLACEMENT") {
         const originalLessonId = clean(body.originalLessonId);
@@ -163,8 +174,6 @@ export async function POST(request: Request) {
       const schedule = await scheduleRows(lessonDate, lessonDate);
       const conflicts = accountConflicts(schedule.items, { date: lessonDate, start: startTime, end: endTime }, providerAccountKey);
       if (conflicts.length) return Response.json({ error: "The selected Zoom account is busy for this time.", code: "ZOOM_ACCOUNT_BUSY", providerAccountKey }, { status: 409 });
-      const submittedId = clean(body.bookingId);
-      const bookingId = /^[0-9a-f-]{36}$/i.test(submittedId) ? submittedId : crypto.randomUUID();
       if (user.role === "MAIN_ADMIN") {
         const existing = await db.prepare("SELECT id,status,provider_status,provider_account_key,provider_meeting_id,approved_lesson_id FROM zoom_booking_requests WHERE id=? LIMIT 1").bind(bookingId).first<Row>();
         if (existing?.status === "BOOKED") return Response.json({ ok: true, id: bookingId, status: "BOOKED", lessonId: existing.approved_lesson_id, providerStatus: existing.provider_status, providerMeetingId: existing.provider_meeting_id });
@@ -185,7 +194,7 @@ export async function POST(request: Request) {
         const lessonId = crypto.randomUUID();
         const statements = [];
         if (type === "REPLACEMENT") {
-          const original = await eligibleOriginalLesson(classId, clean(body.originalLessonId));
+          const original = await eligibleOriginalLesson(classId, clean(body.originalLessonId), bookingId);
           if (!original) return Response.json({ error: "The original lesson is no longer eligible for replacement." }, { status: 409 });
           statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED',reason=COALESCE(?,reason),updated_at=CURRENT_TIMESTAMP WHERE id=? AND class_id=? AND status='ACTIVE'").bind(clean(body.notes) || null, original.id, classId));
           statements.push(db.prepare("INSERT INTO lesson_instances (id,class_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled) VALUES (?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,0)").bind(lessonId,classId,teacherId,lessonDate,startTime,endTime,original.lesson_date,original.id,clean(body.notes)||null));
@@ -201,9 +210,17 @@ export async function POST(request: Request) {
         const completed = await db.prepare("SELECT provider_meeting_id FROM zoom_booking_requests WHERE id=? AND status='BOOKED' LIMIT 1").bind(bookingId).first<Row>();
         return Response.json({ ok: true, id: bookingId, status: "BOOKED", lessonId, providerStatus: "BOOKED", providerAccountKey, providerMeetingId: completed?.provider_meeting_id }, { status: 201 });
       }
-      const existingRequest = await db.prepare("SELECT id,status,provider_account_key FROM zoom_booking_requests WHERE id=? LIMIT 1").bind(bookingId).first<Row>();
-      if (!existingRequest) await db.prepare(`INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,notes,status,provider_status,provider_account_key)
-        VALUES (?,?,?,?,?,?,?,?,?,'PENDING','DISABLED',?)`).bind(bookingId,classId,teacherId,type,lessonDate,startTime,endTime,originalDate || null,clean(body.notes) || null,providerAccountKey).run();
+      try {
+        await db.prepare(`INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,notes,status,provider_status,provider_account_key)
+          VALUES (?,?,?,?,?,?,?,?,?,'PENDING','DISABLED',?) ON CONFLICT(id) DO NOTHING`).bind(bookingId,classId,teacherId,type,lessonDate,startTime,endTime,originalDate || null,clean(body.notes) || null,providerAccountKey).run();
+      } catch (error) {
+        const code = String((error as { code?: unknown })?.code ?? "");
+        const message = error instanceof Error ? error.message : "";
+        if (type === "REPLACEMENT" && (code === "23505" || message.includes("zoom_booking_requests_live_replacement_source_unique"))) {
+          return Response.json({ error: "The original lesson is already reserved by another live Replacement request." }, { status: 409 });
+        }
+        throw error;
+      }
       return Response.json({ ok: true, id: bookingId, status: "PENDING", providerStatus: "DISABLED" }, { status: 201 });
     }
     if (body.action === "approve") {
@@ -259,7 +276,7 @@ export async function POST(request: Request) {
       const bookingId = clean(body.bookingId);
       const booking = await db.prepare("SELECT id,teacher_id,status,provider_status,provider_account_key,provider_meeting_id FROM zoom_booking_requests WHERE id=? LIMIT 1").bind(bookingId).first<Row>();
       if (!booking || booking.status !== "PENDING") return Response.json({ error: "Pending booking not found." }, { status: 404 });
-      if (user.role !== "MAIN_ADMIN" && String(booking.teacher_id) !== String(user.teacherId)) return Response.json({ error: "You cannot cancel this Zoom request." }, { status: 403 });
+      if (user.role !== "TEACHER" || String(booking.teacher_id) !== String(user.teacherId)) return Response.json({ error: "Only the requesting Teacher can cancel this Zoom request." }, { status: 403 });
       if (booking.provider_meeting_id || !["DISABLED", "FAILED"].includes(String(booking.provider_status))) {
         return Response.json({ error: "This request has provider resources and must be cancelled as a Zoom lesson." }, { status: 409 });
       }

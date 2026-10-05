@@ -50,11 +50,23 @@ export async function loadMigrationPlan(root = projectRoot) {
 
 const historySql = `SELECT id, hash, created_at FROM "${MIGRATIONS_SCHEMA}"."${MIGRATIONS_TABLE}" ORDER BY created_at, id`;
 
+async function weeklyStartDateState(client, migration, appliedHashes) {
+  if (!migration) return null;
+  const result = await client.query(`SELECT is_nullable,data_type FROM information_schema.columns WHERE table_schema='brightpath' AND table_name='class_weekly_slots' AND column_name='start_date'`);
+  const column = result.rows[0] ?? null;
+  const recorded = appliedHashes.has(migration.hash);
+  if (recorded !== Boolean(column)) throw new Error(`Migration/schema drift detected for ${migration.tag}: history=${recorded ? "applied" : "pending"}, column=${column ? "present" : "missing"}.`);
+  if (column && (column.data_type !== "date" || column.is_nullable !== "YES")) throw new Error(`Unexpected class_weekly_slots.start_date definition: ${column.data_type}/${column.is_nullable}.`);
+  return { recorded, columnExists: Boolean(column) };
+}
+
 export async function runMigrationPlan(client, plan, logger = console) {
   await client.query(`CREATE SCHEMA IF NOT EXISTS "${MIGRATIONS_SCHEMA}"`);
   await client.query(`CREATE TABLE IF NOT EXISTS "${MIGRATIONS_SCHEMA}"."${MIGRATIONS_TABLE}" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)`);
   const before = await client.query(historySql);
   const appliedHashes = new Set(before.rows.map((row) => String(row.hash)));
+  const weeklyStartDateMigration = plan.find((migration) => migration.tag === "0015_weekly_schedule_start_date");
+  await weeklyStartDateState(client, weeklyStartDateMigration, appliedHashes);
   const expectedHashes = new Set(plan.map((migration) => migration.hash));
   const pending = plan.filter((migration) => !appliedHashes.has(migration.hash));
   logger.log(`Expected migrations: ${plan.length}`);
@@ -77,6 +89,7 @@ export async function runMigrationPlan(client, plan, logger = console) {
 
   const after = await client.query(historySql);
   const recorded = new Set(after.rows.map((row) => String(row.hash)));
+  await weeklyStartDateState(client, weeklyStartDateMigration, recorded);
   const remaining = plan.filter((migration) => !recorded.has(migration.hash));
   logger.log(`Remaining unapplied: ${remaining.length}`);
   if (remaining.length) throw new Error(`Expected migrations remain unapplied: ${remaining.map((migration) => migration.tag).join(", ")}`);

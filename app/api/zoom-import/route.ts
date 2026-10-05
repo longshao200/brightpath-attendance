@@ -154,12 +154,16 @@ export async function POST(request: Request) {
       const token = await getZoomAccessToken(providerAccountKey);
       const normalized = normalizeZoomMeeting((await getZoomMeeting(providerAccountKey, token, Number(meetingId))).data, undefined, providerAccountKey);
       if (!normalized.supported) return Response.json({ error: "This Zoom recurrence does not have a supported weekly schedule." }, { status: 400 });
-      const currentSlots = await db.prepare("SELECT id,weekday,start_time,end_time FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE'").bind(classId).all<Row>();
+      const currentSlots = await db.prepare("SELECT id,weekday,start_date,start_time,end_time FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE'").bind(classId).all<Row>();
       const statements = [];
       const linkedSlotIds: string[] = [];
       for (const schedule of normalized.weeklySchedules) {
         const match = currentSlots.results.find((slot) => Number(slot.weekday) === schedule.weekday && String(slot.start_time).slice(0, 5) === schedule.startTime);
-        if (match) { linkedSlotIds.push(String(match.id)); continue; }
+        if (match) {
+          linkedSlotIds.push(String(match.id));
+          statements.push(db.prepare("UPDATE class_weekly_slots SET weekday=?,start_date=?,end_time=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND class_id=?").bind(schedule.weekday,schedule.startDate,schedule.endTime,match.id,classId));
+          continue;
+        }
         const slotId = crypto.randomUUID();
         linkedSlotIds.push(slotId);
         statements.push(db.prepare("INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,platform_type,status) VALUES (?,?,?,?,?,?,'ZOOM','ACTIVE')").bind(slotId,classId,schedule.weekday,schedule.startDate,schedule.startTime,schedule.endTime));
