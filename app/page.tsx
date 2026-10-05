@@ -1600,7 +1600,7 @@ function TeacherDetail({ teacher, data, close, edit, enterView, copyActivationLi
 
 function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, editLesson, replacementOnly = false, initialReason = "" }: { classRow: Record<string, unknown>; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void; originalLesson?: Record<string, unknown>; editLesson?: Record<string, unknown>; replacementOnly?: boolean; initialReason?: string }) {
   const [type, setType] = useState(String(editLesson?.type ?? "REPLACEMENT"));
-  const [originalDate, setOriginalDate] = useState(String(originalLesson?.original_occurrence_date ?? originalLesson?.lesson_date ?? ""));
+  const [originalOccurrenceId, setOriginalOccurrenceId] = useState(String(originalLesson?.replaces_lesson_id ?? originalLesson?.occurrence_id ?? originalLesson?.id ?? ""));
   const [lessonDate, setLessonDate] = useState(String(editLesson?.lesson_date ?? getMalaysiaDefaults().date));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -1608,9 +1608,10 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, e
   const [pendingPayload, setPendingPayload] = useState<Record<string, unknown> | null>(null);
   const teacherCalendarConnected = Boolean(classRow.teacher_calendar_connected);
   const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(editLesson ? Boolean(editLesson.calendar_sync_enabled) : initialLessonCalendarSync(teacherCalendarConnected, classRow.teacher_calendar_sync_default_enabled));
-  const originalLessons = Array.from(new Map(data.upcoming
+  const originalLessons = data.upcoming
     .filter((row) => row.class_id === classRow.id && row.type === "REGULAR" && String(row.occurrence_status ?? row.status) === "ACTIVE")
-    .map((row) => [String(row.lesson_date), row])).values());
+    .filter((row) => Boolean(row.occurrence_id ?? row.id));
+  const selectedOriginal = originalLessons.find((row) => String(row.occurrence_id ?? row.id) === originalOccurrenceId);
   async function submitLesson(payload: Record<string, unknown>) {
     setBusy(true);
     setError("");
@@ -1628,7 +1629,7 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, e
   }
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (type === "REPLACEMENT" && !originalDate) {
+    if (type === "REPLACEMENT" && !selectedOriginal) {
       setError("Select the original Regular lesson being replaced.");
       return;
     }
@@ -1639,7 +1640,8 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, e
       classId: classRow.id,
       occurrenceId: editLesson?.occurrence_id ?? editLesson?.id,
       type,
-      originalOccurrenceDate: type === "REPLACEMENT" ? originalDate : undefined,
+      originalOccurrenceId: type === "REPLACEMENT" ? originalOccurrenceId : undefined,
+      originalOccurrenceDate: type === "REPLACEMENT" ? selectedOriginal?.lesson_date : undefined,
       ...Object.fromEntries(new FormData(event.currentTarget)),
     });
   }
@@ -1663,7 +1665,7 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, e
               </SelectContent>
             </Select>
           </label>}
-          {!replacementOnly && !editLesson && type === "REPLACEMENT" && <label className="text-sm font-medium text-slate-700">Original Regular Lesson *<Select value={originalDate} onValueChange={setOriginalDate}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select the lesson being replaced" /></SelectTrigger><SelectContent>{originalLessons.map((row)=><SelectItem key={String(row.occurrence_key)} value={String(row.lesson_date)}>{String(row.lesson_date)} · {String(row.start_time)}–{String(row.end_time)}</SelectItem>)}</SelectContent></Select></label>}
+          {!replacementOnly && !editLesson && type === "REPLACEMENT" && <label className="text-sm font-medium text-slate-700">Original Regular Lesson *<Select value={originalOccurrenceId} onValueChange={setOriginalOccurrenceId}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select the lesson being replaced" /></SelectTrigger><SelectContent>{originalLessons.map((row)=><SelectItem key={String(row.occurrence_key)} value={String(row.occurrence_id ?? row.id)}>{String(row.lesson_date)} · {String(row.start_time)}–{String(row.end_time)}</SelectItem>)}</SelectContent></Select></label>}
           <label className="block text-sm font-medium text-slate-700">{replacementOnly ? "Replacement Date *" : "New Lesson Date *"}<Input name="lessonDate" type="date" required value={lessonDate} onChange={(event) => { setLessonDate(event.target.value); setError(""); }} className="mt-2 h-11 rounded-xl" /></label>
           <Field label="Start Time *" name="startTime" type="time" required defaultValue={String(editLesson?.start_time ?? classRow.start_time)} />
           <Field label="End Time *" name="endTime" type="time" required defaultValue={String(editLesson?.end_time ?? classRow.end_time)} />
