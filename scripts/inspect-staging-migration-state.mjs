@@ -1,6 +1,7 @@
 import pg from "pg";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { loadMigrationPlan } from "./migrate-postgres-staging.mjs";
 
 const quoteIdentifier = (value) => `"${String(value).replaceAll('"', '""')}"`;
 const expectedMigrationTag = "0015_weekly_schedule_start_date";
@@ -17,6 +18,21 @@ function connectionIdentity(connectionString) {
 }
 
 const identityFingerprint = (identity) => safeFingerprint(`${identity.host}:${identity.port}/${identity.database}:${identity.user}`);
+
+export function summarizeWeeklyStartDateState({ schemaExists, tableExists, column, matchingHistoryRows }) {
+  const migrationRecordedExactlyOnce = matchingHistoryRows.length === 1;
+  const columnExists = Boolean(column);
+  return {
+    brightpath_schema_exists: schemaExists,
+    class_weekly_slots_exists: tableExists,
+    start_date_exists: columnExists,
+    start_date_type: column?.data_type ?? "MISSING",
+    start_date_nullable: column?.is_nullable === "YES",
+    migration_0015_record_count: matchingHistoryRows.length,
+    migration_0015_recorded_exactly_once: migrationRecordedExactlyOnce,
+    schema_history_aligned: columnExists === migrationRecordedExactlyOnce,
+  };
+}
 
 async function workerDatabaseIdentity(connectionString) {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
@@ -58,12 +74,15 @@ export async function inspectStagingMigrationState(connectionString = process.en
 
     const expectedMigrationSql = await readFile(new URL(`../drizzle-postgres/${expectedMigrationTag}.sql`, import.meta.url));
     const expectedMigrationHash = createHash("sha256").update(expectedMigrationSql).digest("hex");
-    const [identity, columns, constraints, indexes, weeklySlotColumns] = await Promise.all([
+    const migrationPlan = await loadMigrationPlan();
+    const migrationTagsByHash = new Map(migrationPlan.map((migration) => [migration.hash, migration.tag]));
+    const [identity, columns, constraints, indexes, weeklySlotColumns, relations] = await Promise.all([
       client.query("SELECT current_database() AS database_name, current_schema() AS current_schema, inet_server_addr()::text AS server_address, inet_server_port() AS server_port"),
       client.query(`SELECT column_name,is_nullable,data_type,column_default FROM information_schema.columns WHERE table_schema='brightpath' AND table_name='zoom_booking_requests' ORDER BY ordinal_position`),
       client.query(`SELECT conname,pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='brightpath.zoom_booking_requests'::regclass ORDER BY conname`),
       client.query(`SELECT indexname,indexdef FROM pg_indexes WHERE schemaname='brightpath' AND tablename='zoom_booking_requests' ORDER BY indexname`),
       client.query(`SELECT column_name,is_nullable,data_type,column_default FROM information_schema.columns WHERE table_schema='brightpath' AND table_name='class_weekly_slots' ORDER BY ordinal_position`),
+      client.query(`SELECT to_regnamespace('brightpath') IS NOT NULL AS schema_exists, to_regclass('brightpath.class_weekly_slots') IS NOT NULL AS table_exists`),
     ]);
     const database = identity.rows[0] ?? {};
     const providerMeetingColumn = columns.rows.find((row) => row.column_name === "provider_meeting_id");
@@ -78,8 +97,6 @@ export async function inspectStagingMigrationState(connectionString = process.en
       server_fingerprint: safeFingerprint(`${database.server_address}:${database.server_port}`),
     }]);
     const weeklyStartDate = weeklySlotColumns.rows.find((row) => row.column_name === "start_date");
-    console.log("=== WEEKLY SCHEDULE START DATE SCHEMA ===");
-    console.table([{ table_exists: weeklySlotColumns.rows.length > 0, start_date_exists: Boolean(weeklyStartDate), start_date_type: weeklyStartDate?.data_type ?? "MISSING", start_date_nullable: weeklyStartDate?.is_nullable === "YES" }]);
     console.log("=== PHASE 4 BOOKING SCHEMA ===");
     console.table([{
       table: "brightpath.zoom_booking_requests",
@@ -103,6 +120,7 @@ export async function inspectStagingMigrationState(connectionString = process.en
 
     console.log("=== MIGRATION HISTORY ===");
     if (historyTables.rows.length === 0) console.log("No __drizzle_migrations tables found.");
+    let expectedMigrationRows = [];
     for (const row of historyTables.rows) {
       const schema = String(row.table_schema);
       const table = String(row.table_name);
@@ -110,9 +128,20 @@ export async function inspectStagingMigrationState(connectionString = process.en
       const history = await client.query(
         `SELECT id, hash, created_at FROM ${quoteIdentifier(schema)}.${quoteIdentifier(table)} ORDER BY created_at, id`,
       );
-      console.table(history.rows.slice(-5).map((entry) => ({ id: entry.id, hash_prefix: String(entry.hash).slice(0, 12), created_at: entry.created_at, is_expected_start_date_migration: entry.hash === expectedMigrationHash })));
-      console.log(`${expectedMigrationTag} recorded:`, history.rows.some((entry) => entry.hash === expectedMigrationHash));
+      const annotatedHistory = history.rows.map((entry) => ({ ...entry, tag: migrationTagsByHash.get(String(entry.hash)) ?? "UNKNOWN" }));
+      console.table(annotatedHistory.slice(-5).map((entry) => ({ id: entry.id, tag: entry.tag, hash_prefix: String(entry.hash).slice(0, 12), created_at: entry.created_at, is_expected_start_date_migration: entry.hash === expectedMigrationHash })));
+      expectedMigrationRows.push(...history.rows.filter((entry) => entry.hash === expectedMigrationHash));
+      console.log("Latest recorded repository migration:", annotatedHistory.at(-1)?.tag ?? "NONE");
+      console.log(`${expectedMigrationTag} record count:`, history.rows.filter((entry) => entry.hash === expectedMigrationHash).length);
     }
+
+    console.log("=== WEEKLY SCHEDULE START DATE SCHEMA ===");
+    console.table([summarizeWeeklyStartDateState({
+      schemaExists: relations.rows[0]?.schema_exists === true,
+      tableExists: relations.rows[0]?.table_exists === true,
+      column: weeklyStartDate,
+      matchingHistoryRows: expectedMigrationRows,
+    })]);
 
     console.log("=== RELEVANT BRIGHTPATH TABLES ===");
     const relevantTables = await client.query(`
