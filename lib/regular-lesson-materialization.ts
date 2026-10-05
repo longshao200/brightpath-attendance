@@ -21,52 +21,63 @@ export async function materializeFutureRegularLessons(
   const classRule = await db.prepare(`SELECT id, teacher_id, weekly_day, start_date, start_time, end_time
     FROM classes WHERE id=? AND status='ACTIVE' LIMIT 1`).bind(classId).first<Record<string, unknown>>();
   if (!classRule) return { lessonIds: [], createdIds: [], changedIds: [], removedIds: [], removalFailures: 0 };
-  const dates = futureRegularDates(classRule, fromDate, weeksAhead);
-  const validDates = new Set(dates);
+  const slotRows = await db.prepare(`SELECT s.id, s.weekday AS weekly_day, c.start_date, s.start_time, s.end_time,
+    COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1), c.teacher_id) AS teacher_id
+    FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id
+    WHERE s.class_id=? AND s.status='ACTIVE' ORDER BY s.created_at,s.id`).bind(classId).all<Record<string, unknown>>();
+  // V2 is authoritative whenever at least one active Slot exists. Otherwise the
+  // unchanged Class columns remain the single legacy recurrence definition.
+  const rules = slotRows.results.length ? slotRows.results : [{ ...classRule, id: null }];
+  const targets = rules.flatMap((rule) => futureRegularDates(rule, fromDate, weeksAhead).map((date) => ({ rule, date })));
+  const validKeys = new Set(targets.map(({ rule, date }) => `${String(rule.id ?? "legacy")}:${date}`));
   const windowEnd = new Date(`${fromDate}T00:00:00Z`);
   windowEnd.setUTCDate(windowEnd.getUTCDate() + weeksAhead * 7 - 1);
-  const existing = await db.prepare(`SELECT li.id, li.lesson_date, li.teacher_id, li.start_time, li.end_time, li.status,
+  const existing = await db.prepare(`SELECT li.id, li.class_slot_id, li.lesson_date, li.teacher_id, li.start_time, li.end_time, li.status,
     EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status='CLOSED') AS has_finalized_attendance
     FROM lesson_instances li WHERE li.class_id=? AND li.type='REGULAR' AND li.lesson_date>=? AND li.lesson_date<=?
     ORDER BY li.lesson_date`).bind(classId, fromDate, windowEnd.toISOString().slice(0, 10)).all<Record<string, unknown>>();
-  const byDate = new Map(existing.results.map((row) => [String(row.lesson_date), row]));
+  const byRuleDate = new Map(existing.results.map((row) => [`${String(row.class_slot_id ?? "legacy")}:${String(row.lesson_date)}`, row]));
   const result: MaterializationResult = { lessonIds: [], createdIds: [], changedIds: [], removedIds: [], removalFailures: 0 };
 
   for (const row of existing.results) {
     const date = String(row.lesson_date);
-    if (validDates.has(date) || row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)) continue;
+    const key = `${String(row.class_slot_id ?? "legacy")}:${date}`;
+    if (validKeys.has(key) || row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)) continue;
     await db.prepare(`UPDATE lesson_instances SET status='CANCELLED',
       reason='Class schedule changed', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'`).bind(row.id).run();
     result.removedIds.push(String(row.id));
   }
 
-  for (const date of dates) {
-    const row = byDate.get(date);
+  for (const { rule, date } of targets) {
+    const slotId = rule.id ? String(rule.id) : null;
+    const row = byRuleDate.get(`${slotId ?? "legacy"}:${date}`);
     if (row) {
       if (row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)) continue;
-      const teacherChanged = String(row.teacher_id ?? "") !== String(classRule.teacher_id ?? "");
-      const changed = teacherChanged || String(row.start_time).slice(0, 5) !== String(classRule.start_time).slice(0, 5)
-        || String(row.end_time).slice(0, 5) !== String(classRule.end_time).slice(0, 5);
+      const teacherChanged = String(row.teacher_id ?? "") !== String(rule.teacher_id ?? "");
+      const changed = teacherChanged || String(row.start_time).slice(0, 5) !== String(rule.start_time).slice(0, 5)
+        || String(row.end_time).slice(0, 5) !== String(rule.end_time).slice(0, 5);
       if (changed) {
         await db.prepare(`UPDATE lesson_instances SET teacher_id=?, start_time=?, end_time=?, updated_at=CURRENT_TIMESTAMP
-          WHERE id=? AND status='ACTIVE'`).bind(classRule.teacher_id, classRule.start_time, classRule.end_time, row.id).run();
+          WHERE id=? AND status='ACTIVE'`).bind(rule.teacher_id, rule.start_time, rule.end_time, row.id).run();
         result.changedIds.push(String(row.id));
       }
       result.lessonIds.push(String(row.id));
       continue;
     }
-    const lessonId = deterministicRegularLessonId(classId, date);
+    const lessonId = deterministicRegularLessonId(classId, date, slotId);
     try {
       await db.prepare(`INSERT INTO lesson_instances
-        (id, class_id, teacher_id, type, lesson_date, start_time, end_time)
-        SELECT ?, ?, ?, 'REGULAR', ?, ?, ? WHERE NOT EXISTS (
-          SELECT 1 FROM lesson_instances WHERE class_id=? AND type='REGULAR' AND lesson_date=?)`)
-        .bind(lessonId, classId, classRule.teacher_id, date, classRule.start_time, classRule.end_time, classId, date).run();
+        (id, class_id, class_slot_id, teacher_id, type, lesson_date, start_time, end_time)
+        SELECT ?, ?, ?, ?, 'REGULAR', ?, ?, ? WHERE NOT EXISTS (
+          SELECT 1 FROM lesson_instances WHERE class_id=? AND type='REGULAR' AND lesson_date=?
+          AND ((class_slot_id=? ) OR (class_slot_id IS NULL AND ? IS NULL)))`)
+        .bind(lessonId, classId, slotId, rule.teacher_id, date, rule.start_time, rule.end_time, classId, date, slotId, slotId).run();
     } catch {
       // A concurrent materializer uses the same deterministic ID; reload below.
     }
     const created = await db.prepare(`SELECT id, status FROM lesson_instances
-      WHERE class_id=? AND type='REGULAR' AND lesson_date=? ORDER BY created_at LIMIT 1`).bind(classId, date).first<Record<string, unknown>>();
+      WHERE class_id=? AND type='REGULAR' AND lesson_date=?
+      AND ((class_slot_id=?) OR (class_slot_id IS NULL AND ? IS NULL)) ORDER BY created_at LIMIT 1`).bind(classId, date, slotId, slotId).first<Record<string, unknown>>();
     if (created?.status === "ACTIVE") {
       result.lessonIds.push(String(created.id));
       if (String(created.id) === lessonId) result.createdIds.push(lessonId);

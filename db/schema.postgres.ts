@@ -164,6 +164,49 @@ export const classes = brightpath.table("classes", {
   check("classes_platform_type_check", sql`${table.platformType} in ('ZOOM', 'GOOGLE_MEET', 'MICROSOFT_TEAMS', 'OTHER')`),
 ]);
 
+export const classTeachers = brightpath.table("class_teachers", {
+  classId: text("class_id").notNull().references(() => classes.id, { onDelete: "cascade" }),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [uniqueIndex("class_teachers_class_teacher_unique").on(table.classId, table.teacherId), index("class_teachers_teacher_idx").on(table.teacherId)]);
+
+export const classWeeklySlots = brightpath.table("class_weekly_slots", {
+  id: text("id").primaryKey(),
+  classId: text("class_id").notNull().references(() => classes.id, { onDelete: "cascade" }),
+  weekday: integer("weekday").notNull(),
+  startTime: time("start_time", { withTimezone: false }).notNull(),
+  endTime: time("end_time", { withTimezone: false }).notNull(),
+  platformType: text("platform_type").notNull().default("OTHER"),
+  platformOtherName: text("platform_other_name"),
+  status: text("status").notNull().default("ACTIVE"),
+  ...timestamps,
+}, (table) => [
+  index("class_weekly_slots_class_status_idx").on(table.classId, table.status),
+  check("class_weekly_slots_weekday_check", sql`${table.weekday} between 0 and 6`),
+  check("class_weekly_slots_status_check", sql`${table.status} in ('ACTIVE', 'DISABLED')`),
+  check("class_weekly_slots_platform_check", sql`${table.platformType} in ('ZOOM', 'GOOGLE_MEET', 'MICROSOFT_TEAMS', 'OTHER')`),
+]);
+
+export const classSlotTeachers = brightpath.table("class_slot_teachers", {
+  slotId: text("slot_id").notNull().references(() => classWeeklySlots.id, { onDelete: "cascade" }),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [uniqueIndex("class_slot_teachers_slot_teacher_unique").on(table.slotId, table.teacherId), index("class_slot_teachers_teacher_idx").on(table.teacherId)]);
+
+export const classSlotProviderMappings = brightpath.table("class_slot_provider_mappings", {
+  id: text("id").primaryKey(),
+  slotId: text("slot_id").notNull().references(() => classWeeklySlots.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(),
+  providerAccountKey: text("provider_account_key"),
+  externalResourceId: text("external_resource_id").notNull(),
+  status: text("status").notNull().default("ACTIVE"),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("class_slot_provider_slot_provider_unique").on(table.slotId, table.provider),
+  uniqueIndex("class_slot_provider_external_unique").on(table.provider, table.providerAccountKey, table.externalResourceId),
+  check("class_slot_provider_status_check", sql`${table.status} in ('ACTIVE', 'DISABLED')`),
+]);
+
 export const enrolments = brightpath.table("enrolments", {
   id: text("id").primaryKey(),
   classId: text("class_id").notNull().references(() => classes.id),
@@ -180,6 +223,7 @@ export const enrolments = brightpath.table("enrolments", {
 export const lessonInstances = brightpath.table("lesson_instances", {
   id: text("id").primaryKey(),
   classId: text("class_id").notNull().references(() => classes.id),
+  classSlotId: text("class_slot_id").references(() => classWeeklySlots.id, { onDelete: "set null" }),
   teacherId: text("teacher_id").references(() => teachers.id),
   substituteTeacherId: text("substitute_teacher_id").references(() => teachers.id),
   substituteReason: text("substitute_reason"),
@@ -195,6 +239,7 @@ export const lessonInstances = brightpath.table("lesson_instances", {
   ...timestamps,
 }, (table) => [
   index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),
+  index("lesson_instances_slot_date_idx").on(table.classSlotId, table.lessonDate),
   index("lesson_instances_replacement_idx").on(table.classId, table.originalOccurrenceDate),
   index("lesson_instances_teacher_idx").on(table.teacherId),
   index("lesson_instances_substitute_teacher_idx").on(table.substituteTeacherId),
@@ -206,6 +251,7 @@ export const zoomClassMappings = brightpath.table("zoom_class_mappings", {
   providerAccountKey: text("provider_account_key").notNull(),
   zoomMeetingId: text("zoom_meeting_id").notNull(),
   classId: text("class_id").references(() => classes.id),
+  classSlotId: text("class_slot_id").references(() => classWeeklySlots.id, { onDelete: "set null" }),
   zoomHostId: text("zoom_host_id"),
   zoomTopicSnapshot: text("zoom_topic_snapshot"),
   disposition: text("disposition").notNull(),

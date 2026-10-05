@@ -24,6 +24,50 @@ function id() {
   return crypto.randomUUID();
 }
 
+type WeeklySlotInput = { id: string; weekday: number; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[] };
+
+function stringIds(value: unknown) {
+  return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
+}
+
+function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
+  if (value === undefined) return null;
+  if (!Array.isArray(value) || value.length === 0) throw new Error("At least one Weekly Slot is required when using the V2 schedule.");
+  const seen = new Set<string>();
+  return value.map((raw, index) => {
+    if (!raw || typeof raw !== "object") throw new Error(`Weekly Slot ${index + 1} is invalid.`);
+    const source = raw as Record<string, unknown>;
+    const slotId = text(source.id) || id();
+    if (seen.has(slotId)) throw new Error("Weekly Slot IDs must be unique.");
+    seen.add(slotId);
+    const weekday = Number(source.weekday);
+    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new Error(`Weekly Slot ${index + 1} requires a valid weekday.`);
+    const startTime = required(source.startTime, `Weekly Slot ${index + 1} Start Time`);
+    const endTime = required(source.endTime, `Weekly Slot ${index + 1} End Time`);
+    const platform = normalizePlatform(source.platformType, source.platformOtherName);
+    return { id: slotId, weekday, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds: stringIds(source.teacherIds) };
+  });
+}
+
+function v2RelationshipStatements(db: ReturnType<typeof getDb>, classId: string, teacherIds: string[], slots: WeeklySlotInput[], replace: boolean) {
+  const statements = replace ? [
+    db.prepare("DELETE FROM class_teachers WHERE class_id=?").bind(classId),
+    db.prepare("UPDATE class_weekly_slots SET status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE class_id=?").bind(classId),
+  ] : [];
+  for (const teacherId of teacherIds) statements.push(db.prepare("INSERT INTO class_teachers (class_id,teacher_id) VALUES (?,?) ON CONFLICT(class_id,teacher_id) DO NOTHING").bind(classId, teacherId));
+  for (const slot of slots) {
+    statements.push(db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_time,end_time,platform_type,platform_other_name,status)
+      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weekday=excluded.weekday,start_time=excluded.start_time,end_time=excluded.end_time,
+      platform_type=excluded.platform_type,platform_other_name=excluded.platform_other_name,status=excluded.status,updated_at=CURRENT_TIMESTAMP
+      WHERE class_weekly_slots.class_id=excluded.class_id`).bind(slot.id,classId,slot.weekday,slot.startTime,slot.endTime,slot.platformType,slot.platformOtherName,slot.status));
+    statements.push(db.prepare("DELETE FROM class_slot_teachers WHERE slot_id=?").bind(slot.id));
+    for (const teacherId of slot.teacherIds) statements.push(db.prepare(`INSERT INTO class_slot_teachers (slot_id,teacher_id)
+      SELECT ?,? WHERE EXISTS (SELECT 1 FROM class_teachers WHERE class_id=? AND teacher_id=?)
+      ON CONFLICT(slot_id,teacher_id) DO NOTHING`).bind(slot.id,teacherId,classId,teacherId));
+  }
+  return statements;
+}
+
 function calendarSyncFeedback(result: Awaited<ReturnType<typeof syncLessonToGoogle>>) {
   return result.status === "SYNCED"
     ? { calendarSync: "SYNCED", calendarMessage: "Google Calendar synced" }
@@ -87,8 +131,11 @@ export function deriveClassWeekday(startDate: string) {
 }
 
 async function ensureClassAccess(user: Awaited<ReturnType<typeof requireUser>>, classId: string) {
-  const row = await getDb().prepare("SELECT * FROM classes WHERE id = ? AND status = 'ACTIVE' LIMIT 1").bind(classId).first<Record<string, unknown>>();
-  if (!row || (user.role === "TEACHER" && row.teacher_id !== user.teacherId)) throw new Response(JSON.stringify({ error: "Class not found or access denied." }), { status: 403, headers: { "content-type": "application/json" } });
+  const row = await getDb().prepare(`SELECT * FROM classes c WHERE c.id = ? AND c.status = 'ACTIVE'
+    AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)
+      OR EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN class_slot_teachers st ON st.slot_id=ws.id WHERE ws.class_id=c.id AND st.teacher_id=?)) LIMIT 1`)
+    .bind(classId, user.role, user.teacherId, user.teacherId, user.teacherId).first<Record<string, unknown>>();
+  if (!row) throw new Response(JSON.stringify({ error: "Class not found or access denied." }), { status: 403, headers: { "content-type": "application/json" } });
   return row;
 }
 
@@ -96,15 +143,19 @@ async function ensureLessonAttendanceAccess(user: Awaited<ReturnType<typeof requ
   const row = await getDb().prepare(`SELECT li.*, c.teacher_id AS class_teacher_id
     FROM lesson_instances li JOIN classes c ON c.id=li.class_id
     WHERE li.id=? AND c.status='ACTIVE' LIMIT 1`).bind(lessonInstanceId).first<Record<string, unknown>>();
-  if (!row || (user.role === "TEACHER" && row.class_teacher_id !== user.teacherId && row.substitute_teacher_id !== user.teacherId)) {
+  const relationship = row && user.role === "TEACHER" ? await getDb().prepare(`SELECT 1 AS allowed FROM class_teachers WHERE class_id=? AND teacher_id=?
+    UNION SELECT 1 FROM class_slot_teachers WHERE slot_id=? AND teacher_id=? LIMIT 1`).bind(row.class_id,user.teacherId,row.class_slot_id,user.teacherId).first() : null;
+  if (!row || (user.role === "TEACHER" && row.class_teacher_id !== user.teacherId && row.substitute_teacher_id !== user.teacherId && !relationship)) {
     throw new Response(JSON.stringify({ error: "Lesson not found or access denied." }), { status: 403, headers: { "content-type": "application/json" } });
   }
   return row;
 }
 
 async function ensureClassLifecycleAccess(user: Awaited<ReturnType<typeof requireUser>>, classId: string) {
-  const row = await getDb().prepare("SELECT * FROM classes WHERE id=? AND status IN ('ACTIVE','REMOVED','ARCHIVED') LIMIT 1").bind(classId).first<Record<string, unknown>>();
-  if (!row || (user.role === "TEACHER" && row.teacher_id !== user.teacherId)) {
+  const row = await getDb().prepare(`SELECT * FROM classes c WHERE c.id=? AND c.status IN ('ACTIVE','REMOVED','ARCHIVED')
+    AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)) LIMIT 1`)
+    .bind(classId,user.role,user.teacherId,user.teacherId).first<Record<string, unknown>>();
+  if (!row) {
     throw new Response(JSON.stringify({ error: "Class not found or access denied." }), { status: 403, headers: { "content-type": "application/json" } });
   }
   return row;
@@ -136,12 +187,12 @@ async function loadActiveClassRoster(
       JOIN classes c ON c.id=e.class_id
       WHERE e.status='ACTIVE' AND st.status='ACTIVE'
       AND (? IS NULL OR e.class_id=?)
-      AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (
+      AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR EXISTS (
         SELECT 1 FROM lesson_instances sli WHERE sli.class_id=c.id AND sli.substitute_teacher_id=? AND sli.status='ACTIVE'
       ))
       ORDER BY st.english_full_name`,
     )
-    .bind(classId ?? null, classId ?? null, user.role, user.teacherId, user.teacherId)
+    .bind(classId ?? null, classId ?? null, user.role, user.teacherId, user.teacherId, user.teacherId)
     .all<Record<string, unknown>>();
 }
 
@@ -154,11 +205,11 @@ const sessionRosterSql = `SELECT s.id AS session_id, s.class_id, s.lesson_note,
   LEFT JOIN students st ON st.id=e.student_id AND st.status='ACTIVE'
   LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id AND ar.student_id=st.id
   WHERE s.id=? AND s.status='OPEN'
-  AND (?='MAIN_ADMIN' OR c.teacher_id=? OR s.teacher_id=?)
+  AND (?='MAIN_ADMIN' OR c.teacher_id=? OR s.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))
   ORDER BY st.english_full_name`;
 
 function sessionRosterStatement(db: ReturnType<typeof getDb>, user: Awaited<ReturnType<typeof requireUser>>, sessionId: string) {
-  return db.prepare(sessionRosterSql).bind(sessionId, user.role, user.teacherId, user.teacherId);
+  return db.prepare(sessionRosterSql).bind(sessionId, user.role, user.teacherId, user.teacherId, user.teacherId);
 }
 
 function projectSessionRoster(rows: Record<string, unknown>[]) {
@@ -223,14 +274,14 @@ function malaysiaNow() {
   };
 }
 
-function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanceRows: Record<string, unknown>[], today: string, selectedWeekStart: string, selectedWeekEnd: string) {
+function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanceRows: Record<string, unknown>[], slotRows: Record<string, unknown>[], today: string, selectedWeekStart: string, selectedWeekEnd: string) {
   const rangeStart = selectedWeekStart < addDays(today, -14) ? selectedWeekStart : addDays(today, -14);
   const rangeEnd = selectedWeekEnd > addDays(today, 70) ? selectedWeekEnd : addDays(today, 70);
   const generated = classRows.flatMap((classRow) => {
     const classId = String(classRow.id);
     const classInstances = instanceRows.filter((row) => String(row.class_id) === classId);
     const instances = classInstances.filter((row) => String(row.lesson_date) >= rangeStart && String(row.lesson_date) <= rangeEnd);
-    const regularDates = new Set(instances.filter((row) => row.type === "REGULAR").map((row) => String(row.lesson_date)));
+    const regularKeys = new Set(instances.filter((row) => row.type === "REGULAR").map((row) => `${String(row.class_slot_id ?? "legacy")}:${String(row.lesson_date)}`));
     const replacementDates = new Set(classInstances.filter((row) => row.type === "REPLACEMENT" && row.status !== "CANCELLED").map((row) => String(row.original_occurrence_date)));
     const occurrences: Record<string, unknown>[] = instances.map((row) => ({
       ...row,
@@ -238,22 +289,26 @@ function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanc
       occurrence_key: `instance:${row.id}`,
       occurrence_status: row.status,
     }));
-    for (let date = rangeStart; date <= rangeEnd; date = addDays(date, 1)) {
+    const activeSlots = slotRows.filter((slot) => String(slot.class_id) === classId && slot.status === "ACTIVE");
+    const rules = activeSlots.length ? activeSlots : [{ id: null, weekday: classRow.weekly_day, start_time: classRow.start_time, end_time: classRow.end_time, teacher_id: classRow.teacher_id, teacher_name: classRow.teacher_name }];
+    for (const rule of rules) for (let date = rangeStart; date <= rangeEnd; date = addDays(date, 1)) {
       const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
-      if (date < String(classRow.start_date) || weekday !== Number(classRow.weekly_day) || regularDates.has(date)) continue;
+      const slotId = rule.id ? String(rule.id) : null;
+      if (date < String(classRow.start_date) || weekday !== Number(rule.weekday) || regularKeys.has(`${slotId ?? "legacy"}:${date}`)) continue;
       occurrences.push({
         occurrence_id: null,
-        occurrence_key: `${replacementDates.has(date) ? "replaced" : "regular"}:${classId}:${date}`,
+        occurrence_key: `${replacementDates.has(date) ? "replaced" : "regular"}:${classId}:${slotId ?? "legacy"}:${date}`,
         class_id: classId,
+        class_slot_id: slotId,
         class_name: classRow.name,
-        teacher_id: classRow.teacher_id,
-        teacher_name: classRow.teacher_name,
+        teacher_id: rule.teacher_id ?? classRow.teacher_id,
+        teacher_name: rule.teacher_name ?? classRow.teacher_name,
         type: "REGULAR",
         status: replacementDates.has(date) ? "REPLACED" : "ACTIVE",
         occurrence_status: replacementDates.has(date) ? "REPLACED" : "ACTIVE",
         lesson_date: date,
-        start_time: classRow.start_time,
-        end_time: classRow.end_time,
+        start_time: rule.start_time,
+        end_time: rule.end_time,
         reason: replacementDates.has(date) ? "Replacement scheduled" : null,
       });
     }
@@ -307,9 +362,13 @@ export async function GET(request: Request) {
           .bind(user.teacherId, user.teacherId, user.teacherId),
       ]);
     }
-    const teacherFilter = user.role === "TEACHER" ? " AND c.teacher_id = ?" : "";
-    const lessonTeacherFilter = user.role === "TEACHER" ? " AND (c.teacher_id = ? OR li.substitute_teacher_id = ?)" : "";
-    const bind = user.role === "TEACHER" ? [user.teacherId] : [];
+    const teacherFilter = user.role === "TEACHER" ? ` AND (c.teacher_id=?
+      OR EXISTS (SELECT 1 FROM class_teachers ct_access WHERE ct_access.class_id=c.id AND ct_access.teacher_id=?)
+      OR EXISTS (SELECT 1 FROM class_weekly_slots ws_access JOIN class_slot_teachers st_access ON st_access.slot_id=ws_access.id WHERE ws_access.class_id=c.id AND st_access.teacher_id=?))` : "";
+    const lessonTeacherFilter = user.role === "TEACHER" ? ` AND (c.teacher_id=? OR li.substitute_teacher_id=?
+      OR EXISTS (SELECT 1 FROM class_teachers ct_access WHERE ct_access.class_id=c.id AND ct_access.teacher_id=?)
+      OR EXISTS (SELECT 1 FROM class_slot_teachers st_access WHERE st_access.slot_id=li.class_slot_id AND st_access.teacher_id=?))` : "";
+    const accessBind = user.role === "TEACHER" ? [user.teacherId, user.teacherId, user.teacherId] : [];
     const malaysia = malaysiaNow();
     const today = malaysia.date;
     const requestedWeekStart = new URL(request.url).searchParams.get("weekStart") ?? today;
@@ -325,11 +384,11 @@ export async function GET(request: Request) {
       db.prepare("SELECT COUNT(*) AS count FROM teachers WHERE status != 'DISABLED'").first<Record<string, unknown>>(),
       db
         .prepare(`SELECT COUNT(*) AS count FROM classes c WHERE c.status='ACTIVE'${teacherFilter}`)
-        .bind(...bind)
+        .bind(...accessBind)
         .first<Record<string, unknown>>(),
       db
         .prepare(user.role === "MAIN_ADMIN" ? "SELECT SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present, COUNT(*) AS total FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.status='CLOSED'" : "SELECT SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present, COUNT(*) AS total FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.status='CLOSED' AND s.teacher_id=?")
-        .bind(...bind)
+        .bind(...(user.role === "TEACHER" ? [user.teacherId] : []))
         .first<Record<string, unknown>>(),
       user.role === "MAIN_ADMIN" ? db.prepare(`SELECT t.id, t.english_name, t.chinese_name, t.email, t.phone, t.status, t.created_at, t.zoom_scheduling_enabled,
         t.last_login_at,
@@ -382,7 +441,7 @@ export async function GET(request: Request) {
         (SELECT COUNT(*) FROM attendance_sessions os WHERE os.class_id=c.id AND os.status='OPEN') AS open_session_count
         FROM classes c LEFT JOIN teachers t ON t.id=c.teacher_id LEFT JOIN enrolments e ON e.class_id=c.id LEFT JOIN students st ON st.id=e.student_id
         WHERE c.status='ACTIVE'${teacherFilter} GROUP BY c.id, t.english_name ORDER BY c.name`)
-        .bind(...bind)
+        .bind(...accessBind)
         .all(),
       db
         .prepare(
@@ -410,7 +469,7 @@ export async function GET(request: Request) {
             WHERE c.status IN ('REMOVED','ARCHIVED')${teacherFilter}
             GROUP BY c.id, t.english_name ORDER BY c.updated_at DESC, c.name`,
         )
-        .bind(...bind)
+        .bind(...accessBind)
         .all(),
       db
         .prepare(
@@ -424,7 +483,7 @@ export async function GET(request: Request) {
         FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id LEFT JOIN teachers t ON t.id=s.teacher_id
         WHERE s.status='OPEN' AND c.status='ACTIVE'${teacherFilter} ORDER BY s.opened_at DESC`,
         )
-        .bind(...bind)
+        .bind(...accessBind)
         .all(),
       db
         .prepare(
@@ -440,7 +499,7 @@ export async function GET(request: Request) {
         GROUP BY s.id, li.type, li.lesson_date, li.start_time, li.end_time, c.name, t.english_name
         ORDER BY s.closed_at DESC`,
         )
-        .bind(...bind)
+        .bind(...accessBind)
         .all(),
       db
         .prepare(
@@ -455,18 +514,18 @@ export async function GET(request: Request) {
         WHERE s.status='CLOSED'${teacherFilter}
         ORDER BY li.lesson_date DESC, c.name, ar.student_name_snapshot`,
         )
-        .bind(...bind)
+        .bind(...accessBind)
         .all(),
       loadActiveClassRoster(db, user),
       db
         .prepare(
-          `SELECT li.id, li.class_id, li.teacher_id, li.substitute_teacher_id, li.substitute_reason, li.type, li.status, li.lesson_date, li.start_time, li.end_time, li.original_occurrence_date, li.replaces_lesson_id, li.reason, li.calendar_sync_enabled,
+          `SELECT li.id, li.class_id, li.class_slot_id, li.teacher_id, li.substitute_teacher_id, li.substitute_reason, li.type, li.status, li.lesson_date, li.start_time, li.end_time, li.original_occurrence_date, li.replaces_lesson_id, li.reason, li.calendar_sync_enabled,
         c.name AS class_name, c.subject, c.platform_type, c.platform_other_name, t.english_name AS teacher_name, st.english_name AS substitute_teacher_name
         FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id LEFT JOIN teachers st ON st.id=li.substitute_teacher_id
         WHERE li.lesson_date>=?${lessonTeacherFilter}
         ORDER BY li.lesson_date, li.start_time`,
         )
-        .bind(occurrenceRangeStart, ...(user.role === "TEACHER" ? [user.teacherId, user.teacherId] : []))
+        .bind(occurrenceRangeStart, ...(user.role === "TEACHER" ? [user.teacherId, user.teacherId, user.teacherId, user.teacherId] : []))
         .all(),
     ]);
     const classStudentRows = classStudents.results as Record<string, unknown>[];
@@ -486,7 +545,21 @@ export async function GET(request: Request) {
       ...row,
       qr_available: malaysiaLessonTiming(String(row.lesson_date), String(row.start_time), String(row.end_time), now).active ? 1 : 0,
     }));
-    const effectiveOccurrences = buildEffectiveOccurrences(classes.results as Record<string, unknown>[], upcomingInstances.results as Record<string, unknown>[], today, selectedWeekStart, selectedWeekEnd);
+    const accessibleSlots = await db.prepare(`SELECT s.*,
+      COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),c.teacher_id) AS teacher_id,
+      COALESCE((SELECT t.english_name FROM class_slot_teachers st JOIN teachers t ON t.id=st.teacher_id WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),ct.english_name) AS teacher_name
+      FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id LEFT JOIN teachers ct ON ct.id=c.teacher_id
+      WHERE c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?) OR EXISTS (SELECT 1 FROM class_slot_teachers x WHERE x.slot_id=s.id AND x.teacher_id=?))
+      ORDER BY s.class_id,s.created_at,s.id`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Record<string, unknown>>();
+    const accessibleClassTeachers = await db.prepare(`SELECT ct.class_id,ct.teacher_id,t.english_name AS teacher_name
+      FROM class_teachers ct JOIN classes c ON c.id=ct.class_id JOIN teachers t ON t.id=ct.teacher_id
+      WHERE (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?))
+      ORDER BY ct.class_id,ct.created_at,ct.teacher_id`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>();
+    const accessibleSlotTeachers = await db.prepare(`SELECT st.slot_id,st.teacher_id,t.english_name AS teacher_name
+      FROM class_slot_teachers st JOIN class_weekly_slots s ON s.id=st.slot_id JOIN classes c ON c.id=s.class_id JOIN teachers t ON t.id=st.teacher_id
+      WHERE (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?))
+      ORDER BY st.slot_id,st.created_at,st.teacher_id`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>();
+    const effectiveOccurrences = buildEffectiveOccurrences(classes.results as Record<string, unknown>[], upcomingInstances.results as Record<string, unknown>[], accessibleSlots.results, today, selectedWeekStart, selectedWeekEnd);
     const upcoming = effectiveOccurrences.filter((row) => String(row.lesson_date) >= today);
     const attendanceLessons = buildAttendanceLessons(effectiveOccurrences, today, now, sessionRows, history.results as Record<string, unknown>[], selectedWeekStart, selectedWeekEnd);
     const zoomAccess = user.role === "MAIN_ADMIN" ? true : Boolean(user.teacherId && Number((await db.prepare("SELECT zoom_scheduling_enabled FROM teachers WHERE id=? LIMIT 1").bind(user.teacherId).first<Record<string, unknown>>())?.zoom_scheduling_enabled) === 1);
@@ -504,6 +577,9 @@ export async function GET(request: Request) {
         classes: syncActiveRosterCount(classes.results as Record<string, unknown>[]),
         removedClasses: syncActiveRosterCount(removedClasses.results as Record<string, unknown>[]),
         classStudents: classStudentRows,
+        classTeachers: accessibleClassTeachers.results,
+        weeklySlots: accessibleSlots.results,
+        slotTeachers: accessibleSlotTeachers.results,
         upcoming,
         attendanceLessons,
         sessions: sessionRows,
@@ -832,15 +908,24 @@ export async function POST(request: Request) {
       case "add_class": {
         const mutationId = text(body.mutationId);
         const classId = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(mutationId) ? mutationId : id();
-        const assignedTeacherId = user.role === "TEACHER" ? user.teacherId : text(body.teacherId) || null;
+        const slots = weeklySlotInputs(body.weeklySlots);
+        const requestedTeam = stringIds(body.teacherIds);
+        const assignedTeacherId = user.role === "TEACHER" ? user.teacherId : text(body.teacherId) || requestedTeam[0] || slots?.flatMap((slot) => slot.teacherIds)[0] || null;
         if (user.role === "TEACHER" && !assignedTeacherId) throw new Response(JSON.stringify({ error: "Your Teacher profile is not active." }), { status: 403 });
         const className = required(body.name, "Class Name");
         const subject = required(body.subject, "Subject");
         const startDate = required(body.startDate, "Start Date");
-        const startTime = required(body.startTime, "Start Time");
-        const endTime = required(body.endTime, "End Time");
-        const weeklyDay = deriveClassWeekday(startDate);
-        const platform = normalizePlatform(body.platformType, body.platformOtherName);
+        const firstSlot = slots?.find((slot) => slot.status === "ACTIVE") ?? slots?.[0];
+        const startTime = firstSlot?.startTime ?? required(body.startTime, "Start Time");
+        const endTime = firstSlot?.endTime ?? required(body.endTime, "End Time");
+        const weeklyDay = firstSlot?.weekday ?? deriveClassWeekday(startDate);
+        const platform = firstSlot ? { platformType: firstSlot.platformType, platformOtherName: firstSlot.platformOtherName } : normalizePlatform(body.platformType, body.platformOtherName);
+        const team = [...new Set([...(assignedTeacherId ? [assignedTeacherId] : []), ...requestedTeam, ...(slots?.flatMap((slot) => slot.teacherIds) ?? [])])];
+        if (user.role === "TEACHER" && team.some((teacherId) => teacherId !== user.teacherId)) throw new Response(JSON.stringify({ error: "Teachers cannot assign other Teachers to a Class." }), { status: 403 });
+        for (const slot of slots ?? []) {
+          const collision = await db.prepare("SELECT class_id FROM class_weekly_slots WHERE id=? LIMIT 1").bind(slot.id).first<Record<string, unknown>>();
+          if (collision) throw new Error("A Weekly Slot ID is already in use.");
+        }
         let calendarSyncEnabled = body.calendarSyncEnabled === true || body.calendarSyncEnabled === "true" || body.calendarSyncEnabled === "on";
         if (body.calendarSyncEnabled === undefined && assignedTeacherId) {
           const preference = await db.prepare("SELECT calendar_sync_default_enabled FROM teacher_calendar_connections WHERE teacher_id=? LIMIT 1").bind(assignedTeacherId).first<Record<string, unknown>>();
@@ -854,14 +939,9 @@ export async function POST(request: Request) {
         }
         const duplicate = await db.prepare(`SELECT id, name FROM classes WHERE status='ACTIVE' AND lower(name)=lower(?) AND lower(subject)=lower(?) AND COALESCE(teacher_id,'')=COALESCE(?,'') AND start_date=? AND weekly_day=? AND start_time=? AND end_time=? LIMIT 1`).bind(className, subject, assignedTeacherId, startDate, weeklyDay, startTime, endTime).first<Record<string, unknown>>();
         if (duplicate && body.allowDuplicate !== true) return Response.json({ error: "An identical active Class already exists.", code: "EXACT_DUPLICATE_CLASS", existingClass: duplicate }, { status: 409 });
-        const inserted = await db
-          .prepare("INSERT INTO classes (id, name, subject, teacher_id, weekly_day, start_date, start_time, end_time, location, platform_type, platform_other_name, calendar_sync_enabled, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
-          .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null)
-          .run();
-        if (inserted.meta.changes !== 1) {
-          const existing = await ensureClassAccess(user, classId);
-          return Response.json({ ok: true, id: classId, class: existing, retried: true });
-        }
+        const insertClass = db.prepare("INSERT INTO classes (id, name, subject, teacher_id, weekly_day, start_date, start_time, end_time, location, platform_type, platform_other_name, calendar_sync_enabled, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null);
+        await db.batch([insertClass, ...(slots ? v2RelationshipStatements(db, classId, team, slots, false) : [])]);
         const malaysia = malaysiaNow();
         const materialized = await materializeFutureRegularLessons(db, classId, malaysia.date, 8);
         if (calendarSyncEnabled) deferClassCalendarSync(materialized.createdIds, "add_class");
@@ -872,7 +952,7 @@ export async function POST(request: Request) {
         const importingExistingZoomMeeting = body.skipZoomProviderSetup === true && user.role === "MAIN_ADMIN";
         const selectedZoomHostId = user.role === "MAIN_ADMIN" ? text(body.zoomHostId) : "";
         const zoomSync = platform.platformType === "ZOOM" && !importingExistingZoomMeeting ? await safeReconcileZoomClassMeeting(classId, user.id, selectedZoomHostId) : { status: "SKIPPED" as const };
-        const createdClass = { id: classId, name: className, subject, teacher_id: assignedTeacherId, teacher_name: teacher?.english_name ?? null, teacher_calendar_connected: Boolean(teacher?.calendar_connected), teacher_calendar_sync_default_enabled: Boolean(teacher?.calendar_sync_default_enabled), weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: platform.platformOtherName ?? platform.platformType, platform_type: platform.platformType, platform_other_name: platform.platformOtherName, calendar_sync_enabled: calendarSyncEnabled ? 1 : 0, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0, zoom_meeting_id: zoomSync.meetingId ?? null };
+        const createdClass = { id: classId, name: className, subject, teacher_id: assignedTeacherId, teacher_name: teacher?.english_name ?? null, teacher_ids: team, weekly_slots: slots ?? [], teacher_calendar_connected: Boolean(teacher?.calendar_connected), teacher_calendar_sync_default_enabled: Boolean(teacher?.calendar_sync_default_enabled), weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: platform.platformOtherName ?? platform.platformType, platform_type: platform.platformType, platform_other_name: platform.platformOtherName, calendar_sync_enabled: calendarSyncEnabled ? 1 : 0, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0, zoom_meeting_id: zoomSync.meetingId ?? null };
         // add_class is reconciled locally by the client rather than following the
         // mutation with the expensive whole-app query. Return the same effective
         // occurrences used by GET so a class beginning today is immediately
@@ -881,22 +961,30 @@ export async function POST(request: Request) {
         const weekStart = addDays(malaysia.date, -((weekday + 6) % 7));
         const weekEnd = addDays(weekStart, 6);
         const instanceRows = await db.prepare("SELECT * FROM lesson_instances WHERE class_id=? AND lesson_date>=? ORDER BY lesson_date").bind(classId, malaysia.date).all<Record<string, unknown>>();
-        const occurrences = buildEffectiveOccurrences([createdClass], instanceRows.results, malaysia.date, weekStart, weekEnd);
+        const occurrences = buildEffectiveOccurrences([createdClass], instanceRows.results, (slots ?? []).map((slot) => ({ ...slot, class_id: classId, start_time: slot.startTime, end_time: slot.endTime, teacher_id: slot.teacherIds[0] ?? assignedTeacherId })), malaysia.date, weekStart, weekEnd);
         const attendanceLessons = buildAttendanceLessons(occurrences, malaysia.date, Date.now(), [], [], weekStart, weekEnd);
         return Response.json({ ok: true, id: classId, class: createdClass, occurrences, attendanceLessons, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED", zoomSync: zoomSync.status }, { status: 201 });
       }
       case "edit_class": {
         const classId = required(body.classId, "Class");
         const currentClass = await ensureClassAccess(user, classId);
-        const assignedTeacherId = user.role === "TEACHER" ? user.teacherId : body.teacherId === "__unassigned" ? null : text(body.teacherId) || null;
+        const slots = weeklySlotInputs(body.weeklySlots);
+        const requestedTeam = stringIds(body.teacherIds);
+        const assignedTeacherId = user.role === "TEACHER" ? user.teacherId : body.teacherId === "__unassigned" ? null : text(body.teacherId) || requestedTeam[0] || null;
         const startDate = required(body.startDate, "Start Date");
-        const weeklyDay = deriveClassWeekday(startDate);
-        const platform = normalizePlatform(body.platformType, body.platformOtherName);
+        const firstSlot = slots?.find((slot) => slot.status === "ACTIVE") ?? slots?.[0];
+        const weeklyDay = firstSlot?.weekday ?? deriveClassWeekday(startDate);
+        const platform = firstSlot ? { platformType: firstSlot.platformType, platformOtherName: firstSlot.platformOtherName } : normalizePlatform(body.platformType, body.platformOtherName);
+        const team = [...new Set([...(assignedTeacherId ? [assignedTeacherId] : []), ...requestedTeam, ...(slots?.flatMap((slot) => slot.teacherIds) ?? [])])];
+        if (user.role === "TEACHER" && team.some((teacherId) => teacherId !== user.teacherId)) throw new Response(JSON.stringify({ error: "Teachers cannot assign other Teachers to a Class." }), { status: 403 });
+        for (const slot of slots ?? []) {
+          const owner = await db.prepare("SELECT class_id FROM class_weekly_slots WHERE id=? LIMIT 1").bind(slot.id).first<Record<string, unknown>>();
+          if (owner && String(owner.class_id) !== classId) throw new Response(JSON.stringify({ error: "Weekly Slot not found for this Class." }), { status: 403 });
+        }
         const calendarSyncEnabled = body.calendarSyncEnabled === true || body.calendarSyncEnabled === "true" || body.calendarSyncEnabled === "on";
-        await db
-          .prepare("UPDATE classes SET name=?, subject=?, teacher_id=?, previous_teacher_id=NULL, weekly_day=?, start_date=?, start_time=?, end_time=?, location=?, platform_type=?, platform_other_name=?, calendar_sync_enabled=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
-          .bind(required(body.name, "Class Name"), required(body.subject, "Subject"), assignedTeacherId ?? currentClass.teacher_id ?? null, weeklyDay, startDate, required(body.startTime, "Start Time"), required(body.endTime, "End Time"), platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null, classId)
-          .run();
+        const updateClass = db.prepare("UPDATE classes SET name=?, subject=?, teacher_id=?, previous_teacher_id=NULL, weekly_day=?, start_date=?, start_time=?, end_time=?, location=?, platform_type=?, platform_other_name=?, calendar_sync_enabled=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .bind(required(body.name, "Class Name"), required(body.subject, "Subject"), assignedTeacherId ?? currentClass.teacher_id ?? null, weeklyDay, startDate, firstSlot?.startTime ?? required(body.startTime, "Start Time"), firstSlot?.endTime ?? required(body.endTime, "End Time"), platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null, classId);
+        await db.batch([updateClass, ...(slots ? v2RelationshipStatements(db, classId, team, slots, true) : [])]);
         const materialized = await materializeFutureRegularLessons(db, classId, malaysiaNow().date, 8);
         // Calendar is an external projection, not part of the authoritative Class write.
         deferClassCalendarSync(calendarSyncEnabled ? materialized.lessonIds : [], "edit_class", calendarSyncEnabled ? [...materialized.changedIds, ...materialized.removedIds] : materialized.lessonIds);

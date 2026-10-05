@@ -30,7 +30,7 @@ test("deterministic Regular IDs and existence checks make repeated materializati
 });
 
 test("materialized lessons copy Class teacher and start/end time", () => {
-  assert.match(materializer, /classRule\.teacher_id, date, classRule\.start_time, classRule\.end_time/);
+  assert.match(materializer, /rule\.teacher_id, date, rule\.start_time, rule\.end_time/);
   assert.match(materializer, /UPDATE lesson_instances SET teacher_id=\?, start_time=\?, end_time=\?/);
 });
 

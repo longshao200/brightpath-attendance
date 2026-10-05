@@ -120,6 +120,49 @@ export const classes = sqliteTable("classes", {
   index("classes_previous_teacher_idx").on(table.previousTeacherId),
 ]);
 
+export const classTeachers = sqliteTable("class_teachers", {
+  classId: text("class_id").notNull().references(() => classes.id, { onDelete: "cascade" }),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id, { onDelete: "cascade" }),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  uniqueIndex("class_teachers_class_teacher_unique").on(table.classId, table.teacherId),
+  index("class_teachers_teacher_idx").on(table.teacherId),
+]);
+
+export const classWeeklySlots = sqliteTable("class_weekly_slots", {
+  id: text("id").primaryKey(),
+  classId: text("class_id").notNull().references(() => classes.id, { onDelete: "cascade" }),
+  weekday: integer("weekday").notNull(),
+  startTime: text("start_time").notNull(),
+  endTime: text("end_time").notNull(),
+  platformType: text("platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }).notNull().default("OTHER"),
+  platformOtherName: text("platform_other_name"),
+  status: text("status", { enum: ["ACTIVE", "DISABLED"] }).notNull().default("ACTIVE"),
+  ...timestamps,
+}, (table) => [index("class_weekly_slots_class_status_idx").on(table.classId, table.status)]);
+
+export const classSlotTeachers = sqliteTable("class_slot_teachers", {
+  slotId: text("slot_id").notNull().references(() => classWeeklySlots.id, { onDelete: "cascade" }),
+  teacherId: text("teacher_id").notNull().references(() => teachers.id, { onDelete: "cascade" }),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [
+  uniqueIndex("class_slot_teachers_slot_teacher_unique").on(table.slotId, table.teacherId),
+  index("class_slot_teachers_teacher_idx").on(table.teacherId),
+]);
+
+export const classSlotProviderMappings = sqliteTable("class_slot_provider_mappings", {
+  id: text("id").primaryKey(),
+  slotId: text("slot_id").notNull().references(() => classWeeklySlots.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(),
+  providerAccountKey: text("provider_account_key"),
+  externalResourceId: text("external_resource_id").notNull(),
+  status: text("status", { enum: ["ACTIVE", "DISABLED"] }).notNull().default("ACTIVE"),
+  ...timestamps,
+}, (table) => [
+  uniqueIndex("class_slot_provider_slot_provider_unique").on(table.slotId, table.provider),
+  uniqueIndex("class_slot_provider_external_unique").on(table.provider, table.providerAccountKey, table.externalResourceId),
+]);
+
 export const enrolments = sqliteTable("enrolments", {
   id: text("id").primaryKey(),
   classId: text("class_id").notNull().references(() => classes.id),
@@ -135,6 +178,7 @@ export const enrolments = sqliteTable("enrolments", {
 export const lessonInstances = sqliteTable("lesson_instances", {
   id: text("id").primaryKey(),
   classId: text("class_id").notNull().references(() => classes.id),
+  classSlotId: text("class_slot_id").references(() => classWeeklySlots.id, { onDelete: "set null" }),
   teacherId: text("teacher_id").references(() => teachers.id),
   substituteTeacherId: text("substitute_teacher_id").references(() => teachers.id),
   substituteReason: text("substitute_reason"),
@@ -148,12 +192,16 @@ export const lessonInstances = sqliteTable("lesson_instances", {
   reason: text("reason"),
   calendarSyncEnabled: integer("calendar_sync_enabled", { mode: "boolean" }).notNull().default(true),
   ...timestamps,
-}, (table) => [index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate)]);
+}, (table) => [
+  index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),
+  index("lesson_instances_slot_date_idx").on(table.classSlotId, table.lessonDate),
+]);
 
 export const zoomClassMappings = sqliteTable("zoom_class_mappings", {
   providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"] }).notNull(),
   zoomMeetingId: text("zoom_meeting_id").notNull(),
   classId: text("class_id").references(() => classes.id),
+  classSlotId: text("class_slot_id").references(() => classWeeklySlots.id, { onDelete: "set null" }),
   zoomHostId: text("zoom_host_id"),
   zoomTopicSnapshot: text("zoom_topic_snapshot"),
   disposition: text("disposition", { enum: ["LINKED", "IGNORED"] }).notNull(),
