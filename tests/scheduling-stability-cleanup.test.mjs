@@ -61,10 +61,10 @@ test("one live Replacement reserves a source while rejection and cancellation re
 
 test("pending actions and API authorization are separated by reviewer and requester roles", async () => {
   const [ui, route] = await Promise.all([read("components/zoom-schedule.tsx"), read("app/api/zoom-schedule/route.ts")]);
-  assert.match(ui, /Boolean\(data\?\.canApprove\) && selected\.status === "PENDING"/);
+  assert.match(ui, /canApprove && selected\.status === "PENDING"/);
   assert.match(ui, /review\("reject"\)/);
   assert.match(ui, /review\("approve"\)/);
-  assert.match(ui, /selected\.status === "PENDING" && !Boolean\(data\?\.canApprove\) && String\(selected\.teacher_id\) === String\(data\?\.teacherId\)/);
+  assert.match(ui, /selected\.status === "PENDING" && !canApprove && permissions\.canCancelRequest\(selected\.teacher_id\)/);
   assert.match(route, /Only the Main Admin can approve Zoom bookings/);
   assert.match(route, /Only the Main Admin can reject Zoom bookings/);
   assert.match(route, /user\.role !== "TEACHER" \|\| String\(booking\.teacher_id\) !== String\(user\.teacherId\)/);

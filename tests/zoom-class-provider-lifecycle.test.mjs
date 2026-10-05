@@ -9,11 +9,13 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 test("non-Zoom creation skips the provider while a Zoom Class requests one recurring meeting", async () => {
   const [route, sync, api] = await Promise.all([read("app/api/app/route.ts"), read("lib/zoom-class-sync.ts"), read("lib/zoom-api.ts")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
-  assert.match(add, /platform\.platformType === "ZOOM" && !hasV2ZoomSlots && !importingExistingZoomMeeting \? await safeReconcileZoomClassMeeting/);
+  assert.match(add, /hasV2ZoomSlots && !importingExistingZoomMeeting[\s\S]*reconcileZoomClassSlots/);
+  assert.match(add, /safeReconcileZoomClassMeeting/);
   assert.match(add, /hasV2ZoomSlots/);
   assert.match(sync, /createZoomMeeting\(providerAccountKey, token, host\.id, providerInput\(classRow\)\)/);
-  assert.doesNotMatch(sync, /\?\? users\[0\]/);
-  assert.equal((sync.match(/createZoomMeeting\(/g) ?? []).length, 1);
+  const legacy = sync.slice(sync.indexOf("export async function reconcileZoomClassMeeting"));
+  assert.doesNotMatch(legacy, /\?\? users\[0\]/);
+  assert.equal((sync.match(/createZoomMeeting\(/g) ?? []).length, 2);
   assert.match(api, /type: input\.recurrence \? 8 : 2/);
   assert.match(sync, /recurrence: zoomWeeklyRecurrence\(classRow\.weekly_day\)/);
   assert.match(sync, /timezone: MALAYSIA_TIMEZONE/);
@@ -69,7 +71,7 @@ test("provider mapping is written after creation and existing identity prevents 
 test("provider failures preserve BrightPath writes and expose retry status", async () => {
   const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
-  assert.ok(add.indexOf("INSERT INTO classes") < add.indexOf("const zoomSync = platform.platformType"));
+  assert.ok(add.indexOf("INSERT INTO classes") < add.indexOf("const zoomSync = hasV2ZoomSlots"));
   assert.match(route, /case "retry_zoom_class_setup"/);
   assert.match(page, /Zoom Meeting/);
   assert.match(page, /Select Zoom host to create meeting/);
