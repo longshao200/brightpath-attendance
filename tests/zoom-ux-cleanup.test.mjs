@@ -56,8 +56,8 @@ test("booking drawer uses clicked slot date without a duplicate editable Date", 
 test("Replacement source and actor-specific semantics remain independent of selected slot", async () => {
   const [ui, route] = await Promise.all([read("components/zoom-schedule.tsx"), read("app/api/zoom-schedule/route.ts")]);
   assert.match(ui, />Replacement for<Select value=\{form\.originalLessonId\}/);
-  assert.match(ui, /data\?\.canApprove \? "Create Zoom Lesson" : "Request Zoom Slot"/);
-  assert.match(ui, /data\?\.canApprove \? "Create Zoom Lesson" : "Submit Request"/);
+  assert.match(ui, /canApprove \? "Create Zoom Lesson" : "Request Zoom Slot"/);
+  assert.match(ui, /canApprove \? "Create Zoom Lesson" : "Submit Request"/);
   assert.match(route, /const classId = clean\(body\.classId\), type = clean\(body\.type\), lessonDate = clean\(body\.lessonDate\)/);
   assert.match(route, /accountConflicts\(schedule\.items, \{ date: lessonDate, start: startTime, end: endTime \}, providerAccountKey\)/);
   assert.match(route, /user\.role === "MAIN_ADMIN"[\s\S]*status: "BOOKED"/);

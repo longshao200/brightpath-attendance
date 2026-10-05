@@ -26,8 +26,8 @@ test("Teacher submission remains PENDING and original coverage changes only when
 
 test("role-aware Zoom UI uses create wording for Admin and request wording for Teacher", async () => {
   const ui = await read("components/zoom-schedule.tsx");
-  assert.match(ui, /data\?\.canApprove \? "Create Zoom Lesson" : "Request Zoom Slot"/);
-  assert.match(ui, /data\?\.canApprove \? "Create Zoom Lesson" : "Submit Request"/);
+  assert.match(ui, /canApprove \? "Create Zoom Lesson" : "Request Zoom Slot"/);
+  assert.match(ui, /canApprove \? "Create Zoom Lesson" : "Submit Request"/);
   assert.doesNotMatch(ui, /Submit booking/);
 });
 

@@ -188,7 +188,10 @@ export async function POST(request: Request) {
         if (!original) return Response.json({ error: "Select an eligible upcoming Regular lesson to replace." }, { status: 409 });
         originalDate = String(original.lesson_date);
       }
-      const schedule = await scheduleRows(lessonDate, lessonDate);
+      // Occupancy is role-scoped.  Keep passing the authenticated user through
+      // the submit path just as GET does; omitting it made scheduleRows read
+      // `user.role` from undefined for both Extra and Replacement requests.
+      const schedule = await scheduleRows(lessonDate, lessonDate, user);
       const conflicts = accountConflicts(schedule.items, { date: lessonDate, start: startTime, end: endTime }, providerAccountKey);
       if (conflicts.length) return Response.json({ error: `${ZOOM_PROVIDER_ACCOUNTS.find((account) => account.key === providerAccountKey)?.label ?? "The selected Zoom account"} is unavailable at this time.`, code: "ZOOM_ACCOUNT_BUSY", providerAccountKey }, { status: 409 });
       if (user.role === "MAIN_ADMIN") {
@@ -247,7 +250,7 @@ export async function POST(request: Request) {
         FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id WHERE z.id=? AND z.status='PENDING' AND c.status='ACTIVE' AND c.platform_type='ZOOM' LIMIT 1`).bind(bookingId).first<Row>();
       if (!booking) return Response.json({ error: "Pending booking not found." }, { status: 404 });
       const providerAccountKey = requestedAccount(body.providerAccountKey ?? booking.provider_account_key);
-      const schedule = await scheduleRows(String(booking.lesson_date), String(booking.lesson_date));
+      const schedule = await scheduleRows(String(booking.lesson_date), String(booking.lesson_date), user);
       const conflicts = accountConflicts(schedule.items, { date: String(booking.lesson_date), start: String(booking.start_time), end: String(booking.end_time) }, providerAccountKey, bookingId);
       if (conflicts.length) return Response.json({ error: "The selected Zoom account is now busy. Select an available account explicitly.", code: "ZOOM_ACCOUNT_BUSY", providerAccountKey }, { status: 409 });
       if (booking.provider_meeting_id && booking.provider_account_key !== providerAccountKey) return Response.json({ error: "A persisted Zoom meeting cannot be moved to another provider account." }, { status: 409 });
