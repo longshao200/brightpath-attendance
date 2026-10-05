@@ -37,7 +37,6 @@ test("provider timezone, local start values, start date, end time and duration r
 test("unsupported recurrence states provide specific safe reasons", () => {
   const cases = [
     [{ ...recurring, type: 3, recurrence: null, start_time: null }, "NO_FIXED_TIME", "Recurring meeting has no fixed schedule"],
-    [{ ...recurring, recurrence: { type: 2, weekly_days: "2,4" } }, "MULTI_DAY_WEEKLY", "Multiple weekly days"],
     [{ ...recurring, recurrence: { type: 1 } }, "DAILY_UNSUPPORTED", "Daily recurrence is not supported yet"],
     [{ ...recurring, recurrence: { type: 3 } }, "MONTHLY_UNSUPPORTED", "Monthly recurrence is not supported yet"],
     [{ ...recurring, start_time: "not-a-date", occurrences: [] }, "MALFORMED_SCHEDULE", "Schedule information is malformed"],
@@ -49,6 +48,11 @@ test("unsupported recurrence states provide specific safe reasons", () => {
     assert.equal(result.recurrenceSupportState, state);
     assert.equal(result.unsupportedReason, reason);
   }
+  const multiDay = normalizeZoomMeeting({ ...recurring, recurrence: { type: 2, repeat_interval: 1, weekly_days: "2,4" } });
+  assert.equal(multiDay.supported, true);
+  assert.deepEqual(multiDay.weeklyDays, [1, 3]);
+  assert.deepEqual(multiDay.weeklySchedules.map(({ weekday }) => weekday), [1, 3]);
+
 });
 
 test("import API is Main Admin only, fetches safely, and keeps host separate from Teacher selection", async () => {
@@ -99,20 +103,25 @@ test("durable meeting mapping prevents duplicate links and persists ignored meet
   assert.match(route, /'IGNORED','MATCHED'/);
 });
 
-test("linking requires a matching existing Zoom Class and surfaces mismatches", async () => {
+test("linking reuses matching V2 schedules and atomically adds missing Zoom schedules", async () => {
   const route = await read("app/api/zoom-import/route.ts");
-  assert.match(route, /classRow\.platform_type !== "ZOOM"/);
-  assert.match(route, /getZoomMeeting\(providerAccountKey, token, Number\(meetingId\)\)/);
-  assert.match(route, /!schedulesMatch\(normalized, classRow\)/);
-  assert.match(route, /SCHEDULE_MISMATCH/);
-  assert.doesNotMatch(route, /UPDATE classes SET/);
+  const link = route.slice(route.indexOf('if (action === "link")'));
+  assert.match(link, /getZoomMeeting\(providerAccountKey, token, Number\(meetingId\)\)/);
+  assert.match(link, /normalized\.weeklySchedules/);
+  assert.match(link, /currentSlots\.results\.find/);
+  assert.match(link, /INSERT INTO class_weekly_slots \(id,class_id,weekday,start_date,start_time,end_time,platform_type,status\)/);
+  assert.match(link, /await db\.batch\(statements\)/);
+  assert.doesNotMatch(link, /UPDATE classes SET/);
 });
 
 test("bulk import from Zoom reuses add_class validation before writing the mapping", async () => {
   const [ui, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
   assert.match(ui, /action: "add_class"/);
   assert.match(ui, /platformType: "ZOOM"/);
-  assert.match(ui, /startDate: meeting\.startDate, startTime: meeting\.startTime, endTime: meeting\.endTime/);
+  const importCandidate = ui.slice(ui.indexOf("async function importCandidate"), ui.indexOf("async function bulkImport"));
+  assert.match(importCandidate, /meeting\.weeklySchedules[\s\S]*\.map\(\(schedule\) =>/);
+  assert.match(importCandidate, /startDate: schedule\.startDate/);
+  assert.match(importCandidate, /weeklySlots,/);
   assert.match(ui, /name: String\(meeting\.topic\)/);
   assert.ok(ui.indexOf('action: "add_class"') < ui.indexOf('await action("link", meeting, String\(created\.id\)\)'));
   assert.match(appRoute, /case "add_class"/);

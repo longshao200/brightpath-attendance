@@ -15,12 +15,17 @@ test("Zoom import cards retain selection, Link and Ignore but no per-card create
 
 test("single and multiple candidate creation stays in the bulk workflow", async () => {
   const ui = await read("components/zoom-import.tsx");
+  const importCandidate = ui.slice(ui.indexOf("async function importCandidate"), ui.indexOf("async function bulkImport"));
   assert.match(ui, /Assign selected to Teacher/);
   assert.match(ui, /Import \{checked\.length\} Classes/);
   assert.match(ui, /subjects\[candidateKey\(meeting\)\]\?\.trim\(\)/);
   assert.match(ui, /for \(const meeting of candidates\)/);
-  assert.match(ui, /teacherId: assignedTeacherId/);
-  assert.match(ui, /skipZoomProviderSetup: true/);
+  assert.match(importCandidate, /meeting\.weeklySchedules[\s\S]*\.map\(\(schedule\) =>/);
+  assert.match(importCandidate, /weeklySlots,/);
+  const v2TeacherAssignments = importCandidate.match(/teacherIds: assignedTeacherId \? \[assignedTeacherId\] : \[\]/g) ?? [];
+  assert.equal(v2TeacherAssignments.length, 2, "the Class Teaching Team and every generated Weekly Schedule use the selected Teacher");
+  assert.doesNotMatch(importCandidate, /teacherId: assignedTeacherId/);
+  assert.match(importCandidate, /skipZoomProviderSetup: true/);
   assert.doesNotMatch(ui, /createZoomMeeting/);
 });
 
