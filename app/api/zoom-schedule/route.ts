@@ -34,14 +34,18 @@ function weekBounds(request: Request) {
   return { start, end: addDays(start, 6) };
 }
 
-async function scheduleRows(start: string, end: string) {
+async function scheduleRows(start: string, end: string, user: User) {
   const db = getDb();
   const [classes, lessons, bookings, teachers] = await Promise.all([
     db.prepare(`SELECT c.id,c.name,c.subject,c.teacher_id,c.weekly_day,c.start_date,c.start_time,c.end_time,t.english_name AS teacher_name,
-      m.provider_account_key,m.zoom_meeting_id
+      m.provider_account_key,m.zoom_meeting_id,
+      CASE WHEN ?='MAIN_ADMIN' OR c.teacher_id=?
+        OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)
+        OR EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN class_slot_teachers cst ON cst.slot_id=ws.id WHERE ws.class_id=c.id AND cst.teacher_id=?)
+      THEN 1 ELSE 0 END AS can_manage_substitute
       FROM classes c LEFT JOIN teachers t ON t.id=c.teacher_id
       LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND m.disposition='LINKED'
-      WHERE c.status='ACTIVE' AND c.platform_type='ZOOM' ORDER BY c.name`).all<Row>(),
+      WHERE c.status='ACTIVE' AND c.platform_type='ZOOM' ORDER BY c.name`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Row>(),
     db.prepare(`SELECT li.id,li.class_id,li.teacher_id,li.substitute_teacher_id,li.substitute_reason,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.reason,
       c.name AS class_name,c.subject,t.english_name AS regular_teacher_name,COALESCE(st.english_name,t.english_name) AS teacher_name,st.english_name AS substitute_teacher_name,
       CASE WHEN li.type='REGULAR' THEN m.provider_account_key ELSE booking.provider_account_key END AS provider_account_key,
@@ -68,10 +72,14 @@ async function scheduleRows(start: string, end: string) {
         type: "REGULAR", status: regular?.status ?? "ACTIVE", lesson_date: date,
         start_time: regular?.start_time ?? classRow.start_time, end_time: regular?.end_time ?? classRow.end_time,
         provider_account_key: classRow.provider_account_key, zoom_meeting_id: classRow.zoom_meeting_id,
+        can_manage_substitute: classRow.can_manage_substitute,
       });
     }
   }
-  items.push(...lessonRows.filter((row) => row.type !== "REGULAR"));
+  items.push(...lessonRows.filter((row) => row.type !== "REGULAR").map((row) => ({
+    ...row,
+    can_manage_substitute: classes.results.find((classRow) => classRow.id === row.class_id)?.can_manage_substitute ?? 0,
+  })));
   const approvedLessonIds = new Set(lessonRows.map((row) => String(row.id)));
   items.push(...bookings.results.filter((row) => row.status === "PENDING" || !approvedLessonIds.has(String(row.approved_lesson_id))).map((row) => ({
     ...row, id: `booking:${row.id}`, booking_id: row.id, type: row.status === "PENDING" ? "PENDING" : row.lesson_type, booking_type: row.lesson_type,
@@ -132,7 +140,7 @@ export async function GET(request: Request) {
     const user = await requireUser(request);
     await authorize(user);
     const { start, end } = weekBounds(request);
-    const [schedule, replacementSourceLessons] = await Promise.all([scheduleRows(start, end), replacementSourceRows(user)]);
+    const [schedule, replacementSourceLessons] = await Promise.all([scheduleRows(start, end, user), replacementSourceRows(user)]);
     return Response.json({ ...schedule, replacementSourceLessons, providerAccounts: ZOOM_PROVIDER_ACCOUNTS, accountCapacity: ZOOM_PROVIDER_ACCOUNTS.length, weekStart: start, weekEnd: end, capacity: capacity(), canApprove: user.role === "MAIN_ADMIN", teacherId: user.teacherId }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof Response) return error;

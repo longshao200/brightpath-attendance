@@ -2121,7 +2121,10 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     return <span className="px-2 py-1 text-sm text-slate-400">No action yet</span>;
   }
   function substituteActions(row: Record<string, unknown>, state: string) {
-    if (data.user.role !== "MAIN_ADMIN" || removed || ["CANCELLED", "REPLACED", "CLOSED"].includes(state)) return null;
+    // Opening this full Class workspace already requires an owner, Teaching
+    // Team or Weekly Schedule relationship.  The API repeats that check so
+    // hiding these actions is presentation rather than authorization.
+    if (removed || ["CANCELLED", "REPLACED", "CLOSED"].includes(state)) return null;
     if (row.substitute_teacher_id) return <><Button size="sm" variant="outline" onClick={()=>setSubstituteTarget(row)}>Change Substitute</Button><Button size="sm" variant="ghost" className="text-rose-700" disabled={busy===`substitute:${String(row.occurrence_key)}`} onClick={()=>void removeSubstitute(row)}>Remove Substitute</Button></>;
     return <Button size="sm" variant="outline" onClick={()=>setSubstituteTarget(row)}>Assign Substitute</Button>;
   }
