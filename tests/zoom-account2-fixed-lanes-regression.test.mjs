@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { zoomScheduleLaneGeometry } from "../lib/zoom-schedule-board.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -32,21 +31,21 @@ test("provider diagnostics expose outcomes and routes without credential values"
   assert.doesNotMatch(logger, /token\b|clientSecret|authorization|credentials/);
 });
 
-test("every schedule day has permanent A1/A2 lanes and exact lane geometry", async () => {
+test("schedule selects one account and gives each day one full-width lane", async () => {
   const ui = await read("components/zoom-schedule.tsx");
-  assert.match(ui, /title="Zoom Account 1">A1/);
-  assert.match(ui, /title="Zoom Account 2">A2/);
-  assert.match(ui, /\["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"\]/);
-  assert.match(ui, /openSlot\(date, hour \* 60, providerAccountKey\)/);
-  assert.match(ui, /disabled=\{laneBusy\}/);
-  assert.match(ui, /if \(availability\.states\.find[\s\S]*\?\.busy\) return/);
-  const onlyA1 = zoomScheduleLaneGeometry([{ id: "a1", provider_account_key: "ZOOM_ACCOUNT_1" }]);
-  assert.deepEqual(onlyA1.get("a1"), { left: 4, width: "calc(50% - 6px)", lane: 1 });
-  const onlyA2 = zoomScheduleLaneGeometry([{ id: "a2", provider_account_key: "ZOOM_ACCOUNT_2" }]);
-  assert.deepEqual(onlyA2.get("a2"), { left: "calc(50% + 2px)", width: "calc(50% - 6px)", lane: 2 });
+  assert.match(ui, /const \[boardAccount, setBoardAccount\]/);
+  assert.match(ui, /role="radiogroup" aria-label="Zoom Account"/);
+  assert.match(ui, /aria-checked=\{chosen\}/);
+  assert.match(ui, /visibleItems = items\.filter/);
+  assert.match(ui, /openSlot\(date, hour \* 60, boardAccount\)/);
+  assert.match(ui, /grid-cols-\[54px_repeat\(7,minmax\(0,1fr\)\)\]/);
+  assert.match(ui, /lg:min-w-0/);
+  assert.doesNotMatch(ui, /title="Zoom Account 1">A1/);
+  assert.doesNotMatch(ui, /title="Zoom Account 2">A2/);
+  assert.doesNotMatch(ui, /data-resource-lane/);
 });
 
-test("half-width cards prioritize class, time, teacher and type without account copy", async () => {
+test("full-width cards prioritize class, time, teacher and type without account copy", async () => {
   const ui = await read("components/zoom-schedule.tsx");
   const card = ui.slice(ui.indexOf('data-zoom-card="true"'), ui.indexOf("</button>;", ui.indexOf('data-zoom-card="true"')));
   assert.match(card, /line-clamp-2/);
