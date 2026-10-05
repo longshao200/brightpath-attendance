@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/server-auth";
-import { createZoomMeeting, deleteZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomUsers, updateZoomMeeting, ZOOM_ACCOUNT_1, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
+import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZoomAccessToken, getZoomMeeting, listZoomUsers, updateZoomMeeting, ZOOM_ACCOUNT_1, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
 import { validateZoomWeeklyMeeting, zoomWeeklyRecurrence } from "@/lib/zoom-recurrence.mjs";
 
 type Row = Record<string, unknown>;
@@ -154,4 +154,27 @@ export async function removeZoomClassMeeting(classId: string, operation: "archiv
     await db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(providerAccountKey, existing.zoom_meeting_id, classId).run();
   }
   return { status: "REMOVED" as const };
+}
+
+/** Best-effort exact occurrence cleanup; never deletes the recurring meeting. */
+export async function removeZoomClassOccurrence(classId: string, lessonDate: string, startTime: string) {
+  const existing = await mapping(classId);
+  if (!existing?.zoom_meeting_id) return { status: "SKIPPED" as const };
+  try {
+    const providerAccountKey = String(existing.provider_account_key) as ZoomProviderAccountKey;
+    const token = await getZoomAccessToken(providerAccountKey);
+    const meeting = (await getZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id))).data;
+    const occurrence = meeting.occurrences?.find((item) => {
+      if (!item.start_time) return false;
+      const parts = new Intl.DateTimeFormat("en-CA", { timeZone: MALAYSIA_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(item.start_time));
+      const value = (type: string) => parts.find((part) => part.type === type)?.value;
+      return `${value("year")}-${value("month")}-${value("day")}` === lessonDate && `${value("hour")}:${value("minute")}` === startTime.slice(0, 5);
+    });
+    if (!occurrence?.occurrence_id) return { status: "SKIPPED" as const };
+    await deleteZoomMeetingOccurrence(providerAccountKey, token, Number(existing.zoom_meeting_id), occurrence.occurrence_id);
+    return { status: "REMOVED" as const };
+  } catch (error) {
+    safeLog("cancel_occurrence", classId, error);
+    return { status: "FAILED" as const };
+  }
 }

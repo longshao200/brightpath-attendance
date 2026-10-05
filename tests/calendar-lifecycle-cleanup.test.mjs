@@ -15,7 +15,12 @@ const restoreClass = api.match(/case "restore_class"[\s\S]*?case "permanent_dele
 test("Regular, Extra and Replacement cancellation deletes only the exact owned mapping after cancellation", () => {
   assert.match(cancel, /UPDATE lesson_instances SET status='CANCELLED'[\s\S]*await db\.batch\(statements\);[\s\S]*deleteOwnedFutureGoogleEvent\(occurrenceId/);
   assert.match(cancel, /deleteOwnedFutureGoogleEvent\(String\(existing\.id\)/);
-  assert.doesNotMatch(cancel, /type === "REGULAR"[\s\S]*deleteOwnedFutureGoogleEvent\(occurrenceId/);
+  const durableCancel = cancel.indexOf("await db.batch(statements);");
+  const zoomOccurrenceCleanup = cancel.indexOf("removeZoomClassOccurrence(classId", durableCancel);
+  const calendarOccurrenceCleanup = cancel.indexOf("deleteOwnedFutureGoogleEvent(occurrenceId", durableCancel);
+  assert.ok(durableCancel >= 0 && zoomOccurrenceCleanup > durableCancel, "Regular Zoom provider cleanup must follow durable cancellation");
+  assert.ok(calendarOccurrenceCleanup > durableCancel, "the exact owned Calendar mapping must be cleaned after cancellation");
+  assert.doesNotMatch(cancel.slice(durableCancel, calendarOccurrenceCleanup), /removeZoomClassMeeting\(/);
   assert.match(calendar, /WHERE l\.lesson_instance_id=\? AND l\.provider='GOOGLE'/);
 });
 

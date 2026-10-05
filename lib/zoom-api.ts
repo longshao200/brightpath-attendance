@@ -42,7 +42,7 @@ export type ZoomMeeting = {
   timezone?: string;
   status?: string;
   recurrence?: { type?: number; repeat_interval?: number; weekly_days?: string; end_type?: number; end_date_time?: string; end_times?: number };
-  occurrences?: Array<{ start_time?: string; duration?: number; status?: string }>;
+  occurrences?: Array<{ occurrence_id?: string; start_time?: string; duration?: number; status?: string }>;
 };
 
 type ZoomUsersResponse = {
@@ -195,4 +195,9 @@ export async function updateZoomMeeting(providerAccountKey: ZoomProviderAccountK
 
 export async function deleteZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number) {
   return zoomRequest<void>(providerAccountKey, `/meetings/${meetingId}`, token, { method: "DELETE" });
+}
+
+/** Deletes one occurrence from a recurring meeting without touching its series. */
+export async function deleteZoomMeetingOccurrence(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number, occurrenceId: string) {
+  return zoomRequest<void>(providerAccountKey, `/meetings/${meetingId}?occurrence_id=${encodeURIComponent(occurrenceId)}`, token, { method: "DELETE" });
 }
