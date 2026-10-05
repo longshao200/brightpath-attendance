@@ -10,6 +10,7 @@ import { inspectZoomClassMeeting, removeZoomClassMeeting, removeZoomClassOccurre
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
+import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 
 type Payload = Record<string, unknown> & { action?: string };
 
@@ -25,7 +26,7 @@ function id() {
   return crypto.randomUUID();
 }
 
-type WeeklySlotInput = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[] };
+type WeeklySlotInput = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; providerAccountKey: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[] };
 
 function stringIds(value: unknown) {
   return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
@@ -49,11 +50,14 @@ function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
     if (endTime <= startTime) throw new Error(`Weekly Slot ${index + 1} must end after it starts.`);
     const platform = normalizePlatform(source.platformType, source.platformOtherName);
     const teacherIds = stringIds(source.teacherIds);
+    if (Array.isArray(source.teacherIds) && source.teacherIds.map(text).filter(Boolean).length !== teacherIds.length) throw new Error(`Weekly Schedule ${index + 1} contains a duplicate Teacher.`);
     if (teacherIds.length > 1) throw new Error(`Weekly Schedule ${index + 1} supports one Teacher.`);
+    const providerAccountKey = platform.platformType === "ZOOM" ? required(source.providerAccountKey, `Weekly Schedule ${index + 1} Zoom Account`) : null;
+    if (providerAccountKey && !ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === providerAccountKey)) throw new Error(`Weekly Schedule ${index + 1} has an invalid Zoom Account.`);
     const signature = `${weekday}:${startTime}:${endTime}:${platform.platformType}:${platform.platformOtherName ?? ""}`;
     if (signatures.has(signature)) throw new Error("Duplicate identical Weekly Slots are not allowed.");
     signatures.add(signature);
-    return { id: slotId, weekday, startDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds };
+    return { id: slotId, weekday, startDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, providerAccountKey, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds };
   });
 }
 
@@ -72,8 +76,23 @@ function v2RelationshipStatements(db: ReturnType<typeof getDb>, classId: string,
     for (const teacherId of slot.teacherIds) statements.push(db.prepare(`INSERT INTO class_slot_teachers (slot_id,teacher_id)
       SELECT ?,? WHERE EXISTS (SELECT 1 FROM class_teachers WHERE class_id=? AND teacher_id=?)
       ON CONFLICT(slot_id,teacher_id) DO NOTHING`).bind(slot.id,teacherId,classId,teacherId));
+    statements.push(db.prepare("DELETE FROM class_slot_provider_mappings WHERE slot_id=? AND provider='ZOOM'").bind(slot.id));
+    if (slot.platformType === "ZOOM" && slot.providerAccountKey) statements.push(db.prepare(`INSERT INTO class_slot_provider_mappings (id,slot_id,provider,provider_account_key,external_resource_id,status)
+      VALUES (?,?, 'ZOOM', ?, ?, 'ACTIVE')`).bind(id(),slot.id,slot.providerAccountKey,`slot:${slot.id}`));
   }
   return statements;
+}
+
+async function validateTeachingTeam(db: ReturnType<typeof getDb>, rawTeacherIds: unknown, team: string[], slots: WeeklySlotInput[] | null) {
+  const submitted = Array.isArray(rawTeacherIds) ? rawTeacherIds.map(text).filter(Boolean) : [];
+  if (submitted.length !== new Set(submitted).size) throw new Error("A Teacher cannot be added to the Teaching Team twice.");
+  const slotIds = slots?.flatMap((slot) => slot.teacherIds) ?? [];
+  if (slotIds.some((teacherId) => !team.includes(teacherId))) throw new Error("Every Weekly Schedule Teacher must belong to the Teaching Team.");
+  if (!team.length) return;
+  const placeholders = team.map(() => "?").join(",");
+  const active = await db.prepare(`SELECT id FROM teachers WHERE status='ACTIVE' AND id IN (${placeholders})`).bind(...team).all<Record<string, unknown>>();
+  const activeIds = new Set(active.results.map((row) => String(row.id)));
+  if (team.some((teacherId) => !activeIds.has(teacherId))) throw new Response(JSON.stringify({ error: "The Teaching Team contains an inactive or unauthorized Teacher." }), { status: 403 });
 }
 
 function calendarSyncFeedback(result: Awaited<ReturnType<typeof syncLessonToGoogle>>) {
@@ -411,7 +430,8 @@ export async function GET(request: Request) {
         ,EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=t.id) AS calendar_connected
         ,COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=t.id LIMIT 1),0) AS calendar_sync_default_enabled
         FROM teachers t LEFT JOIN accounts a ON a.teacher_id=t.id
-        ORDER BY CASE WHEN t.status='DISABLED' THEN 1 ELSE 0 END, t.created_at DESC`).all() : Promise.resolve({ results: [] }),
+        ORDER BY CASE WHEN t.status='DISABLED' THEN 1 ELSE 0 END, t.created_at DESC`).all() : db.prepare(`SELECT id,english_name,chinese_name,email,phone,status,created_at,zoom_scheduling_enabled
+          FROM teachers WHERE status='ACTIVE' ORDER BY english_name`).all(),
       user.role === "MAIN_ADMIN"
         ? db.prepare(`SELECT s.*, GROUP_CONCAT(c.name, ', ') AS classes,
           (SELECT COUNT(*) FROM enrolments ae WHERE ae.student_id=s.id AND ae.status='ACTIVE') AS active_enrolment_count,
@@ -569,6 +589,10 @@ export async function GET(request: Request) {
       FROM class_slot_teachers st JOIN class_weekly_slots s ON s.id=st.slot_id JOIN classes c ON c.id=s.class_id JOIN teachers t ON t.id=st.teacher_id
       WHERE (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?))
       ORDER BY st.slot_id,st.created_at,st.teacher_id`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>();
+    const accessibleSlotProviderMappings = await db.prepare(`SELECT pm.slot_id,pm.provider,pm.provider_account_key,pm.status
+      FROM class_slot_provider_mappings pm JOIN class_weekly_slots s ON s.id=pm.slot_id JOIN classes c ON c.id=s.class_id
+      WHERE (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?))
+      ORDER BY pm.slot_id,pm.provider`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>();
     const effectiveOccurrences = buildEffectiveOccurrences(classes.results as Record<string, unknown>[], upcomingInstances.results as Record<string, unknown>[], accessibleSlots.results, today, selectedWeekStart, selectedWeekEnd);
     const upcoming = effectiveOccurrences.filter((row) => String(row.lesson_date) >= today);
     const attendanceLessons = buildAttendanceLessons(effectiveOccurrences, today, now, sessionRows, history.results as Record<string, unknown>[], selectedWeekStart, selectedWeekEnd);
@@ -590,6 +614,7 @@ export async function GET(request: Request) {
         classTeachers: accessibleClassTeachers.results,
         weeklySlots: accessibleSlots.results,
         slotTeachers: accessibleSlotTeachers.results,
+        slotProviderMappings: accessibleSlotProviderMappings.results,
         upcoming,
         attendanceLessons,
         sessions: sessionRows,
@@ -930,8 +955,8 @@ export async function POST(request: Request) {
         const endTime = firstSlot?.endTime ?? required(body.endTime, "End Time");
         const weeklyDay = firstSlot?.weekday ?? deriveClassWeekday(startDate);
         const platform = firstSlot ? { platformType: firstSlot.platformType, platformOtherName: firstSlot.platformOtherName } : normalizePlatform(body.platformType, body.platformOtherName);
-        const team = [...new Set([...(assignedTeacherId ? [assignedTeacherId] : []), ...requestedTeam, ...(slots?.flatMap((slot) => slot.teacherIds) ?? [])])];
-        if (user.role === "TEACHER" && team.some((teacherId) => teacherId !== user.teacherId)) throw new Response(JSON.stringify({ error: "Teachers cannot assign other Teachers to a Class." }), { status: 403 });
+        const team = [...new Set([...(assignedTeacherId ? [assignedTeacherId] : []), ...requestedTeam])];
+        await validateTeachingTeam(db, body.teacherIds, team, slots);
         for (const slot of slots ?? []) {
           const collision = await db.prepare("SELECT class_id FROM class_weekly_slots WHERE id=? LIMIT 1").bind(slot.id).first<Record<string, unknown>>();
           if (collision) throw new Error("A Weekly Slot ID is already in use.");
@@ -961,7 +986,8 @@ export async function POST(request: Request) {
           FROM teachers t WHERE t.id=? LIMIT 1`).bind(assignedTeacherId).first<Record<string, unknown>>() : null;
         const importingExistingZoomMeeting = body.skipZoomProviderSetup === true && user.role === "MAIN_ADMIN";
         const selectedZoomHostId = user.role === "MAIN_ADMIN" ? text(body.zoomHostId) : "";
-        const zoomSync = platform.platformType === "ZOOM" && !importingExistingZoomMeeting ? await safeReconcileZoomClassMeeting(classId, user.id, selectedZoomHostId) : { status: "SKIPPED" as const };
+        const hasV2ZoomSlots = Boolean(slots?.some((slot) => slot.platformType === "ZOOM"));
+        const zoomSync = platform.platformType === "ZOOM" && !hasV2ZoomSlots && !importingExistingZoomMeeting ? await safeReconcileZoomClassMeeting(classId, user.id, selectedZoomHostId) : { status: "SKIPPED" as const };
         const createdClass = { id: classId, name: className, subject, teacher_id: assignedTeacherId, teacher_name: teacher?.english_name ?? null, teacher_ids: team, weekly_slots: slots ?? [], teacher_calendar_connected: Boolean(teacher?.calendar_connected), teacher_calendar_sync_default_enabled: Boolean(teacher?.calendar_sync_default_enabled), weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: platform.platformOtherName ?? platform.platformType, platform_type: platform.platformType, platform_other_name: platform.platformOtherName, calendar_sync_enabled: calendarSyncEnabled ? 1 : 0, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0, zoom_meeting_id: zoomSync.meetingId ?? null };
         // add_class is reconciled locally by the client rather than following the
         // mutation with the expensive whole-app query. Return the same effective
@@ -980,13 +1006,13 @@ export async function POST(request: Request) {
         const currentClass = await ensureClassAccess(user, classId);
         const slots = weeklySlotInputs(body.weeklySlots);
         const requestedTeam = stringIds(body.teacherIds);
-        const assignedTeacherId = user.role === "TEACHER" ? user.teacherId : body.teacherId === "__unassigned" ? null : text(body.teacherId) || requestedTeam[0] || null;
+        const assignedTeacherId = user.role === "TEACHER" ? text(currentClass.teacher_id) || requestedTeam[0] || null : body.teacherId === "__unassigned" ? null : text(body.teacherId) || requestedTeam[0] || null;
         const startDate = required(body.startDate, "Start Date");
         const firstSlot = slots?.find((slot) => slot.status === "ACTIVE") ?? slots?.[0];
         const weeklyDay = firstSlot?.weekday ?? deriveClassWeekday(startDate);
         const platform = firstSlot ? { platformType: firstSlot.platformType, platformOtherName: firstSlot.platformOtherName } : normalizePlatform(body.platformType, body.platformOtherName);
-        const team = [...new Set([...(assignedTeacherId ? [assignedTeacherId] : []), ...requestedTeam, ...(slots?.flatMap((slot) => slot.teacherIds) ?? [])])];
-        if (user.role === "TEACHER" && team.some((teacherId) => teacherId !== user.teacherId)) throw new Response(JSON.stringify({ error: "Teachers cannot assign other Teachers to a Class." }), { status: 403 });
+        const team = [...new Set([...(assignedTeacherId ? [assignedTeacherId] : []), ...requestedTeam])];
+        await validateTeachingTeam(db, body.teacherIds, team, slots);
         for (const slot of slots ?? []) {
           const owner = await db.prepare("SELECT class_id FROM class_weekly_slots WHERE id=? LIMIT 1").bind(slot.id).first<Record<string, unknown>>();
           if (owner && String(owner.class_id) !== classId) throw new Response(JSON.stringify({ error: "Weekly Slot not found for this Class." }), { status: 403 });
@@ -1003,7 +1029,7 @@ export async function POST(request: Request) {
           COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE' LIMIT 1),0) AS teacher_calendar_sync_default_enabled,
           (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=c.id AND e.status='ACTIVE' AND st.status='ACTIVE') AS student_count
           FROM classes c LEFT JOIN teachers t ON t.id=c.teacher_id WHERE c.id=? LIMIT 1`).bind(classId).first<Record<string, unknown>>();
-        const zoomSync = platform.platformType === "ZOOM" ? await safeReconcileZoomClassMeeting(classId, user.id) : { status: "SKIPPED" as const };
+        const zoomSync = platform.platformType === "ZOOM" && !slots?.some((slot) => slot.platformType === "ZOOM") ? await safeReconcileZoomClassMeeting(classId, user.id) : { status: "SKIPPED" as const };
         return Response.json({ ok: true, class: { ...savedClass, zoom_meeting_id: zoomSync.meetingId ?? null }, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED", zoomSync: zoomSync.status });
       }
       case "retry_zoom_class_setup": {

@@ -35,8 +35,8 @@ test("strict interval overlap allows back-to-back lessons", () => {
 
 test("schedule payload derives Regular identity from mapping and one-off identity from booked resource", async () => {
   const route = await read("app/api/zoom-schedule/route.ts");
-  assert.match(route, /m\.provider_account_key,m\.zoom_meeting_id/);
-  assert.match(route, /CASE WHEN li\.type='REGULAR' THEN m\.provider_account_key ELSE booking\.provider_account_key END/);
+  assert.match(route, /COALESCE\(pm\.provider_account_key,m\.provider_account_key\)/);
+  assert.match(route, /CASE WHEN li\.type='REGULAR' THEN COALESCE\(pm\.provider_account_key,m\.provider_account_key\) ELSE booking\.provider_account_key END/);
   assert.match(route, /booking\.approved_lesson_id=li\.id AND booking\.status='BOOKED'/);
   assert.match(route, /items: items\.map\(withZoomAccountLabel\)/);
   const scheduleRead = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));

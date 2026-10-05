@@ -37,7 +37,8 @@ test("V2 Class writes save metadata, team, Slots and Slot Teachers in one batch"
   assert.match(route, /await db\.batch\(\[insertClass, \.\.\.\(slots \? v2RelationshipStatements/);
   assert.match(route, /await db\.batch\(\[updateClass, \.\.\.\(slots \? v2RelationshipStatements/);
   assert.match(route, /UPDATE class_weekly_slots SET status='DISABLED'/);
-  assert.match(route, /Teachers cannot assign other Teachers/);
+  assert.match(route, /validateTeachingTeam/);
+  assert.doesNotMatch(route, /Teachers cannot assign other Teachers/);
 });
 
 test("SQLite migration enforces relationship integrity while preserving stable Slot identity", async (context) => {

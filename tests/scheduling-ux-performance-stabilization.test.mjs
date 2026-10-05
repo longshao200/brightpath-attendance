@@ -43,7 +43,7 @@ test("Teacher Create defaults self in the team and first schedule while admin st
   assert.match(page, /teacherIds: defaultTeacherIds/);
   assert.match(page, /lockedTeacherId=\{data\.user\.role === "TEACHER" \? data\.user\.teacherId : null\}/);
   assert.match(page, /placeholder="\+ Add Teacher"/);
-  assert.match(page, /teacherIds: team\.slice\(0, 1\)/);
+  assert.match(page, /preferredTeacherId && team\.includes\(preferredTeacherId\)/);
 });
 
 test("server retains account conflict validation and admin approval account choice", async () => {
