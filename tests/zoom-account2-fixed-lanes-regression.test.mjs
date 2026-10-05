@@ -60,7 +60,8 @@ test("Zoom cancellation stays scoped, terminal and exact", async () => {
   const [ui, schedule, app, lifecycle] = await Promise.all([
     read("components/zoom-schedule.tsx"), read("app/api/zoom-schedule/route.ts"), read("app/api/app/route.ts"), read("lib/zoom-one-off-booking.ts"),
   ]);
-  assert.match(ui, /Cancel Zoom Lesson/);
+  assert.match(ui, /Cancel Lesson/);
+  assert.doesNotMatch(ui, /Cancel Zoom Lesson/);
   assert.match(ui, /canApprove \|\| permissions\.canCancelRequest\(selected\.teacher_id\)/);
   const pending = schedule.slice(schedule.indexOf('if (body.action === "cancel")'));
   assert.match(pending, /user\.role !== "TEACHER"[\s\S]*booking\.teacher_id/);
