@@ -54,11 +54,12 @@ test("import bypasses provider creation, materializes Class lessons, and maps ex
   assert.match(importRoute, /This BrightPath Class already has a Zoom meeting/);
 });
 
-test("normal creation requires and validates an explicit active Zoom host", async () => {
+test("legacy provider creation validates a host while V2 uses schedule-level static accounts", async () => {
   const [sync, page, hosts] = await Promise.all([read("lib/zoom-class-sync.ts"), read("app/page.tsx"), read("app/api/zoom-hosts/route.ts")]);
   assert.doesNotMatch(sync, /\?\? users\[0\]/);
   assert.match(sync, /if \(!requiredHostId\) throw new Error\("zoom_host_required"\)/);
   assert.match(sync, /users\.find\(\(user\) => user\.id === requiredHostId\)/);
-  assert.match(page, /name="zoomHostId" required/);
+  assert.doesNotMatch(page, /name="zoomHostId" required/);
+  assert.match(page, /ZOOM_PROVIDER_ACCOUNTS\.map/);
   assert.match(hosts, /Only the Main Admin can select a Zoom host/);
 });
