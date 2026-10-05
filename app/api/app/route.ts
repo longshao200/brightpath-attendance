@@ -551,6 +551,10 @@ export async function GET(request: Request) {
       db
         .prepare(
           `SELECT li.id, li.class_id, li.class_slot_id, li.teacher_id, li.substitute_teacher_id, li.substitute_reason, li.type, li.status, li.lesson_date, li.start_time, li.end_time, li.original_occurrence_date, li.replaces_lesson_id, li.reason, li.calendar_sync_enabled,
+        (SELECT z.status FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS zoom_booking_status,
+        (SELECT z.provider_status FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS zoom_provider_status,
+        (SELECT z.provider_meeting_id FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_meeting_id,
+        (SELECT z.provider_account_key FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_account_key,
         c.name AS class_name, c.subject, c.platform_type, c.platform_other_name, t.english_name AS teacher_name, st.english_name AS substitute_teacher_name
         FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id LEFT JOIN teachers st ON st.id=li.substitute_teacher_id
         WHERE li.lesson_date>=?${lessonTeacherFilter}
@@ -1119,6 +1123,12 @@ export async function POST(request: Request) {
         let recovery: Awaited<ReturnType<typeof createClassRecoverySnapshot>>;
         try { recovery = await createClassRecoverySnapshot(classId, { id: user.id, role: user.role }); }
         catch { return Response.json({ error: "Recovery snapshot creation failed. The Class was not deleted." }, { status: 503 }); }
+        const derivedZoomBookings = await db.prepare(`SELECT id,class_id,provider_account_key,provider_meeting_id,provider_status
+          FROM zoom_booking_requests WHERE class_id=? AND status='BOOKED' AND provider_meeting_id IS NOT NULL
+          ORDER BY id`).bind(classId).all<Record<string, unknown>>();
+        const derivedCleanup = await Promise.allSettled(derivedZoomBookings.results.map((booking) => removeZoomBookingMeeting(booking)));
+        const failedDerivedCleanup = derivedCleanup.filter((result) => result.status === "rejected").length;
+        if (failedDerivedCleanup) return Response.json({ error: `Permanent Delete stopped because ${failedDerivedCleanup} derived Zoom meeting${failedDerivedCleanup === 1 ? "" : "s"} could not be removed. The Class and its provider identities remain available for a safe retry.`, code: "ZOOM_DERIVED_CLEANUP_FAILED", failed: failedDerivedCleanup }, { status: 503 });
         const zoomCleanup = await removeZoomClassMeeting(classId, "permanent_delete");
         if (zoomCleanup.status === "FAILED") return Response.json({ error: "Zoom meeting cleanup failed. The Class was not permanently removed; retry safely." }, { status: 503 });
         const ownedMappings = recovery.calendarMappings.filter((row) => row.google_event_id);
@@ -1312,6 +1322,8 @@ export async function POST(request: Request) {
         const occurrence = await db.prepare(`SELECT id,class_id,type,status,lesson_date FROM lesson_instances
           WHERE id=? AND class_id=? LIMIT 1`).bind(occurrenceId, classId).first<Record<string, unknown>>();
         if (!occurrence || !["EXTRA", "REPLACEMENT"].includes(String(occurrence.type)) || occurrence.status !== "ACTIVE") return Response.json({ error: "Only an active Extra or Replacement Lesson can be edited." }, { status: 409 });
+        const providerBooking = await db.prepare("SELECT id FROM zoom_booking_requests WHERE approved_lesson_id=? AND class_id=? AND status='BOOKED' AND provider_meeting_id IS NOT NULL LIMIT 1").bind(occurrenceId, classId).first();
+        if (providerBooking) return Response.json({ error: "A booked Zoom lesson cannot be edited directly. Cancel it and create a new booking if its schedule must change.", code: "ZOOM_BOOKED_LESSON_EDIT_FORBIDDEN" }, { status: 409 });
         if (String(occurrence.lesson_date) < malaysiaNow().date) return Response.json({ error: "Past lessons cannot be edited." }, { status: 409 });
         if (await db.prepare("SELECT id FROM attendance_sessions WHERE lesson_instance_id=? LIMIT 1").bind(occurrenceId).first()) return Response.json({ error: "A Lesson with Attendance cannot be edited." }, { status: 409 });
         const lessonDate = required(body.lessonDate, "Lesson Date");
