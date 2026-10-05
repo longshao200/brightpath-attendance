@@ -50,6 +50,13 @@
       "when": 1791244800000,
       "tag": "0009_zoom_one_off_provider_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1791331200000,
+      "tag": "0010_class_model_v2_foundation",
+      "breakpoints": true
     }
   ]
 }
