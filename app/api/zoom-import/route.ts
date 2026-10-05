@@ -4,6 +4,7 @@ import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZO
 import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch } from "@/lib/zoom-import.mjs";
 import { mapWithConcurrency } from "@/lib/bounded-concurrency.mjs";
 import { zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
+import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 
 type Row = Record<string, unknown>;
 type ImportStage = "main_admin_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "get_zoom_meeting_details" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
@@ -158,15 +159,18 @@ export async function POST(request: Request) {
       const statements = [];
       const linkedSlotIds: string[] = [];
       for (const schedule of normalized.weeklySchedules) {
-        const match = currentSlots.results.find((slot) => Number(slot.weekday) === schedule.weekday && String(slot.start_time).slice(0, 5) === schedule.startTime);
+        // A BrightPath start date is a calendar date. It remains authoritative
+        // even if provider recurrence metadata contains a contradictory day.
+        const derivedWeekday = weekdayFromCalendarDate(schedule.startDate);
+        const match = currentSlots.results.find((slot) => Number(slot.weekday) === derivedWeekday && String(slot.start_time).slice(0, 5) === schedule.startTime);
         if (match) {
           linkedSlotIds.push(String(match.id));
-          statements.push(db.prepare("UPDATE class_weekly_slots SET weekday=?,start_date=?,end_time=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND class_id=?").bind(schedule.weekday,schedule.startDate,schedule.endTime,match.id,classId));
+          statements.push(db.prepare("UPDATE class_weekly_slots SET weekday=?,start_date=?,end_time=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND class_id=?").bind(derivedWeekday,schedule.startDate,schedule.endTime,match.id,classId));
           continue;
         }
         const slotId = crypto.randomUUID();
         linkedSlotIds.push(slotId);
-        statements.push(db.prepare("INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,platform_type,status) VALUES (?,?,?,?,?,?,'ZOOM','ACTIVE')").bind(slotId,classId,schedule.weekday,schedule.startDate,schedule.startTime,schedule.endTime));
+        statements.push(db.prepare("INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,platform_type,status) VALUES (?,?,?,?,?,?,'ZOOM','ACTIVE')").bind(slotId,classId,derivedWeekday,schedule.startDate,schedule.startTime,schedule.endTime));
         if (classRow.teacher_id) statements.push(db.prepare("INSERT INTO class_slot_teachers (slot_id,teacher_id) VALUES (?,?) ON CONFLICT(slot_id,teacher_id) DO NOTHING").bind(slotId,classRow.teacher_id));
       }
       statements.push(db.prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,?,?,'LINKED','MATCHED',?)").bind(providerAccountKey, meetingId, classId, linkedSlotIds[0] ?? null, hostId || null, topic || null, user.id));

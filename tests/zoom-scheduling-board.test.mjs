@@ -63,13 +63,13 @@ test("weekly board has seven days, empty plus affordance, drawer context, compac
   assert.doesNotMatch(ui, /new Date\(`2000-01-01T/);
   assert.match(ui, /Array\.from\(\{ length: 7 \}/);
   assert.match(ui, /const HOURS = Array\.from\(\{ length: END_HOUR - START_HOUR \}/);
-  assert.match(ui, /HOURS\.flatMap\(\(hour\)/);
+  assert.match(ui, /HOURS\.map\(\(hour\)/);
   assert.match(ui, /sticky top-0/);
   assert.equal(ZOOM_SCHEDULE_HOUR_HEIGHT, 44);
   assert.match(ui, /eventTone\(row\)/);
   assert.match(ui, /Selected slot/);
   assert.match(ui, /Lesson details/);
-  assert.match(ui, /laneBusy \? "Busy" : "Book"/);
+  assert.match(ui, /accountBusy \? "Busy" : "Book"/);
   assert.match(ui, /SheetContent/);
   assert.match(ui, /initialContext/);
   assert.match(ui, /classId: initialContext\?\.classId/);
@@ -94,10 +94,10 @@ test("weekly board spans 6:00 am through the midnight boundary in a bounded scro
   assert.match(ui, /hour % 24/);
   assert.match(ui, /data-schedule-scroll-viewport="true"/);
   assert.match(ui, /h-\[min\(620px,calc\(100dvh-17rem\)\)\]/);
-  assert.match(ui, /overflow-auto overscroll-contain/);
+  assert.match(ui, /overflow-y-auto overflow-x-auto overscroll-contain/);
   assert.match(ui, /sticky top-0/);
-  assert.match(ui, /min-w-\[1610px\]/);
-  assert.match(ui, /grid-cols-\[70px_repeat\(7,minmax\(220px,1fr\)\)\]/);
+  assert.match(ui, /min-w-\[760px\] lg:min-w-0/);
+  assert.match(ui, /grid-cols-\[54px_repeat\(7,minmax\(0,1fr\)\)\]/);
   assert.match(ui, /scrollTop = \(14 - START_HOUR\) \* HOUR_HEIGHT/);
   assert.match(ui, /initialScrollSet\.current/);
   assert.doesNotMatch(ui, /onScroll=/);
@@ -105,12 +105,12 @@ test("weekly board spans 6:00 am through the midnight boundary in a bounded scro
 
 test("top and bottom boundary labels stay inside the scroll body while the weekday header remains sticky", async () => {
   const ui = await read("components/zoom-schedule.tsx");
-  assert.match(ui, /sticky top-0 z-30 grid grid-cols-\[70px_repeat\(7,minmax\(220px,1fr\)\)\]/);
+  assert.match(ui, /sticky top-0 z-30 grid grid-cols-\[54px_repeat\(7,minmax\(0,1fr\)\)\]/);
   assert.match(ui, /boundary === "start" \? "translate-y-1"/);
   assert.match(ui, /boundary === "end" \? "-translate-y-full -mt-1"/);
   assert.match(ui, /data-time-boundary=\{boundary\}/);
   assert.match(ui, /style=\{\{ top: \(hour - START_HOUR\) \* HOUR_HEIGHT \}\}/);
-  assert.match(ui, /style=\{\{ top: \(hour - START_HOUR\) \* HOUR_HEIGHT, height: HOUR_HEIGHT, left: laneIndex \? "50%" : 0, width: "50%" \}\}/);
+  assert.match(ui, /style=\{\{ top: \(hour - START_HOUR\) \* HOUR_HEIGHT, height: HOUR_HEIGHT \}\}/);
 });
 
 test("Zoom lesson geometry stays proportional at 7:00 am and 11:30 pm and clips at midnight", () => {

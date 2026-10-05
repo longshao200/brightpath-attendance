@@ -1,27 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { zoomScheduleLaneGeometry } from "../lib/zoom-schedule-board.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
-const lesson = (id, account, start, end, date = "2026-10-09") => ({ id, provider_account_key: account, lesson_date: date, start_time: start, end_time: end, status: "ACTIVE" });
-
-test("every provider card stays in its fixed account lane", () => {
-  for (const account of ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"]) {
-    const geometry = zoomScheduleLaneGeometry([lesson(account, account, "19:30", "21:30")]);
-    assert.deepEqual(geometry.get(account), account === "ZOOM_ACCOUNT_1"
-      ? { left: 4, width: "calc(50% - 6px)", lane: 1 }
-      : { left: "calc(50% + 2px)", width: "calc(50% - 6px)", lane: 2 });
-  }
-  const geometry = zoomScheduleLaneGeometry([
-    lesson("a1", "ZOOM_ACCOUNT_1", "19:30", "21:30"),
-    lesson("a2", "ZOOM_ACCOUNT_2", "20:00", "21:00"),
-  ]);
-  assert.deepEqual(geometry.get("a1"), { left: 4, width: "calc(50% - 6px)", lane: 1 });
-  assert.deepEqual(geometry.get("a2"), { left: "calc(50% + 2px)", width: "calc(50% - 6px)", lane: 2 });
-  assert.deepEqual(zoomScheduleLaneGeometry([lesson("early", "ZOOM_ACCOUNT_1", "18:00", "19:00")]).get("early"), { left: 4, width: "calc(50% - 6px)", lane: 1 });
-});
-
 test("shared Teacher and Admin schedule prioritizes class details and exposes a radio-like account selector", async () => {
   const ui = await read("components/zoom-schedule.tsx");
   const card = ui.slice(ui.indexOf('data-zoom-card="true"'), ui.indexOf("</button>;", ui.indexOf('data-zoom-card="true"')));
@@ -29,17 +10,18 @@ test("shared Teacher and Admin schedule prioritizes class details and exposes a 
   assert.ok(card.indexOf("displayTime(row.start_time)") < card.indexOf("teacher_name"));
   assert.ok(card.indexOf("teacher_name") < card.indexOf("eventLabel(row)"));
   assert.doesNotMatch(card, /provider_account_label/);
-  assert.match(ui, /2 accounts/);
-  assert.match(ui, /one meeting each/);
+  assert.doesNotMatch(ui, />2 accounts</);
+  assert.doesNotMatch(ui, /one meeting each/);
+  assert.match(ui, /aria-label="Zoom Account"/);
   assert.doesNotMatch(ui, /1 concurrent room/i);
   assert.match(ui, /role="radiogroup"/);
   assert.match(ui, /role="radio"/);
-  assert.match(ui, /disabled=\{account\.busy\}/);
+  assert.match(ui, /aria-checked=\{chosen\}/);
   assert.match(ui, /chosen \? "Selected" : "Available"/);
   assert.match(ui, /Selected Zoom account/);
   assert.match(ui, /selectedAvailability\.full/);
-  assert.match(ui, /data-resource-lane/);
-  assert.match(ui, /grid-cols-\[70px_repeat\(7/);
+  assert.doesNotMatch(ui, /data-resource-lane/);
+  assert.match(ui, /grid-cols-\[54px_repeat\(7,minmax\(0,1fr\)\)\]/);
   assert.match(ui, /data-time-boundary/);
 });
 

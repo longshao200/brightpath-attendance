@@ -45,12 +45,12 @@ test("Extra uses an explicit editable clicked date and active schedule excludes 
   assert.match(schedule, /originalLessonId/);
 });
 
-test("Zoom board defaults to readable five-day-scale columns with weekend horizontal access and soft account lanes", async () => {
+test("Zoom board fits one selected account across seven desktop columns", async () => {
   const schedule = await read("components/zoom-schedule.tsx");
   assert.match(schedule, /Array\.from\(\{ length: 7 \}/);
-  assert.match(schedule, /overflow-auto/);
-  assert.match(schedule, /min-w-\[1610px\]/);
-  assert.match(schedule, /minmax\(220px,1fr\)/);
-  assert.match(schedule, /gap-2 text-\[9px\]/);
-  assert.doesNotMatch(schedule, /divide-x divide-slate-200 text-\[8px\]/);
+  assert.match(schedule, /overflow-y-auto overflow-x-auto/);
+  assert.match(schedule, /min-w-\[760px\] lg:min-w-0/);
+  assert.match(schedule, /minmax\(0,1fr\)/);
+  assert.match(schedule, /visibleItems = items\.filter/);
+  assert.doesNotMatch(schedule, /data-resource-lane/);
 });
