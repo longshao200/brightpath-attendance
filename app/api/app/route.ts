@@ -1156,10 +1156,13 @@ export async function POST(request: Request) {
         return Response.json({ students: rows.results });
       }
       case "assign_substitute": {
-        if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can assign a Substitute Teacher." }, { status: 403 });
         const substituteTeacherId = required(body.substituteTeacherId, "Substitute Teacher");
         let occurrenceId = text(body.occurrenceId);
         const classId = required(body.classId, "Class");
+        // Class owners, Teaching Team members and the Teacher assigned to a
+        // Weekly Schedule are all resolved by ensureClassAccess.  Keep this
+        // check server-side: being the substitute for a different occurrence
+        // does not grant permanent Class administration rights.
         const classRow = await ensureClassAccess(user, classId);
         const substitute = await db.prepare("SELECT id, english_name FROM teachers WHERE id=? AND status='ACTIVE' LIMIT 1").bind(substituteTeacherId).first<Record<string, unknown>>();
         if (!substitute) return Response.json({ error: "Select an Active Teacher." }, { status: 400 });
@@ -1186,7 +1189,6 @@ export async function POST(request: Request) {
         return Response.json({ ok: true, occurrenceId, substituteTeacherName: substitute.english_name, ...calendarSyncFeedback(sync), ...calendarCleanupFeedback(cleanup, "Substitute assigned, but the previous Teacher's Calendar event could not be removed.") });
       }
       case "remove_substitute": {
-        if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can remove a Substitute Teacher." }, { status: 403 });
         const occurrenceId = required(body.occurrenceId, "Lesson occurrence");
         const lesson = await db.prepare("SELECT id, class_id, substitute_teacher_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
         if (!lesson) return Response.json({ error: "Lesson occurrence not found." }, { status: 404 });

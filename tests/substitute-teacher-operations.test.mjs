@@ -12,9 +12,17 @@ test("substitute assignment is occurrence scoped and preserves class ownership",
   assert.match(migration, /ALTER TABLE "brightpath"\."lesson_instances"/);
   assert.doesNotMatch(migration, /ALTER TABLE .*classes/);
   assert.match(api, /case "assign_substitute"/);
-  assert.match(api, /user\.role !== "MAIN_ADMIN"/);
+  assert.match(api, /const classRow = await ensureClassAccess\(user, classId\)/);
+  assert.doesNotMatch(api, /Only the Main Admin can (?:assign|remove) a Substitute Teacher/);
   assert.match(api, /status='ACTIVE'/);
   assert.match(api, /SUBSTITUTE_CONFLICT/);
+});
+
+test("authorized Class Teachers can manage a substitute while unrelated Teachers remain forbidden", () => {
+  assert.match(api, /c\.teacher_id=\? OR EXISTS \(SELECT 1 FROM class_teachers/);
+  assert.match(api, /class_weekly_slots ws JOIN class_slot_teachers st/);
+  assert.match(api, /Class not found or access denied/);
+  assert.match(api, /case "remove_substitute"[\s\S]*ensureClassAccess\(user, String\(lesson\.class_id\)\)/);
 });
 
 test("substitute responsibility and attendance access are lesson scoped", () => {
