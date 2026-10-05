@@ -21,6 +21,7 @@ test("Teacher and Main Admin Zoom controls are derived from server authorization
   assert.match(schedule, /if \(user\.role !== "MAIN_ADMIN"\).*Only the Main Admin can reject/);
   assert.match(schedule, /Only the requesting Teacher can cancel this Zoom request/);
   assert.match(page, /<ZoomSchedule currentUser=\{user\} initialContext=\{zoomContext\}/);
+  assert.match(page, /<ZoomSchedule initialContext=\{zoomContext\}/);
 });
 
 test("create and retry reconcile every Zoom Weekly Schedule after the class transaction", () => {
