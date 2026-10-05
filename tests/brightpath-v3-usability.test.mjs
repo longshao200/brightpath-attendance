@@ -22,8 +22,8 @@ test("Student insert binds all eleven columns and create-plus-enrol is atomic", 
 test("Class dates derive a readonly weekday in create and edit UI and API", () => {
   for (const day of ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]) assert.match(page, new RegExp(day));
   assert.match(page, /WeeklyScheduleEditor/);
-  assert.match(page, /weekday: new Date/);
-  assert.match(page, /Day<Select value=\{String\(slot.weekday\)\}/);
+  assert.match(page, /weekdayFromCalendarDate/);
+  assert.match(page, /Day<Input[^>]*readOnly value=\{WEEKDAYS\[slot.weekday\]\}/);
   assert.doesNotMatch(page, /Confirm this deliberate exception|allowWeekdayMismatch/);
   assert.match(api, /deriveClassWeekday\(startDate\)/);
   assert.doesNotMatch(api, /WEEKDAY_MISMATCH|allowWeekdayMismatch/);

@@ -9,6 +9,7 @@ import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteF
 import { inspectZoomClassMeeting, removeZoomClassMeeting, removeZoomClassOccurrence, safeReconcileZoomClassMeeting } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
+import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 
 type Payload = Record<string, unknown> & { action?: string };
 
@@ -41,10 +42,8 @@ function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
     const slotId = text(source.id) || id();
     if (seen.has(slotId)) throw new Error("Weekly Slot IDs must be unique.");
     seen.add(slotId);
-    const weekday = Number(source.weekday);
-    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new Error(`Weekly Slot ${index + 1} requires a valid weekday.`);
     const startDate = required(source.startDate, `Weekly Schedule ${index + 1} Start Date`);
-    deriveClassWeekday(startDate);
+    const weekday = deriveClassWeekday(startDate);
     const startTime = required(source.startTime, `Weekly Slot ${index + 1} Start Time`);
     const endTime = required(source.endTime, `Weekly Slot ${index + 1} End Time`);
     if (endTime <= startTime) throw new Error(`Weekly Slot ${index + 1} must end after it starts.`);
@@ -133,10 +132,7 @@ function deferLifecycleCalendarSync(lessonIds: string[], operation: "restore_cla
 }
 
 export function deriveClassWeekday(startDate: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) throw new Error("Select a valid Start Date.");
-  const parsed = new Date(`${startDate}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== startDate) throw new Error("Select a valid Start Date.");
-  return parsed.getUTCDay();
+  return weekdayFromCalendarDate(startDate);
 }
 
 async function ensureClassAccess(user: Awaited<ReturnType<typeof requireUser>>, classId: string) {

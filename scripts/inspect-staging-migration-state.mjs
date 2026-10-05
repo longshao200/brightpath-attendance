@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 const quoteIdentifier = (value) => `"${String(value).replaceAll('"', '""')}"`;
-const expectedMigrationTag = "0013_zoom_one_off_provider_foundation";
+const expectedMigrationTag = "0015_weekly_schedule_start_date";
 const safeFingerprint = (value) => createHash("sha256").update(String(value)).digest("hex").slice(0, 12);
 
 function connectionIdentity(connectionString) {
@@ -58,11 +58,12 @@ export async function inspectStagingMigrationState(connectionString = process.en
 
     const expectedMigrationSql = await readFile(new URL(`../drizzle-postgres/${expectedMigrationTag}.sql`, import.meta.url));
     const expectedMigrationHash = createHash("sha256").update(expectedMigrationSql).digest("hex");
-    const [identity, columns, constraints, indexes] = await Promise.all([
+    const [identity, columns, constraints, indexes, weeklySlotColumns] = await Promise.all([
       client.query("SELECT current_database() AS database_name, current_schema() AS current_schema, inet_server_addr()::text AS server_address, inet_server_port() AS server_port"),
       client.query(`SELECT column_name,is_nullable,data_type,column_default FROM information_schema.columns WHERE table_schema='brightpath' AND table_name='zoom_booking_requests' ORDER BY ordinal_position`),
       client.query(`SELECT conname,pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='brightpath.zoom_booking_requests'::regclass ORDER BY conname`),
       client.query(`SELECT indexname,indexdef FROM pg_indexes WHERE schemaname='brightpath' AND tablename='zoom_booking_requests' ORDER BY indexname`),
+      client.query(`SELECT column_name,is_nullable,data_type,column_default FROM information_schema.columns WHERE table_schema='brightpath' AND table_name='class_weekly_slots' ORDER BY ordinal_position`),
     ]);
     const database = identity.rows[0] ?? {};
     const providerMeetingColumn = columns.rows.find((row) => row.column_name === "provider_meeting_id");
@@ -76,6 +77,9 @@ export async function inspectStagingMigrationState(connectionString = process.en
       current_schema: database.current_schema,
       server_fingerprint: safeFingerprint(`${database.server_address}:${database.server_port}`),
     }]);
+    const weeklyStartDate = weeklySlotColumns.rows.find((row) => row.column_name === "start_date");
+    console.log("=== WEEKLY SCHEDULE START DATE SCHEMA ===");
+    console.table([{ table_exists: weeklySlotColumns.rows.length > 0, start_date_exists: Boolean(weeklyStartDate), start_date_type: weeklyStartDate?.data_type ?? "MISSING", start_date_nullable: weeklyStartDate?.is_nullable === "YES" }]);
     console.log("=== PHASE 4 BOOKING SCHEMA ===");
     console.table([{
       table: "brightpath.zoom_booking_requests",
@@ -106,7 +110,7 @@ export async function inspectStagingMigrationState(connectionString = process.en
       const history = await client.query(
         `SELECT id, hash, created_at FROM ${quoteIdentifier(schema)}.${quoteIdentifier(table)} ORDER BY created_at, id`,
       );
-      console.table(history.rows.slice(-5).map((entry) => ({ id: entry.id, hash_prefix: String(entry.hash).slice(0, 12), created_at: entry.created_at, is_expected_0013: entry.hash === expectedMigrationHash })));
+      console.table(history.rows.slice(-5).map((entry) => ({ id: entry.id, hash_prefix: String(entry.hash).slice(0, 12), created_at: entry.created_at, is_expected_start_date_migration: entry.hash === expectedMigrationHash })));
       console.log(`${expectedMigrationTag} recorded:`, history.rows.some((entry) => entry.hash === expectedMigrationHash));
     }
 

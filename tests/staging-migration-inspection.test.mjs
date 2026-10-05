@@ -36,8 +36,9 @@ test("inspection prints every required safe diagnostic section and query", async
   assert.match(source, /provider_meeting_id/);
   assert.match(source, /zoom_booking_requests_provider_identity_unique/);
   assert.match(source, /pg_get_constraintdef/);
-  assert.match(source, /0013_zoom_one_off_provider_foundation/);
-  assert.match(source, /is_expected_0013/);
+  assert.match(source, /0015_weekly_schedule_start_date/);
+  assert.match(source, /is_expected_start_date_migration/);
+  assert.match(source, /WEEKLY SCHEDULE START DATE SCHEMA/);
   assert.match(source, /migrationAndWorkerDatabaseMatch/);
   for (const table of ["accounts", "classes", "google_calendar_oauth_states", "teacher_calendar_connections", "lesson_calendar_links", "system_recovery_points", "zoom_class_mappings"]) {
     assert.match(source, new RegExp(`to_regclass\\('brightpath\\.${table}'\\)`));
