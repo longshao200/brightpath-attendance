@@ -36,7 +36,9 @@ test("lesson surfaces show effective and regular Teacher context", () => {
   assert.match(page, /Substitute for \{String\(row\.teacher_name/);
 });
 
-test("Regular cancellation cleans only the resolved Zoom provider occurrence after the durable update", () => {
-  assert.match(api, /removeZoomClassOccurrence\(classId, String\(occurrence\.lesson_date\), String\(occurrence\.start_time\)\)/);
-  assert.ok(api.indexOf("await db.batch(statements);") < api.indexOf("removeZoomClassOccurrence(classId"));
+test("Regular cancellation cleans the slot-qualified provider occurrence before the durable update", () => {
+  assert.match(api, /removeZoomClassOccurrence\(classId, String\(occurrence\.lesson_date\), String\(occurrence\.start_time\), text\(occurrence\.class_slot_id\) \|\| undefined\)/);
+  const cancel = api.slice(api.indexOf('case "cancel_lesson"'), api.indexOf('case "restore_lesson"'));
+  const providerCleanup = cancel.lastIndexOf("removeZoomClassOccurrence(classId");
+  assert.ok(providerCleanup < cancel.indexOf("await db.batch(statements);", providerCleanup));
 });

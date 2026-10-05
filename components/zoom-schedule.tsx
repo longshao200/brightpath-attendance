@@ -56,8 +56,15 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   const [cancelOpen, setCancelOpen] = useState(false), [substituteOpen, setSubstituteOpen] = useState(false), [substituteTeacherId, setSubstituteTeacherId] = useState("");
   const [form, setForm] = useState({ bookingId: crypto.randomUUID(), type: "EXTRA", classId: "", teacherId: "", lessonDate: "", startTime: "16:00", endTime: "17:00", originalLessonId: "", providerAccountKey: "", notes: "" });
   const loadVersion = useRef(0), mutationInFlight = useRef(false);
-  const load = useCallback(async () => { const version = ++loadVersion.current; setLoading(true); setError(""); try { const nextData = await request(`/api/zoom-schedule?weekStart=${weekStart}`); if (version === loadVersion.current) setData(nextData); } catch (cause) { if (version === loadVersion.current) setError(cause instanceof Error ? cause.message : "Unable to load Zoom Schedule."); } finally { if (version === loadVersion.current) setLoading(false); } }, [weekStart]);
+  const load = useCallback(async (silent = false) => { const version = ++loadVersion.current; if (!silent) { setLoading(true); setError(""); } try { const nextData = await request(`/api/zoom-schedule?weekStart=${weekStart}`); if (version === loadVersion.current) setData(nextData); } catch (cause) { if (version === loadVersion.current) setError(silent ? "" : cause instanceof Error ? cause.message : "Unable to load Zoom Schedule."); } finally { if (version === loadVersion.current) setLoading(false); } }, [weekStart]);
   useEffect(() => { const kickoff = window.setTimeout(() => void load(), 0); return () => { window.clearTimeout(kickoff); loadVersion.current += 1; }; }, [load]);
+  useEffect(() => {
+    const refreshVisibleSchedule = () => { if (document.visibilityState === "visible" && !mutationInFlight.current) void load(true); };
+    const timer = window.setInterval(refreshVisibleSchedule, 5000);
+    window.addEventListener("focus", refreshVisibleSchedule);
+    document.addEventListener("visibilitychange", refreshVisibleSchedule);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refreshVisibleSchedule); document.removeEventListener("visibilitychange", refreshVisibleSchedule); };
+  }, [load]);
   const classes = (data?.classes as Row[] | undefined) ?? [], items = ((data?.items as Row[] | undefined) ?? []).filter((row) => !["CANCELLED", "REPLACED"].includes(String(row.status)));
   // Provider identity is static application metadata, so account labels need
   // not wait for the week-specific schedule response.
