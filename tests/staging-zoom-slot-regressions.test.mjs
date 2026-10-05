@@ -41,8 +41,8 @@ test("create and retry reconcile every Zoom Weekly Schedule after the class tran
 
 test("slot reconciliation persists real meeting identity and stays idempotent", () => {
   assert.match(sync, /class_slot_id/);
-  assert.match(sync, /if \(current\?\.zoom_meeting_id\)[\s\S]*updateZoomMeeting/);
-  assert.ok(sync.indexOf("if (current?.zoom_meeting_id)") < sync.indexOf("const created = await createZoomMeeting", sync.indexOf("reconcileZoomClassSlots")));
+  assert.match(sync, /if \(current\?\.zoom_meeting_id && current\.reconciliation_state !== "PROVIDER_MISSING"\)[\s\S]*updateZoomMeeting/);
+  assert.ok(sync.indexOf('current.reconciliation_state !== "PROVIDER_MISSING"') < sync.indexOf("const created = await createZoomMeeting", sync.indexOf("reconcileZoomClassSlots")));
   assert.match(sync, /external_resource_id=\?,status='ACTIVE'/);
   assert.match(sync, /INSERT INTO zoom_class_mappings \(provider_account_key,zoom_meeting_id,class_id,class_slot_id/);
 });
