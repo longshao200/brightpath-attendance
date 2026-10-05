@@ -133,6 +133,7 @@ export const classWeeklySlots = sqliteTable("class_weekly_slots", {
   id: text("id").primaryKey(),
   classId: text("class_id").notNull().references(() => classes.id, { onDelete: "cascade" }),
   weekday: integer("weekday").notNull(),
+  startDate: text("start_date"),
   startTime: text("start_time").notNull(),
   endTime: text("end_time").notNull(),
   platformType: text("platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }).notNull().default("OTHER"),

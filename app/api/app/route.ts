@@ -24,7 +24,7 @@ function id() {
   return crypto.randomUUID();
 }
 
-type WeeklySlotInput = { id: string; weekday: number; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[] };
+type WeeklySlotInput = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[] };
 
 function stringIds(value: unknown) {
   return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
@@ -43,16 +43,18 @@ function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
     seen.add(slotId);
     const weekday = Number(source.weekday);
     if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new Error(`Weekly Slot ${index + 1} requires a valid weekday.`);
+    const startDate = required(source.startDate, `Weekly Schedule ${index + 1} Start Date`);
+    deriveClassWeekday(startDate);
     const startTime = required(source.startTime, `Weekly Slot ${index + 1} Start Time`);
     const endTime = required(source.endTime, `Weekly Slot ${index + 1} End Time`);
     if (endTime <= startTime) throw new Error(`Weekly Slot ${index + 1} must end after it starts.`);
     const platform = normalizePlatform(source.platformType, source.platformOtherName);
     const teacherIds = stringIds(source.teacherIds);
-    if (!teacherIds.length) throw new Error(`Weekly Slot ${index + 1} requires at least one Teacher.`);
+    if (teacherIds.length > 1) throw new Error(`Weekly Schedule ${index + 1} supports one Teacher.`);
     const signature = `${weekday}:${startTime}:${endTime}:${platform.platformType}:${platform.platformOtherName ?? ""}`;
     if (signatures.has(signature)) throw new Error("Duplicate identical Weekly Slots are not allowed.");
     signatures.add(signature);
-    return { id: slotId, weekday, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds };
+    return { id: slotId, weekday, startDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds };
   });
 }
 
@@ -63,10 +65,10 @@ function v2RelationshipStatements(db: ReturnType<typeof getDb>, classId: string,
   ] : [];
   for (const teacherId of teacherIds) statements.push(db.prepare("INSERT INTO class_teachers (class_id,teacher_id) VALUES (?,?) ON CONFLICT(class_id,teacher_id) DO NOTHING").bind(classId, teacherId));
   for (const slot of slots) {
-    statements.push(db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_time,end_time,platform_type,platform_other_name,status)
-      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weekday=excluded.weekday,start_time=excluded.start_time,end_time=excluded.end_time,
+    statements.push(db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,platform_type,platform_other_name,status)
+      VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weekday=excluded.weekday,start_date=excluded.start_date,start_time=excluded.start_time,end_time=excluded.end_time,
       platform_type=excluded.platform_type,platform_other_name=excluded.platform_other_name,status=excluded.status,updated_at=CURRENT_TIMESTAMP
-      WHERE class_weekly_slots.class_id=excluded.class_id`).bind(slot.id,classId,slot.weekday,slot.startTime,slot.endTime,slot.platformType,slot.platformOtherName,slot.status));
+      WHERE class_weekly_slots.class_id=excluded.class_id`).bind(slot.id,classId,slot.weekday,slot.startDate,slot.startTime,slot.endTime,slot.platformType,slot.platformOtherName,slot.status));
     statements.push(db.prepare("DELETE FROM class_slot_teachers WHERE slot_id=?").bind(slot.id));
     for (const teacherId of slot.teacherIds) statements.push(db.prepare(`INSERT INTO class_slot_teachers (slot_id,teacher_id)
       SELECT ?,? WHERE EXISTS (SELECT 1 FROM class_teachers WHERE class_id=? AND teacher_id=?)
@@ -306,7 +308,7 @@ function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanc
       const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
       const slotId = rule.id ? String(rule.id) : null;
       const recurrenceKey = `${slotId ?? "legacy"}:${date}`;
-      if (date < String(classRow.start_date) || weekday !== Number(rule.weekday) || regularKeys.has(recurrenceKey)) continue;
+      if (date < String(rule.start_date ?? classRow.start_date) || weekday !== Number(rule.weekday) || regularKeys.has(recurrenceKey)) continue;
       occurrences.push({
         occurrence_id: null,
         occurrence_key: `${replacementKeys.has(recurrenceKey) ? "replaced" : "regular"}:${classId}:${slotId ?? "legacy"}:${date}`,
@@ -973,7 +975,7 @@ export async function POST(request: Request) {
         const weekStart = addDays(malaysia.date, -((weekday + 6) % 7));
         const weekEnd = addDays(weekStart, 6);
         const instanceRows = await db.prepare("SELECT * FROM lesson_instances WHERE class_id=? AND lesson_date>=? ORDER BY lesson_date").bind(classId, malaysia.date).all<Record<string, unknown>>();
-        const occurrences = buildEffectiveOccurrences([createdClass], instanceRows.results, (slots ?? []).map((slot) => ({ ...slot, class_id: classId, start_time: slot.startTime, end_time: slot.endTime, teacher_id: slot.teacherIds[0] ?? assignedTeacherId })), malaysia.date, weekStart, weekEnd);
+        const occurrences = buildEffectiveOccurrences([createdClass], instanceRows.results, (slots ?? []).map((slot) => ({ ...slot, class_id: classId, start_date: slot.startDate, start_time: slot.startTime, end_time: slot.endTime, teacher_id: slot.teacherIds[0] ?? assignedTeacherId })), malaysia.date, weekStart, weekEnd);
         const attendanceLessons = buildAttendanceLessons(occurrences, malaysia.date, Date.now(), [], [], weekStart, weekEnd);
         return Response.json({ ok: true, id: classId, class: createdClass, occurrences, attendanceLessons, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED", zoomSync: zoomSync.status }, { status: 201 });
       }
