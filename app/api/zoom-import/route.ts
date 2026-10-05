@@ -147,15 +147,27 @@ export async function POST(request: Request) {
     }
     if (action === "link") {
       const classId = clean(body.classId);
-      const classRow = await db.prepare("SELECT id,weekly_day,start_time,end_time,platform_type FROM classes WHERE id=? AND status='ACTIVE' LIMIT 1").bind(classId).first<Row>();
-      if (!classRow || classRow.platform_type !== "ZOOM") return Response.json({ error: "Select an active Zoom Class." }, { status: 400 });
+      const classRow = await db.prepare("SELECT id,teacher_id,weekly_day,start_date,start_time,end_time,platform_type FROM classes WHERE id=? AND status='ACTIVE' LIMIT 1").bind(classId).first<Row>();
+      if (!classRow) return Response.json({ error: "Select an active Class." }, { status: 400 });
       const classMapping = await db.prepare("SELECT provider_account_key,zoom_meeting_id FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' LIMIT 1").bind(classId).first<Row>();
       if (classMapping) return Response.json({ error: "This BrightPath Class already has a Zoom meeting." }, { status: 409 });
       const token = await getZoomAccessToken(providerAccountKey);
       const normalized = normalizeZoomMeeting((await getZoomMeeting(providerAccountKey, token, Number(meetingId))).data, undefined, providerAccountKey);
-      if (!schedulesMatch(normalized, classRow)) return Response.json({ error: "Zoom and BrightPath schedules differ. Keep BrightPath unchanged and review the mismatch before linking.", code: "SCHEDULE_MISMATCH" }, { status: 409 });
-      await db.prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,class_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,?, 'LINKED','MATCHED',?)").bind(providerAccountKey, meetingId, classId, hostId || null, topic || null, user.id).run();
-      return Response.json({ ok: true, disposition: "LINKED", classId });
+      if (!normalized.supported) return Response.json({ error: "This Zoom recurrence does not have a supported weekly schedule." }, { status: 400 });
+      const currentSlots = await db.prepare("SELECT id,weekday,start_time,end_time FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE'").bind(classId).all<Row>();
+      const statements = [];
+      const linkedSlotIds: string[] = [];
+      for (const schedule of normalized.weeklySchedules) {
+        const match = currentSlots.results.find((slot) => Number(slot.weekday) === schedule.weekday && String(slot.start_time).slice(0, 5) === schedule.startTime);
+        if (match) { linkedSlotIds.push(String(match.id)); continue; }
+        const slotId = crypto.randomUUID();
+        linkedSlotIds.push(slotId);
+        statements.push(db.prepare("INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,platform_type,status) VALUES (?,?,?,?,?,?,'ZOOM','ACTIVE')").bind(slotId,classId,schedule.weekday,schedule.startDate,schedule.startTime,schedule.endTime));
+        if (classRow.teacher_id) statements.push(db.prepare("INSERT INTO class_slot_teachers (slot_id,teacher_id) VALUES (?,?) ON CONFLICT(slot_id,teacher_id) DO NOTHING").bind(slotId,classRow.teacher_id));
+      }
+      statements.push(db.prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,?,?,'LINKED','MATCHED',?)").bind(providerAccountKey, meetingId, classId, linkedSlotIds[0] ?? null, hostId || null, topic || null, user.id));
+      await db.batch(statements);
+      return Response.json({ ok: true, disposition: "LINKED", classId, linkedSlotIds, addedSchedules: statements.length - 1 });
     }
     return Response.json({ error: "Unsupported import action." }, { status: 400 });
   } catch (error) {

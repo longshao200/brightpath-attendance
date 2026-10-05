@@ -71,6 +71,13 @@
       "when": 1791331200000,
       "tag": "0014_class_model_v2_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1791417600000,
+      "tag": "0015_weekly_schedule_start_date",
+      "breakpoints": true
     }
   ]
 }

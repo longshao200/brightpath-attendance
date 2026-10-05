@@ -9,8 +9,8 @@ test("Create and Edit Class expose one academic identity, Teaching Team, and ind
   assert.match(page, /function WeeklyScheduleEditor/);
   assert.match(page, /Teaching Team/);
   assert.match(page, /Add Teacher/);
-  assert.match(page, /Add another Slot/);
-  assert.match(page, /Remove Slot/);
+  assert.match(page, /Add another weekly time/);
+  assert.match(page, /> Remove</);
   assert.match(page, /key=\{slot\.id\}/);
   assert.match(page, /teacherIds: classTeacherIds, weeklySlots: classSlots/);
   assert.match(page, /teacherIds, weeklySlots: slots/);
@@ -21,7 +21,7 @@ test("Create and Edit Class expose one academic identity, Teaching Team, and ind
 test("V2 Slot validation is enforced on the trusted server boundary", async () => {
   const route = await read("app/api/app/route.ts");
   assert.match(route, /must end after it starts/);
-  assert.match(route, /requires at least one Teacher/);
+  assert.match(route, /supports one Teacher/);
   assert.match(route, /Duplicate identical Weekly Slots are not allowed/);
   assert.match(route, /Weekly Slot IDs must be unique/);
   assert.match(route, /ON CONFLICT\(id\) DO UPDATE/);
