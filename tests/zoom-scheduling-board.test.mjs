@@ -96,7 +96,8 @@ test("weekly board spans 6:00 am through the midnight boundary in a bounded scro
   assert.match(ui, /h-\[min\(620px,calc\(100dvh-17rem\)\)\]/);
   assert.match(ui, /overflow-auto overscroll-contain/);
   assert.match(ui, /sticky top-0/);
-  assert.match(ui, /grid-cols-\[70px_repeat\(7,minmax\(108px,1fr\)\)\]/);
+  assert.match(ui, /min-w-\[1610px\]/);
+  assert.match(ui, /grid-cols-\[70px_repeat\(7,minmax\(220px,1fr\)\)\]/);
   assert.match(ui, /scrollTop = \(14 - START_HOUR\) \* HOUR_HEIGHT/);
   assert.match(ui, /initialScrollSet\.current/);
   assert.doesNotMatch(ui, /onScroll=/);
@@ -104,7 +105,7 @@ test("weekly board spans 6:00 am through the midnight boundary in a bounded scro
 
 test("top and bottom boundary labels stay inside the scroll body while the weekday header remains sticky", async () => {
   const ui = await read("components/zoom-schedule.tsx");
-  assert.match(ui, /sticky top-0 z-30 grid grid-cols-\[70px_repeat\(7,minmax\(108px,1fr\)\)\]/);
+  assert.match(ui, /sticky top-0 z-30 grid grid-cols-\[70px_repeat\(7,minmax\(220px,1fr\)\)\]/);
   assert.match(ui, /boundary === "start" \? "translate-y-1"/);
   assert.match(ui, /boundary === "end" \? "-translate-y-full -mt-1"/);
   assert.match(ui, /data-time-boundary=\{boundary\}/);
@@ -208,7 +209,7 @@ test("Class Detail routes Zoom scheduling while preserving the legacy non-Zoom d
 
 test("Create Class, Attendance, Reports and Calendar integrations remain independent", async () => {
   const [page, appRoute, zoomRoute] = await Promise.all([read("app/page.tsx"), read("app/api/app/route.ts"), read("app/api/zoom-schedule/route.ts")]);
-  const orderedFields = ["Class Name *", "Subject *", "Start Date *", "Weekly Day", "Start Time *", "End Time *", "Platform *", "Notes"];
+  const orderedFields = ["Class Name *", "Subject *", "Start Date *", "Notes", "Teaching Team", "<WeeklyScheduleEditor"];
   let cursor = page.indexOf('<input type="hidden" name="action" value="add_class"');
   for (const field of orderedFields) { const next = page.indexOf(field, cursor); assert.ok(next > cursor, `${field} stays in Create Class order`); cursor = next; }
   assert.match(appRoute, /case "schedule_lesson"/);
