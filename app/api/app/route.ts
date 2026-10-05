@@ -1079,7 +1079,7 @@ export async function POST(request: Request) {
         const classRow = await ensureClassLifecycleAccess(user, classId);
         const newlyRemoved = classRow.status === "ACTIVE";
         if (newlyRemoved) await db.prepare("UPDATE classes SET status='ARCHIVED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId).run();
-        const zoomCleanup = classRow.platform_type === "ZOOM" ? await removeZoomClassMeeting(classId, "archive") : { status: "SKIPPED" as const };
+        const zoomCleanup = await removeZoomClassMeeting(classId, "archive");
         const mappedLessons = await db.prepare(`SELECT li.id FROM lesson_instances li
           JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id AND l.provider='GOOGLE'
           WHERE li.class_id=? AND li.lesson_date>=? AND li.status!='COMPLETED' AND l.google_event_id IS NOT NULL`)
@@ -1115,7 +1115,7 @@ export async function POST(request: Request) {
         let recovery: Awaited<ReturnType<typeof createClassRecoverySnapshot>>;
         try { recovery = await createClassRecoverySnapshot(classId, { id: user.id, role: user.role }); }
         catch { return Response.json({ error: "Recovery snapshot creation failed. The Class was not deleted." }, { status: 503 }); }
-        const zoomCleanup = classRow.platform_type === "ZOOM" ? await removeZoomClassMeeting(classId, "permanent_delete") : { status: "SKIPPED" as const };
+        const zoomCleanup = await removeZoomClassMeeting(classId, "permanent_delete");
         if (zoomCleanup.status === "FAILED") return Response.json({ error: "Zoom meeting cleanup failed. The Class was not permanently removed; retry safely." }, { status: 503 });
         const ownedMappings = recovery.calendarMappings.filter((row) => row.google_event_id);
         try { await db.batch([

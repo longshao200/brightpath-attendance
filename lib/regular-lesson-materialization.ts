@@ -16,7 +16,7 @@ export async function materializeFutureRegularLessons(
   db: ApplicationDatabase,
   classId: string,
   fromDate: string,
-  weeksAhead = 8,
+  occurrenceLimit = 8,
 ): Promise<MaterializationResult> {
   const classRule = await db.prepare(`SELECT id, teacher_id, weekly_day, start_date, start_time, end_time
     FROM classes WHERE id=? AND status='ACTIVE' LIMIT 1`).bind(classId).first<Record<string, unknown>>();
@@ -28,15 +28,19 @@ export async function materializeFutureRegularLessons(
   // V2 is authoritative whenever at least one active Slot exists. Otherwise the
   // unchanged Class columns remain the single legacy recurrence definition.
   const rules = slotRows.results.length ? slotRows.results : [{ ...classRule, id: null }];
-  const targets = rules.flatMap((rule) => futureRegularDates(rule, fromDate, weeksAhead).map((date) => ({ rule, date })));
-  const validKeys = new Set(targets.map(({ rule, date }) => `${String(rule.id ?? "legacy")}:${date}`));
-  const windowEnd = new Date(`${fromDate}T00:00:00Z`);
-  windowEnd.setUTCDate(windowEnd.getUTCDate() + weeksAhead * 7 - 1);
   const existing = await db.prepare(`SELECT li.id, li.class_slot_id, li.lesson_date, li.teacher_id, li.start_time, li.end_time, li.status,
     EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status='CLOSED') AS has_finalized_attendance
-    FROM lesson_instances li WHERE li.class_id=? AND li.type='REGULAR' AND li.lesson_date>=? AND li.lesson_date<=?
-    ORDER BY li.lesson_date`).bind(classId, fromDate, windowEnd.toISOString().slice(0, 10)).all<Record<string, unknown>>();
+    FROM lesson_instances li WHERE li.class_id=? AND li.type='REGULAR' AND li.lesson_date>=?
+    ORDER BY li.lesson_date`).bind(classId, fromDate).all<Record<string, unknown>>();
   const byRuleDate = new Map(existing.results.map((row) => [`${String(row.class_slot_id ?? "legacy")}:${String(row.lesson_date)}`, row]));
+  const targets = rules.flatMap((rule) => {
+    const slotKey = String(rule.id ?? "legacy");
+    const finalizedDates = new Set(existing.results
+      .filter((row) => String(row.class_slot_id ?? "legacy") === slotKey && (row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)))
+      .map((row) => String(row.lesson_date)));
+    return futureRegularDates(rule, fromDate, occurrenceLimit, finalizedDates).map((date) => ({ rule, date }));
+  });
+  const validKeys = new Set(targets.map(({ rule, date }) => `${String(rule.id ?? "legacy")}:${date}`));
   const result: MaterializationResult = { lessonIds: [], createdIds: [], changedIds: [], removedIds: [], removalFailures: 0 };
 
   for (const row of existing.results) {

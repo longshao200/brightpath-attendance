@@ -138,6 +138,10 @@ async function mapping(classId: string) {
   return getDb().prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' LIMIT 1").bind(classId).first<Row>();
 }
 
+async function mappings(classId: string) {
+  return getDb().prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' ORDER BY class_slot_id,provider_account_key,zoom_meeting_id").bind(classId).all<Row>();
+}
+
 async function activeClass(classId: string) {
   return getDb().prepare("SELECT id,name,subject,weekly_day,start_date,start_time,end_time,platform_type,status FROM classes WHERE id=? LIMIT 1").bind(classId).first<Row>();
 }
@@ -237,24 +241,30 @@ export async function safeReconcileZoomClassMeeting(classId: string, actedByAcco
 
 export async function removeZoomClassMeeting(classId: string, operation: "archive" | "permanent_delete") {
   const db = getDb();
-  const existing = await mapping(classId);
-  if (!existing?.zoom_meeting_id) return { status: "SKIPPED" as const };
-  const providerAccountKey = String(existing.provider_account_key) as ZoomProviderAccountKey;
-  try {
-    const token = await getZoomAccessToken(providerAccountKey);
-    await deleteZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id));
-  } catch (error) {
-    if (!(error instanceof ZoomApiError) || (error.status !== 404 && error.zoomCode !== 3001)) {
-      safeLog(operation, classId, error);
-      return { status: "FAILED" as const };
+  const owned = (await mappings(classId)).results.filter((row) => row.zoom_meeting_id);
+  if (!owned.length) return { status: "SKIPPED" as const, removed: 0, failed: 0 };
+  let removed = 0;
+  let failed = 0;
+  for (const existing of owned) {
+    const providerAccountKey = String(existing.provider_account_key) as ZoomProviderAccountKey;
+    try {
+      const token = await getZoomAccessToken(providerAccountKey);
+      await deleteZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id));
+    } catch (error) {
+      if (!(error instanceof ZoomApiError) || (error.status !== 404 && error.zoomCode !== 3001)) {
+        failed += 1;
+        safeLog(operation, `${classId}:${String(existing.class_slot_id ?? "legacy")}`, error);
+        continue;
+      }
     }
+    if (operation === "archive") {
+      await db.prepare("UPDATE zoom_class_mappings SET reconciliation_state='PROVIDER_MISSING',updated_at=CURRENT_TIMESTAMP WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(providerAccountKey, existing.zoom_meeting_id, classId).run();
+    } else {
+      await db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(providerAccountKey, existing.zoom_meeting_id, classId).run();
+    }
+    removed += 1;
   }
-  if (operation === "archive") {
-    await db.prepare("UPDATE zoom_class_mappings SET reconciliation_state='PROVIDER_MISSING',updated_at=CURRENT_TIMESTAMP WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(providerAccountKey, existing.zoom_meeting_id, classId).run();
-  } else {
-    await db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(providerAccountKey, existing.zoom_meeting_id, classId).run();
-  }
-  return { status: "REMOVED" as const };
+  return { status: failed ? "FAILED" as const : "REMOVED" as const, removed, failed };
 }
 
 /** Best-effort exact occurrence cleanup; never deletes the recurring meeting. */

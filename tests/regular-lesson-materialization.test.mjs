@@ -8,7 +8,7 @@ const appApi = await readFile(new URL("../app/api/app/route.ts", import.meta.url
 const worker = await readFile(new URL("../worker/index.ts", import.meta.url), "utf8");
 const sync = await readFile(new URL("../lib/google-calendar-sync.ts", import.meta.url), "utf8");
 
-test("an active weekly Class produces exactly eight dates in an eight-week window", () => {
+test("an active Weekly Schedule produces exactly eight upcoming dates", () => {
   const dates = futureRegularDates({ start_date: "2026-09-01", weekly_day: 4 }, "2026-09-24", 8);
   assert.deepEqual(dates, [
     "2026-09-24", "2026-10-01", "2026-10-08", "2026-10-15",
@@ -18,7 +18,7 @@ test("an active weekly Class produces exactly eight dates in an eight-week windo
 
 test("materialization never creates a date before Class start_date", () => {
   const dates = futureRegularDates({ start_date: "2026-10-10", weekly_day: 6 }, "2026-09-24", 8);
-  assert.deepEqual(dates, ["2026-10-10", "2026-10-17", "2026-10-24", "2026-10-31", "2026-11-07", "2026-11-14"]);
+  assert.deepEqual(dates, ["2026-10-10", "2026-10-17", "2026-10-24", "2026-10-31", "2026-11-07", "2026-11-14", "2026-11-21", "2026-11-28"]);
   assert.ok(dates.every((date) => date >= "2026-10-10"));
 });
 
@@ -34,7 +34,7 @@ test("materialized lessons copy Class teacher and start/end time", () => {
   assert.match(materializer, /UPDATE lesson_instances SET teacher_id=\?, start_time=\?, end_time=\?/);
 });
 
-test("Add Class saves first, materializes eight weeks, then defers Google sync", () => {
+test("Add Class saves first, materializes eight occurrences per schedule, then defers Google sync", () => {
   const addClass = appApi.slice(appApi.indexOf('case "add_class"'), appApi.indexOf('case "edit_class"'));
   assert.ok(addClass.indexOf("INSERT INTO classes") < addClass.indexOf("materializeFutureRegularLessons"));
   assert.match(addClass, /materializeFutureRegularLessons\(db, classId, malaysia\.date, 8\)/);
