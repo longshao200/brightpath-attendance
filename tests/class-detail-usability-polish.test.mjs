@@ -34,9 +34,10 @@ test("permanent removal uses short copy without changing deletion or recovery", 
 
 test("substitute UI lists only eligible Active Teachers and excludes the class owner", () => {
   assert.match(page, />Assign Substitute</);
-  assert.match(page, />Assign Substitute Teacher</);
+  assert.match(page, /"Assign Substitute Teacher"/);
   assert.match(page, /teacher\.status === "ACTIVE"/);
-  assert.match(page, /String\(teacher\.id\) !== String\(classRow\.teacher_id\)/);
+  assert.match(page, /responsibleTeacherId = String\(lesson\.teacher_id \?\? classRow\.teacher_id\)/);
+  assert.match(page, /String\(teacher\.id\) !== responsibleTeacherId/);
   assert.match(page, /<SelectItem key=\{String\(teacher\.id\)\}/);
 });
 

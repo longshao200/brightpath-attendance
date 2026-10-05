@@ -49,7 +49,7 @@ test("Calendar sync consumes the same bounded materialized lesson IDs", () => {
 test("Permanent Delete iterates every owned account-qualified meeting", () => {
   const cleanup = zoomSync.slice(zoomSync.indexOf("export async function removeZoomClassMeeting"), zoomSync.indexOf("export async function removeZoomClassOccurrence"));
   assert.match(cleanup, /const owned = \(await mappings\(classId\)\)\.results/);
-  assert.match(cleanup, /for \(const existing of owned\)/);
+  assert.match(cleanup, /Promise\.all\(owned\.map\(async \(existing\)/);
   assert.match(cleanup, /String\(existing\.provider_account_key\)/);
   assert.match(cleanup, /deleteZoomMeeting\(providerAccountKey, token, Number\(existing\.zoom_meeting_id\)\)/);
   assert.doesNotMatch(cleanup, /const existing = await mapping\(classId\)/);
@@ -58,8 +58,8 @@ test("Permanent Delete iterates every owned account-qualified meeting", () => {
 test("provider deletion is truthful, retryable, and mapping-safe", () => {
   const cleanup = zoomSync.slice(zoomSync.indexOf("export async function removeZoomClassMeeting"), zoomSync.indexOf("export async function removeZoomClassOccurrence"));
   assert.ok(cleanup.indexOf("await deleteZoomMeeting") < cleanup.indexOf("DELETE FROM zoom_class_mappings"));
-  assert.match(cleanup, /error\.status !== 404 && error\.zoomCode !== 3001/);
-  assert.match(cleanup, /failed \+= 1[\s\S]*continue/);
+  assert.match(cleanup, /error\.status === 404 \|\| error\.zoomCode === 3001/);
+  assert.match(cleanup, /ok: false[\s\S]*const failed = results\.length - removed/);
   assert.match(cleanup, /status: failed \? "FAILED"/);
   assert.match(cleanup, /provider_account_key=\? AND zoom_meeting_id=\? AND class_id=\?/);
 });

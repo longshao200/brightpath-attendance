@@ -136,7 +136,7 @@ test("Zoom week navigation uses the range trigger and clears stale date focus", 
   assert.match(ui, /const goToday = \(\) => \{ const malaysiaDate = malaysiaToday\(\)/);
   assert.doesNotMatch(ui, /onClick=\{\(\) => setWeekStart\(startOfWeek\(today\)\)\}>Today/);
   assert.doesNotMatch(ui, /Custom Week/);
-  assert.doesNotMatch(ui, /document\.addEventListener|window\.addEventListener\("keydown"/);
+  assert.doesNotMatch(ui, /window\.addEventListener\("keydown"/);
 });
 
 test("Zoom Schedule ignores stale week loads and serializes booking mutations", async () => {

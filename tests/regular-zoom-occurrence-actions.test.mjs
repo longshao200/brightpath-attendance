@@ -18,7 +18,7 @@ test("active Regular Zoom occurrence exposes occurrence-only actions", () => {
 test("cancelled Zoom occurrences remain visible and hide active actions", () => {
   assert.match(zoom, /selected\.status === "ACTIVE"/);
   assert.match(zoom, /selected\.status === "ACTIVE" && Boolean\(selected\.can_manage_substitute\)/);
-  assert.match(zoom, /canApprove && <Button[^>]*>[\s\S]*Cancel Lesson/);
+  assert.match(zoom, /selected\.status === "ACTIVE" && \(canApprove \|\| permissions\.canCancelRequest\(selected\.teacher_id\)\)[\s\S]*Cancel Lesson/);
   assert.match(api, /UPDATE lesson_instances SET status='CANCELLED'/);
 });
 
@@ -36,7 +36,9 @@ test("lesson surfaces show effective and regular Teacher context", () => {
   assert.match(page, /Substitute for \{String\(row\.teacher_name/);
 });
 
-test("Regular cancellation cleans only the resolved Zoom provider occurrence after the durable update", () => {
-  assert.match(api, /removeZoomClassOccurrence\(classId, String\(occurrence\.lesson_date\), String\(occurrence\.start_time\)\)/);
-  assert.ok(api.indexOf("await db.batch(statements);") < api.indexOf("removeZoomClassOccurrence(classId"));
+test("Regular cancellation cleans the slot-qualified provider occurrence before the durable update", () => {
+  assert.match(api, /removeZoomClassOccurrence\(classId, String\(occurrence\.lesson_date\), String\(occurrence\.start_time\), text\(occurrence\.class_slot_id\) \|\| undefined\)/);
+  const cancel = api.slice(api.indexOf('case "cancel_lesson"'), api.indexOf('case "restore_lesson"'));
+  const providerCleanup = cancel.lastIndexOf("removeZoomClassOccurrence(classId");
+  assert.ok(providerCleanup < cancel.indexOf("await db.batch(statements);", providerCleanup));
 });
