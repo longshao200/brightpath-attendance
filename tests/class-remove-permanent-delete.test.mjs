@@ -13,7 +13,8 @@ test("Teacher may non-destructively remove only an assigned Class", () => {
   assert.match(action, /status='ARCHIVED'/);
   assert.doesNotMatch(action, /Close the open Attendance Session/);
   assert.doesNotMatch(action, /DELETE FROM/);
-  assert.match(api, /user\.role === "TEACHER" && row\.teacher_id !== user\.teacherId/);
+  assert.match(api, /ensureClassLifecycleAccess/);
+  assert.match(api, /EXISTS \(SELECT 1 FROM class_teachers ct WHERE ct\.class_id=c\.id AND ct\.teacher_id=\?\)/);
 });
 
 test("Teacher and Main Admin can restore authorized removed Classes", () => {

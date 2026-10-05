@@ -10,7 +10,7 @@ test("Dashboard reuses effective lesson occurrences without duplicates", () => {
   assert.match(page, /data\.upcoming\.forEach/);
   assert.match(page, /data\.attendanceLessons\.forEach/);
   assert.match(api, /buildEffectiveOccurrences/);
-  assert.match(api, /replacementDates\.has\(date\)/);
+  assert.match(api, /replacementKeys\.has\(recurrenceKey\)/);
 });
 
 test("Dashboard uses Malaysia Monday-to-Sunday weekly navigation", () => {

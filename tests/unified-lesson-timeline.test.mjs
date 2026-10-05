@@ -33,7 +33,7 @@ test("starting Attendance safely returns an existing Session instead of duplicat
 });
 
 test("replacement obligations suppress the replaced Regular occurrence", () => {
-  assert.match(api, /replacementDates/);
-  assert.match(api, /occurrence_status: replacementDates\.has\(date\) \? "REPLACED" : "ACTIVE"/);
+  assert.match(api, /replacementKeys/);
+  assert.match(api, /occurrence_status: replacementKeys\.has\(recurrenceKey\) \? "REPLACED" : "ACTIVE"/);
   assert.match(page, /Replaces:/);
 });

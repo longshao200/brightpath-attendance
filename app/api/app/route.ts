@@ -282,7 +282,11 @@ function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanc
     const classInstances = instanceRows.filter((row) => String(row.class_id) === classId);
     const instances = classInstances.filter((row) => String(row.lesson_date) >= rangeStart && String(row.lesson_date) <= rangeEnd);
     const regularKeys = new Set(instances.filter((row) => row.type === "REGULAR").map((row) => `${String(row.class_slot_id ?? "legacy")}:${String(row.lesson_date)}`));
-    const replacementDates = new Set(classInstances.filter((row) => row.type === "REPLACEMENT" && row.status !== "CANCELLED").map((row) => String(row.original_occurrence_date)));
+    const regularById = new Map(classInstances.filter((row) => row.type === "REGULAR").map((row) => [String(row.id), row]));
+    const replacementKeys = new Set(classInstances.filter((row) => row.type === "REPLACEMENT" && row.status !== "CANCELLED").map((row) => {
+      const original = regularById.get(String(row.replaces_lesson_id ?? ""));
+      return `${String(original?.class_slot_id ?? "legacy")}:${String(original?.lesson_date ?? row.original_occurrence_date)}`;
+    }));
     const occurrences: Record<string, unknown>[] = instances.map((row) => ({
       ...row,
       occurrence_id: row.id,
@@ -294,22 +298,23 @@ function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanc
     for (const rule of rules) for (let date = rangeStart; date <= rangeEnd; date = addDays(date, 1)) {
       const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
       const slotId = rule.id ? String(rule.id) : null;
-      if (date < String(classRow.start_date) || weekday !== Number(rule.weekday) || regularKeys.has(`${slotId ?? "legacy"}:${date}`)) continue;
+      const recurrenceKey = `${slotId ?? "legacy"}:${date}`;
+      if (date < String(classRow.start_date) || weekday !== Number(rule.weekday) || regularKeys.has(recurrenceKey)) continue;
       occurrences.push({
         occurrence_id: null,
-        occurrence_key: `${replacementDates.has(date) ? "replaced" : "regular"}:${classId}:${slotId ?? "legacy"}:${date}`,
+        occurrence_key: `${replacementKeys.has(recurrenceKey) ? "replaced" : "regular"}:${classId}:${slotId ?? "legacy"}:${date}`,
         class_id: classId,
         class_slot_id: slotId,
         class_name: classRow.name,
         teacher_id: rule.teacher_id ?? classRow.teacher_id,
         teacher_name: rule.teacher_name ?? classRow.teacher_name,
         type: "REGULAR",
-        status: replacementDates.has(date) ? "REPLACED" : "ACTIVE",
-        occurrence_status: replacementDates.has(date) ? "REPLACED" : "ACTIVE",
+        status: replacementKeys.has(recurrenceKey) ? "REPLACED" : "ACTIVE",
+        occurrence_status: replacementKeys.has(recurrenceKey) ? "REPLACED" : "ACTIVE",
         lesson_date: date,
         start_time: rule.start_time,
         end_time: rule.end_time,
-        reason: replacementDates.has(date) ? "Replacement scheduled" : null,
+        reason: replacementKeys.has(recurrenceKey) ? "Replacement scheduled" : null,
       });
     }
     return occurrences;
@@ -1186,6 +1191,7 @@ export async function POST(request: Request) {
         if (!["REPLACEMENT", "EXTRA"].includes(type)) return Response.json({ error: "Lesson type must be Replacement or Extra." }, { status: 400 });
         const lessonDate = required(body.lessonDate, "Lesson Date");
         const originalDate = type === "REPLACEMENT" ? required(body.originalOccurrenceDate, "Original Lesson Date") : null;
+        const requestedOriginalId = type === "REPLACEMENT" ? text(body.originalOccurrenceId) : "";
         const startTime = required(body.startTime, "Start Time");
         const endTime = required(body.endTime, "End Time");
         const reason = text(body.reason) || null;
@@ -1206,11 +1212,19 @@ export async function POST(request: Request) {
           if (calendarSyncEnabled) waitUntil(syncLessonToGoogle(lessonId, { operation: "schedule_extra" }).then(() => undefined));
           return Response.json({ ok: true, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED" }, { status: 201 });
         }
+        const hasV2Schedule = Boolean(await db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' LIMIT 1").bind(classId).first());
+        if (hasV2Schedule && !requestedOriginalId) return Response.json({ error: "Select the exact Regular lesson occurrence being replaced." }, { status: 400 });
+        const selectedOriginal = requestedOriginalId
+          ? await db.prepare("SELECT id,class_slot_id,status,lesson_date,start_time,end_time,teacher_id FROM lesson_instances WHERE id=? AND class_id=? AND type='REGULAR' LIMIT 1").bind(requestedOriginalId, classId).first<Record<string, unknown>>()
+          : await db.prepare("SELECT id,class_slot_id,status,lesson_date,start_time,end_time,teacher_id FROM lesson_instances WHERE class_id=? AND type='REGULAR' AND lesson_date=? AND class_slot_id IS NULL LIMIT 1").bind(classId, originalDate).first<Record<string, unknown>>();
+        if (requestedOriginalId && (!selectedOriginal || String(selectedOriginal.lesson_date) !== originalDate)) return Response.json({ error: "Select a valid Regular lesson occurrence for this Class." }, { status: 400 });
         const weekday = new Date(`${originalDate}T00:00:00Z`).getUTCDay();
-        if (String(originalDate) < String(classRow.start_date) || weekday !== Number(classRow.weekly_day)) return Response.json({ error: "Select a valid Regular lesson occurrence for this Class." }, { status: 400 });
-        const existingReplacement = await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND type='REPLACEMENT' AND original_occurrence_date=? AND status!='CANCELLED' LIMIT 1").bind(classId, originalDate).first();
+        if (!selectedOriginal && (String(originalDate) < String(classRow.start_date) || weekday !== Number(classRow.weekly_day))) return Response.json({ error: "Select a valid Regular lesson occurrence for this Class." }, { status: 400 });
+        const existingReplacement = selectedOriginal
+          ? await db.prepare("SELECT id FROM lesson_instances WHERE replaces_lesson_id=? AND type='REPLACEMENT' AND status!='CANCELLED' LIMIT 1").bind(selectedOriginal.id).first()
+          : await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND type='REPLACEMENT' AND original_occurrence_date=? AND replaces_lesson_id IS NULL AND status!='CANCELLED' LIMIT 1").bind(classId, originalDate).first();
         if (existingReplacement) return Response.json({ error: "This Regular lesson already has a Replacement." }, { status: 409 });
-        const original = await db.prepare("SELECT id, status FROM lesson_instances WHERE class_id=? AND type='REGULAR' AND lesson_date=? LIMIT 1").bind(classId, originalDate).first<Record<string, unknown>>();
+        const original = selectedOriginal;
         if (original?.status === "COMPLETED") return Response.json({ error: "Completed historical Attendance cannot be replaced." }, { status: 409 });
         if (original) {
           const session = await db.prepare("SELECT id FROM attendance_sessions WHERE lesson_instance_id=? LIMIT 1").bind(original.id).first();
@@ -1289,6 +1303,9 @@ export async function POST(request: Request) {
           if (reactivateOriginal) deferLifecycleCalendarSync([String(occurrence.replaces_lesson_id)], "restore_lesson");
           return Response.json({ ok: true, ...calendarCleanupFeedback(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed.") });
         }
+        if (await db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' LIMIT 1").bind(classId).first()) {
+          return Response.json({ error: "Select the exact Weekly Slot occurrence to cancel." }, { status: 400 });
+        }
         if (lessonDate < String(classRow.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(classRow.weekly_day)) return Response.json({ error: "This date is not a valid Regular lesson occurrence." }, { status: 400 });
         const replacement = await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND type='REPLACEMENT' AND original_occurrence_date=? AND status!='CANCELLED' LIMIT 1").bind(classId, lessonDate).first();
         if (replacement) return Response.json({ error: "This Regular lesson has already been replaced and cannot also be cancelled." }, { status: 409 });
@@ -1360,6 +1377,7 @@ export async function POST(request: Request) {
         } else {
           classRow = await ensureClassAccess(user, classId);
           const schedule = classRow;
+          if (await db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' LIMIT 1").bind(classId).first()) return Response.json({ error: "Select the exact Weekly Slot occurrence for Attendance." }, { status: 400 });
           if (lessonDate < String(schedule.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(schedule.weekly_day)) return Response.json({ error: "This date is not a valid Regular lesson occurrence." }, { status: 400 });
           const replacement = await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND type='REPLACEMENT' AND original_occurrence_date=? AND status='ACTIVE' LIMIT 1").bind(classId, lessonDate).first();
           if (replacement)
