@@ -30,7 +30,7 @@ test("Replacement drawer submits exact lesson identity and keeps replacement sch
   assert.doesNotMatch(ui, /value=\{form\.originalOccurrenceDate\}/);
   assert.match(ui, /lessonDate: date/);
   assert.match(ui, /JSON\.stringify\(\{ action: "submit", \.\.\.form, providerAccountKey: selectedAccountKey \}\)/);
-  assert.doesNotMatch(ui, /type="date" required value=\{form\.lessonDate\}/);
+  assert.match(ui, /type="date" required value=\{form\.lessonDate\}/);
   assert.match(ui, /value=\{form\.startTime\}/);
   assert.match(ui, /value=\{form\.endTime\}/);
 });

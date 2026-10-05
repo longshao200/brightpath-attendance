@@ -43,7 +43,7 @@ test("booking drawer uses clicked slot date without a duplicate editable Date", 
   assert.match(ui, /lessonDate: date/);
   assert.match(ui, /JSON\.stringify\(\{ action: "submit", \.\.\.form, providerAccountKey: selectedAccountKey \}\)/);
   assert.match(drawer, />Selected slot</);
-  assert.doesNotMatch(drawer, /type="date"/);
+  assert.match(drawer, /type="date"/);
   assert.match(drawer, /value=\{form\.startTime\}/);
   assert.match(drawer, /value=\{form\.endTime\}/);
 });

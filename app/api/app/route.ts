@@ -34,6 +34,7 @@ function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
   if (value === undefined) return null;
   if (!Array.isArray(value) || value.length === 0) throw new Error("At least one Weekly Slot is required when using the V2 schedule.");
   const seen = new Set<string>();
+  const signatures = new Set<string>();
   return value.map((raw, index) => {
     if (!raw || typeof raw !== "object") throw new Error(`Weekly Slot ${index + 1} is invalid.`);
     const source = raw as Record<string, unknown>;
@@ -44,8 +45,14 @@ function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
     if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new Error(`Weekly Slot ${index + 1} requires a valid weekday.`);
     const startTime = required(source.startTime, `Weekly Slot ${index + 1} Start Time`);
     const endTime = required(source.endTime, `Weekly Slot ${index + 1} End Time`);
+    if (endTime <= startTime) throw new Error(`Weekly Slot ${index + 1} must end after it starts.`);
     const platform = normalizePlatform(source.platformType, source.platformOtherName);
-    return { id: slotId, weekday, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds: stringIds(source.teacherIds) };
+    const teacherIds = stringIds(source.teacherIds);
+    if (!teacherIds.length) throw new Error(`Weekly Slot ${index + 1} requires at least one Teacher.`);
+    const signature = `${weekday}:${startTime}:${endTime}:${platform.platformType}:${platform.platformOtherName ?? ""}`;
+    if (signatures.has(signature)) throw new Error("Duplicate identical Weekly Slots are not allowed.");
+    signatures.add(signature);
+    return { id: slotId, weekday, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds };
   });
 }
 
