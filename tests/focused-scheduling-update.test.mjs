@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { normalizeZoomMeeting } from "../lib/zoom-import.mjs";
+import { deriveZoomSubject, normalizeZoomMeeting, zoomMeetingImportKind } from "../lib/zoom-import.mjs";
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("Weekly Schedules have additive per-schedule start dates with legacy fallback", async () => {
@@ -24,6 +24,28 @@ test("Class editor uses natural scheduling terminology and permits one optional 
   assert.match(page, /__unassigned/);
   assert.doesNotMatch(page, />Slot \{index \+ 1\}</);
   assert.doesNotMatch(page, /Provider automation is not configured/);
+});
+
+test("Create and Edit Class share the numbered, compact three-section presentation", async () => {
+  const page = await read("app/page.tsx");
+  assert.match(page, />1<\/span><h3 className="font-semibold text-slate-900">Basic Information/);
+  assert.match(page, />2<\/span><div><h3 className="font-semibold text-slate-900">Teachers/);
+  assert.match(page, />3<\/span><div><h3 className="font-semibold text-slate-900">Weekly Schedule/);
+  assert.match(page, /lg:grid-cols-\[1\.05fr_1\.2fr_\.85fr_\.85fr_1\.2fr_1fr_auto\]/);
+  assert.match(page, /sm:max-w-6xl/);
+  assert.doesNotMatch(page, /weekly time<\/p>/);
+});
+
+test("Zoom one-off classification and conservative Subject detection are explicit", () => {
+  assert.equal(zoomMeetingImportKind("2026 S2C 数学补习【黄老师】 · Replacement"), "REPLACEMENT");
+  assert.equal(zoomMeetingImportKind("2026 S2C Physics · Extra"), "EXTRA");
+  assert.equal(deriveZoomSubject("2026 S2C 高二文商数学补习【黄老师】 · Replacement"), "数学");
+  assert.equal(deriveZoomSubject("2026 S2C Revision【黄老师】"), null);
+  const replacement = normalizeZoomMeeting({ id: 2027, type: 2, topic: "2026 S2C 数学补习 · Replacement", timezone: "Asia/Kuala_Lumpur", start_time: "2026-10-05T16:00:00", duration: 60 });
+  assert.equal(replacement.importKind, "REPLACEMENT");
+  assert.equal(replacement.oneOff, true);
+  assert.equal(replacement.unsupportedReason, null);
+  assert.equal(replacement.startDate, "2026-10-05");
 });
 
 test("multi-day Zoom recurrence becomes one candidate with several Weekly Schedules", () => {

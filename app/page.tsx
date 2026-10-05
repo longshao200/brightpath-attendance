@@ -77,10 +77,10 @@ const PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["MICROSOFT_TEAMS", "Microsoft Teams
 function TeacherPicker({ label, selected, teachers, onChange, lockedTeacherId }: { label: string; selected: string[]; teachers: Record<string, unknown>[]; onChange: (ids: string[]) => void; lockedTeacherId?: string | null }) {
   const available = teachers.filter((teacher) => teacher.status === "ACTIVE" && !selected.includes(String(teacher.id)));
   return <section className="space-y-2">
-    <p className="text-sm font-semibold text-slate-800">{label}</p>
-    <div className="flex min-h-10 flex-wrap gap-2 rounded-xl bg-slate-50 p-2">
-      {selected.map((teacherId) => { const teacher = teachers.find((row) => String(row.id) === teacherId); return <span key={teacherId} className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-sm">{String(teacher?.english_name ?? "Teacher")}{teacherId !== lockedTeacherId && <button type="button" aria-label={`Remove ${String(teacher?.english_name ?? "Teacher")}`} onClick={() => onChange(selected.filter((id) => id !== teacherId))} className="ml-1 rounded text-slate-400 transition hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"><XCircle className="size-4" /></button>}</span>; })}
-      {!selected.length && <span className="px-1 py-1.5 text-sm text-slate-500">No Teachers selected</span>}
+    <p className="sr-only">{label}</p>
+    <div className="flex flex-wrap items-center gap-2">
+      {selected.map((teacherId) => { const teacher = teachers.find((row) => String(row.id) === teacherId); const name = String(teacher?.english_name ?? "Teacher"); const initials = name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase(); return <span key={teacherId} className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pl-1 pr-2 text-sm font-medium text-slate-700"><span className="grid size-7 place-items-center rounded-full bg-sky-100 text-[10px] font-bold text-sky-800">{initials}</span>{name}{teacherId !== lockedTeacherId && <button type="button" aria-label={`Remove ${name}`} onClick={() => onChange(selected.filter((id) => id !== teacherId))} className="rounded-full text-slate-400 transition hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"><XCircle className="size-4" /></button>}</span>; })}
+      {!selected.length && <span className="text-sm text-slate-500">No Teachers selected yet.</span>}
     </div>
     {available.length > 0 && <Select value="" onValueChange={(id) => onChange([...selected, id])}><SelectTrigger className="h-10 w-full rounded-xl border-dashed sm:w-52"><SelectValue placeholder="+ Add Teacher" /></SelectTrigger><SelectContent>{available.map((teacher) => <SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select>}
   </section>;
@@ -88,20 +88,20 @@ function TeacherPicker({ label, selected, teachers, onChange, lockedTeacherId }:
 
 function WeeklyScheduleEditor({ slots, setSlots, teachers, team }: { slots: WeeklySlotDraft[]; setSlots: (slots: WeeklySlotDraft[]) => void; teachers: Record<string, unknown>[]; team: string[] }) {
   const update = (index: number, values: Partial<WeeklySlotDraft>) => setSlots(slots.map((slot, position) => position === index ? { ...slot, ...values } : slot));
-  return <section className="space-y-3 sm:col-span-2">
-    <div><h3 className="font-semibold text-slate-900">Weekly Schedule</h3><p className="mt-1 text-sm text-slate-500">Each weekly time has its own start date, time, Teacher and platform.</p></div>
-    {slots.map((slot, index) => <article key={slot.id} className={`rounded-2xl bg-slate-50/90 p-4 ${slot.status === "DISABLED" ? "opacity-60" : ""}`}>
-      <div className="mb-4 flex items-center justify-between"><p className="font-semibold text-slate-900">{WEEKDAYS[slot.weekday]} weekly time</p>{slots.length > 1 && <Button type="button" size="sm" variant="ghost" className="text-rose-700" onClick={() => setSlots(slots.filter((_, position) => position !== index))}><Trash2 /> Remove</Button>}</div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+  return <section className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5">
+    <div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">3</span><div><h3 className="font-semibold text-slate-900">Weekly Schedule</h3><p className="mt-0.5 text-sm text-slate-500">Add the weekly times for this class. Each time can have its own start date, teacher and platform.</p></div></div>
+    <div className="space-y-2">{slots.map((slot, index) => <article key={slot.id} className={`rounded-xl border border-slate-200 bg-slate-50/60 p-3 ${slot.status === "DISABLED" ? "opacity-60" : ""}`}>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.05fr_1.2fr_.85fr_.85fr_1.2fr_1fr_auto] lg:items-end">
         <label className="text-sm font-medium text-slate-700">Day<Select value={String(slot.weekday)} onValueChange={(value) => update(index, { weekday: Number(value) })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue /></SelectTrigger><SelectContent>{WEEKDAYS.map((day, dayIndex) => <SelectItem key={day} value={String(dayIndex)}>{day}</SelectItem>)}</SelectContent></Select></label>
         <label className="text-sm font-medium text-slate-700">Start Date *<Input type="date" required value={slot.startDate} onChange={(event) => update(index, { startDate: event.target.value })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">Start Time *<Input type="time" required value={slot.startTime} onChange={(event) => update(index, { startTime: event.target.value })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">End Time *<Input type="time" required value={slot.endTime} onChange={(event) => update(index, { endTime: event.target.value })} className="mt-2 h-11 bg-white" /></label>
+        <label className="text-sm font-medium text-slate-700">Teacher<Select value={slot.teacherIds[0] ?? "__unassigned"} onValueChange={(teacherId) => update(index, { teacherIds: teacherId === "__unassigned" ? [] : [teacherId] })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Unassigned" /></SelectTrigger><SelectContent><SelectItem value="__unassigned">Unassigned</SelectItem>{teachers.filter((teacher) => team.includes(String(teacher.id))).map((teacher) => <SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
         <label className="text-sm font-medium text-slate-700">Platform<Select value={slot.platformType} onValueChange={(value) => update(index, { platformType: value })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue /></SelectTrigger><SelectContent>{PLATFORM_OPTIONS.map(([value, name]) => <SelectItem key={value} value={value}>{name}</SelectItem>)}</SelectContent></Select></label>
+        <Button type="button" size="icon" variant="ghost" disabled={slots.length === 1} aria-label="Delete weekly time" className="text-rose-700" onClick={() => setSlots(slots.filter((_, position) => position !== index))}><Trash2 /><span className="sr-only"> Remove</span></Button>
       </div>
       {slot.platformType === "OTHER" && <label className="mt-3 block text-sm font-medium text-slate-700">Platform name<Input required value={slot.platformOtherName} onChange={(event) => update(index, { platformOtherName: event.target.value })} className="mt-2 h-11 bg-white" /></label>}
-      <label className="mt-4 block text-sm font-medium text-slate-700">Teacher<Select value={slot.teacherIds[0] ?? "__unassigned"} onValueChange={(teacherId) => update(index, { teacherIds: teacherId === "__unassigned" ? [] : [teacherId] })}><SelectTrigger className="mt-2 h-11 w-full rounded-xl bg-white"><SelectValue placeholder="Unassigned" /></SelectTrigger><SelectContent><SelectItem value="__unassigned">Unassigned</SelectItem>{teachers.filter((teacher) => team.includes(String(teacher.id))).map((teacher) => <SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
-    </article>)}
+    </article>)}</div>
     <Button type="button" variant="outline" className="border-dashed" onClick={() => setSlots([...slots, { id: crypto.randomUUID(), weekday: 1, startDate: getMalaysiaDefaults().date, startTime: "09:00", endTime: "10:00", platformType: "OTHER", platformOtherName: "", status: "ACTIVE", teacherIds: team.slice(0, 1) }])}><Plus /> Add another weekly time</Button>
   </section>;
 }
@@ -480,9 +480,10 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
   }
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-4xl">
+      <DialogContent className={`max-h-[94vh] overflow-y-auto rounded-2xl ${kind === "class" ? "sm:max-w-6xl" : "sm:max-w-4xl"}`}>
         <DialogHeader>
           <DialogTitle>{titles[kind]}</DialogTitle>
+          {kind === "class" && <DialogDescription>Set up the basic information, teachers and weekly schedule.</DialogDescription>}
         </DialogHeader>
         <form onSubmit={handle} className="grid gap-4 pt-2 sm:grid-cols-2">
           {kind === "student" && (
@@ -529,12 +530,11 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
             <>
               <input type="hidden" name="action" value="add_class" />
               <input type="hidden" name="mutationId" value={classMutationId} />
-              <div className="sm:col-span-2 grid gap-4 sm:grid-cols-2">
-                <Field label="Class Name *" name="name" required />
-                <Field label="Subject *" name="subject" required />
-                <Field label="Notes" name="notes" />
+              <div className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5">
+                <div className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">1</span><h3 className="font-semibold text-slate-900">Basic Information</h3></div>
+                <div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required /><Field label="Subject *" name="subject" required /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" className="mt-2 min-h-16" /></label></div>
               </div>
-              <div className="sm:col-span-2"><TeacherPicker label="Teaching Team" selected={classTeacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(teacherIds) => { setClassTeacherIds(teacherIds); setClassSlots(classSlots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => teacherIds.includes(id)) }))); }} /></div>
+              <section className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><div><h3 className="font-semibold text-slate-900">Teachers</h3><p className="mt-0.5 text-sm text-slate-500">Add one or more teachers for this class. Each weekly time can be assigned to one teacher.</p></div></div><TeacherPicker label="Teaching Team" selected={classTeacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(teacherIds) => { setClassTeacherIds(teacherIds); setClassSlots(classSlots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => teacherIds.includes(id)) }))); }} /></section>
               <WeeklyScheduleEditor slots={classSlots} setSlots={setClassSlots} teachers={data.teachers} team={classTeacherIds} />
               {data.user.role === "MAIN_ADMIN" && classSlots.some((slot) => slot.platformType === "ZOOM") && <label className="text-sm font-medium text-slate-700 sm:col-span-2">Zoom Host *<Select name="zoomHostId" required><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select active Zoom host" /></SelectTrigger><SelectContent>{zoomHosts.map((host) => <SelectItem key={String(host.id)} value={String(host.id)}>{String(host.name)}</SelectItem>)}</SelectContent></Select>{zoomHostsError && <span className="mt-1 block text-xs text-rose-700">{zoomHostsError}</span>}</label>}
               {Boolean(calendarConnection?.connected) && <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value)=>setCalendarSyncEnabled(value===true)} /> Sync to Google Calendar</label>}
@@ -1260,11 +1260,10 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       close(true);
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to edit Class."); } finally { setBusy(false); }
   }
-  return <Dialog open onOpenChange={(value) => !value && close(false)}><DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl sm:max-w-4xl"><DialogHeader><DialogTitle>Edit Class</DialogTitle><DialogDescription>Update the class information, Teachers and Weekly Schedule. Historical attendance stays unchanged.</DialogDescription></DialogHeader>
+  return <Dialog open onOpenChange={(value) => !value && close(false)}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle>Edit Class</DialogTitle><DialogDescription>Update the basic information, teachers and weekly schedule. Historical attendance stays unchanged.</DialogDescription></DialogHeader>
     <form onSubmit={save} className="grid gap-5 sm:grid-cols-2">
-      <Field label="Class Name *" name="name" required defaultValue={String(classRow.name)} /><Field label="Subject *" name="subject" required defaultValue={String(classRow.subject)} />
-      <Field label="Notes (Optional)" name="notes" defaultValue={String(classRow.notes ?? "")} />
-      <div className="sm:col-span-2"><TeacherPicker label="Teaching Team" selected={teacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(ids) => { setTeacherIds(ids); setSlots(slots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => ids.includes(id)) }))); }} /></div>
+      <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">1</span><h3 className="font-semibold text-slate-900">Basic Information</h3></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required defaultValue={String(classRow.name)} /><Field label="Subject *" name="subject" required defaultValue={String(classRow.subject)} /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" defaultValue={String(classRow.notes ?? "")} className="mt-2 min-h-16" /></label></div></section>
+      <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><div><h3 className="font-semibold text-slate-900">Teachers</h3><p className="mt-0.5 text-sm text-slate-500">Add one or more teachers for this class. Each weekly time can be assigned to one teacher.</p></div></div><TeacherPicker label="Teaching Team" selected={teacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(ids) => { setTeacherIds(ids); setSlots(slots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => ids.includes(id)) }))); }} /></section>
       <WeeklyScheduleEditor slots={slots} setSlots={setSlots} teachers={data.teachers} team={teacherIds} />
       <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value) => setCalendarSyncEnabled(value === true)} /> Sync future lessons to Google Calendar</label>
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 sm:col-span-2">{error}</p>}
