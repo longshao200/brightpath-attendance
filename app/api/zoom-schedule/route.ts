@@ -42,12 +42,12 @@ async function scheduleRows(start: string, end: string) {
       FROM classes c LEFT JOIN teachers t ON t.id=c.teacher_id
       LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND m.disposition='LINKED'
       WHERE c.status='ACTIVE' AND c.platform_type='ZOOM' ORDER BY c.name`).all<Row>(),
-    db.prepare(`SELECT li.id,li.class_id,li.teacher_id,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.reason,
-      c.name AS class_name,c.subject,t.english_name AS teacher_name,
+    db.prepare(`SELECT li.id,li.class_id,li.teacher_id,li.substitute_teacher_id,li.substitute_reason,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.reason,
+      c.name AS class_name,c.subject,t.english_name AS regular_teacher_name,COALESCE(st.english_name,t.english_name) AS teacher_name,st.english_name AS substitute_teacher_name,
       CASE WHEN li.type='REGULAR' THEN m.provider_account_key ELSE booking.provider_account_key END AS provider_account_key,
       CASE WHEN li.type='REGULAR' THEN m.zoom_meeting_id ELSE booking.provider_meeting_id END AS zoom_meeting_id,
       CASE WHEN li.type='REGULAR' THEN NULL ELSE booking.provider_meeting_id END AS provider_meeting_id
-      FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id
+      FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id LEFT JOIN teachers st ON st.id=li.substitute_teacher_id
       LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND m.disposition='LINKED'
       LEFT JOIN zoom_booking_requests booking ON booking.approved_lesson_id=li.id AND booking.status='BOOKED'
       WHERE c.status='ACTIVE' AND c.platform_type='ZOOM' AND li.lesson_date>=? AND li.lesson_date<=? ORDER BY li.lesson_date,li.start_time`).bind(start, end).all<Row>(),
@@ -75,7 +75,8 @@ async function scheduleRows(start: string, end: string) {
   items.push(...bookings.results.filter((row) => row.status === "PENDING" || !approvedLessonIds.has(String(row.approved_lesson_id))).map((row) => ({
     ...row, id: `booking:${row.id}`, booking_id: row.id, type: row.status === "PENDING" ? "PENDING" : row.lesson_type, booking_type: row.lesson_type,
   })));
-  return { classes: classes.results, items: items.map(withZoomAccountLabel), bookings: bookings.results };
+  const teachers = await db.prepare("SELECT id,english_name FROM teachers WHERE status='ACTIVE' ORDER BY english_name").all<Row>();
+  return { classes: classes.results, items: items.map(withZoomAccountLabel), bookings: bookings.results, teachers: teachers.results };
 }
 
 async function replacementSourceRows(user: User) {

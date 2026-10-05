@@ -79,7 +79,7 @@ export async function syncLessonToGoogle(lessonInstanceId: string, context: { op
   let linkId: string | null = null;
   try {
     const db = getDb();
-    const lesson = await db.prepare(`SELECT li.id, li.class_id, li.teacher_id, li.type, li.status,
+    const lesson = await db.prepare(`SELECT li.id, li.class_id, COALESCE(li.substitute_teacher_id, li.teacher_id) AS teacher_id, li.type, li.status,
       li.lesson_date, li.start_time, li.end_time, li.calendar_sync_enabled, c.calendar_sync_enabled AS class_calendar_sync_enabled, c.name AS class_name, c.subject
       FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? AND c.status='ACTIVE' LIMIT 1`)
       .bind(lessonInstanceId).first<Record<string, unknown>>();

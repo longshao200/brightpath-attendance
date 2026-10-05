@@ -6,7 +6,7 @@ import { deleteFutureRegularGoogleEvent, deleteOwnedFutureGoogleEvent, deleteOwn
 import { normalizePlatform } from "@/lib/platform.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
-import { inspectZoomClassMeeting, removeZoomClassMeeting, safeReconcileZoomClassMeeting } from "@/lib/zoom-class-sync";
+import { inspectZoomClassMeeting, removeZoomClassMeeting, removeZoomClassOccurrence, safeReconcileZoomClassMeeting } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 
@@ -1179,19 +1179,33 @@ export async function POST(request: Request) {
         if (finalized) return Response.json({ error: "A finalized lesson's actual Teacher cannot be changed." }, { status: 409 });
         const conflict = await db.prepare(`SELECT li.id, c.name AS class_name FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.status='ACTIVE' AND li.lesson_date=? AND li.id!=? AND (li.teacher_id=? OR li.substitute_teacher_id=?) AND li.start_time < ? AND li.end_time > ? LIMIT 1`).bind(lesson.lesson_date, occurrenceId, substituteTeacherId, substituteTeacherId, lesson.end_time, lesson.start_time).first<Record<string, unknown>>();
         if (conflict) return Response.json({ error: "Teacher has another lesson during this time.", code: "SUBSTITUTE_CONFLICT" }, { status: 409 });
+        const previousMapping = await db.prepare("SELECT id,lesson_instance_id,teacher_id,google_calendar_id,google_event_id FROM lesson_calendar_links WHERE lesson_instance_id=? AND provider='GOOGLE' LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
         await db.prepare("UPDATE lesson_instances SET substitute_teacher_id=?, substitute_reason=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(substituteTeacherId, text(body.reason) || null, occurrenceId).run();
-        return Response.json({ ok: true, occurrenceId, substituteTeacherName: substitute.english_name });
+        let cleanup: SyncResult = { status: "SKIPPED" };
+        if (previousMapping && String(previousMapping.teacher_id) !== substituteTeacherId) {
+          cleanup = await deleteOwnedGoogleEventMapping(previousMapping);
+          if (cleanup.status !== "FAILED") await db.prepare("DELETE FROM lesson_calendar_links WHERE id=? AND teacher_id=?").bind(previousMapping.id, previousMapping.teacher_id).run();
+        }
+        const sync = cleanup.status === "FAILED" ? { status: "SKIPPED" as const } : await syncLessonToGoogle(occurrenceId, { operation: "assign_substitute" });
+        return Response.json({ ok: true, occurrenceId, substituteTeacherName: substitute.english_name, ...calendarSyncFeedback(sync), ...calendarCleanupFeedback(cleanup, "Substitute assigned, but the previous Teacher's Calendar event could not be removed.") });
       }
       case "remove_substitute": {
         if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can remove a Substitute Teacher." }, { status: 403 });
         const occurrenceId = required(body.occurrenceId, "Lesson occurrence");
-        const lesson = await db.prepare("SELECT id, class_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
+        const lesson = await db.prepare("SELECT id, class_id, substitute_teacher_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
         if (!lesson) return Response.json({ error: "Lesson occurrence not found." }, { status: 404 });
         await ensureClassAccess(user, String(lesson.class_id));
         const finalized = await db.prepare("SELECT id FROM attendance_sessions WHERE lesson_instance_id=? AND status='CLOSED' LIMIT 1").bind(occurrenceId).first();
         if (finalized) return Response.json({ error: "A finalized lesson's actual Teacher cannot be changed." }, { status: 409 });
+        const previousMapping = await db.prepare("SELECT id,lesson_instance_id,teacher_id,google_calendar_id,google_event_id FROM lesson_calendar_links WHERE lesson_instance_id=? AND provider='GOOGLE' LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
         await db.prepare("UPDATE lesson_instances SET substitute_teacher_id=NULL, substitute_reason=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(occurrenceId).run();
-        return Response.json({ ok: true });
+        let cleanup: SyncResult = { status: "SKIPPED" };
+        if (previousMapping && lesson.substitute_teacher_id && String(previousMapping.teacher_id) === String(lesson.substitute_teacher_id)) {
+          cleanup = await deleteOwnedGoogleEventMapping(previousMapping);
+          if (cleanup.status !== "FAILED") await db.prepare("DELETE FROM lesson_calendar_links WHERE id=? AND teacher_id=?").bind(previousMapping.id, previousMapping.teacher_id).run();
+        }
+        const sync = cleanup.status === "FAILED" ? { status: "SKIPPED" as const } : await syncLessonToGoogle(occurrenceId, { operation: "remove_substitute" });
+        return Response.json({ ok: true, ...calendarSyncFeedback(sync), ...calendarCleanupFeedback(cleanup, "Substitute removed, but the Substitute Teacher's Calendar event could not be removed.") });
       }
       case "schedule_lesson": {
         const classId = required(body.classId, "Class");
@@ -1280,7 +1294,7 @@ export async function POST(request: Request) {
         const reason = text(body.reason) || "Cancelled by Teacher";
         const occurrenceId = text(body.occurrenceId);
         if (occurrenceId) {
-          const occurrence = await db.prepare("SELECT id, class_id, type, status, lesson_date, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
+          const occurrence = await db.prepare("SELECT id, class_id, type, status, lesson_date, start_time, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
           if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
           if (["COMPLETED", "REPLACED"].includes(String(occurrence.status))) return Response.json({ error: "This historical lesson state cannot be cancelled." }, { status: 409 });
           if (occurrence.status === "CANCELLED") {
@@ -1308,9 +1322,12 @@ export async function POST(request: Request) {
           if (reactivateOriginal) statements.push(db.prepare("UPDATE lesson_instances SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='REPLACED'").bind(occurrence.replaces_lesson_id));
           if (["EXTRA", "REPLACEMENT"].includes(String(occurrence.type))) statements.push(db.prepare("UPDATE zoom_booking_requests SET status='CANCELLED',provider_status=CASE WHEN provider_meeting_id IS NULL THEN 'CANCELLED' ELSE provider_status END,updated_at=CURRENT_TIMESTAMP WHERE approved_lesson_id=? AND status='BOOKED'").bind(occurrenceId));
           await db.batch(statements);
+          const zoomOccurrenceCleanup = occurrence.type === "REGULAR" && classRow.platform_type === "ZOOM"
+            ? await removeZoomClassOccurrence(classId, String(occurrence.lesson_date), String(occurrence.start_time))
+            : { status: "SKIPPED" as const };
           const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
           if (reactivateOriginal) deferLifecycleCalendarSync([String(occurrence.replaces_lesson_id)], "restore_lesson");
-          return Response.json({ ok: true, ...calendarCleanupFeedback(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed.") });
+          return Response.json({ ok: true, zoomCleanupStatus: zoomOccurrenceCleanup.status, ...(zoomOccurrenceCleanup.status === "FAILED" ? { zoomCleanupWarning: "Lesson cancelled, but the exact Zoom occurrence could not be removed." } : {}), ...calendarCleanupFeedback(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed.") });
         }
         if (await db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' LIMIT 1").bind(classId).first()) {
           return Response.json({ error: "Select the exact Weekly Slot occurrence to cancel." }, { status: 400 });
