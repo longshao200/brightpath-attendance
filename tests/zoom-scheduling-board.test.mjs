@@ -209,9 +209,12 @@ test("Class Detail routes Zoom scheduling while preserving the legacy non-Zoom d
 
 test("Create Class, Attendance, Reports and Calendar integrations remain independent", async () => {
   const [page, appRoute, zoomRoute] = await Promise.all([read("app/page.tsx"), read("app/api/app/route.ts"), read("app/api/zoom-schedule/route.ts")]);
-  const orderedFields = ["Class Name *", "Subject *", "Start Date *", "Notes", "Teaching Team", "<WeeklyScheduleEditor"];
-  let cursor = page.indexOf('<input type="hidden" name="action" value="add_class"');
-  for (const field of orderedFields) { const next = page.indexOf(field, cursor); assert.ok(next > cursor, `${field} stays in Create Class order`); cursor = next; }
+  const createClass = page.slice(page.indexOf('<input type="hidden" name="action" value="add_class"'), page.indexOf('{kind === "enrol"'));
+  const orderedFields = ["Class Name *", "Subject *", "Notes", "Teaching Team", "<WeeklyScheduleEditor"];
+  let cursor = 0;
+  for (const field of orderedFields) { const next = createClass.indexOf(field, cursor); assert.ok(next >= cursor, `${field} stays in Create Class order`); cursor = next; }
+  assert.doesNotMatch(createClass, /name="startDate"/);
+  assert.match(page, /Start Date \*<Input type="date" required value=\{slot\.startDate\}/);
   assert.match(appRoute, /case "schedule_lesson"/);
   assert.match(appRoute, /case "start_session"/);
   assert.match(page, /view === "reports"/);
