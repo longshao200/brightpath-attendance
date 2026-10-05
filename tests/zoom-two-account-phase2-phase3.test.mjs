@@ -45,12 +45,12 @@ test("schedule payload derives Regular identity from mapping and one-off identit
 
 test("combined weekly UI preserves orientation, guards and safe account labels", async () => {
   const ui = await read("components/zoom-schedule.tsx");
-  assert.match(ui, /grid-cols-\[54px_repeat\(7/);
+  assert.match(ui, /grid-cols-\[68px_repeat\(7/);
   assert.match(ui, /sticky top-0 z-30/);
   assert.match(ui, /data-schedule-scroll-viewport/);
   assert.match(ui, /loadVersion/); assert.match(ui, /mutationInFlight/);
   assert.match(ui, /Zoom Account 1|provider_account_label/);
-  assert.match(ui, /Zoom availability/); assert.match(ui, /availability\.full \? "FULL"/);
+  assert.doesNotMatch(ui, /Zoom availability/); assert.match(ui, /Zoom Account<Select/);
   assert.doesNotMatch(ui, /ZOOM_CLIENT_SECRET|ZOOM_ACCOUNT_ID|access_token/);
 });
 

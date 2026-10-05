@@ -17,11 +17,11 @@ test("shared Teacher and Admin schedule prioritizes class details and exposes a 
   assert.match(ui, /role="radiogroup"/);
   assert.match(ui, /role="radio"/);
   assert.match(ui, /aria-checked=\{chosen\}/);
-  assert.match(ui, /chosen \? "Selected" : "Available"/);
-  assert.match(ui, /Selected Zoom account/);
+  assert.match(ui, /Zoom Account<Select value=\{form\.providerAccountKey\}/);
+  assert.doesNotMatch(ui, /Selected Zoom account/);
   assert.match(ui, /selectedAvailability\.full/);
   assert.doesNotMatch(ui, /data-resource-lane/);
-  assert.match(ui, /grid-cols-\[54px_repeat\(7,minmax\(0,1fr\)\)\]/);
+  assert.match(ui, /grid-cols-\[68px_repeat\(7,minmax\(0,1fr\)\)\]/);
   assert.match(ui, /data-time-boundary/);
 });
 

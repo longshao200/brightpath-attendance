@@ -36,7 +36,7 @@ function weekBounds(request: Request) {
 
 async function scheduleRows(start: string, end: string) {
   const db = getDb();
-  const [classes, lessons, bookings] = await Promise.all([
+  const [classes, lessons, bookings, teachers] = await Promise.all([
     db.prepare(`SELECT c.id,c.name,c.subject,c.teacher_id,c.weekly_day,c.start_date,c.start_time,c.end_time,t.english_name AS teacher_name,
       m.provider_account_key,m.zoom_meeting_id
       FROM classes c LEFT JOIN teachers t ON t.id=c.teacher_id
@@ -54,6 +54,7 @@ async function scheduleRows(start: string, end: string) {
     db.prepare(`SELECT z.*,c.name AS class_name,c.subject,t.english_name AS teacher_name
       FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id LEFT JOIN teachers t ON t.id=z.teacher_id
       WHERE z.lesson_date>=? AND z.lesson_date<=? AND z.status IN ('PENDING','BOOKED') ORDER BY z.lesson_date,z.start_time`).bind(start, end).all<Row>(),
+    db.prepare("SELECT id,english_name FROM teachers WHERE status='ACTIVE' ORDER BY english_name").all<Row>(),
   ]);
   const lessonRows = lessons.results;
   const items: Row[] = [];
@@ -75,7 +76,6 @@ async function scheduleRows(start: string, end: string) {
   items.push(...bookings.results.filter((row) => row.status === "PENDING" || !approvedLessonIds.has(String(row.approved_lesson_id))).map((row) => ({
     ...row, id: `booking:${row.id}`, booking_id: row.id, type: row.status === "PENDING" ? "PENDING" : row.lesson_type, booking_type: row.lesson_type,
   })));
-  const teachers = await db.prepare("SELECT id,english_name FROM teachers WHERE status='ACTIVE' ORDER BY english_name").all<Row>();
   return { classes: classes.results, items: items.map(withZoomAccountLabel), bookings: bookings.results, teachers: teachers.results };
 }
 
@@ -173,7 +173,7 @@ export async function POST(request: Request) {
       }
       const schedule = await scheduleRows(lessonDate, lessonDate);
       const conflicts = accountConflicts(schedule.items, { date: lessonDate, start: startTime, end: endTime }, providerAccountKey);
-      if (conflicts.length) return Response.json({ error: "The selected Zoom account is busy for this time.", code: "ZOOM_ACCOUNT_BUSY", providerAccountKey }, { status: 409 });
+      if (conflicts.length) return Response.json({ error: `${ZOOM_PROVIDER_ACCOUNTS.find((account) => account.key === providerAccountKey)?.label ?? "The selected Zoom account"} is unavailable at this time.`, code: "ZOOM_ACCOUNT_BUSY", providerAccountKey }, { status: 409 });
       if (user.role === "MAIN_ADMIN") {
         const existing = await db.prepare("SELECT id,status,provider_status,provider_account_key,provider_meeting_id,approved_lesson_id FROM zoom_booking_requests WHERE id=? LIMIT 1").bind(bookingId).first<Row>();
         if (existing?.status === "BOOKED") return Response.json({ ok: true, id: bookingId, status: "BOOKED", lessonId: existing.approved_lesson_id, providerStatus: existing.provider_status, providerMeetingId: existing.provider_meeting_id });

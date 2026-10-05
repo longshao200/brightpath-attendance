@@ -97,7 +97,7 @@ test("weekly board spans 6:00 am through the midnight boundary in a bounded scro
   assert.match(ui, /overflow-y-auto overflow-x-auto overscroll-contain/);
   assert.match(ui, /sticky top-0/);
   assert.match(ui, /min-w-\[760px\] lg:min-w-0/);
-  assert.match(ui, /grid-cols-\[54px_repeat\(7,minmax\(0,1fr\)\)\]/);
+  assert.match(ui, /grid-cols-\[68px_repeat\(7,minmax\(0,1fr\)\)\]/);
   assert.match(ui, /scrollTop = \(14 - START_HOUR\) \* HOUR_HEIGHT/);
   assert.match(ui, /initialScrollSet\.current/);
   assert.doesNotMatch(ui, /onScroll=/);
@@ -105,7 +105,7 @@ test("weekly board spans 6:00 am through the midnight boundary in a bounded scro
 
 test("top and bottom boundary labels stay inside the scroll body while the weekday header remains sticky", async () => {
   const ui = await read("components/zoom-schedule.tsx");
-  assert.match(ui, /sticky top-0 z-30 grid grid-cols-\[54px_repeat\(7,minmax\(0,1fr\)\)\]/);
+  assert.match(ui, /sticky top-0 z-30 grid grid-cols-\[68px_repeat\(7,minmax\(0,1fr\)\)\]/);
   assert.match(ui, /boundary === "start" \? "translate-y-1"/);
   assert.match(ui, /boundary === "end" \? "-translate-y-full -mt-1"/);
   assert.match(ui, /data-time-boundary=\{boundary\}/);
