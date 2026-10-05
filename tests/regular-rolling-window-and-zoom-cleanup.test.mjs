@@ -58,8 +58,8 @@ test("Permanent Delete iterates every owned account-qualified meeting", () => {
 test("provider deletion is truthful, retryable, and mapping-safe", () => {
   const cleanup = zoomSync.slice(zoomSync.indexOf("export async function removeZoomClassMeeting"), zoomSync.indexOf("export async function removeZoomClassOccurrence"));
   assert.ok(cleanup.indexOf("await deleteZoomMeeting") < cleanup.indexOf("DELETE FROM zoom_class_mappings"));
-  assert.match(cleanup, /error\.status !== 404 && error\.zoomCode !== 3001/);
-  assert.match(cleanup, /return false;[\s\S]*const failed = results\.length - removed/);
+  assert.match(cleanup, /error\.status === 404 \|\| error\.zoomCode === 3001/);
+  assert.match(cleanup, /ok: false[\s\S]*const failed = results\.length - removed/);
   assert.match(cleanup, /status: failed \? "FAILED"/);
   assert.match(cleanup, /provider_account_key=\? AND zoom_meeting_id=\? AND class_id=\?/);
 });

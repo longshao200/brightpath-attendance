@@ -1269,9 +1269,12 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
 }
 function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: (removed?: boolean) => void }) {
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [voiding, setVoiding] = useState(false);
   const [error, setError] = useState("");
   async function remove() {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -1280,6 +1283,7 @@ function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<strin
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to remove this Class.");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -1298,7 +1302,7 @@ function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<strin
   const openSessions = Number(classRow.open_session_count ?? 0);
   const canVoid = openSessions > 0 && Number(classRow.student_count ?? 0) === 0 && Number(classRow.active_enrolment_count ?? 0) === 0;
   return (
-    <AlertDialog open onOpenChange={(open) => !open && close(false)}>
+    <AlertDialog open onOpenChange={(open) => !open && !busy && close(false)}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-amber-50 text-amber-700"><Archive className="size-6" /></div>
@@ -1318,8 +1322,11 @@ function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<strin
 
 function RestoreClassDialog({ classRow, submit, close }: { classRow: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState("");
   async function restore() {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -1328,6 +1335,7 @@ function RestoreClassDialog({ classRow, submit, close }: { classRow: Record<stri
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to restore this Class.");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -1980,7 +1988,8 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
   const [reason, setReason] = useState(String(lesson.substitute_reason ?? ""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const teachers = data.teachers.filter((teacher) => teacher.status === "ACTIVE" && String(teacher.id) !== String(classRow.teacher_id));
+  const responsibleTeacherId = String(lesson.teacher_id ?? classRow.teacher_id);
+  const teachers = data.teachers.filter((teacher) => teacher.status === "ACTIVE" && String(teacher.id) !== responsibleTeacherId);
   async function assign() {
     if (!teacherId) { setError("Select an Active Teacher."); return; }
     setBusy(true);
@@ -1994,7 +2003,7 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
       setBusy(false);
     }
   }
-  return <Dialog open onOpenChange={(open) => !open && !busy && close()}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>Assign Substitute Teacher</DialogTitle><DialogDescription>Choose an Active Teacher for this lesson only.</DialogDescription></DialogHeader>
+  return <Dialog open onOpenChange={(open) => !open && !busy && close()}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>{lesson.substitute_teacher_id ? "Change Substitute Teacher" : "Assign Substitute Teacher"}</DialogTitle><DialogDescription>Choose an Active Teacher to replace the responsible Teacher for this lesson only.</DialogDescription></DialogHeader>
     <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm"><div><dt className="text-xs text-slate-500">Lesson</dt><dd className="font-semibold">{String(classRow.name)}</dd></div><div><dt className="text-xs text-slate-500">Subject</dt><dd>{String(classRow.subject)}</dd></div><div><dt className="text-xs text-slate-500">Date</dt><dd>{formatLessonDate(lesson.lesson_date)}</dd></div><div><dt className="text-xs text-slate-500">Time</dt><dd>{String(lesson.start_time)} – {String(lesson.end_time)}</dd></div></dl>
     <label className="text-sm font-medium text-slate-700">Substitute Teacher *<Select value={teacherId} onValueChange={(value)=>{setTeacherId(value);setError("");}}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent>{teachers.map((teacher)=><SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
     <label className="text-sm font-medium text-slate-700">Reason <span className="font-normal text-slate-400">(optional)</span><Textarea value={reason} onChange={(event)=>setReason(event.target.value)} className="mt-2 min-h-20 rounded-xl" /></label>
@@ -2443,7 +2452,7 @@ export default function Home() {
       if (result.passwordResetUrl) showNotice("Teacher password reset link copied.");
       else
       showNotice(result.restored ? "Teacher restored. New activation link copied." : result.activationRecovered ? "New activation link copied." : "Teacher created. Activation link copied.");
-    } else if (result.removed) showNotice("Class removed. Attendance History and Reports were preserved.");
+    } else if (result.removed) showNotice("Class archived. Attendance History and Reports were preserved.");
     else if (result.teacherRemoved) showNotice("Teacher removed. Historical Attendance was preserved.");
     else if (result.permanentlyDeleted) showNotice("Class was permanently deleted.");
     else if (result.studentPermanentlyDeleted) showNotice("Student was permanently deleted.");

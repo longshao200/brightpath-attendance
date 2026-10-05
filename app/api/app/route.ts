@@ -1082,7 +1082,10 @@ export async function POST(request: Request) {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
         const zoomCleanup = await removeZoomClassMeeting(classId, "archive");
-        if (zoomCleanup.status === "FAILED") return Response.json({ error: `Archive stopped because ${zoomCleanup.failed} Zoom meeting${zoomCleanup.failed === 1 ? "" : "s"} could not be retired. ${zoomCleanup.removed} meeting${zoomCleanup.removed === 1 ? " was" : "s were"} retired; retry Archive safely to finish.`, code: "ZOOM_ARCHIVE_INCOMPLETE", zoomCleanup }, { status: 502 });
+        if (zoomCleanup.status === "FAILED") {
+          const failedAccounts = [...new Set(zoomCleanup.failures.map((failure) => failure.providerAccountKey === "ZOOM_ACCOUNT_1" ? "Zoom Account 1" : failure.providerAccountKey === "ZOOM_ACCOUNT_2" ? "Zoom Account 2" : "a Zoom account"))].join(" and ");
+          return Response.json({ error: `Could not archive this Class because ${failedAccounts} did not finish removing ${zoomCleanup.failed === 1 ? "its meeting" : "their meetings"}. Zoom cleanup is incomplete; please retry Archive.`, code: "ZOOM_ARCHIVE_INCOMPLETE", zoomCleanup }, { status: 502 });
+        }
         const newlyRemoved = classRow.status === "ACTIVE";
         if (newlyRemoved) await db.prepare("UPDATE classes SET status='ARCHIVED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId).run();
         const mappedLessons = await db.prepare(`SELECT li.id FROM lesson_instances li
@@ -1101,7 +1104,10 @@ export async function POST(request: Request) {
         const alreadyActive = classRow.status === "ACTIVE";
         const hasZoomSlots = await db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' AND platform_type='ZOOM' LIMIT 1").bind(classId).first();
         const slotZoomSync = hasZoomSlots ? await reconcileZoomClassSlots(classId, user.id) : { status: "SKIPPED" as const };
-        if (slotZoomSync.status === "FAILED") return Response.json({ error: "Class restore stopped because one or more Zoom Weekly Schedules could not be restored. The Class remains archived; retry safely.", code: "ZOOM_RESTORE_INCOMPLETE", zoomSync: slotZoomSync.status }, { status: 502 });
+        if (slotZoomSync.status === "FAILED") {
+          const failedAccounts = [...new Set(slotZoomSync.failures.map((failure) => failure.providerAccountKey === "ZOOM_ACCOUNT_1" ? "Zoom Account 1" : failure.providerAccountKey === "ZOOM_ACCOUNT_2" ? "Zoom Account 2" : "a Zoom account"))].join(" and ");
+          return Response.json({ error: `Could not restore ${failedAccounts} ${slotZoomSync.failures.length === 1 ? "meeting" : "meetings"}. The Class remains archived; please retry Restore.`, code: "ZOOM_RESTORE_INCOMPLETE", zoomSync: slotZoomSync.status }, { status: 502 });
+        }
         if (!alreadyActive) await db.prepare("UPDATE classes SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('REMOVED','ARCHIVED')").bind(classId).run();
         const zoomSync = hasZoomSlots ? slotZoomSync : classRow.platform_type === "ZOOM" ? await safeReconcileZoomClassMeeting(classId, user.id) : { status: "SKIPPED" as const };
         // Archived Classes are excluded from the rolling materializer. Rebuild
@@ -1217,14 +1223,15 @@ export async function POST(request: Request) {
         const classRow = await ensureClassAccess(user, classId);
         const substitute = await db.prepare("SELECT id, english_name FROM teachers WHERE id=? AND status='ACTIVE' LIMIT 1").bind(substituteTeacherId).first<Record<string, unknown>>();
         if (!substitute) return Response.json({ error: "Select an Active Teacher." }, { status: 400 });
-        if (substituteTeacherId === String(classRow.teacher_id)) return Response.json({ error: "The Substitute Teacher must be different from the Original Teacher." }, { status: 400 });
         if (!occurrenceId) {
+          if (substituteTeacherId === String(classRow.teacher_id)) return Response.json({ error: "The Substitute Teacher must be different from the responsible Teacher." }, { status: 400 });
           const lessonDate = required(body.lessonDate, "Lesson Date"), startTime = required(body.startTime, "Start Time"), endTime = required(body.endTime, "End Time");
           occurrenceId = id();
           await db.prepare("INSERT INTO lesson_instances (id,class_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES (?,?,?,'REGULAR','ACTIVE',?,?,?)").bind(occurrenceId, classId, classRow.teacher_id, lessonDate, startTime, endTime).run();
         }
         const lesson = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=? LIMIT 1").bind(occurrenceId, classId).first<Record<string, unknown>>();
         if (!lesson || lesson.status === "CANCELLED") return Response.json({ error: "Cancelled or missing lessons cannot have a Substitute." }, { status: 409 });
+        if (substituteTeacherId === String(lesson.teacher_id)) return Response.json({ error: "The Substitute Teacher must be different from the responsible Teacher.", code: "SUBSTITUTE_SELF_ASSIGNMENT" }, { status: 400 });
         const finalized = await db.prepare("SELECT id FROM attendance_sessions WHERE lesson_instance_id=? AND status='CLOSED' LIMIT 1").bind(occurrenceId).first();
         if (finalized) return Response.json({ error: "A finalized lesson's actual Teacher cannot be changed." }, { status: 409 });
         const conflict = await db.prepare(`SELECT li.id, c.name AS class_name FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.status='ACTIVE' AND li.lesson_date=? AND li.id!=? AND (li.teacher_id=? OR li.substitute_teacher_id=?) AND li.start_time < ? AND li.end_time > ? LIMIT 1`).bind(lesson.lesson_date, occurrenceId, substituteTeacherId, substituteTeacherId, lesson.end_time, lesson.start_time).first<Record<string, unknown>>();
@@ -1740,7 +1747,11 @@ export async function POST(request: Request) {
     if (error instanceof Response) return error;
     const message = error instanceof Error ? error.message : "Unable to complete the action.";
     const safeMessage = /constraint|bind message|prepared statement|postgres|foreign key|syntax error/i.test(message)
-      ? "Unable to save this change. Please check the details and try again."
+      ? operation === "remove_class"
+        ? "Zoom cleanup is incomplete, so this Class was not archived. Please retry Archive."
+        : operation === "restore_class"
+          ? "Provider reconciliation is incomplete, so this Class remains archived. Please retry Restore."
+          : "Unable to save this change. Please check the details and try again."
       : message;
     return Response.json(
       {
