@@ -40,7 +40,7 @@ test("bulk workspace assigns one Teacher but never infers Teacher from host", as
   assert.match(ui, /Assign selected to Teacher/);
   assert.match(ui, /bulkTeacherId/);
   assert.match(ui, /for \(const meeting of candidates\)/);
-  assert.match(ui, /teacherId: assignedTeacherId/);
+  assert.match(ui, /teacherIds: assignedTeacherId/);
   assert.doesNotMatch(ui, /teacherId: meeting\.hostId|teacherId: selected\.hostId/);
 });
 

@@ -21,7 +21,7 @@ export async function materializeFutureRegularLessons(
   const classRule = await db.prepare(`SELECT id, teacher_id, weekly_day, start_date, start_time, end_time
     FROM classes WHERE id=? AND status='ACTIVE' LIMIT 1`).bind(classId).first<Record<string, unknown>>();
   if (!classRule) return { lessonIds: [], createdIds: [], changedIds: [], removedIds: [], removalFailures: 0 };
-  const slotRows = await db.prepare(`SELECT s.id, s.weekday AS weekly_day, c.start_date, s.start_time, s.end_time,
+  const slotRows = await db.prepare(`SELECT s.id, s.weekday AS weekly_day, COALESCE(s.start_date,c.start_date) AS start_date, s.start_time, s.end_time,
     COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1), c.teacher_id) AS teacher_id
     FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id
     WHERE s.class_id=? AND s.status='ACTIVE' ORDER BY s.created_at,s.id`).bind(classId).all<Record<string, unknown>>();
