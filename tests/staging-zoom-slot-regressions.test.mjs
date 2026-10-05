@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
-const [page, appRoute, schedule, sync, migration] = await Promise.all([
+const [page, appRoute, schedule, component, permissions, sync, migration] = await Promise.all([
   read("app/page.tsx"), read("app/api/app/route.ts"), read("app/api/zoom-schedule/route.ts"),
+  read("components/zoom-schedule.tsx"), read("lib/zoom-schedule-permissions.mjs"),
   read("lib/zoom-class-sync.ts"), read("drizzle-postgres/0017_zoom_slot_provider_ownership.sql"),
 ]);
 
@@ -20,8 +21,15 @@ test("Teacher and Main Admin Zoom controls are derived from server authorization
   assert.match(schedule, /if \(user\.role !== "MAIN_ADMIN"\).*Only the Main Admin can approve/);
   assert.match(schedule, /if \(user\.role !== "MAIN_ADMIN"\).*Only the Main Admin can reject/);
   assert.match(schedule, /Only the requesting Teacher can cancel this Zoom request/);
+  // Assert the current role-context contract, not the obsolete pre-ed77ca4
+  // source shape `<ZoomSchedule initialContext={zoomContext} ...>`.
   assert.match(page, /<ZoomSchedule currentUser=\{user\} initialContext=\{zoomContext\}/);
-  assert.match(page, /<ZoomSchedule initialContext=\{zoomContext\}/);
+  assert.match(component, /zoomSchedulePermissions\(currentUser\)/);
+  assert.match(component, /if \(!permissions\.roleKnown\) return/);
+  assert.match(permissions, /user && \(user\.role === "MAIN_ADMIN" \|\| user\.role === "TEACHER"\)/);
+  assert.doesNotMatch(component, /data\.user\.role/);
+  assert.match(schedule, /scheduleRows\(lessonDate, lessonDate, user\)/);
+  assert.match(schedule, /scheduleRows\(String\(booking\.lesson_date\), String\(booking\.lesson_date\), user\)/);
 });
 
 test("create and retry reconcile every Zoom Weekly Schedule after the class transaction", () => {
