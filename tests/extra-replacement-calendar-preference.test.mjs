@@ -39,7 +39,7 @@ test("sync OFF creates no task while sync ON registers shared reconciliation", (
 });
 
 test("editing Extra or Replacement preserves explicit preference and reconciles the same lesson identity", () => {
-  const edit = api.slice(api.indexOf('case "edit_scheduled_lesson"'), api.indexOf('case "cancel_lesson"'));
+  const edit = api.slice(api.indexOf('case "edit_scheduled_lesson"'), api.indexOf('case "ensure_regular_occurrence"'));
   assert.match(edit, /\["EXTRA", "REPLACEMENT"\]/);
   assert.match(edit, /calendar_sync_enabled=\?/);
   assert.match(edit, /syncLessonToGoogle\(occurrenceId, \{ operation: "edit_scheduled_lesson" \}\)/);
