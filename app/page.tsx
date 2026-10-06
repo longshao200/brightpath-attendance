@@ -1986,19 +1986,21 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
   const [error, setError] = useState("");
   const responsibleTeacherId = String(lesson.teacher_id ?? classRow.teacher_id);
   const responsibleTeacher = data.teachers.find((teacher) => String(teacher.id) === responsibleTeacherId);
-  const candidates = data.teachers
-    .filter((teacher) => teacher.status === "ACTIVE" && String(teacher.id) !== responsibleTeacherId)
-    .map((teacher) => {
-      const teacherId = String(teacher.id);
-      const brightPathConflict = data.upcoming.some((row) =>
-        String(row.occurrence_id ?? row.id ?? "") !== String(lesson.occurrence_id ?? lesson.id ?? "") &&
-        String(row.lesson_date) === String(lesson.lesson_date) &&
-        String(row.occurrence_status ?? row.status) === "ACTIVE" &&
-        (String(row.substitute_teacher_id ?? row.teacher_id ?? "") === teacherId) &&
-        String(row.start_time) < String(lesson.end_time) &&
-        String(lesson.start_time) < String(row.end_time));
-      return { teacher, brightPathConflict };
-    });
+  const responsibleTeacherName = String(data.teachers.find((teacher) => String(teacher.id) === responsibleTeacherId)?.english_name ?? lesson.teacher_name ?? classRow.teacher_name ?? responsibleTeacher?.english_name ?? "Unknown Teacher");
+  const currentSubstituteId = String(lesson.substitute_teacher_id ?? "");
+  const currentSubstituteName = currentSubstituteId ? String(data.teachers.find((teacher) => String(teacher.id) === currentSubstituteId)?.english_name ?? lesson.substitute_teacher_name ?? "Unknown Teacher") : "";
+  const teachers = data.teachers.filter((teacher) => teacher.status === "ACTIVE" && String(teacher.id) !== responsibleTeacherId);
+  const candidates = teachers.map((teacher) => {
+    const candidateTeacherId = String(teacher.id);
+    const brightPathConflict = data.upcoming.some((row) =>
+      String(row.occurrence_id ?? row.id ?? "") !== String(lesson.occurrence_id ?? lesson.id ?? "") &&
+      String(row.lesson_date) === String(lesson.lesson_date) &&
+      String(row.occurrence_status ?? row.status) === "ACTIVE" &&
+      String(row.substitute_teacher_id ?? row.teacher_id ?? "") === candidateTeacherId &&
+      String(row.start_time) < String(lesson.end_time) &&
+      String(lesson.start_time) < String(row.end_time));
+    return { teacher, brightPathConflict };
+  });
   async function assign() {
     if (!teacherId) { setError("Select an Active Teacher."); return; }
     setBusy(true);
@@ -2013,8 +2015,8 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
     }
   }
   return <Dialog open onOpenChange={(open) => !open && !busy && close()}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>{lesson.substitute_teacher_id ? "Change Substitute Teacher" : "Assign Substitute Teacher"}</DialogTitle><DialogDescription>Choose an Active Teacher to replace the responsible Teacher for this lesson only.</DialogDescription></DialogHeader>
-    <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm"><div><dt className="text-xs text-slate-500">Lesson</dt><dd className="font-semibold">{String(classRow.name)}</dd></div><div><dt className="text-xs text-slate-500">Subject</dt><dd>{String(classRow.subject)}</dd></div><div><dt className="text-xs text-slate-500">Date</dt><dd>{formatLessonDate(lesson.lesson_date)}</dd></div><div><dt className="text-xs text-slate-500">Time</dt><dd>{String(lesson.start_time)} – {String(lesson.end_time)}</dd></div><div><dt className="text-xs text-slate-500">Responsible Teacher</dt><dd>{String(responsibleTeacher?.english_name ?? lesson.teacher_name ?? classRow.teacher_name ?? "Unassigned")}</dd></div>{lesson.substitute_teacher_id&&<div><dt className="text-xs text-slate-500">Current Substitute</dt><dd>{String(lesson.substitute_teacher_name ?? "Assigned Teacher")}</dd></div>}</dl>
-    <label className="text-sm font-medium text-slate-700">Substitute Teacher *<Select value={teacherId} onValueChange={(value)=>{setTeacherId(value);setError("");}}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent>{candidates.map(({teacher,brightPathConflict})=><SelectItem key={String(teacher.id)} value={String(teacher.id)} disabled={brightPathConflict}>{String(teacher.english_name)} · {brightPathConflict ? "Busy — another BrightPath lesson" : "Available in BrightPath"}</SelectItem>)}</SelectContent></Select><p className="mt-1 text-xs font-normal text-slate-500">Availability is checked against BrightPath lessons for this exact interval. Google Calendar availability is not shown unless it can be verified.</p></label>
+    <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm"><div><dt className="text-xs text-slate-500">Lesson</dt><dd className="font-semibold">{String(classRow.name)}</dd></div><div><dt className="text-xs text-slate-500">Subject</dt><dd>{String(classRow.subject)}</dd></div><div><dt className="text-xs text-slate-500">Responsible Teacher</dt><dd className="font-semibold">{responsibleTeacherName}</dd></div>{currentSubstituteId && <div><dt className="text-xs text-slate-500">Current Substitute</dt><dd className="font-semibold">{currentSubstituteName}</dd></div>}<div><dt className="text-xs text-slate-500">Date</dt><dd>{formatLessonDate(lesson.lesson_date)}</dd></div><div><dt className="text-xs text-slate-500">Time</dt><dd>{String(lesson.start_time)} – {String(lesson.end_time)}</dd></div></dl>
+    <label className="text-sm font-medium text-slate-700">{currentSubstituteId ? "New Substitute Teacher *" : "Substitute Teacher *"}<Select value={teacherId} onValueChange={(value)=>{setTeacherId(value);setError("");}}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent>{candidates.map(({teacher,brightPathConflict})=><SelectItem key={String(teacher.id)} value={String(teacher.id)} disabled={brightPathConflict}>{String(teacher.english_name)} · {brightPathConflict ? "Busy — another BrightPath lesson" : "Available in BrightPath"}</SelectItem>)}</SelectContent></Select><p className="mt-1 text-xs font-normal text-slate-500">Availability is checked against BrightPath lessons for this exact interval. Google Calendar availability is not shown unless it can be verified.</p></label>
     <label className="text-sm font-medium text-slate-700">Reason <span className="font-normal text-slate-400">(optional)</span><Textarea value={reason} onChange={(event)=>setReason(event.target.value)} className="mt-2 min-h-20 rounded-xl" /></label>
     {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
     <div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy || !teacherId} onClick={()=>void assign()}>{busy ? "Assigning…" : "Assign"}</Button></div>
@@ -2446,6 +2448,26 @@ export default function Home() {
     if (!classRow) { showNotice("This Class is no longer available.", "error"); return; }
     openClassDetail(classRow);
     window.setTimeout(() => document.getElementById(`lesson-${lesson.key}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
+  }
+  function openZoomClassDetail(classId: string) {
+    const classRow = findClass(classId);
+    if (!classRow || classRow.status !== "ACTIVE") { showNotice("This Class is no longer available or you no longer have access.", "error"); return; }
+    setView("classes");
+    openClassDetail(classRow);
+  }
+  function openZoomAttendance(lesson: Record<string, unknown>) {
+    const occurrenceId = String(lesson.occurrence_id ?? lesson.id ?? "");
+    const openSession = data?.sessions.find((session) => String(session.lesson_instance_id) === occurrenceId);
+    if (openSession) { setView("dashboard"); setActiveSession(openSession); return; }
+    const closedSession = data?.history.find((session) => String(session.lesson_instance_id) === occurrenceId);
+    if (closedSession) { setHistorySession(closedSession); return; }
+    showNotice("Attendance state changed. Refreshing the latest lesson data.", "error");
+    void load();
+  }
+  function createZoomReplacement(lesson: Record<string, unknown>) {
+    const classRow = findClass(String(lesson.class_id));
+    if (!classRow || !lesson.occurrence_id) { showNotice("The exact source lesson is no longer available.", "error"); return; }
+    setScheduleLessonTarget({ classRow, originalLesson: lesson, replacementOnly: true });
   }
   function applyAuthoritativeRoster(classId: string, roster: Record<string, unknown>[]) {
     setData((current) => current ? {
@@ -2943,7 +2965,7 @@ export default function Home() {
             </section>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
-          {view === "zoom" && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} />}
+          {view === "zoom" && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} />}
           {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>

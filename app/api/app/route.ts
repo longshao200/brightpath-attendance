@@ -272,9 +272,17 @@ async function lessonCancellationConflict(lessonInstanceId: string) {
   const manualRecords = Number(activity.manual_records ?? 0);
   const finalized = activity.status === "CLOSED";
   if (activity.status === "VOID") return null;
-  if (!meaningfulCount && !finalized && activity.status === "OPEN") {
-    return { safeEmptySessionId: String(activity.id) };
-  }
+  if (activity.status === "OPEN") return {
+    error: meaningfulCount
+      ? `Attendance is already open for this Lesson (${qrCheckins} QR check-in${qrCheckins === 1 ? "" : "s"}, ${manualRecords} Manual record${manualRecords === 1 ? "" : "s"}). Continue or finalize Attendance before cancelling.`
+      : "Attendance is already open for this Lesson. Continue or finalize Attendance before cancelling.",
+    attendanceConflict: true,
+    sessionId: activity.id,
+    sessionStatus: activity.status,
+    meaningfulCount,
+    qrCheckins,
+    manualRecords,
+  };
   return {
     error: `This Lesson already contains meaningful Attendance (${qrCheckins} QR check-in${qrCheckins === 1 ? "" : "s"}, ${manualRecords} Manual record${manualRecords === 1 ? "" : "s"}${finalized ? ", finalized Session" : ""}) and cannot be cancelled. View the Attendance Session instead.`,
     attendanceConflict: true,
@@ -1369,6 +1377,24 @@ export async function POST(request: Request) {
         else waitUntil(deleteOwnedFutureGoogleEvent(occurrenceId, "0000-01-01").then(() => undefined));
         return Response.json({ ok: true, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED" });
       }
+      case "ensure_regular_occurrence": {
+        const classId = required(body.classId, "Class");
+        const classRow = await ensureClassAccess(user, classId);
+        const classSlotId = required(body.classSlotId, "Weekly Slot");
+        const lessonDate = required(body.lessonDate, "Lesson Date");
+        const slot = await db.prepare(`SELECT ws.id,ws.class_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,
+          COALESCE((SELECT cst.teacher_id FROM class_slot_teachers cst WHERE cst.slot_id=ws.id LIMIT 1),c.teacher_id) AS teacher_id
+          FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
+          WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' LIMIT 1`).bind(classSlotId, classId).first<Record<string, unknown>>();
+        if (!slot || lessonDate < String(slot.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(slot.weekday)) return Response.json({ error: "The selected Weekly Slot occurrence is no longer valid.", code: "OCCURRENCE_IDENTITY_INVALID" }, { status: 409 });
+        const existing = await db.prepare("SELECT * FROM lesson_instances WHERE class_id=? AND class_slot_id=? AND type='REGULAR' AND lesson_date=? LIMIT 1").bind(classId, classSlotId, lessonDate).first<Record<string, unknown>>();
+        if (existing) return Response.json({ ok: true, occurrence: existing, unchanged: true });
+        const occurrenceId = id();
+        await db.prepare("INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES (?,?,?,?,'REGULAR','ACTIVE',?,?,?)")
+          .bind(occurrenceId, classId, classSlotId, slot.teacher_id ?? classRow.teacher_id, lessonDate, slot.start_time, slot.end_time).run();
+        const occurrence = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=? LIMIT 1").bind(occurrenceId, classId).first<Record<string, unknown>>();
+        return Response.json({ ok: true, occurrence }, { status: 201 });
+      }
       case "cancel_lesson": {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassAccess(user, classId);
@@ -1377,7 +1403,7 @@ export async function POST(request: Request) {
         const reason = text(body.reason) || "Cancelled by Teacher";
         const occurrenceId = text(body.occurrenceId);
         if (occurrenceId) {
-          const occurrence = await db.prepare("SELECT id, class_id, class_slot_id, type, status, lesson_date, start_time, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
+          const occurrence = await db.prepare("SELECT id, class_id, class_slot_id, type, status, lesson_date, start_time, end_time, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
           if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
           if (["COMPLETED", "REPLACED"].includes(String(occurrence.status))) return Response.json({ error: "This historical lesson state cannot be cancelled." }, { status: 409 });
           if (occurrence.status === "CANCELLED") {
@@ -1387,6 +1413,7 @@ export async function POST(request: Request) {
             const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
             return Response.json({ ok: zoomOccurrenceCleanup.status !== "FAILED", unchanged: true, zoomCleanupStatus: zoomOccurrenceCleanup.status, ...calendarCleanupFeedback(cleanup, "Lesson remains cancelled, but its Google Calendar event could not be removed.") }, { status: zoomOccurrenceCleanup.status === "FAILED" ? 502 : 200 });
           }
+          if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Lesson has ended and can no longer be cancelled. Record or finalize Attendance instead.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
           const attendanceConflict = await lessonCancellationConflict(occurrenceId);
           if (attendanceConflict && "error" in attendanceConflict) return Response.json(attendanceConflict, { status: 409 });
           const statements = [db.prepare("UPDATE lesson_instances SET status='CANCELLED', reason=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(reason, occurrenceId)];

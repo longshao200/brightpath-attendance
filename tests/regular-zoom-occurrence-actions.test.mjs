@@ -10,15 +10,15 @@ const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8")
 test("active Regular Zoom occurrence exposes occurrence-only actions", () => {
   assert.match(zoom, /selected\.status === "ACTIVE"[\s\S]*Assign Substitute Teacher/);
   assert.match(zoom, /Cancel Lesson/);
-  assert.match(zoom, /Only this exact occurrence will be cancelled/);
+  assert.match(zoom, /Cancel only this exact lesson/);
   assert.doesNotMatch(zoom, />Cancel Class</);
-  assert.match(zoom, /startsWith\("regular:"\) \? "" : selected\.id/);
+  assert.match(zoom, /const occurrence = await exactOccurrence\(selected\)/);
 });
 
 test("cancelled Zoom occurrences remain visible and hide active actions", () => {
   assert.match(zoom, /selected\.status === "ACTIVE"/);
   assert.match(zoom, /selected\.status === "ACTIVE" && Boolean\(selected\.can_manage_substitute\)/);
-  assert.match(zoom, /selected\.status === "ACTIVE" && \(canApprove \|\| permissions\.canCancelRequest\(selected\.teacher_id\)\)[\s\S]*Cancel Lesson/);
+  assert.match(zoom, /selected\.status === "ACTIVE" && !selectedAttendanceOpen && !selectedCompleted && !selectedEnded[\s\S]*Cancel Lesson/);
   assert.match(api, /UPDATE lesson_instances SET status='CANCELLED'/);
 });
 
