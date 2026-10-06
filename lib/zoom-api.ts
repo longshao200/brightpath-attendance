@@ -155,10 +155,6 @@ function safeMeeting(meeting: ZoomMeeting): ZoomMeeting {
   return { id, host_id, topic, start_time, duration, join_url, type, timezone, status, recurrence, occurrences };
 }
 
-export async function listZoomMeetings(providerAccountKey: ZoomProviderAccountKey, token: string, userId: string) {
-  const result = await zoomRequest<{ meetings?: ZoomMeeting[] }>(providerAccountKey, `/users/${encodeURIComponent(userId)}/meetings?type=upcoming&page_size=100`, token);
-  return { status: result.status, data: { meetings: (result.data.meetings ?? []).map(safeMeeting) } };
-}
 
 export async function createZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, userId: string, input: CreateZoomMeetingInput) {
   const result = await zoomRequest<ZoomMeeting>(providerAccountKey, `/users/${encodeURIComponent(userId)}/meetings`, token, {

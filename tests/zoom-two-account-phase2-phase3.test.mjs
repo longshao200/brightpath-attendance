@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { strictZoomOverlap, withZoomAccountLabel, zoomAccountAvailability } from "../lib/zoom-account-occupancy.mjs";
-import { groupZoomImportCandidates, normalizeZoomMeeting, zoomImportIdentity, zoomImportMutationId } from "../lib/zoom-import.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const interval = { date: "2026-10-03", start: "19:00", end: "20:00" };
@@ -40,7 +39,7 @@ test("schedule payload derives Regular identity from mapping and one-off identit
   assert.match(route, /booking\.approved_lesson_id=li\.id AND booking\.status='BOOKED'/);
   assert.match(route, /items: items\.map\(withZoomAccountLabel\)/);
   const scheduleRead = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
-  assert.doesNotMatch(scheduleRead, /getZoomMeeting|listZoomMeetings|getZoomAccessToken|createZoomMeeting/);
+  assert.doesNotMatch(scheduleRead, /getZoomMeeting|getZoomAccessToken|createZoomMeeting/);
 });
 
 test("combined weekly UI preserves orientation, guards and safe account labels", async () => {
@@ -52,45 +51,4 @@ test("combined weekly UI preserves orientation, guards and safe account labels",
   assert.match(ui, /Zoom Account 1|provider_account_label/);
   assert.doesNotMatch(ui, /Zoom availability/); assert.match(ui, /Zoom Account<Select/);
   assert.doesNotMatch(ui, /ZOOM_CLIENT_SECRET|ZOOM_ACCOUNT_ID|access_token/);
-});
-
-test("same recurring parent ID remains distinct between provider accounts", () => {
-  const rows = groupZoomImportCandidates([{ providerAccountKey: "ZOOM_ACCOUNT_1", meetingId: "55", occurrences: [{ startTime: "2026-10-03" }] }, { providerAccountKey: "ZOOM_ACCOUNT_2", meetingId: "55", occurrences: [{ startTime: "2026-10-03" }] }]);
-  assert.equal(rows.length, 2);
-  assert.notEqual(zoomImportIdentity("ZOOM_ACCOUNT_1", "55"), zoomImportIdentity("ZOOM_ACCOUNT_2", "55"));
-  assert.notEqual(zoomImportMutationId("ZOOM_ACCOUNT_1", "55"), zoomImportMutationId("ZOOM_ACCOUNT_2", "55"));
-});
-
-test("repeated occurrences collapse within one account and one-offs stay unsupported", () => {
-  const recurring = normalizeZoomMeeting({ id: 88, type: 8, topic: "Math", timezone: "Asia/Kuala_Lumpur", start_time: "2026-10-03T19:00:00", duration: 60, recurrence: { type: 2, repeat_interval: 1, weekly_days: "7" } }, "Host", "ZOOM_ACCOUNT_1");
-  const grouped = groupZoomImportCandidates([{ ...recurring, occurrences: [{ startTime: "2026-10-03" }] }, { ...recurring, occurrences: [{ startTime: "2026-10-10" }] }]);
-  assert.equal(grouped.length, 1); assert.equal(grouped[0].occurrences.length, 2);
-  assert.equal(normalizeZoomMeeting({ id: 99, type: 2, start_time: "2026-10-03T19:00:00", duration: 60 }).supported, false);
-});
-
-test("import fetches both accounts independently and returns partial status", async () => {
-  const route = await read("app/api/zoom-import/route.ts");
-  assert.match(route, /\[ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2\]/);
-  assert.match(route, /Promise\.allSettled/);
-  assert.match(route, /status: providerResults\[index\]\.status === "fulfilled" \? "LOADED" : "ERROR"/);
-  assert.match(route, /error: "Unable to load provider meetings\."/);
-  assert.doesNotMatch(route, /createZoomMeeting|deleteZoomMeeting/);
-});
-
-test("one import workspace groups by account and retains bulk, Link and Ignore behavior", async () => {
-  const ui = await read("components/zoom-import.tsx");
-  assert.match(ui, /accountSections\.map/);
-  assert.match(ui, /Zoom Account 1/); assert.match(ui, /Zoom Account 2/);
-  assert.match(ui, /Assign selected to Teacher/); assert.match(ui, /Subject \*/);
-  assert.match(ui, /skipZoomProviderSetup: true/);
-  assert.match(ui, />Link existing Class<\/Button>/); assert.match(ui, />Ignore<\/Button>/);
-  assert.doesNotMatch(ui, />Create Class<\/Button>|createZoomMeeting/);
-});
-
-test("Link and Ignore remain exact, account-qualified and incompatible-link safe", async () => {
-  const route = await read("app/api/zoom-import/route.ts");
-  assert.match(route, /WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
-  assert.match(route, /This BrightPath Class already has a Zoom meeting/);
-  assert.match(route, /INSERT INTO zoom_class_mappings \(provider_account_key,zoom_meeting_id/);
-  assert.doesNotMatch(route, /UPDATE classes SET|deleteZoomMeeting|createZoomMeeting/);
 });

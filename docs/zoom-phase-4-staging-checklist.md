@@ -64,7 +64,6 @@ before testing, and do not deploy automatically from this document.
 
 ## Regression
 
-- Exercise Zoom Import for both accounts without changing Link/Ignore behavior.
 - Check recurring Zoom Class create, edit, archive, restore, provider-missing,
   recreation, and permanent removal.
 - Confirm normal Zoom Schedule refresh makes no provider reads.

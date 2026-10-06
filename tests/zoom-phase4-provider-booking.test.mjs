@@ -74,7 +74,7 @@ test("normal schedule stays provider-read-free and recurring mapping lifecycle r
     read("lib/zoom-class-sync.ts"),
   ]);
   const get = schedule.slice(schedule.indexOf("export async function GET"), schedule.indexOf("export async function POST"));
-  assert.doesNotMatch(get, /getZoomAccessToken|getZoomMeeting|listZoomMeetings|createZoomMeeting/);
+  assert.doesNotMatch(get, /getZoomAccessToken|getZoomMeeting|createZoomMeeting/);
   assert.doesNotMatch(lifecycle, /zoom_class_mappings/);
   assert.match(classLifecycle, /zoom_class_mappings/);
 });

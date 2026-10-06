@@ -9,7 +9,7 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 test("non-Zoom creation skips the provider while a Zoom Class requests one recurring meeting", async () => {
   const [route, sync, api] = await Promise.all([read("app/api/app/route.ts"), read("lib/zoom-class-sync.ts"), read("lib/zoom-api.ts")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
-  assert.match(add, /platform\.platformType === "ZOOM" && !hasV2ZoomSlots && !importingExistingZoomMeeting \? await safeReconcileZoomClassMeeting/);
+  assert.match(add, /platform\.platformType === "ZOOM" && !hasV2ZoomSlots \? await safeReconcileZoomClassMeeting/);
   assert.match(add, /hasV2ZoomSlots/);
   assert.match(sync, /createZoomMeeting\(providerAccountKey, token, host\.id, providerInput\(classRow\)\)/);
   assert.doesNotMatch(sync, /\?\? users\[0\]/);
@@ -103,7 +103,7 @@ test("Zoom Schedule uses database subject for regular, extra, replacement and pe
   assert.match(component, /title=\{lessonIdentity\(row\)\}/);
   assert.match(component, /line-clamp-2 block text-\[10px\]/);
   assert.match(component, /selected\.subject \?\? "No subject"/);
-  assert.doesNotMatch(route, /getZoomMeeting|listZoomMeetings|getZoomAccessToken/);
+  assert.doesNotMatch(route, /getZoomMeeting|getZoomAccessToken/);
 });
 
 test("normal application and Zoom Schedule reads never reconcile every provider meeting", async () => {
@@ -125,10 +125,4 @@ test("Extra and Replacement approval remains lesson-level and does not create re
   assert.match(route, /lesson_type='REPLACEMENT'|booking\.lesson_type === "REPLACEMENT"/);
   assert.match(route, /'EXTRA','ACTIVE'/);
   assert.doesNotMatch(route, /createZoomMeeting/);
-});
-
-test("Create Class from Zoom links the imported meeting without creating a duplicate provider meeting", async () => {
-  const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
-  assert.match(ui, /skipZoomProviderSetup: true/);
-  assert.match(route, /body\.skipZoomProviderSetup === true && user\.role === "MAIN_ADMIN"/);
 });

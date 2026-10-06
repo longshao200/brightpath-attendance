@@ -54,7 +54,7 @@ test("server route enforces access, ownership, shared schedule, approval, reject
   assert.match(route, /status='REJECTED'/);
   assert.match(route, /teacherId !== classRow\.teacher_id/);
   const scheduleRead = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
-  assert.doesNotMatch(scheduleRead, /getZoomMeeting|listZoomMeetings|getZoomAccessToken|createZoomMeeting|api\.zoom\.us/i);
+  assert.doesNotMatch(scheduleRead, /getZoomMeeting|getZoomAccessToken|createZoomMeeting|api\.zoom\.us/i);
 });
 
 test("weekly board has seven days, empty plus affordance, drawer context, compact statuses and admin review", async () => {

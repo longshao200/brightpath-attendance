@@ -1,30 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { groupZoomImportCandidates, zoomImportIdentity, zoomImportMutationId } from "../lib/zoom-import.mjs";
 import { ZoomTokenCache } from "../lib/zoom-token-cache.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
-
-test("the same meeting ID remains distinct across provider accounts", () => {
-  const meetings = groupZoomImportCandidates([
-    { providerAccountKey: "ZOOM_ACCOUNT_1", meetingId: "42", occurrences: [] },
-    { providerAccountKey: "ZOOM_ACCOUNT_2", meetingId: "42", occurrences: [] },
-  ]);
-  assert.equal(meetings.length, 2);
-  assert.notEqual(zoomImportIdentity("ZOOM_ACCOUNT_1", "42"), zoomImportIdentity("ZOOM_ACCOUNT_2", "42"));
-  assert.notEqual(zoomImportMutationId("ZOOM_ACCOUNT_1", "42"), zoomImportMutationId("ZOOM_ACCOUNT_2", "42"));
-});
-
-test("series grouping remains idempotent within one provider account", () => {
-  const meetings = groupZoomImportCandidates([
-    { providerAccountKey: "ZOOM_ACCOUNT_1", meetingId: "42", occurrences: [{ startTime: "2026-10-03" }] },
-    { providerAccountKey: "ZOOM_ACCOUNT_1", meetingId: "42", occurrences: [{ startTime: "2026-10-10" }] },
-  ]);
-  assert.equal(meetings.length, 1);
-  assert.equal(meetings[0].occurrences.length, 2);
-  assert.equal(zoomImportMutationId("ZOOM_ACCOUNT_1", "42"), zoomImportMutationId("ZOOM_ACCOUNT_1", "42"));
-});
 
 test("Account 2 auth failure does not poison Account 1 token state", async () => {
   const cache = new ZoomTokenCache();
@@ -37,11 +16,10 @@ test("Account 2 auth failure does not poison Account 1 token state", async () =>
   assert.equal(cache.get("ZOOM_ACCOUNT_1"), "account-one-token");
 });
 
-test("schema migrations scope mappings, ignores, and nullable booking resources", async () => {
-  const [sqlite, postgres, route] = await Promise.all([
+test("schema migrations scope provider mappings and nullable booking resources", async () => {
+  const [sqlite, postgres] = await Promise.all([
     read("drizzle/0008_zoom_provider_account_identity.sql"),
     read("drizzle-postgres/0012_zoom_provider_account_identity.sql"),
-    read("app/api/zoom-import/route.ts"),
   ]);
   for (const migration of [sqlite, postgres]) {
     assert.match(migration, /provider_account_key/);
@@ -51,8 +29,6 @@ test("schema migrations scope mappings, ignores, and nullable booking resources"
   }
   assert.match(sqlite, /PRIMARY KEY \(`provider_account_key`,`zoom_meeting_id`\)/);
   assert.match(postgres, /PRIMARY KEY \("provider_account_key","zoom_meeting_id"\)/);
-  assert.match(route, /WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
-  assert.match(route, /INSERT INTO zoom_class_mappings \(provider_account_key,zoom_meeting_id/);
 });
 
 test("legacy backfill is deterministic and never assigns old booking resources", async () => {
@@ -79,10 +55,9 @@ test("provider lifecycle routes exact reads, writes, and deletes through the map
   assert.match(sync, /WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
 });
 
-test("client identity is account-qualified and credentials stay server-only", async () => {
-  const [ui, api] = await Promise.all([read("components/zoom-import.tsx"), read("lib/zoom-api.ts")]);
-  assert.match(ui, /candidateKey = .*zoomImportIdentity\(meeting\.providerAccountKey, meeting\.meetingId\)/);
-  assert.match(ui, /providerAccountKey: meeting\.providerAccountKey/);
+test("schedule identity is account-qualified and credentials stay server-only", async () => {
+  const [ui, api] = await Promise.all([read("components/zoom-schedule.tsx"), read("lib/zoom-api.ts")]);
+  assert.match(ui, /providerAccountKey/);
   assert.doesNotMatch(ui, /ZOOM_CLIENT_SECRET|ZOOM_ACCOUNT_ID|access_token/);
   assert.match(api, /ZOOM_ACCOUNT_2_ACCOUNT_ID/);
   assert.match(api, /ZOOM_ACCOUNT_2_CLIENT_ID/);

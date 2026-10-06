@@ -33,7 +33,7 @@ export async function loadBaselinePlan(root = projectRoot) {
     }
   }
 
-  if (plan.some(({ tag }) => tag === "0011_zoom_class_imports")) throw new Error("The unapplied Zoom import migration cannot be baselined.");
+  if (plan.some(({ tag }) => tag === "0011_zoom_class_imports")) throw new Error("The unapplied 0011 migration cannot be baselined.");
   return { plan, requiredRelations: [...requiredRelations].sort() };
 }
 

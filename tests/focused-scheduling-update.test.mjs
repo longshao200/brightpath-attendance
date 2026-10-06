@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { deriveZoomSubject, normalizeZoomMeeting, zoomMeetingImportKind } from "../lib/zoom-import.mjs";
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("Weekly Schedules have additive per-schedule start dates with legacy fallback", async () => {
@@ -34,42 +33,6 @@ test("Create and Edit Class share the numbered, compact three-section presentati
   assert.match(page, /lg:grid-cols-\[1\.05fr_1\.2fr_\.85fr_\.85fr_1\.2fr_1fr_auto\]/);
   assert.match(page, /sm:max-w-6xl/);
   assert.doesNotMatch(page, /weekly time<\/p>/);
-});
-
-test("Zoom one-off classification and conservative Subject detection are explicit", () => {
-  assert.equal(zoomMeetingImportKind("2026 S2C 数学补习【黄老师】 · Replacement"), "REPLACEMENT");
-  assert.equal(zoomMeetingImportKind("2026 S2C Physics · Extra"), "EXTRA");
-  assert.equal(deriveZoomSubject("2026 S2C 高二文商数学补习【黄老师】 · Replacement"), "数学");
-  assert.equal(deriveZoomSubject("2026 S2C Revision【黄老师】"), null);
-  const replacement = normalizeZoomMeeting({ id: 2027, type: 2, topic: "2026 S2C 数学补习 · Replacement", timezone: "Asia/Kuala_Lumpur", start_time: "2026-10-05T16:00:00", duration: 60 });
-  assert.equal(replacement.importKind, "REPLACEMENT");
-  assert.equal(replacement.oneOff, true);
-  assert.equal(replacement.unsupportedReason, null);
-  assert.equal(replacement.startDate, "2026-10-05");
-});
-
-test("multi-day Zoom recurrence becomes one candidate with several Weekly Schedules", () => {
-  const meeting = normalizeZoomMeeting({
-    id: 99881, type: 8, topic: "2026 S3C History 【Douglas / Ruby】",
-    timezone: "Asia/Kuala_Lumpur", start_time: "2026-10-08T20:30:00",
-    duration: 120, recurrence: { type: 2, repeat_interval: 1, weekly_days: "5,7" },
-    occurrences: [
-      { start_time: "2026-10-08T20:30:00", duration: 120 },
-      { start_time: "2026-10-10T20:30:00", duration: 120 },
-    ],
-  });
-  assert.equal(meeting.supported, true);
-  assert.deepEqual(meeting.weeklyDays, [4, 6]);
-  assert.equal(meeting.weeklySchedules.length, 2);
-  assert.deepEqual(meeting.weeklySchedules.map(({ weekday, startDate }) => [weekday, startDate]), [[4, "2026-10-08"], [6, "2026-10-10"]]);
-});
-
-test("Zoom linking reuses matching Weekly Schedules and atomically adds missing ones", async () => {
-  const route = await read("app/api/zoom-import/route.ts");
-  assert.match(route, /currentSlots\.results\.find/);
-  assert.match(route, /INSERT INTO class_weekly_slots/);
-  assert.match(route, /await db\.batch\(statements\)/);
-  assert.match(route, /existing\) return Response\.json\(\{ ok: true, unchanged: true/);
 });
 
 test("single occurrence cancellation, Replacement context, and Extra Date remain focused", async () => {

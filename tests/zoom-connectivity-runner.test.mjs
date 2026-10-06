@@ -21,7 +21,7 @@ test("runner performs one exact-ID create, read, update, read, delete, and final
   assert.equal((runner.match(/deleteZoomMeeting\(ZOOM_ACCOUNT_1, token, meetingId\)/g) ?? []).length, 2);
   assert.match(runner, /\[BRIGHTPATH TEST\] Zoom API Connectivity/);
   assert.match(runner, /error\.status !== 404 && error\.zoomCode !== 3001/);
-  assert.doesNotMatch(runner, /listZoomMeetings|start_url|recurrence/);
+  assert.doesNotMatch(runner, /start_url|recurrence/);
 });
 
 test("runner verifies the created meeting and limits failure responses to safe metadata", () => {

@@ -13,7 +13,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { addDays, displayTime, malaysiaToday, minutes, monthDay, startOfWeek, weekday, weekRangeLabel } from "@/lib/zoom-schedule-formatters.mjs";
 import { ZOOM_SCHEDULE_END_HOUR as END_HOUR, ZOOM_SCHEDULE_HOUR_HEIGHT as HOUR_HEIGHT, ZOOM_SCHEDULE_START_HOUR as START_HOUR, zoomScheduleGeometry } from "@/lib/zoom-schedule-board.mjs";
 import { lessonIdentity } from "@/lib/lesson-identity.mjs";
-import { ZoomImport } from "@/components/zoom-import";
 import { zoomAccountAvailability } from "@/lib/zoom-account-occupancy.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 
@@ -137,7 +136,6 @@ export function ZoomSchedule({ initialContext, clearContext, notify }: { initial
         <h2 className="text-2xl font-semibold tracking-[-0.025em] text-[#123b57]">Zoom Schedule</h2>
         <p className="mt-0.5 text-sm text-slate-500">One shared view for every BrightPath Zoom lesson.</p>
       </div>
-      {Boolean(data?.canApprove) && <ZoomImport notify={notify} onChanged={load}/>}
     </header>
 
     {error && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}

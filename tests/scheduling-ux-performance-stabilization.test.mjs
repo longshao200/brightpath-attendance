@@ -26,7 +26,7 @@ test("schedule reads parallelize independent database metadata and remain provid
   const scheduleRows = route.slice(route.indexOf("async function scheduleRows"), route.indexOf("async function replacementSourceRows"));
   assert.match(scheduleRows, /\[classes, lessons, bookings, teachers\] = await Promise\.all/);
   const get = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
-  assert.doesNotMatch(get, /getZoomMeeting|listZoomMeetings|getZoomAccessToken|createZoomMeeting|api\.zoom\.us/i);
+  assert.doesNotMatch(get, /getZoomMeeting|getZoomAccessToken|createZoomMeeting|api\.zoom\.us/i);
 });
 
 test("time axis reserves a single-line desktop label column without changing geometry", async () => {
