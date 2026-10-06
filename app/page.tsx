@@ -27,6 +27,7 @@ import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/c
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { isRetiredScheduleOccurrence } from "@/lib/class-detail-lessons.mjs";
+import { constructZoomClassPrefill, type ZoomClassPrefill } from "@/lib/zoom-import-prefill.mjs";
 
 function formatLastLogin(value: unknown, now = new Date()) {
   if (!value) return "Never";
@@ -2973,7 +2974,41 @@ export default function Home() {
             </section>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
-          {view === "zoom" && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} />}
+          {view === "zoom" && (
+            <ZoomSchedule
+              currentUser={user}
+              initialContext={zoomContext}
+              clearContext={() => setZoomContext(null)}
+              notify={showNotice}
+              reviewZoomImports={reviewZoomImports}
+              openImportedClass={(classId) => {
+                const row = findClass(classId);
+                if (row) openClassDetail(row);
+                else {
+                  showNotice("This Class is not available in your current access scope.", "error");
+                  void load();
+                }
+              }}
+              createReplacement={(lesson, reason) => {
+                const classRow = findClass(String(lesson.class_id));
+                if (!classRow) {
+                  showNotice("This Class is no longer available.", "error");
+                  return;
+                }
+                setScheduleLessonTarget({ classRow, originalLesson: lesson, replacementOnly: true, reason });
+              }}
+              openAttendance={async (lesson) => {
+                const row = data.attendanceLessons.find((candidate) =>
+                  String(candidate.occurrence_id ?? "") === String(lesson.id ?? lesson.occurrence_id ?? "")
+                  || String(candidate.session_id ?? "") === String(lesson.session_id ?? ""));
+                if (row) await openReportLesson(row);
+                else {
+                  showNotice("This Attendance state changed. Refreshing Zoom Schedule.", "error");
+                  await load();
+                }
+              }}
+            />
+          )}
           {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>
