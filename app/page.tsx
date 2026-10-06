@@ -76,6 +76,7 @@ type Data = {
 type WeeklySlotDraft = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; teacherIds: string[] };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["MICROSOFT_TEAMS", "Microsoft Teams"], ["GOOGLE_MEET", "Google Meet"], ["OTHER", "Other"]] as const;
+const APP_MUTATION_SIGNAL = "brightpath:authoritative-mutation";
 
 function TeacherPicker({ label, selected, teachers, onChange, lockedTeacherId }: { label: string; selected: string[]; teachers: Record<string, unknown>[]; onChange: (ids: string[]) => void; lockedTeacherId?: string | null }) {
   const available = teachers.filter((teacher) => teacher.status === "ACTIVE" && !selected.includes(String(teacher.id)));
@@ -2030,6 +2031,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
   const slotProviderInfo = data.weeklySlots
     .filter((slot) => String(slot.class_id) === String(classRow.id) && slot.platform_type === "ZOOM" && slot.status === "ACTIVE")
     .map((slot) => ({ slot, mapping: data.slotProviderMappings.find((mapping) => String(mapping.slot_id) === String(slot.id) && mapping.provider === "ZOOM") }));
+  const failedSlotProviderSync = slotProviderInfo.some(({ mapping }) => mapping?.status !== "ACTIVE");
   useEffect(() => {
     if (!zoomSyncFailed || removed || data.user.role !== "MAIN_ADMIN") return;
     void api("/api/zoom-hosts").then((result) => setRetryZoomHosts((result.hosts as Record<string, unknown>[]) ?? [])).catch(() => setRetryZoomHosts([]));
@@ -2142,6 +2144,8 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     if (row.substitute_teacher_id) return <><Button size="sm" variant="outline" onClick={()=>setSubstituteTarget(row)}>Change Substitute</Button><Button size="sm" variant="ghost" className="text-rose-700" disabled={busy===`substitute:${String(row.occurrence_key)}`} onClick={()=>void removeSubstitute(row)}>Remove Substitute</Button></>;
     return <Button size="sm" variant="outline" onClick={()=>setSubstituteTarget(row)}>Assign Substitute</Button>;
   }
+  return <><Dialog open onOpenChange={(value) => !value && close()}><DialogContent data-class-lesson-details="true" className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="ARCHIVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_status} /></DialogHeader>
+    {slotProviderInfo.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500">{slotProviderInfo.map(({ slot, mapping }) => <span key={String(slot.id)} className={mapping?.status === "ACTIVE" ? "text-emerald-700" : "text-amber-700"}>Zoom · {WEEKDAYS[Number(slot.weekday)]} · {String(mapping?.provider_account_key ?? "Account pending")}{mapping?.status === "ACTIVE" ? <>{" · Meeting ••••"}{String(mapping.external_resource_id).slice(-4)}</> : " · Sync failed"}</span>)}{!removed&&failedSlotProviderSync&&<Button size="sm" variant="outline" disabled={busy==="zoom-setup"} onClick={()=>void retryZoomSetup()}>{busy==="zoom-setup"?"Retrying…":"Retry Zoom setup"}</Button>}</div>}
   return <><Dialog open onOpenChange={(value) => !value && close()}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="ARCHIVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_status} /></DialogHeader>
     {slotProviderInfo.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500">{slotProviderInfo.map(({ slot, mapping }) => <span key={String(slot.id)} className={mapping?.status === "ACTIVE" ? "text-emerald-700" : "text-amber-700"}>Zoom · {WEEKDAYS[Number(slot.weekday)]} · {String(mapping?.provider_account_key ?? "Account pending")}{mapping?.status === "ACTIVE" && <>{" · Meeting ••••"}{String(mapping.external_resource_id).slice(-4)}</>}</span>)}</div>}
     {classRow.platform_type === "ZOOM" && slotProviderInfo.length === 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500"><span className={`font-semibold ${zoomSyncFailed ? "text-rose-700" : "text-emerald-700"}`}>Zoom · {zoomProviderState === "MISSING" ? "Meeting missing" : zoomProviderState === "FAILED" ? "Select Zoom host to create meeting" : "Connected"}</span>{zoomMeetingId && <span>Meeting ••••{zoomMeetingId.slice(-4)}</span>}{!removed && zoomProviderState === "HEALTHY" && <Button size="sm" variant="ghost" disabled={busy === "zoom-check"} onClick={() => void checkZoomMeeting()}>{busy === "zoom-check" ? "Checking…" : "Check Zoom status"}</Button>}{!removed && zoomSyncFailed && <><select aria-label="Zoom Host" className="h-8 rounded-md border bg-white px-2 text-xs" value={retryZoomHostId} onChange={(event)=>setRetryZoomHostId(event.target.value)}><option value="">Select Zoom host</option>{retryZoomHosts.map((host)=><option key={String(host.id)} value={String(host.id)}>{String(host.name)}</option>)}</select><Button size="sm" variant="ghost" disabled={busy === "zoom-setup" || !retryZoomHostId} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Recreating…" : zoomProviderState === "MISSING" ? "Recreate Zoom Meeting" : "Retry Zoom setup"}</Button></>}</div>}
@@ -2357,6 +2361,13 @@ export default function Home() {
     return () => window.clearTimeout(kickoff);
   }, [load]);
   useEffect(() => {
+    const reconcileOtherTab = (event: StorageEvent) => {
+      if (event.key === APP_MUTATION_SIGNAL && event.newValue) void load();
+    };
+    window.addEventListener("storage", reconcileOtherTab);
+    return () => window.removeEventListener("storage", reconcileOtherTab);
+  }, [load]);
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const result = params.get("calendar");
     const messages: Record<string, [string, "success" | "error"]> = {
@@ -2445,6 +2456,7 @@ export default function Home() {
       // Class writes are mutation-idempotent. Do not abort a request after the
       // database may have committed and falsely present the save as uncommitted.
     });
+    localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`);
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
     if (result.zoomCleanupWarning) showNotice(String(result.zoomCleanupWarning), "error");

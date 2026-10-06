@@ -66,7 +66,6 @@ function v2RelationshipStatements(db: ReturnType<typeof getDb>, classId: string,
   const statements = replace ? [
     db.prepare("DELETE FROM class_teachers WHERE class_id=?").bind(classId),
     db.prepare("UPDATE class_weekly_slots SET status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE class_id=?").bind(classId),
-    db.prepare("UPDATE class_slot_provider_mappings SET status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE provider='ZOOM' AND slot_id IN (SELECT id FROM class_weekly_slots WHERE class_id=?)").bind(classId),
   ] : [];
   for (const teacherId of teacherIds) statements.push(db.prepare("INSERT INTO class_teachers (class_id,teacher_id) VALUES (?,?) ON CONFLICT(class_id,teacher_id) DO NOTHING").bind(classId, teacherId));
   for (const slot of slots) {
@@ -80,8 +79,12 @@ function v2RelationshipStatements(db: ReturnType<typeof getDb>, classId: string,
       ON CONFLICT(slot_id,teacher_id) DO NOTHING`).bind(slot.id,teacherId,classId,teacherId));
     if (slot.platformType === "ZOOM" && slot.providerAccountKey) statements.push(db.prepare(`INSERT INTO class_slot_provider_mappings (id,slot_id,provider,provider_account_key,external_resource_id,status)
       VALUES (?,?, 'ZOOM', ?, ?, 'DISABLED')
-      ON CONFLICT(slot_id,provider) DO UPDATE SET provider_account_key=excluded.provider_account_key,status='DISABLED',updated_at=CURRENT_TIMESTAMP`).bind(id(),slot.id,slot.providerAccountKey,`slot:${slot.id}`));
+      ON CONFLICT(slot_id,provider) DO UPDATE SET provider_account_key=excluded.provider_account_key,
+      status=CASE WHEN class_slot_provider_mappings.provider_account_key=excluded.provider_account_key THEN class_slot_provider_mappings.status ELSE 'DISABLED' END,
+      updated_at=CURRENT_TIMESTAMP`).bind(id(),slot.id,slot.providerAccountKey,`slot:${slot.id}`));
   }
+  if (replace) statements.push(db.prepare(`UPDATE class_slot_provider_mappings SET status='DISABLED',updated_at=CURRENT_TIMESTAMP
+    WHERE provider='ZOOM' AND slot_id IN (SELECT id FROM class_weekly_slots WHERE class_id=? AND (status!='ACTIVE' OR platform_type!='ZOOM'))`).bind(classId));
   return statements;
 }
 
@@ -1059,7 +1062,8 @@ export async function POST(request: Request) {
       case "retry_zoom_class_setup": {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassAccess(user, classId);
-        if (classRow.platform_type !== "ZOOM") return Response.json({ error: "Only Zoom Classes can create a Zoom meeting." }, { status: 400 });
+        const hasZoomSlot = await db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' AND platform_type='ZOOM' LIMIT 1").bind(classId).first();
+        if (classRow.platform_type !== "ZOOM" && !hasZoomSlot) return Response.json({ error: "Only Classes with an active Zoom schedule can create a Zoom meeting." }, { status: 400 });
         const requestedHostId = text(body.zoomHostId);
         if (requestedHostId && user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can select a Zoom host." }, { status: 403 });
         const slotSync = await reconcileZoomClassSlots(classId, user.id);
