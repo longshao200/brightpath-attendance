@@ -24,14 +24,14 @@ test("Create and Edit Class derive read-only Day from each authoritative Start D
 });
 
 test("server normalizes contradictory V2 weekdays and Zoom prefill carries date-derived schedules", async () => {
-  const [route, importUi, importer] = await Promise.all([
-    read("app/api/app/route.ts"), read("components/zoom-import.tsx"), read("lib/zoom-import.mjs"),
+  const [route, importer, prefill] = await Promise.all([
+    read("app/api/app/route.ts"), read("lib/zoom-import.mjs"), read("lib/zoom-import-prefill.mjs"),
   ]);
   assert.match(route, /const weekday = deriveClassWeekday\(startDate\)/);
   assert.doesNotMatch(route, /const weekday = Number\(source\.weekday\)/);
   assert.match(importer, /startDate: dateForWeekday\(weekday\)/);
-  assert.match(importUi, /weekday: Number\(schedule\.weekday\)/);
-  assert.match(importUi, /startDate: String\(schedule\.startDate\)/);
+  assert.match(prefill, /weekday: Number\(schedule\.weekday\)/);
+  assert.match(prefill, /startDate: String\(schedule\.startDate/);
 });
 
 test("Replacement mutation retries are idempotent and current reservations do not block approval", async () => {

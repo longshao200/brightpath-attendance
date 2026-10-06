@@ -56,12 +56,12 @@ test("unsupported recurrence states provide specific safe reasons", () => {
 });
 
 test("import preview is Main Admin only and never assigns a Teacher from the Zoom host", async () => {
-  const [route, api, ui] = await Promise.all([read("app/api/zoom-import/route.ts"), read("lib/zoom-api.ts"), read("components/zoom-import.tsx")]);
+  const [route, api, ui, prefill] = await Promise.all([read("app/api/zoom-import/route.ts"), read("lib/zoom-api.ts"), read("components/zoom-import.tsx"), read("lib/zoom-import-prefill.mjs")]);
   assert.match(route, /user\.role !== "MAIN_ADMIN" \|\| user\.actorRole !== "MAIN_ADMIN"/);
   assert.match(route, /getZoomAccessToken\(providerAccountKey\)/);
   assert.match(route, /listZoomMeetings\(providerAccountKey, token, host\.id\)/);
   assert.match(api, /type=upcoming&page_size=100/);
-  assert.match(ui, /teacherIds: \[\]/);
+  assert.match(prefill, /teacherIds: \[\]/);
   assert.doesNotMatch(ui, /teacherId:.*hostId|access_token|clientSecret/);
   assert.doesNotMatch(route, /access_token|clientSecret|ZOOM_CLIENT_SECRET/);
   assert.match(ui, /normal Create Class editor/);
@@ -113,8 +113,8 @@ test("Import has no separate Link endpoint or schedule mutation path", async () 
 });
 
 test("reviewed imports reuse the normal Class Model V2 editor and add_class save", async () => {
-  const [ui, page, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx"), read("app/api/app/route.ts")]);
-  assert.match(ui, /weeklySlots: \(\(meeting\.weeklySchedules/);
+  const [ui, page, appRoute, prefill] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx"), read("app/api/app/route.ts"), read("lib/zoom-import-prefill.mjs")]);
+  assert.match(prefill, /weeklySlots = \(Array\.isArray\(meeting\.weeklySchedules\)/);
   assert.match(ui, /providerAccountKey,/);
   assert.match(page, /<RecordDialog[\s\S]*classPrefill=/);
   assert.match(page, /action" value="add_class"/);

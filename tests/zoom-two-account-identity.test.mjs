@@ -80,9 +80,9 @@ test("provider lifecycle routes exact reads, writes, and deletes through the map
 });
 
 test("client identity is account-qualified and credentials stay server-only", async () => {
-  const [ui, api] = await Promise.all([read("components/zoom-import.tsx"), read("lib/zoom-api.ts")]);
+  const [ui, api, prefill] = await Promise.all([read("components/zoom-import.tsx"), read("lib/zoom-api.ts"), read("lib/zoom-import-prefill.mjs")]);
   assert.match(ui, /candidateKey = .*zoomImportIdentity\(meeting\.providerAccountKey, meeting\.meetingId\)/);
-  assert.match(ui, /const providerAccountKey = String\(meeting\.providerAccountKey\)/);
+  assert.match(prefill, /const providerAccountKey = String\(meeting\.providerAccountKey/);
   assert.doesNotMatch(ui, /ZOOM_CLIENT_SECRET|ZOOM_ACCOUNT_ID|access_token/);
   assert.match(api, /ZOOM_ACCOUNT_2_ACCOUNT_ID/);
   assert.match(api, /ZOOM_ACCOUNT_2_CLIENT_ID/);

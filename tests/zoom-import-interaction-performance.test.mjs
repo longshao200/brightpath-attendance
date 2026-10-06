@@ -8,7 +8,7 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 test("Zoom import cards open the shared Create Class editor instead of an inline editor", async () => {
   const ui = await read("components/zoom-import.tsx");
   assert.match(ui, /Create BrightPath Class/);
-  assert.match(ui, /openCreateClass\(drafts\)/);
+  assert.match(ui, /forwardZoomImportReview\(meetings/);
   assert.doesNotMatch(ui, /function editor|Link existing Class|Confirm link/);
 });
 

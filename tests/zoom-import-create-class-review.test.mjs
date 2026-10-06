@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { constructZoomClassPrefill, zoomMeetingClassPrefill } from "../lib/zoom-import-prefill.mjs";
+import path from "node:path";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { createServer } from "vite";
+import { constructZoomClassPrefill, forwardZoomImportReview, queueZoomClassReview, zoomMeetingClassPrefill } from "../lib/zoom-import-prefill.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const meeting = (providerAccountKey = "ZOOM_ACCOUNT_1") => ({
@@ -77,14 +81,54 @@ test("import retry identity is stable across independently opened draft slots", 
   assert.equal(first.mutationId, retry.mutationId);
 });
 
+test("Create BrightPath Class button forwards one multi-slot draft into normal review", async () => {
+  const root = path.resolve(new URL("..", import.meta.url).pathname);
+  const vite = await createServer({ root, configFile: false, appType: "custom", server: { middlewareMode: true, hmr: false }, resolve: { alias: { "@": root } } });
+  try {
+    const { createZoomImportClickHandler, ZoomImportCreateClassButton } = await vite.ssrLoadModule("/components/zoom-import.tsx");
+    const ui = await read("components/zoom-import.tsx");
+    assert.match(ui, /<ZoomImportCreateClassButton onClick=\{createZoomImportClickHandler\(meeting, review\)\}\/\>/);
+    const preview = { ...meeting(), disposition: "UNLINKED", supported: true };
+    let forwarded;
+    const events = [];
+    const reviewClick = createZoomImportClickHandler(preview, (meetings) => {
+      forwardZoomImportReview(meetings, {
+        closePanel: () => events.push("closed"),
+        clearSelection: () => events.push("cleared"),
+        openCreateClass: (drafts) => { forwarded = drafts; events.push("forwarded"); },
+      }, (() => { let slot = 0; return () => `slot-${++slot}`; })());
+    });
+
+    assert.match(renderToString(createElement(ZoomImportCreateClassButton, { onClick: reviewClick })), /Create BrightPath Class/);
+    reviewClick();
+    assert.deepEqual(events, ["closed", "cleared", "forwarded"]);
+    assert.equal(forwarded.length, 1);
+    assert.equal(forwarded[0].weeklySlots.length, 2);
+    assert.deepEqual(forwarded[0].weeklySlots.map((slot) => slot.providerAccountKey), ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_1"]);
+    assert.equal(forwarded[0].importSource.meetingId, "2152");
+
+    let queue, index = 4, dialog = "zoom";
+    assert.equal(queueZoomClassReview(forwarded, {
+      setQueue: (drafts) => { queue = drafts; },
+      resetIndex: () => { index = 0; },
+      openClassDialog: () => { dialog = "class"; },
+    }), true);
+    assert.equal(queue, forwarded);
+    assert.equal(index, 0);
+    assert.equal(dialog, "class");
+  } finally {
+    await vite.close();
+  }
+});
+
 test("selected Zoom imports are reviewed in the normal Create Class editor", async () => {
   const [ui, page] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx")]);
   assert.match(ui, /selectedMeetings/);
   assert.match(ui, /function review\(meetings: Row\[\]\)/);
-  assert.match(ui, /openCreateClass\(drafts\)/);
-  assert.match(page, /function reviewZoomImports\(drafts: ZoomClassPrefill\[\]\)/);
-  assert.match(page, /setImportClassQueue\(drafts\)/);
-  assert.match(page, /<ZoomSchedule[\s\S]*createClassFromZoom=\{reviewZoomImports\}/);
+  assert.match(ui, /forwardZoomImportReview\(meetings/);
+  assert.match(page, /function reviewZoomClasses\(drafts: ZoomClassPrefill\[\]\)/);
+  assert.match(page, /queueZoomClassReview\(drafts/);
+  assert.match(page, /<ZoomSchedule[\s\S]*createClassFromZoom=\{reviewZoomClasses\}/);
   assert.match(page, /classPrefill=\{dialog === "class" \? importClassQueue\[importClassIndex\] \?\? null : null\}/);
   assert.match(page, /setDialog\("class"\)/);
   assert.match(page, /key=\{dialog === "class" && importClassQueue\.length \? `zoom-import-\$\{importClassIndex\}` : dialog\}/);
