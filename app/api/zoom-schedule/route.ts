@@ -83,6 +83,9 @@ async function scheduleRows(start: string, end: string, user: User) {
         type: "REGULAR", status: regular?.status ?? "ACTIVE", lesson_date: date,
         start_time: regular?.start_time ?? classRow.start_time, end_time: regular?.end_time ?? classRow.end_time,
         provider_account_key: regular?.provider_account_key ?? classRow.provider_account_key, zoom_meeting_id: regular?.zoom_meeting_id ?? classRow.zoom_meeting_id,
+        attendance_state: regular?.attendance_state, session_id: regular?.session_id, is_ongoing: regular?.is_ongoing ?? 0,
+        regular_teacher_name: regular?.regular_teacher_name ?? classRow.teacher_name,
+        substitute_teacher_id: regular?.substitute_teacher_id, substitute_teacher_name: regular?.substitute_teacher_name,
         can_manage_substitute: classRow.can_manage_substitute,
       });
     }
@@ -101,7 +104,7 @@ async function scheduleRows(start: string, end: string, user: User) {
 async function replacementSourceRows(user: User) {
   const today = malaysiaToday();
   const windowEnd = addDays(today, 55);
-  const rows = await getDb().prepare(`SELECT li.id,li.class_id,li.type,li.status,li.lesson_date,li.start_time,li.end_time,
+  const rows = await getDb().prepare(`SELECT li.id,li.class_id,li.class_slot_id,li.type,li.status,li.lesson_date,li.start_time,li.end_time,
       c.name AS class_name,c.subject,c.teacher_id,t.english_name AS teacher_name,
       EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status='CLOSED') AS attendance_finalized,
       EXISTS(SELECT 1 FROM lesson_instances replacement WHERE replacement.class_id=li.class_id AND replacement.type='REPLACEMENT' AND replacement.status!='CANCELLED' AND (replacement.replaces_lesson_id=li.id OR replacement.original_occurrence_date=li.lesson_date)) AS has_replacement,

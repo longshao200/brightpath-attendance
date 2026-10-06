@@ -34,7 +34,8 @@ test("projection centralizes V2 authority and stable Slot occurrence identity", 
 
 test("V2 Class writes save metadata, team, Slots and Slot Teachers in one batch", async () => {
   const route = await read("app/api/app/route.ts");
-  assert.match(route, /await db\.batch\(\[insertClass, \.\.\.\(slots \? v2RelationshipStatements/);
+  assert.match(route, /const relationshipWrites = slots \? v2RelationshipStatements/);
+  assert.match(route, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
   assert.match(route, /await db\.batch\(\[updateClass, \.\.\.\(slots \? v2RelationshipStatements/);
   assert.match(route, /UPDATE class_weekly_slots SET status='DISABLED'/);
   assert.match(route, /validateTeachingTeam/);

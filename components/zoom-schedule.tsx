@@ -14,6 +14,7 @@ import { addDays, displayTime, malaysiaToday, minutes, monthDay, startOfWeek, we
 import { ZOOM_SCHEDULE_END_HOUR as END_HOUR, ZOOM_SCHEDULE_HOUR_HEIGHT as HOUR_HEIGHT, ZOOM_SCHEDULE_START_HOUR as START_HOUR, zoomScheduleGeometry } from "@/lib/zoom-schedule-board.mjs";
 import { lessonIdentity } from "@/lib/lesson-identity.mjs";
 import { ZoomImport } from "@/components/zoom-import";
+import type { ZoomClassPrefill } from "@/components/zoom-import";
 import { zoomAccountAvailability } from "@/lib/zoom-account-occupancy.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { zoomSchedulePermissions, type ZoomScheduleUser } from "@/lib/zoom-schedule-permissions.mjs";
@@ -62,7 +63,7 @@ function ApprovalAccountSelector({ availability, value, onChange }: { availabili
   return <label className="block text-sm font-medium text-slate-700">Approval Zoom account<Select value={value} onValueChange={onChange}><SelectTrigger className="mt-1.5 w-full bg-white"><SelectValue placeholder="Select an available account"/></SelectTrigger><SelectContent>{availability.states.map((account) => <SelectItem key={account.key} value={account.key} disabled={account.busy}>{account.label}{account.busy ? " — unavailable" : ""}</SelectItem>)}</SelectContent></Select></label>;
 }
 
-export function ZoomSchedule({ currentUser, initialContext, clearContext, notify, openClassDetail, createReplacement, openAttendance }: { currentUser?: ZoomScheduleUser | null; initialContext: Context; clearContext: () => void; notify: (message: string, kind?: "success" | "error") => void; openClassDetail?: (classId: string) => void; createReplacement?: (lesson: Row) => void; openAttendance?: (lesson: Row) => void }) {
+export function ZoomSchedule({ currentUser, initialContext, clearContext, notify, openClassDetail, createClassFromZoom, createReplacement, openAttendance }: { currentUser?: ZoomScheduleUser | null; initialContext: Context; clearContext: () => void; notify: (message: string, kind?: "success" | "error") => void; openClassDetail?: (classId: string) => void; createClassFromZoom?: (drafts: ZoomClassPrefill[]) => void; createReplacement?: (lesson: Row) => void; openAttendance?: (lesson: Row) => void }) {
   const permissions = zoomSchedulePermissions(currentUser);
   const today = malaysiaToday();
   const [weekStart, setWeekStart] = useState(() => startOfWeek(today));
@@ -109,11 +110,24 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   const providerAccounts = (data?.providerAccounts as Row[] | undefined) ?? ZOOM_PROVIDER_ACCOUNTS;
   const visibleItems = items.filter((row) => String(row.provider_account_key) === boardAccount);
   const bookableClasses = data?.teacherId ? classes.filter((row) => String(row.teacher_id) === String(data.teacherId)) : classes;
-  const replacementSourceLessons = ((data?.replacementSourceLessons as Row[] | undefined) ?? []).filter((row) => String(row.class_id) === form.classId);
-  const selectedAvailability = zoomAccountAvailability(items, { date: form.lessonDate, start: form.startTime, end: form.endTime });
+  const allReplacementSourceLessons = (data?.replacementSourceLessons as Row[] | undefined) ?? [];
+  const replacementSourceLessons = allReplacementSourceLessons.filter((row) => String(row.class_id) === form.classId);
+  const selectedAttendanceOpen = String(selected?.attendance_state ?? "") === "OPEN";
+  const selectedCompleted = String(selected?.attendance_state ?? "") === "CLOSED" || String(selected?.status ?? "") === "COMPLETED";
+  const selectedEnded = Boolean(selected?.lesson_date && selected?.end_time)
+    && new Date(`${String(selected.lesson_date)}T${String(selected.end_time).slice(0, 5)}:00+08:00`).getTime() <= currentTime;
+  function exactOccurrence(row: Row) {
+    if (String(row.type) !== "REGULAR" || !String(row.id).startsWith("regular:")) return row;
+    return allReplacementSourceLessons.find((candidate) => String(candidate.class_id) === String(row.class_id)
+      && String(candidate.class_slot_id ?? "") === String(row.class_slot_id ?? "")
+      && String(candidate.lesson_date) === String(row.lesson_date)
+      && String(candidate.start_time).slice(0, 5) === String(row.start_time).slice(0, 5)
+      && String(candidate.end_time).slice(0, 5) === String(row.end_time).slice(0, 5)) ?? null;
+  }
+  const selectedAvailability = zoomAccountAvailability(activeItems, { date: form.lessonDate, start: form.startTime, end: form.endTime });
   const availableAccountKeys = selectedAvailability.states.filter((account) => !account.busy).map((account) => account.key);
   const selectedAccountKey = availableAccountKeys.includes(form.providerAccountKey) ? form.providerAccountKey : "";
-  const reviewAvailability = selected ? zoomAccountAvailability(items.filter((row) => String(row.booking_id ?? "") !== String(selected.booking_id ?? "")), { date: String(selected.lesson_date), start: String(selected.start_time), end: String(selected.end_time) }) : null;
+  const reviewAvailability = selected ? zoomAccountAvailability(activeItems.filter((row) => String(row.booking_id ?? "") !== String(selected.booking_id ?? "")), { date: String(selected.lesson_date), start: String(selected.start_time), end: String(selected.end_time) }) : null;
   const approvalAccountKey = reviewAvailability?.states.some((account) => account.key === approvalAccount && !account.busy) ? approvalAccount : "";
   const dates = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
   const scheduleViewport = useRef<HTMLDivElement>(null), initialScrollSet = useRef(false);
@@ -130,7 +144,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
 
   function openSlot(date: string, minute: number, providerAccountKey: string) {
     const start = Math.max(START_HOUR * 60, Math.min((END_HOUR - 1) * 60, Math.round(minute / 30) * 30));
-    const availability = zoomAccountAvailability(items, { date, start: timeValue(start), end: timeValue(start + 60) });
+    const availability = zoomAccountAvailability(activeItems, { date, start: timeValue(start), end: timeValue(start + 60) });
     if (availability.states.find((account) => account.key === providerAccountKey)?.busy) return;
     const selectedClass = bookableClasses.find((row) => String(row.id) === (initialContext?.classId ?? form.classId));
     setForm((current) => ({ ...current, bookingId: crypto.randomUUID(), classId: initialContext?.classId ?? current.classId, teacherId: initialContext?.teacherId ?? String(selectedClass?.teacher_id ?? current.teacherId), type: initialContext?.type ?? current.type, lessonDate: date, startTime: timeValue(start), endTime: timeValue(start + 60), originalLessonId: initialContext?.originalLessonId ?? current.originalLessonId, providerAccountKey }));
@@ -177,6 +191,21 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     finally { mutationInFlight.current = false; setBusy(false); }
   }
 
+  async function restoreSelected() {
+    if (!selected || busy) return;
+    const occurrence = exactOccurrence(selected);
+    if (!occurrence) { notify("This exact Regular occurrence is not ready yet. Refresh the Zoom Schedule and retry.", "error"); return; }
+    setBusy(true);
+    try {
+      await request("/api/app", { method: "POST", body: JSON.stringify({ action: "restore_lesson", classId: occurrence.class_id, occurrenceId: occurrence.id }) });
+      signalMutation("zoom-restore-lesson");
+      setDrawer(false);
+      notify("Lesson restored.");
+      await load();
+    } catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to restore Lesson.", "error"); }
+    finally { setBusy(false); }
+  }
+
   async function saveSubstitute(remove = false) {
     if (!selected || busy) return;
     setBusy(true);
@@ -216,7 +245,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
         <h2 className="text-2xl font-semibold tracking-[-0.025em] text-[#123b57]">Zoom Schedule</h2>
         <p className="mt-0.5 text-sm text-slate-500">One shared view for every BrightPath Zoom lesson.</p>
       </div>
-      {canApprove && <ZoomImport notify={notify} onChanged={load}/>}
+      {canApprove && createClassFromZoom && <ZoomImport notify={notify} openCreateClass={createClassFromZoom} openClassDetail={openClassDetail}/>}
     </header>
 
     {error && <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"><span>{error}</span><Button size="sm" variant="outline" disabled={loading} onClick={() => void load()}>{loading ? "Retrying…" : "Retry schedule"}</Button></div>}
@@ -244,7 +273,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
               return <span key={hour} data-time-boundary={boundary} className={`absolute inset-x-0 whitespace-nowrap pr-2 text-right text-[10px] font-medium tabular-nums text-slate-500 sm:text-[11px] ${boundaryPosition}`} style={{ top: (hour - START_HOUR) * HOUR_HEIGHT }}>{displayTime(`${String(hour % 24).padStart(2, "0")}:00`)}</span>;
             })}</div>
             {dates.map((date) => <div key={date} data-selected-day-body={date === focusDate || undefined} className={`relative ml-1 bg-slate-50/60 ${date === focusDate ? "bg-sky-50/50 ring-1 ring-inset ring-sky-200" : date === today ? "bg-[#f7fbfd]" : ""}`} style={{ height: HOURS.length * HOUR_HEIGHT }}>
-              {HOURS.map((hour) => { const accountBusy = zoomAccountAvailability(items, { date, start: timeValue(hour * 60), end: timeValue(hour * 60 + 60) }).states.find((account) => account.key === boardAccount)?.busy; return <button key={hour} type="button" disabled={accountBusy} aria-label={`${accountBusy ? "Busy" : "Book"} ${providerAccounts.find((account) => String(account.key) === boardAccount)?.label ?? "Zoom account"} on ${date} at ${displayTime(`${hour}:00`)}`} onClick={() => openSlot(date, hour * 60, boardAccount)} className={`group/slot absolute inset-x-0 flex items-center justify-center border-t border-slate-100 transition-colors focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-sky-600 ${accountBusy ? "cursor-not-allowed bg-slate-100/40" : "hover:bg-sky-50/70 focus-visible:bg-sky-50"}`} style={{ top: (hour - START_HOUR) * HOUR_HEIGHT, height: HOUR_HEIGHT }}><span className="grid size-5 scale-75 place-items-center rounded-full border border-sky-200 bg-white text-sky-700 opacity-0 shadow-sm transition-[opacity,transform] group-hover/slot:scale-100 group-hover/slot:opacity-100 group-focus-visible/slot:scale-100 group-focus-visible/slot:opacity-100"><Plus className="size-3"/></span></button>; })}
+              {HOURS.map((hour) => { const accountBusy = zoomAccountAvailability(activeItems, { date, start: timeValue(hour * 60), end: timeValue(hour * 60 + 60) }).states.find((account) => account.key === boardAccount)?.busy; return <button key={hour} type="button" disabled={accountBusy} aria-label={`${accountBusy ? "Busy" : "Book"} ${providerAccounts.find((account) => String(account.key) === boardAccount)?.label ?? "Zoom account"} on ${date} at ${displayTime(`${hour}:00`)}`} onClick={() => openSlot(date, hour * 60, boardAccount)} className={`group/slot absolute inset-x-0 flex items-center justify-center border-t border-slate-100 transition-colors focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-sky-600 ${accountBusy ? "cursor-not-allowed bg-slate-100/40" : "hover:bg-sky-50/70 focus-visible:bg-sky-50"}`} style={{ top: (hour - START_HOUR) * HOUR_HEIGHT, height: HOUR_HEIGHT }}><span className="grid size-5 scale-75 place-items-center rounded-full border border-sky-200 bg-white text-sky-700 opacity-0 shadow-sm transition-[opacity,transform] group-hover/slot:scale-100 group-hover/slot:opacity-100 group-focus-visible/slot:scale-100 group-focus-visible/slot:opacity-100"><Plus className="size-3"/></span></button>; })}
               {visibleItems.filter((row) => String(row.lesson_date) === date).map((row) => {
                 const start = minutes(row.start_time);
                 const end = minutes(row.end_time);

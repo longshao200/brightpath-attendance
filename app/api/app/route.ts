@@ -970,6 +970,20 @@ export async function POST(request: Request) {
         const mutationId = text(body.mutationId);
         const classId = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(mutationId) ? mutationId : id();
         const slots = weeklySlotInputs(body.weeklySlots);
+        const rawImportSource = body.zoomImportSource && typeof body.zoomImportSource === "object" ? body.zoomImportSource as Record<string, unknown> : null;
+        if (rawImportSource && (user.role !== "MAIN_ADMIN" || user.actorRole !== "MAIN_ADMIN")) throw new Response(JSON.stringify({ error: "Only the Main Admin can import Zoom meetings." }), { status: 403 });
+        const importProviderAccountKey = rawImportSource ? text(rawImportSource.providerAccountKey) : "";
+        const importMeetingId = rawImportSource ? text(rawImportSource.meetingId) : "";
+        const importSource = rawImportSource && importMeetingId && ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === importProviderAccountKey) ? {
+          providerAccountKey: importProviderAccountKey,
+          meetingId: importMeetingId,
+          hostId: text(rawImportSource.hostId),
+          topic: text(rawImportSource.topic),
+          sourceSlotIds: new Set(stringIds(rawImportSource.sourceSlotIds)),
+        } : null;
+        if (rawImportSource && !importSource) throw new Error("Zoom import provider identity is invalid. Reopen Import from Zoom.");
+        const importSlots = importSource ? (slots ?? []).filter((slot) => importSource.sourceSlotIds.has(slot.id) && slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === importSource.providerAccountKey) : [];
+        const usesImportedMeeting = Boolean(importSource && importSlots.length);
         const requestedTeam = stringIds(body.teacherIds);
         const assignedTeacherId = user.role === "TEACHER" ? user.teacherId : text(body.teacherId) || requestedTeam[0] || slots?.flatMap((slot) => slot.teacherIds)[0] || null;
         if (user.role === "TEACHER" && !assignedTeacherId) throw new Response(JSON.stringify({ error: "Your Teacher profile is not active." }), { status: 403 });
@@ -981,6 +995,13 @@ export async function POST(request: Request) {
         const endTime = firstSlot?.endTime ?? required(body.endTime, "End Time");
         const weeklyDay = firstSlot?.weekday ?? deriveClassWeekday(startDate);
         const platform = firstSlot ? { platformType: firstSlot.platformType, platformOtherName: firstSlot.platformOtherName } : normalizePlatform(body.platformType, body.platformOtherName);
+        const importSource = body.importSource && typeof body.importSource === "object" ? body.importSource as Record<string, unknown> : null;
+        const importedProviderAccountKey = importSource ? text(importSource.providerAccountKey) : "";
+        const importedMeetingId = importSource ? text(importSource.meetingId) : "";
+        const importedSlot = importSource && user.role === "MAIN_ADMIN" ? slots?.find((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === importedProviderAccountKey) : null;
+        if (importSource && (!importedSlot || !ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === importedProviderAccountKey) || !/^\d+$/.test(importedMeetingId))) {
+          throw new Response(JSON.stringify({ error: "The imported Zoom meeting identity no longer matches an active Zoom Weekly Schedule. Review the Zoom Account and try again." }), { status: 400, headers: { "content-type": "application/json" } });
+        }
         const team = [...new Set([...(assignedTeacherId ? [assignedTeacherId] : []), ...requestedTeam])];
         await validateTeachingTeam(db, body.teacherIds, team, slots);
         const retried = await db.prepare("SELECT id FROM classes WHERE id=? LIMIT 1").bind(classId).first<Record<string, unknown>>();
@@ -993,6 +1014,10 @@ export async function POST(request: Request) {
         for (const slot of slots ?? []) {
           const collision = await db.prepare("SELECT class_id FROM class_weekly_slots WHERE id=? LIMIT 1").bind(slot.id).first<Record<string, unknown>>();
           if (collision) throw new Error("A Weekly Slot ID is already in use.");
+        }
+        if (usesImportedMeeting && importSource) {
+          const used = await db.prepare("SELECT class_id FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? LIMIT 1").bind(importSource.providerAccountKey, importSource.meetingId).first<Record<string, unknown>>();
+          if (used) return Response.json({ error: "This Zoom meeting is already used by BrightPath.", code: "ZOOM_MEETING_ALREADY_USED", classId: used.class_id ?? null }, { status: 409 });
         }
         let calendarSyncEnabled = body.calendarSyncEnabled === true || body.calendarSyncEnabled === "true" || body.calendarSyncEnabled === "on";
         if (body.calendarSyncEnabled === undefined && assignedTeacherId) {
@@ -1014,7 +1039,7 @@ export async function POST(request: Request) {
           EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=t.id AND tc.provider='GOOGLE') AS calendar_connected,
           COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=t.id AND tc.provider='GOOGLE' LIMIT 1),0) AS calendar_sync_default_enabled
           FROM teachers t WHERE t.id=? LIMIT 1`).bind(assignedTeacherId).first<Record<string, unknown>>() : null;
-        const importingExistingZoomMeeting = body.skipZoomProviderSetup === true && user.role === "MAIN_ADMIN";
+        const importingExistingZoomMeeting = usesImportedMeeting;
         const selectedZoomHostId = user.role === "MAIN_ADMIN" ? text(body.zoomHostId) : "";
         const hasV2ZoomSlots = Boolean(slots?.some((slot) => slot.platformType === "ZOOM"));
         const zoomSync = hasV2ZoomSlots && !importingExistingZoomMeeting

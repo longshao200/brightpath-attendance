@@ -35,23 +35,20 @@ test("stable meeting-derived mutation identity makes import retries idempotent",
   assert.match(first, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
 });
 
-test("bulk workspace assigns one Teacher but never infers Teacher from host", async () => {
-  const ui = await read("components/zoom-import.tsx");
-  assert.match(ui, /Assign selected to Teacher/);
-  assert.match(ui, /bulkTeacherId/);
-  assert.match(ui, /for \(const meeting of candidates\)/);
-  assert.match(ui, /teacherIds: assignedTeacherId/);
-  assert.doesNotMatch(ui, /teacherId: meeting\.hostId|teacherId: selected\.hostId/);
+test("Import prefill leaves Teaching Team ownership to the normal Class editor", async () => {
+  const [ui, page] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx")]);
+  assert.match(ui, /teacherIds: \[\]/);
+  assert.doesNotMatch(ui, /teacherId: meeting\.hostId|bulkTeacherId/);
+  assert.match(page, /<TeacherPicker label="Teaching Team"/);
 });
 
-test("import bypasses provider creation, materializes Class lessons, and maps exact identity", async () => {
-  const [ui, appRoute, importRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts"), read("app/api/zoom-import/route.ts")]);
-  assert.match(ui, /skipZoomProviderSetup: true/);
-  assert.doesNotMatch(ui, /createZoomMeeting/);
+test("normal save maps the existing meeting before materialization without duplicate provider creation", async () => {
+  const [ui, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
+  assert.match(ui, /importSource:/);
+  assert.doesNotMatch(ui, /createZoomMeeting|skipZoomProviderSetup/);
+  assert.match(appRoute, /const importMapping =/);
+  assert.match(appRoute, /importingExistingZoomMeeting = Boolean\(importMapping\)/);
   assert.match(appRoute, /materializeFutureRegularLessons\(db, classId, malaysia\.date, 8\)/);
-  assert.match(importRoute, /INSERT INTO zoom_class_mappings \(provider_account_key,zoom_meeting_id,class_id/);
-  assert.match(importRoute, /Already imported/);
-  assert.match(importRoute, /This BrightPath Class already has a Zoom meeting/);
 });
 
 test("legacy provider creation validates a host while V2 uses schedule-level static accounts", async () => {
