@@ -29,20 +29,23 @@ test("Zoom import models one multi-day series as one Class with dated Weekly Sch
   ]);
 });
 
-test("provider schedules prefill the shared editable Create Class model", async () => {
-  const [prefill, page] = await Promise.all([read("lib/zoom-import-prefill.mjs"), read("app/page.tsx")]);
-  assert.match(prefill, /meeting\.weeklySchedules/);
-  assert.match(prefill, /startDate: String\(schedule\.startDate/);
-  assert.match(prefill, /providerAccountKey/);
-  assert.match(page, /classPrefill\?\.weeklySlots/);
-  assert.match(page, /WeeklyScheduleEditor/);
+test("Import prefill carries every schedule and stable account without guessing Teachers", async () => {
+  const editor = await read("components/zoom-import.tsx");
+  assert.match(editor, /meeting\.weeklySchedules/);
+  assert.match(editor, /startDate: String\(schedule\.startDate\)/);
+  assert.match(editor, /providerAccountKey,/);
+  assert.match(editor, /teacherIds: \[\]/);
+  assert.doesNotMatch(editor, /teacherIds:.*meeting\.topic|english_name.*meeting\.topic/);
 });
 
-test("Link Existing Class was removed in favor of exact-id Open Class Detail", async () => {
-  const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts")]);
-  assert.doesNotMatch(ui, /Link Existing Class|Link existing Class|Unlink/);
-  assert.doesNotMatch(route, /if \(action === "link"\)/);
-  assert.match(ui, /openClass\(String\(meeting\.classId\)\)/);
+test("normal add_class owns imported mapping idempotency and Link Existing Class is gone", async () => {
+  const [appRoute, importRoute, ui] = await Promise.all([read("app/api/app/route.ts"), read("app/api/zoom-import/route.ts"), read("components/zoom-import.tsx")]);
+  const guard = appRoute.indexOf("SELECT class_id FROM zoom_class_mappings");
+  const write = appRoute.indexOf("INSERT INTO zoom_class_mappings", guard);
+  assert.ok(guard >= 0 && write > guard);
+  assert.match(appRoute, /const retried = await db\.prepare/);
+  assert.doesNotMatch(importRoute, /export async function POST/);
+  assert.doesNotMatch(ui, /Link Existing Class|Unlink/);
 });
 
 test("legacy recurrence fallback remains present after the Zoom import update", async () => {

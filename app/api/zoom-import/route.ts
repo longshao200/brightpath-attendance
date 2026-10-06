@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { getDb, requireUser } from "@/lib/server-auth";
-import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
+import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2, ZoomApiError } from "@/lib/zoom-api";
 import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch } from "@/lib/zoom-import.mjs";
 import { mapWithConcurrency } from "@/lib/bounded-concurrency.mjs";
 import { zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
@@ -8,8 +8,6 @@ import { zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
 type Row = Record<string, unknown>;
 type ImportStage = "main_admin_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "get_zoom_meeting_details" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
 const ZOOM_REQUEST_CONCURRENCY = 5;
-const clean = (value: unknown) => typeof value === "string" ? value.trim() : "";
-const providerAccount = (value: unknown): ZoomProviderAccountKey | null => value === "ZOOM_ACCOUNT_1" || value === "ZOOM_ACCOUNT_2" ? value : null;
 const safeError = (error: unknown) => error instanceof ZoomApiError ? { error: "Zoom could not load meetings.", providerStatus: error.status, providerCode: error.zoomCode } : { error: error instanceof Error && error.message === "zoom_not_configured" ? "Zoom is not configured." : "Unable to import Zoom meetings." };
 
 function diagnosticMessage(error: unknown) {

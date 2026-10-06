@@ -35,8 +35,7 @@ test("Teacher and Main Admin Zoom controls are derived from server authorization
 test("create and retry reconcile every Zoom Weekly Schedule after the class transaction", () => {
   const add = appRoute.slice(appRoute.indexOf('case "add_class"'), appRoute.indexOf('case "edit_class"'));
   assert.ok(add.indexOf("await db.batch([insertClass") < add.lastIndexOf("await reconcileZoomClassSlots"));
-  assert.match(add, /const slotSync = await reconcileZoomClassSlots/);
-  assert.match(add, /hasV2ZoomSlots[\s\S]*await reconcileZoomClassSlots/);
+  assert.match(add, /importSource \? \{ status: "MATCHED" as const/);
   assert.match(add, /hasV2ZoomSlots[\s\S]*await reconcileZoomClassSlots/);
 });
 

@@ -60,14 +60,6 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
     ORDER BY ws.created_at,ws.id`).bind(classId).all<Row>();
   const existing = await db.prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' AND class_slot_id IS NOT NULL").bind(classId).all<Row>();
   const wantedIds = new Set(desired.results.map((row) => String(row.class_slot_id)));
-  for (const mapping of existing.results) {
-    if (wantedIds.has(String(mapping.class_slot_id))) continue;
-    const survivingImportedSlot = desired.results.find((slot) => slot.provider_account_key === mapping.provider_account_key && String(slot.external_resource_id ?? "") === String(mapping.zoom_meeting_id));
-    if (!survivingImportedSlot) continue;
-    await db.prepare("UPDATE zoom_class_mappings SET class_slot_id=?,updated_at=CURRENT_TIMESTAMP WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?")
-      .bind(survivingImportedSlot.class_slot_id, mapping.provider_account_key, mapping.zoom_meeting_id, classId).run();
-    mapping.class_slot_id = survivingImportedSlot.class_slot_id;
-  }
   const staleResults = await Promise.all(existing.results.filter((row) => !wantedIds.has(String(row.class_slot_id))).map(async (stale) => {
     try {
       await deleteSlotMeeting(stale);

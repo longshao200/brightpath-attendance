@@ -5,20 +5,18 @@ import { mapWithConcurrency } from "../lib/bounded-concurrency.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("Import review opens the normal Create Class workflow without an import-specific editor", async () => {
+test("Zoom import cards open the shared Create Class editor instead of an inline editor", async () => {
   const ui = await read("components/zoom-import.tsx");
-  assert.match(ui, /reviewClasses\(meetings\)/);
   assert.match(ui, /Create BrightPath Class/);
-  assert.match(ui, /Review \{selectedMeetings\.length\}/);
-  assert.doesNotMatch(ui, /Link existing Class|Confirm link|BrightPath Zoom Class|async function importCandidate/);
+  assert.match(ui, /openCreateClass\(drafts\)/);
+  assert.doesNotMatch(ui, /function editor|Link existing Class|Confirm link/);
 });
 
-test("associated provider series opens exact Class Detail", async () => {
+test("multiple selections enter review-before-save and never background-create Classes", async () => {
   const ui = await read("components/zoom-import.tsx");
-  assert.match(ui, /Already used by BrightPath/);
-  assert.match(ui, /openClass\(String\(meeting\.classId\)\)/);
-  assert.match(ui, /Open Class Detail/);
-  assert.doesNotMatch(ui, /Unlink/);
+  assert.match(ui, /Review \{checked\.length\}/);
+  assert.match(ui, /Each Class will be reviewed and saved separately/);
+  assert.doesNotMatch(ui, /method: "POST"|async function importCandidate|bulkImport/);
 });
 
 test("bounded mapper preserves order and never exceeds its provider request limit", async () => {

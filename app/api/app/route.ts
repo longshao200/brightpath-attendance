@@ -995,6 +995,13 @@ export async function POST(request: Request) {
         const endTime = firstSlot?.endTime ?? required(body.endTime, "End Time");
         const weeklyDay = firstSlot?.weekday ?? deriveClassWeekday(startDate);
         const platform = firstSlot ? { platformType: firstSlot.platformType, platformOtherName: firstSlot.platformOtherName } : normalizePlatform(body.platformType, body.platformOtherName);
+        const importSource = body.importSource && typeof body.importSource === "object" ? body.importSource as Record<string, unknown> : null;
+        const importedProviderAccountKey = importSource ? text(importSource.providerAccountKey) : "";
+        const importedMeetingId = importSource ? text(importSource.meetingId) : "";
+        const importedSlot = importSource && user.role === "MAIN_ADMIN" ? slots?.find((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === importedProviderAccountKey) : null;
+        if (importSource && (!importedSlot || !ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === importedProviderAccountKey) || !/^\d+$/.test(importedMeetingId))) {
+          throw new Response(JSON.stringify({ error: "The imported Zoom meeting identity no longer matches an active Zoom Weekly Schedule. Review the Zoom Account and try again." }), { status: 400, headers: { "content-type": "application/json" } });
+        }
         const team = [...new Set([...(assignedTeacherId ? [assignedTeacherId] : []), ...requestedTeam])];
         await validateTeachingTeam(db, body.teacherIds, team, slots);
         const retried = await db.prepare("SELECT id FROM classes WHERE id=? LIMIT 1").bind(classId).first<Record<string, unknown>>();
@@ -1016,6 +1023,17 @@ export async function POST(request: Request) {
         if (body.calendarSyncEnabled === undefined && assignedTeacherId) {
           const preference = await db.prepare("SELECT calendar_sync_default_enabled FROM teacher_calendar_connections WHERE teacher_id=? LIMIT 1").bind(assignedTeacherId).first<Record<string, unknown>>();
           calendarSyncEnabled = Boolean(preference?.calendar_sync_default_enabled);
+        }
+        const retried = await db.prepare("SELECT id FROM classes WHERE id=? LIMIT 1").bind(classId).first<Record<string, unknown>>();
+        if (retried) {
+          const existing = await ensureClassAccess(user, classId);
+          const slotSync = importSource ? { status: "MATCHED" as const, meetingId: importedMeetingId } : await reconcileZoomClassSlots(classId, user.id);
+          const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id, text(body.zoomHostId));
+          return Response.json({ ok: true, id: classId, class: { ...existing, zoom_meeting_id: zoomSync.meetingId ?? null }, retried: true, zoomSync: zoomSync.status });
+        }
+        if (importSource) {
+          const existingImport = await db.prepare("SELECT class_id FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? LIMIT 1").bind(importedProviderAccountKey, importedMeetingId).first<Record<string, unknown>>();
+          if (existingImport) return Response.json({ error: "This Zoom meeting is already used by a BrightPath Class.", code: "ZOOM_MEETING_ALREADY_IMPORTED", classId: existingImport.class_id }, { status: 409 });
         }
         const duplicate = await db.prepare(`SELECT id, name FROM classes WHERE status='ACTIVE' AND lower(name)=lower(?) AND lower(subject)=lower(?) AND COALESCE(teacher_id,'')=COALESCE(?,'') AND start_date=? AND weekly_day=? AND start_time=? AND end_time=? LIMIT 1`).bind(className, subject, assignedTeacherId, startDate, weeklyDay, startTime, endTime).first<Record<string, unknown>>();
         if (duplicate && body.allowDuplicate !== true) return Response.json({ error: "An identical active Class already exists.", code: "EXACT_DUPLICATE_CLASS", existingClass: duplicate }, { status: 409 });

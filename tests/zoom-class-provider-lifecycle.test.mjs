@@ -129,10 +129,9 @@ test("Extra and Replacement approval remains lesson-level and does not create re
   assert.doesNotMatch(route, /createZoomMeeting/);
 });
 
-test("Create Class from Zoom preserves the imported meeting without provider creation", async () => {
-  const [prefill, route] = await Promise.all([read("lib/zoom-import-prefill.mjs"), read("app/api/app/route.ts")]);
-  assert.match(prefill, /zoomImportSource/);
-  assert.match(route, /const importingExistingZoomMeeting = usesImportedMeeting/);
-  assert.match(route, /INSERT INTO zoom_class_mappings/);
-  assert.match(route, /hasV2ZoomSlots[\s\S]*await reconcileZoomClassSlots/);
+test("Create Class from Zoom links the imported meeting without creating a duplicate provider meeting", async () => {
+  const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
+  assert.match(ui, /importSource:/);
+  assert.match(route, /const importMapping =/);
+  assert.match(route, /importingExistingZoomMeeting = Boolean\(importMapping\)/);
 });

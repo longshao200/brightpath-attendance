@@ -35,21 +35,20 @@ test("stable meeting-derived mutation identity makes import retries idempotent",
   assert.match(first, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
 });
 
-test("multi-select queues independent normal Create Class reviews", async () => {
+test("Import prefill leaves Teaching Team ownership to the normal Class editor", async () => {
   const [ui, page] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx")]);
-  assert.match(ui, /Review \{selectedMeetings\.length\}/);
-  assert.match(ui, /reviewClasses\(meetings\)/);
-  assert.match(page, /zoomImportQueue/);
-  assert.match(page, /constructZoomClassPrefill\(next\)/);
-  assert.doesNotMatch(ui, /bulkTeacherId|assignedTeacherId/);
+  assert.match(ui, /teacherIds: \[\]/);
+  assert.doesNotMatch(ui, /teacherId: meeting\.hostId|bulkTeacherId/);
+  assert.match(page, /<TeacherPicker label="Teaching Team"/);
 });
 
-test("import uses normal add_class materialization and atomically maps exact provider identity", async () => {
+test("normal save maps the existing meeting before materialization without duplicate provider creation", async () => {
   const [ui, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
-  assert.doesNotMatch(ui, /method: "POST"|createZoomMeeting/);
+  assert.match(ui, /importSource:/);
+  assert.doesNotMatch(ui, /createZoomMeeting|skipZoomProviderSetup/);
+  assert.match(appRoute, /const importMapping =/);
+  assert.match(appRoute, /importingExistingZoomMeeting = Boolean\(importMapping\)/);
   assert.match(appRoute, /materializeFutureRegularLessons\(db, classId, malaysia\.date, 8\)/);
-  assert.match(appRoute, /provider_account_key,zoom_meeting_id,class_id,class_slot_id/);
-  assert.match(appRoute, /ZOOM_MEETING_ALREADY_USED/);
 });
 
 test("legacy provider creation validates a host while V2 uses schedule-level static accounts", async () => {

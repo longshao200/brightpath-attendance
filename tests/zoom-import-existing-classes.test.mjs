@@ -55,14 +55,14 @@ test("unsupported recurrence states provide specific safe reasons", () => {
 
 });
 
-test("import API is Main Admin only, fetches safely, and keeps host separate from Teacher selection", async () => {
+test("import preview is Main Admin only and never assigns a Teacher from the Zoom host", async () => {
   const [route, api, ui] = await Promise.all([read("app/api/zoom-import/route.ts"), read("lib/zoom-api.ts"), read("components/zoom-import.tsx")]);
   assert.match(route, /user\.role !== "MAIN_ADMIN" \|\| user\.actorRole !== "MAIN_ADMIN"/);
   assert.match(route, /getZoomAccessToken\(providerAccountKey\)/);
-  assert.match(route, /listZoomUsers\(providerAccountKey, token\)/);
   assert.match(route, /listZoomMeetings\(providerAccountKey, token, host\.id\)/);
-  assert.match(route, /getZoomMeeting\(providerAccountKey, token, Number\(parentMeetingId\)\)/);
   assert.match(api, /type=upcoming&page_size=100/);
+  assert.match(ui, /teacherIds: \[\]/);
+  assert.doesNotMatch(ui, /teacherId:.*hostId|access_token|clientSecret/);
   assert.doesNotMatch(route, /access_token|clientSecret|ZOOM_CLIENT_SECRET/);
   assert.match(ui, /normal Create Class form/);
   assert.doesNotMatch(ui, /teacherId: selected\.hostId/);
@@ -85,7 +85,7 @@ test("staging import diagnostics identify safe GET stages without logging creden
   assert.doesNotMatch(shapeBlock, /join_url|start_url|passcode|password|topic|authorization|token/);
 });
 
-test("failed imports render only an error state while successful empty imports render the empty state", async () => {
+test("failed previews and successful empty previews have distinct states", async () => {
   const ui = await read("components/zoom-import.tsx");
   assert.match(ui, /setLoadError\(""\)/);
   assert.match(ui, /setLoadError\(message\)/);
@@ -94,31 +94,29 @@ test("failed imports render only an error state while successful empty imports r
   assert.match(ui, /!loading && !loadError && accountSections\.map/);
 });
 
-test("durable meeting mapping prevents duplicate links and persists ignored meetings", async () => {
-  const [route, migration] = await Promise.all([read("app/api/zoom-import/route.ts"), read("drizzle-postgres/0012_zoom_provider_account_identity.sql")]);
+test("normal Class save atomically guards and persists exact imported provider identity", async () => {
+  const [route, migration] = await Promise.all([read("app/api/app/route.ts"), read("drizzle-postgres/0012_zoom_provider_account_identity.sql")]);
   assert.match(migration, /PRIMARY KEY \("provider_account_key","zoom_meeting_id"\)/);
-  assert.match(migration, /zoom_class_mappings_linked_class_unique/);
-  assert.match(route, /SELECT disposition,class_id FROM zoom_class_mappings WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
-  assert.match(route, /Already imported/);
-  assert.match(route, /'IGNORED','MATCHED'/);
+  assert.match(route, /SELECT class_id FROM zoom_class_mappings WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
+  assert.match(route, /ZOOM_MEETING_ALREADY_IMPORTED/);
+  assert.match(route, /insertClass[\s\S]*importMapping/);
 });
 
-test("normal add_class atomically persists imported provider identity with V2 slots", async () => {
-  const [route, prefill] = await Promise.all([read("app/api/app/route.ts"), read("lib/zoom-import-prefill.mjs")]);
-  assert.match(prefill, /meeting\.weeklySchedules/);
-  assert.match(prefill, /providerAccountKey/);
-  assert.match(route, /case "add_class"/);
-  assert.match(route, /ZOOM_MEETING_ALREADY_USED/);
-  assert.match(route, /INSERT INTO zoom_class_mappings/);
-  assert.match(route, /UPDATE class_slot_provider_mappings SET external_resource_id=\?,status='ACTIVE'/);
-  assert.match(route, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
+test("Import has no separate Link endpoint or schedule mutation path", async () => {
+  const [route, page] = await Promise.all([read("app/api/zoom-import/route.ts"), read("app/page.tsx")]);
+  assert.doesNotMatch(route, /export async function POST|action === "link"|INSERT INTO class_weekly_slots/);
+  assert.match(page, /classPrefill/);
+  assert.match(page, /weeklySlots: classSlots/);
 });
 
-test("Import UI performs review only and never posts a Class in the background", async () => {
-  const ui = await read("components/zoom-import.tsx");
-  assert.doesNotMatch(ui, /action: "add_class"|method: "POST"|skipZoomProviderSetup/);
-  assert.match(ui, /reviewClasses\(meetings\)/);
-  assert.match(ui, /Nothing is created until you review and save each Class/);
+test("reviewed imports reuse the normal Class Model V2 editor and add_class save", async () => {
+  const [ui, page, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx"), read("app/api/app/route.ts")]);
+  assert.match(ui, /weeklySlots: \(\(meeting\.weeklySchedules/);
+  assert.match(ui, /providerAccountKey,/);
+  assert.match(page, /<RecordDialog[\s\S]*classPrefill=/);
+  assert.match(page, /action" value="add_class"/);
+  assert.match(appRoute, /weeklySlotInputs\(body\.weeklySlots\)/);
+  assert.match(appRoute, /EXACT_DUPLICATE_CLASS/);
 });
 
 test("raw Zoom meetings remain outside the authoritative Class Schedule", async () => {

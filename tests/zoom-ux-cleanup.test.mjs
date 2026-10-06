@@ -4,29 +4,30 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("Zoom import cards offer Create Class review or exact Class Detail navigation", async () => {
+test("Zoom import cards offer Create Class review and remove Link/Unlink concepts", async () => {
   const ui = await read("components/zoom-import.tsx");
   assert.match(ui, /type="checkbox"/);
   assert.match(ui, /Create BrightPath Class/);
+  assert.match(ui, /Already used by BrightPath/);
   assert.match(ui, /Open Class Detail/);
-  assert.doesNotMatch(ui, /Link existing Class|Unlink|>Ignore<|Confirm link/);
+  assert.doesNotMatch(ui, /Link existing Class|Unlink|Confirm link/);
 });
 
-test("single and multiple candidates always enter review before normal Save Class", async () => {
-  const [ui, page] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx")]);
-  assert.match(ui, /Review \{selectedMeetings\.length\}/);
-  assert.match(ui, /reviewClasses\(meetings\)/);
-  assert.match(page, /constructZoomClassPrefill/);
-  assert.match(page, /function RecordDialog/);
-  assert.doesNotMatch(ui, /method: "POST"|action: "add_class"|skipZoomProviderSetup/);
+test("single and multiple candidates use editable review drafts", async () => {
+  const ui = await read("components/zoom-import.tsx");
+  assert.match(ui, /Review \{checked\.length\}/);
+  assert.match(ui, /openCreateClass\(drafts\)/);
+  assert.match(ui, /meeting\.weeklySchedules/);
+  assert.match(ui, /providerAccountKey,/);
+  assert.doesNotMatch(ui, /method: "POST"|createZoomMeeting/);
 });
 
-test("provider identity is submitted only by normal Create Class save", async () => {
-  const [ui, route, page] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts"), read("app/page.tsx")]);
-  assert.doesNotMatch(ui, /method: "POST"|Link existing Class/);
-  assert.match(page, /zoomImportSource: classPrefill\.zoomImportSource/);
-  assert.match(route, /ZOOM_MEETING_ALREADY_USED/);
-  assert.match(route, /INSERT INTO zoom_class_mappings/);
+test("preview is read-only and normal add_class owns exact provider mapping", async () => {
+  const [ui, importRoute, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts"), read("app/api/app/route.ts")]);
+  assert.doesNotMatch(ui, /method: "POST"|add_class|createZoomMeeting/);
+  assert.doesNotMatch(importRoute, /export async function POST/);
+  assert.match(appRoute, /ZOOM_MEETING_ALREADY_IMPORTED/);
+  assert.match(appRoute, /INSERT INTO zoom_class_mappings/);
 });
 
 test("booking drawer uses clicked slot date without a duplicate editable Date", async () => {
