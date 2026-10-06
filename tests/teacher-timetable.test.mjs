@@ -21,9 +21,14 @@ test("weekly timetable uses Monday-Sunday rows and horizontal time columns", () 
   assert.doesNotMatch(timetable, /data-timetable-date-header|data-timetable-time-axis|mobile-agenda/);
 });
 
-test("the approved timetable range is 6 AM through midnight", () => {
+test("the timetable keeps the standard range but expands for accepted early lessons", () => {
   assert.deepEqual(timetableVisibleRange([]), { start: 360, end: 1440 });
   assert.deepEqual(timetableVisibleRange([lesson("late", "23:00", "23:30")]), { start: 360, end: 1440 });
+  assert.deepEqual(timetableVisibleRange([lesson("early", "01:11", "02:41")]), { start: 60, end: 1440 });
+  const early = timetableIntervalPixels("01:11", "02:41", 60, 1440, 2024);
+  assert.equal(early.offset, 11 * 2024 / 1380);
+  assert.equal(early.span, 90 * 2024 / 1380);
+  assert.ok(early.span > 100, "the early lesson remains a readable 90-minute card");
   assert.match(timetable, /HOUR_COLUMN_WIDTH = 88/);
   assert.match(timetable, /hours\.length \* HOUR_COLUMN_WIDTH/);
 });
