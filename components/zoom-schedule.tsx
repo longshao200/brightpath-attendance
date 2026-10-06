@@ -34,6 +34,8 @@ const eventTone = (row: Row) => {
   return "border-sky-200 bg-[#eef8ff] text-sky-950 before:bg-sky-500";
 };
 const eventLabel = (row: Row) => ["CANCELLED", "REPLACED"].includes(String(row.status)) ? "Cancelled" : String(row.status) === "PENDING" ? "Pending" : lessonType(row);
+const APP_MUTATION_SIGNAL = "brightpath:authoritative-mutation";
+const signalMutation = (action: string) => localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${action}`);
 
 async function request(url: string, init?: RequestInit) {
   const response = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
@@ -66,7 +68,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     document.addEventListener("visibilitychange", refreshVisibleSchedule);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refreshVisibleSchedule); document.removeEventListener("visibilitychange", refreshVisibleSchedule); };
   }, [load]);
-  const classes = (data?.classes as Row[] | undefined) ?? [], items = (data?.items as Row[] | undefined) ?? [];
+  const classes = (data?.classes as Row[] | undefined) ?? [], items = ((data?.items as Row[] | undefined) ?? []).filter((row) => !["CANCELLED", "REPLACED"].includes(String(row.status)));
   // Provider identity is static application metadata, so account labels need
   // not wait for the week-specific schedule response.
   const providerAccounts = (data?.providerAccounts as Row[] | undefined) ?? ZOOM_PROVIDER_ACCOUNTS;
@@ -111,14 +113,14 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     event.preventDefault();
     if (mutationInFlight.current || !selectedAccountKey) return;
     mutationInFlight.current = true; setBusy(true);
-    try { await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action: "submit", ...form, providerAccountKey: selectedAccountKey }) }); setDrawer(false); clearContext(); notify(canApprove ? "Zoom lesson created." : "Zoom slot request submitted for approval."); await load(); }
+    try { await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action: "submit", ...form, providerAccountKey: selectedAccountKey }) }); signalMutation("zoom-submit"); setDrawer(false); clearContext(); notify(canApprove ? "Zoom lesson created." : "Zoom slot request submitted for approval."); await load(); }
     catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to submit booking.", "error"); }
     finally { mutationInFlight.current = false; setBusy(false); }
   }
   async function review(action: "approve" | "reject") {
     if (!selected?.booking_id || mutationInFlight.current) return;
     mutationInFlight.current = true; setBusy(true);
-    try { await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action, bookingId: selected.booking_id, ...(action === "approve" ? { providerAccountKey: approvalAccountKey } : {}) }) }); setDrawer(false); notify(action === "approve" ? "Zoom booking approved." : "Zoom booking rejected."); await load(); }
+    try { await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action, bookingId: selected.booking_id, ...(action === "approve" ? { providerAccountKey: approvalAccountKey } : {}) }) }); signalMutation(`zoom-${action}`); setDrawer(false); notify(action === "approve" ? "Zoom booking approved." : "Zoom booking rejected."); await load(); }
     catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to review booking.", "error"); }
     finally { mutationInFlight.current = false; setBusy(false); }
   }
@@ -147,6 +149,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
       const result = await request("/api/app", { method: "POST", body: JSON.stringify(remove
         ? { action: "remove_substitute", occurrenceId: selected.id }
         : { action: "assign_substitute", classId: selected.class_id, occurrenceId: String(selected.id).startsWith("regular:") ? "" : selected.id, lessonDate: selected.lesson_date, startTime: selected.start_time, endTime: selected.end_time, substituteTeacherId }) });
+      signalMutation(remove ? "zoom-remove-substitute" : "zoom-assign-substitute");
       setSubstituteOpen(false); setDrawer(false);
       notify(String(result.calendarMessage ?? (remove ? "Substitute removed." : "Substitute Teacher assigned.")), result.calendarCleanupStatus === "FAILED" || result.calendarSync === "FAILED" ? "error" : "success");
       await load();
