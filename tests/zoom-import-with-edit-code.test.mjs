@@ -29,25 +29,20 @@ test("Zoom import models one multi-day series as one Class with dated Weekly Sch
   ]);
 });
 
-test("Import editor submits all schedules without deriving Teachers from title text", async () => {
-  const editor = await read("components/zoom-import.tsx");
-  assert.match(editor, /meeting\.weeklySchedules/);
-  assert.match(editor, /weeklySlots,/);
-  assert.match(editor, /startDate: schedule\.startDate/);
-  assert.match(editor, /teacherIds: assignedTeacherId \? \[assignedTeacherId\] : \[\]/);
-  assert.doesNotMatch(editor, /teacherIds:\s*[^\n]*meeting\.topic/);
-  assert.doesNotMatch(editor, /english_name\s*[^\n]*meeting\.topic/);
+test("provider schedules prefill the shared editable Create Class model", async () => {
+  const [prefill, page] = await Promise.all([read("lib/zoom-import-prefill.mjs"), read("app/page.tsx")]);
+  assert.match(prefill, /meeting\.weeklySchedules/);
+  assert.match(prefill, /startDate: String\(schedule\.startDate/);
+  assert.match(prefill, /providerAccountKey/);
+  assert.match(page, /classPrefill\?\.weeklySlots/);
+  assert.match(page, /WeeklyScheduleEditor/);
 });
 
-test("Link Existing Class reuses matches, adds missing schedules, and remains idempotent", async () => {
-  const route = await read("app/api/zoom-import/route.ts");
-  const duplicateGuard = route.indexOf("SELECT disposition,class_id FROM zoom_class_mappings");
-  const linkWrite = route.indexOf("INSERT INTO zoom_class_mappings", duplicateGuard);
-  assert.ok(duplicateGuard >= 0 && linkWrite > duplicateGuard, "provider identity is checked before a mapping is inserted");
-  assert.match(route, /currentSlots\.results\.find/);
-  assert.match(route, /INSERT INTO class_weekly_slots \(id,class_id,weekday,start_date,start_time,end_time,platform_type,status\)/);
-  assert.match(route, /await db\.batch\(statements\)/);
-  assert.doesNotMatch(route, /UPDATE classes SET/);
+test("Link Existing Class was removed in favor of exact-id Open Class Detail", async () => {
+  const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts")]);
+  assert.doesNotMatch(ui, /Link Existing Class|Link existing Class|Unlink/);
+  assert.doesNotMatch(route, /if \(action === "link"\)/);
+  assert.match(ui, /openClass\(String\(meeting\.classId\)\)/);
 });
 
 test("legacy recurrence fallback remains present after the Zoom import update", async () => {

@@ -12,7 +12,7 @@ test("one effective occurrence model feeds upcoming lessons and Attendance state
   assert.match(api, /const upcoming = effectiveOccurrences\.filter/);
   assert.match(api, /buildAttendanceLessons\(effectiveOccurrences/);
   assert.doesNotMatch(api, /\.slice\(0,\s*4\)/);
-  assert.match(api, /WHERE li\.lesson_date>=\?/);
+  assert.match(api, /WHERE c\.status='ACTIVE' AND li\.lesson_date>=\?/);
 });
 
 test("Extra lessons remain independent effective occurrences", () => {
