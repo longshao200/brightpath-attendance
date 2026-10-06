@@ -82,7 +82,7 @@ test("weekly board has seven days, empty plus affordance, drawer context, compac
   assert.match(ui, /const start = minutes\(row\.start_time\)/);
   assert.match(ui, /const end = minutes\(row\.end_time\)/);
   assert.match(ui, /const geometry = zoomScheduleGeometry\(start, end\)/);
-  assert.match(ui, /request\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`\)/);
+  assert.match(ui, /loadSchedule\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`\)/);
   assert.doesNotMatch(ui, />Available</);
 });
 
@@ -142,8 +142,9 @@ test("Zoom week navigation uses the range trigger and clears stale date focus", 
 test("Zoom Schedule ignores stale week loads and serializes booking mutations", async () => {
   const ui = await read("components/zoom-schedule.tsx");
   assert.match(ui, /const loadVersion = useRef\(0\), mutationInFlight = useRef\(false\)/);
+  assert.match(ui, /const loadsInFlight = useRef\(0\)/);
   assert.match(ui, /const version = \+\+loadVersion\.current/);
-  assert.match(ui, /if \(version === loadVersion\.current\) setData\(nextData\)/);
+  assert.match(ui, /if \(version === loadVersion\.current\) \{[\s\S]*?setData\(nextData\)/);
   assert.match(ui, /if \(version === loadVersion\.current\) setError/);
   assert.match(ui, /if \(version === loadVersion\.current\) setLoading\(false\)/);
   assert.match(ui, /loadVersion\.current \+= 1/);
@@ -193,7 +194,7 @@ test("initial Zoom Schedule render succeeds and leaves the teacher API load reac
 
   const ui = await read("components/zoom-schedule.tsx");
   assert.match(ui, /useEffect\(\(\) => \{ const kickoff = window\.setTimeout\(\(\) => void load\(\), 0\)/);
-  assert.match(ui, /request\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`\)/);
+  assert.match(ui, /loadSchedule\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`\)/);
 });
 
 test("Class Detail routes Zoom scheduling while preserving the legacy non-Zoom dialog", async () => {

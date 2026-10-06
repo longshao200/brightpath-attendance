@@ -42,13 +42,15 @@ export async function materializeFutureRegularLessons(
   });
   const validKeys = new Set(targets.map(({ rule, date }) => `${String(rule.id ?? "legacy")}:${date}`));
   const result: MaterializationResult = { lessonIds: [], createdIds: [], changedIds: [], removedIds: [], removalFailures: 0 };
+  const writes = [];
+  const preexistingIds = new Set(existing.results.map((row) => String(row.id)));
 
   for (const row of existing.results) {
     const date = String(row.lesson_date);
     const key = `${String(row.class_slot_id ?? "legacy")}:${date}`;
     if (validKeys.has(key) || row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)) continue;
-    await db.prepare(`UPDATE lesson_instances SET status='CANCELLED',
-      reason='Class schedule changed', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'`).bind(row.id).run();
+    writes.push(db.prepare(`UPDATE lesson_instances SET status='CANCELLED',
+      reason='Class schedule changed', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'`).bind(row.id));
     result.removedIds.push(String(row.id));
   }
 
@@ -61,31 +63,30 @@ export async function materializeFutureRegularLessons(
       const changed = teacherChanged || String(row.start_time).slice(0, 5) !== String(rule.start_time).slice(0, 5)
         || String(row.end_time).slice(0, 5) !== String(rule.end_time).slice(0, 5);
       if (changed) {
-        await db.prepare(`UPDATE lesson_instances SET teacher_id=?, start_time=?, end_time=?, updated_at=CURRENT_TIMESTAMP
-          WHERE id=? AND status='ACTIVE'`).bind(rule.teacher_id, rule.start_time, rule.end_time, row.id).run();
+        writes.push(db.prepare(`UPDATE lesson_instances SET teacher_id=?, start_time=?, end_time=?, updated_at=CURRENT_TIMESTAMP
+          WHERE id=? AND status='ACTIVE'`).bind(rule.teacher_id, rule.start_time, rule.end_time, row.id));
         result.changedIds.push(String(row.id));
       }
       result.lessonIds.push(String(row.id));
       continue;
     }
     const lessonId = deterministicRegularLessonId(classId, date, slotId);
-    try {
-      await db.prepare(`INSERT INTO lesson_instances
+    writes.push(db.prepare(`INSERT INTO lesson_instances
         (id, class_id, class_slot_id, teacher_id, type, lesson_date, start_time, end_time)
         SELECT ?, ?, ?, ?, 'REGULAR', ?, ?, ? WHERE NOT EXISTS (
           SELECT 1 FROM lesson_instances WHERE class_id=? AND type='REGULAR' AND lesson_date=?
           AND ((class_slot_id=? ) OR (class_slot_id IS NULL AND ? IS NULL)))`)
-        .bind(lessonId, classId, slotId, rule.teacher_id, date, rule.start_time, rule.end_time, classId, date, slotId, slotId).run();
-    } catch {
-      // A concurrent materializer uses the same deterministic ID; reload below.
-    }
-    const created = await db.prepare(`SELECT id, status FROM lesson_instances
-      WHERE class_id=? AND type='REGULAR' AND lesson_date=?
-      AND ((class_slot_id=?) OR (class_slot_id IS NULL AND ? IS NULL)) ORDER BY created_at LIMIT 1`).bind(classId, date, slotId, slotId).first<Record<string, unknown>>();
-    if (created?.status === "ACTIVE") {
-      result.lessonIds.push(String(created.id));
-      if (String(created.id) === lessonId) result.createdIds.push(lessonId);
-    }
+        .bind(lessonId, classId, slotId, rule.teacher_id, date, rule.start_time, rule.end_time, classId, date, slotId, slotId));
+  }
+  if (writes.length) await db.batch(writes);
+  const refreshed = await db.prepare(`SELECT id,class_slot_id,lesson_date,status FROM lesson_instances
+    WHERE class_id=? AND type='REGULAR' AND lesson_date>=? ORDER BY lesson_date,id`).bind(classId, fromDate).all<Record<string, unknown>>();
+  for (const row of refreshed.results) {
+    const key = `${String(row.class_slot_id ?? "legacy")}:${String(row.lesson_date)}`;
+    if (row.status !== "ACTIVE" || !validKeys.has(key)) continue;
+    const lessonId = String(row.id);
+    result.lessonIds.push(lessonId);
+    if (!preexistingIds.has(lessonId)) result.createdIds.push(lessonId);
   }
   return result;
 }
