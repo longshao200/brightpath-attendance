@@ -207,10 +207,6 @@ async function api(path: string, init?: RequestInit) {
   return body;
 }
 
-function classSaveSignal() {
-  return AbortSignal.timeout(15_000);
-}
-
 function StatusPill({ value }: { value: unknown }) {
   const text = String(value ?? "—");
   const label = text === "DISABLED" ? "REMOVED" : text;
@@ -730,10 +726,8 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
     }}>
       <DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-5xl">
         <DialogHeader>
-          <DialogTitle>{String(session.class_name)} · Live Attendance</DialogTitle>
-          <DialogDescription>
-            {String(session.type)} · {formatMalaysiaDate(session.lesson_date)} · {String(session.start_time)}–{String(session.end_time)}
-          </DialogDescription>
+          <DialogTitle>{String(session.class_name || "Class")} · Live Attendance</DialogTitle>
+          <DialogDescription>{formatLessonDate(session.lesson_date)} · {String(session.start_time ?? "Time unavailable")}–{String(session.end_time ?? "Time unavailable")} · {String(session.type ?? "Lesson")}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
           <div className="rounded-2xl bg-[#f2f8fb] p-5 text-center">
@@ -830,7 +824,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
         </div>
         <Dialog open={enlargedQr} onOpenChange={setEnlargedQr}>
           <DialogContent className="max-h-[96vh] overflow-y-auto rounded-2xl sm:max-w-3xl">
-            <DialogHeader><DialogTitle className="text-center text-2xl">{String(session.class_name)}</DialogTitle><DialogDescription className="text-center">Scan to Check In</DialogDescription></DialogHeader>
+            <DialogHeader><DialogTitle className="text-center text-2xl">{String(session.class_name || "Class")}</DialogTitle><DialogDescription className="text-center">Scan to Check In</DialogDescription></DialogHeader>
             {qrAvailable ? <div className="text-center"><div className="mx-auto grid aspect-square w-full max-w-[min(68vh,620px)] place-items-center rounded-3xl bg-white p-5 shadow-[0_20px_70px_rgba(15,47,73,.15)]"><img alt="Enlarged QR attendance code" className="h-full w-full" src={`https://quickchart.io/qr?size=900&margin=1&text=${encodeURIComponent(qrUrl)}`}/></div><div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm text-slate-600"><span>{formatMalaysiaDate(session.lesson_date)}</span><span>{String(session.start_time)}–{String(session.end_time)}</span><StatusPill value="OPEN"/></div></div> : <div className="rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center text-amber-900"><AlertCircle className="mx-auto size-8"/><h3 className="mt-3 font-semibold">Student QR is no longer available</h3><p className="mt-2 text-sm">This Session was closed or the lesson check-in period has ended.</p></div>}
           </DialogContent>
         </Dialog>
@@ -2148,10 +2142,10 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     if (row.substitute_teacher_id) return <><Button size="sm" variant="outline" onClick={()=>setSubstituteTarget(row)}>Change Substitute</Button><Button size="sm" variant="ghost" className="text-rose-700" disabled={busy===`substitute:${String(row.occurrence_key)}`} onClick={()=>void removeSubstitute(row)}>Remove Substitute</Button></>;
     return <Button size="sm" variant="outline" onClick={()=>setSubstituteTarget(row)}>Assign Substitute</Button>;
   }
-  return <><Dialog open onOpenChange={(value) => !value && close()}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="REMOVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_status} /></DialogHeader>
+  return <><Dialog open onOpenChange={(value) => !value && close()}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="ARCHIVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_status} /></DialogHeader>
     {slotProviderInfo.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500">{slotProviderInfo.map(({ slot, mapping }) => <span key={String(slot.id)} className={mapping?.status === "ACTIVE" ? "text-emerald-700" : "text-amber-700"}>Zoom · {WEEKDAYS[Number(slot.weekday)]} · {String(mapping?.provider_account_key ?? "Account pending")}{mapping?.status === "ACTIVE" && <>{" · Meeting ••••"}{String(mapping.external_resource_id).slice(-4)}</>}</span>)}</div>}
     {classRow.platform_type === "ZOOM" && slotProviderInfo.length === 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500"><span className={`font-semibold ${zoomSyncFailed ? "text-rose-700" : "text-emerald-700"}`}>Zoom · {zoomProviderState === "MISSING" ? "Meeting missing" : zoomProviderState === "FAILED" ? "Select Zoom host to create meeting" : "Connected"}</span>{zoomMeetingId && <span>Meeting ••••{zoomMeetingId.slice(-4)}</span>}{!removed && zoomProviderState === "HEALTHY" && <Button size="sm" variant="ghost" disabled={busy === "zoom-check"} onClick={() => void checkZoomMeeting()}>{busy === "zoom-check" ? "Checking…" : "Check Zoom status"}</Button>}{!removed && zoomSyncFailed && <><select aria-label="Zoom Host" className="h-8 rounded-md border bg-white px-2 text-xs" value={retryZoomHostId} onChange={(event)=>setRetryZoomHostId(event.target.value)}><option value="">Select Zoom host</option>{retryZoomHosts.map((host)=><option key={String(host.id)} value={String(host.id)}>{String(host.name)}</option>)}</select><Button size="sm" variant="ghost" disabled={busy === "zoom-setup" || !retryZoomHostId} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Recreating…" : zoomProviderState === "MISSING" ? "Recreate Zoom Meeting" : "Retry Zoom setup"}</Button></>}</div>}
-    {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Removed Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
+    {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Archived Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)]">
       <section className="min-w-0"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-sky-700" /> Lessons & Attendance</h3>{!removed && <Button size="sm" variant="outline" onClick={schedule}><Plus /> Replacement / Extra</Button>}</div>
         <div className="space-y-2">{lessons.length ? lessons.map((row) => { const state=String(row.attendance_state); const session=row.session as Record<string,unknown>|undefined; return <article id={`lesson-${String(row.occurrence_key)}`} key={String(row.occurrence_key)} className={`grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto] sm:items-center ${state==="NOT_RECORDED"?"border-rose-200 bg-rose-50/70":state==="OPEN"?"border-emerald-200 bg-emerald-50/60":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{lessonLabel(row.lesson_date)}</span><StatusPill value={row.type}/><StatusPill value={state}/></div><p className="mt-1 text-sm text-slate-600">{String(row.start_time)}–{String(row.end_time)}{Boolean(row.reason)?` · ${String(row.reason)}`:""}</p>{row.type==="REPLACEMENT"&&Boolean(row.original_occurrence_date)&&<p className="mt-1 text-xs text-slate-500">Replaces: {lessonLabel(row.original_occurrence_date)}</p>}{Boolean(row.substitute_teacher_id)&&<div className="mt-2 text-xs text-slate-600"><p><span className="font-semibold">Teacher:</span> {String(row.substitute_teacher_name ?? "Assigned Teacher")}</p><p><span className="font-semibold">Substitute:</span> {String(row.substitute_teacher_name ?? "Assigned Teacher")} · Substitute for {String(row.teacher_name ?? classRow.teacher_name ?? "Regular Teacher")}</p></div>}{state==="NOT_RECORDED"&&<p className="mt-2 text-sm font-medium text-rose-700">Attendance still needs to be completed.</p>}</div><div className="flex flex-wrap gap-2 sm:justify-end">{substituteActions(row,state)}{lessonActions(row,state,session)}</div></article>; }) : <EmptyState icon={CalendarDays} title="No lessons found" detail="Effective Regular, Replacement and Extra lessons will appear here."/>}</div>
@@ -2445,11 +2439,11 @@ export default function Home() {
   }
   async function post(payload: Record<string, unknown>, refresh = true) {
     const version = ++dataVersion.current;
-    const isClassMutation = payload.action === "add_class" || payload.action === "edit_class";
     const result = await api("/api/app", {
       method: "POST",
       body: JSON.stringify(payload),
-      signal: isClassMutation ? classSaveSignal() : undefined,
+      // Class writes are mutation-idempotent. Do not abort a request after the
+      // database may have committed and falsely present the save as uncommitted.
     });
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
@@ -2504,7 +2498,7 @@ export default function Home() {
       const session = result.session as Record<string, unknown>;
       return { ...current,
         sessions: [session, ...current.sessions.filter((row) => row.id !== session.id)],
-        attendanceLessons: current.attendanceLessons.map((row) => (String(row.occurrence_id ?? "") === String(session.lesson_instance_id ?? "") || (String(row.class_id) === String(session.class_id) && String(row.lesson_date) === String(session.lesson_date))) ? { ...row, attendance_state: session.status === "CLOSED" ? "CLOSED" : "OPEN", session_id: session.id, session } : row),
+        attendanceLessons: current.attendanceLessons.map((row) => String(row.occurrence_id ?? "") === String(session.lesson_instance_id ?? "") ? { ...row, attendance_state: session.status === "CLOSED" ? "CLOSED" : "OPEN", session_id: session.id, session } : row),
       };
     });
     if ((payload.action === "archive_student" || payload.action === "bulk_students") && result.status === "ARCHIVED") {
@@ -3094,7 +3088,7 @@ export default function Home() {
                       <div className="flex items-start justify-between gap-3">
                         <div className={`rounded-xl p-2 ${removed?"bg-slate-200 text-slate-600":"bg-sky-50 text-sky-700"}`}><BookOpen className="size-5" /></div>
                         <div className="flex items-center gap-1">
-                          <StatusPill value={removed?"REMOVED":"ACTIVE"} />
+                          <StatusPill value={removed?"ARCHIVED":"ACTIVE"} />
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More Actions for ${String(c.name)}`} title="More Actions"><MoreVertical /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-48">
