@@ -9,7 +9,7 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 test("non-Zoom creation skips the provider while a Zoom Class requests one recurring meeting", async () => {
   const [route, sync, api] = await Promise.all([read("app/api/app/route.ts"), read("lib/zoom-class-sync.ts"), read("lib/zoom-api.ts")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
-  assert.match(add, /hasV2ZoomSlots && !importingExistingZoomMeeting[\s\S]*reconcileZoomClassSlots/);
+  assert.match(add, /hasV2ZoomSlots[\s\S]*reconcileZoomClassSlots/);
   assert.match(add, /safeReconcileZoomClassMeeting/);
   assert.match(add, /hasV2ZoomSlots/);
   assert.match(sync, /createZoomMeeting\(providerAccountKey, token, host\.id, providerInput\(classRow\)\)/);
@@ -129,8 +129,10 @@ test("Extra and Replacement approval remains lesson-level and does not create re
   assert.doesNotMatch(route, /createZoomMeeting/);
 });
 
-test("Create Class from Zoom links the imported meeting without creating a duplicate provider meeting", async () => {
-  const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
-  assert.match(ui, /skipZoomProviderSetup: true/);
-  assert.match(route, /body\.skipZoomProviderSetup === true && user\.role === "MAIN_ADMIN"/);
+test("Create Class from Zoom preserves the imported meeting without provider creation", async () => {
+  const [prefill, route] = await Promise.all([read("lib/zoom-import-prefill.mjs"), read("app/api/app/route.ts")]);
+  assert.match(prefill, /zoomImportSource/);
+  assert.match(route, /const importingExistingZoomMeeting = usesImportedMeeting/);
+  assert.match(route, /INSERT INTO zoom_class_mappings/);
+  assert.match(route, /hasV2ZoomSlots[\s\S]*await reconcileZoomClassSlots/);
 });

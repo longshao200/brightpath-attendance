@@ -5,26 +5,20 @@ import { mapWithConcurrency } from "../lib/bounded-concurrency.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("Zoom import editors render inside the selected meeting card and support switching and cancel", async () => {
+test("Import review opens the normal Create Class workflow without an import-specific editor", async () => {
   const ui = await read("components/zoom-import.tsx");
-  assert.match(ui, /\{editor\(meeting\)\}/);
-  assert.ok(ui.indexOf("{editor(meeting)}") < ui.indexOf("</article>"));
-  assert.match(ui, /candidateKey\(selected\) !== candidateKey\(meeting\)/);
-  assert.match(ui, /function cancel\(\)/);
-  assert.match(ui, /setSelected\(null\); setEditorError\(""\)/);
-  assert.match(ui, /editorFocusRef\.current\?\.focus\(\)/);
+  assert.match(ui, /reviewClasses\(meetings\)/);
+  assert.match(ui, /Create BrightPath Class/);
+  assert.match(ui, /Review \{selectedMeetings\.length\}/);
+  assert.doesNotMatch(ui, /Link existing Class|Confirm link|BrightPath Zoom Class|async function importCandidate/);
 });
 
-test("link editor exposes explicit selection and visible mutation states", async () => {
+test("associated provider series opens exact Class Detail", async () => {
   const ui = await read("components/zoom-import.tsx");
-  for (const label of ["Link existing Class", "BrightPath Zoom Class", "Confirm link", "Saving…"]) assert.match(ui, new RegExp(label));
-  assert.match(ui, /disabled=\{busy \|\| !classId\}/);
-  assert.match(ui, /if \(!selected \|\| busy \|\| !classId\) return/);
-  assert.match(ui, /setEditorError\(message\)/);
-  assert.match(ui, /Your entries have been kept; you can retry/);
-  assert.match(ui, /markMeeting\(selected, "LINKED"/);
-  assert.doesNotMatch(ui, />Create Class<|Create and link/);
-  assert.doesNotMatch(ui, /await Promise\.all\(\[load\(\), onChanged\(\)\]\)/);
+  assert.match(ui, /Already used by BrightPath/);
+  assert.match(ui, /openClass\(String\(meeting\.classId\)\)/);
+  assert.match(ui, /Open Class Detail/);
+  assert.doesNotMatch(ui, /Unlink/);
 });
 
 test("bounded mapper preserves order and never exceeds its provider request limit", async () => {
