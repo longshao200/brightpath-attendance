@@ -27,7 +27,8 @@ test("timeline actions follow real lesson and Session state", () => {
 
 test("starting Attendance safely returns an existing Session instead of duplicating", () => {
   assert.match(api, /existing: true/);
-  assert.match(api, /WHERE s\.class_id=\? AND li\.lesson_date=\? AND li\.type=\?/);
+  assert.match(api, /WHERE s\.lesson_instance_id=\?/);
+  assert.doesNotMatch(api, /WHERE s\.class_id=\? AND li\.lesson_date=\? AND li\.type=\?/);
   assert.match(page, /result\.existing && result\.session/);
   assert.match(page, /No duplicate was created/);
 });

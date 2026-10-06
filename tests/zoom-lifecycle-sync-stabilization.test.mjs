@@ -56,7 +56,8 @@ test("Zoom Schedule polls only its targeted endpoint while visible and refreshes
   assert.match(schedule, /document\.visibilityState === "visible"/);
   assert.match(schedule, /window\.addEventListener\("focus", refreshVisibleSchedule\)/);
   assert.match(schedule, /document\.addEventListener\("visibilitychange", refreshVisibleSchedule\)/);
-  assert.match(schedule, /request\(`\/api\/zoom-schedule\?weekStart=/);
+  assert.match(schedule, /loadSchedule\(`\/api\/zoom-schedule\?weekStart=/);
+  assert.match(schedule, /if \(silent && loadsInFlight\.current > 0\) return/);
   assert.doesNotMatch(schedule, /setInterval[\s\S]{0,300}\/api\/app/);
   assert.ok((schedule.match(/await load\(\)/g) ?? []).length >= 4);
 });
