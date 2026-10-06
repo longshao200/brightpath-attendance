@@ -54,12 +54,14 @@ async function scheduleRows(start: string, end: string, user: User) {
       LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND m.class_slot_id=ws.id AND m.disposition='LINKED'
       WHERE c.status='ACTIVE' AND (ws.id IS NOT NULL OR (c.platform_type='ZOOM' AND NOT EXISTS (SELECT 1 FROM class_weekly_slots any_ws WHERE any_ws.class_id=c.id AND any_ws.status='ACTIVE')))
       ORDER BY c.name,weekly_day,start_time`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Row>(),
-    db.prepare(`SELECT li.id,li.class_id,li.class_slot_id,li.teacher_id,li.substitute_teacher_id,li.substitute_reason,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.reason,
+    db.prepare(`SELECT li.id,li.id AS occurrence_id,li.class_id,li.class_slot_id,li.teacher_id,li.substitute_teacher_id,li.substitute_reason,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.reason,
       c.name AS class_name,c.subject,t.english_name AS regular_teacher_name,COALESCE(st.english_name,t.english_name) AS teacher_name,st.english_name AS substitute_teacher_name,
+      ats.id AS attendance_session_id,ats.status AS attendance_status,
       CASE WHEN li.type='REGULAR' THEN COALESCE(pm.provider_account_key,m.provider_account_key) ELSE booking.provider_account_key END AS provider_account_key,
       CASE WHEN li.type='REGULAR' THEN m.zoom_meeting_id ELSE booking.provider_meeting_id END AS zoom_meeting_id,
       CASE WHEN li.type='REGULAR' THEN NULL ELSE booking.provider_meeting_id END AS provider_meeting_id
       FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id LEFT JOIN teachers st ON st.id=li.substitute_teacher_id
+      LEFT JOIN attendance_sessions ats ON ats.lesson_instance_id=li.id
       LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND (m.class_slot_id=li.class_slot_id OR (m.class_slot_id IS NULL AND li.class_slot_id IS NULL)) AND m.disposition='LINKED'
       LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=li.class_slot_id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
       LEFT JOIN zoom_booking_requests booking ON booking.approved_lesson_id=li.id AND booking.status='BOOKED'
@@ -76,7 +78,7 @@ async function scheduleRows(start: string, end: string, user: User) {
       if (date < String(classRow.start_date) || new Date(`${date}T00:00:00Z`).getUTCDay() !== Number(classRow.weekly_day)) continue;
       const regular = lessonRows.find((row) => row.class_id === classRow.id && row.type === "REGULAR" && String(row.lesson_date) === date && String(row.class_slot_id ?? "") === String(classRow.class_slot_id ?? ""));
       items.push({
-        id: regular?.id ?? `regular:${classRow.id}:${String(classRow.class_slot_id ?? "legacy")}:${date}`, class_id: classRow.id, class_slot_id: classRow.class_slot_id, class_name: classRow.name, subject: classRow.subject,
+        id: regular?.id ?? `regular:${classRow.id}:${String(classRow.class_slot_id ?? "legacy")}:${date}`, occurrence_id: regular?.id ?? null, class_id: classRow.id, class_slot_id: classRow.class_slot_id, class_name: classRow.name, subject: classRow.subject,
         teacher_id: regular?.teacher_id ?? classRow.teacher_id, teacher_name: regular?.teacher_name ?? classRow.teacher_name,
         type: "REGULAR", status: regular?.status ?? "ACTIVE", lesson_date: date,
         start_time: regular?.start_time ?? classRow.start_time, end_time: regular?.end_time ?? classRow.end_time,

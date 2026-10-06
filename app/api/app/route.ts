@@ -6,7 +6,7 @@ import { deleteFutureRegularGoogleEvent, deleteOwnedFutureGoogleEvent, deleteOwn
 import { normalizePlatform } from "@/lib/platform.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
-import { inspectZoomClassMeeting, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, safeReconcileZoomClassMeeting } from "@/lib/zoom-class-sync";
+import { inspectZoomClassMeeting, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
@@ -268,9 +268,17 @@ async function lessonCancellationConflict(lessonInstanceId: string) {
   const manualRecords = Number(activity.manual_records ?? 0);
   const finalized = activity.status === "CLOSED";
   if (activity.status === "VOID") return null;
-  if (!meaningfulCount && !finalized && activity.status === "OPEN") {
-    return { safeEmptySessionId: String(activity.id) };
-  }
+  if (activity.status === "OPEN") return {
+    error: meaningfulCount
+      ? `Attendance is already open for this Lesson (${qrCheckins} QR check-in${qrCheckins === 1 ? "" : "s"}, ${manualRecords} Manual record${manualRecords === 1 ? "" : "s"}). Continue or finalize Attendance before cancelling.`
+      : "Attendance is already open for this Lesson. Continue or finalize Attendance before cancelling.",
+    attendanceConflict: true,
+    sessionId: activity.id,
+    sessionStatus: activity.status,
+    meaningfulCount,
+    qrCheckins,
+    manualRecords,
+  };
   return {
     error: `This Lesson already contains meaningful Attendance (${qrCheckins} QR check-in${qrCheckins === 1 ? "" : "s"}, ${manualRecords} Manual record${manualRecords === 1 ? "" : "s"}${finalized ? ", finalized Session" : ""}) and cannot be cancelled. View the Attendance Session instead.`,
     attendanceConflict: true,
@@ -551,6 +559,10 @@ export async function GET(request: Request) {
       db
         .prepare(
           `SELECT li.id, li.class_id, li.class_slot_id, li.teacher_id, li.substitute_teacher_id, li.substitute_reason, li.type, li.status, li.lesson_date, li.start_time, li.end_time, li.original_occurrence_date, li.replaces_lesson_id, li.reason, li.calendar_sync_enabled,
+        (SELECT z.status FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS zoom_booking_status,
+        (SELECT z.provider_status FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS zoom_provider_status,
+        (SELECT z.provider_meeting_id FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_meeting_id,
+        (SELECT z.provider_account_key FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_account_key,
         c.name AS class_name, c.subject, c.platform_type, c.platform_other_name, t.english_name AS teacher_name, st.english_name AS substitute_teacher_name
         FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id LEFT JOIN teachers st ON st.id=li.substitute_teacher_id
         WHERE li.lesson_date>=?${lessonTeacherFilter}
@@ -1077,9 +1089,13 @@ export async function POST(request: Request) {
       case "remove_class": {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
+        const zoomCleanup = await removeZoomClassMeeting(classId, "archive");
+        if (zoomCleanup.status === "FAILED") {
+          const failedAccounts = [...new Set(zoomCleanup.failures.map((failure) => failure.providerAccountKey === "ZOOM_ACCOUNT_1" ? "Zoom Account 1" : failure.providerAccountKey === "ZOOM_ACCOUNT_2" ? "Zoom Account 2" : "a Zoom account"))].join(" and ");
+          return Response.json({ error: `Could not archive this Class because ${failedAccounts} did not finish removing ${zoomCleanup.failed === 1 ? "its meeting" : "their meetings"}. Zoom cleanup is incomplete; please retry Archive.`, code: "ZOOM_ARCHIVE_INCOMPLETE", zoomCleanup }, { status: 502 });
+        }
         const newlyRemoved = classRow.status === "ACTIVE";
         if (newlyRemoved) await db.prepare("UPDATE classes SET status='ARCHIVED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId).run();
-        const zoomCleanup = await removeZoomClassMeeting(classId, "archive");
         const mappedLessons = await db.prepare(`SELECT li.id FROM lesson_instances li
           JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id AND l.provider='GOOGLE'
           WHERE li.class_id=? AND li.lesson_date>=? AND li.status!='COMPLETED' AND l.google_event_id IS NOT NULL`)
@@ -1094,8 +1110,14 @@ export async function POST(request: Request) {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
         const alreadyActive = classRow.status === "ACTIVE";
+        const hasZoomSlots = await db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' AND platform_type='ZOOM' LIMIT 1").bind(classId).first();
+        const slotZoomSync = hasZoomSlots ? await reconcileZoomClassSlots(classId, user.id) : { status: "SKIPPED" as const };
+        if (slotZoomSync.status === "FAILED") {
+          const failedAccounts = [...new Set(slotZoomSync.failures.map((failure) => failure.providerAccountKey === "ZOOM_ACCOUNT_1" ? "Zoom Account 1" : failure.providerAccountKey === "ZOOM_ACCOUNT_2" ? "Zoom Account 2" : "a Zoom account"))].join(" and ");
+          return Response.json({ error: `Could not restore ${failedAccounts} ${slotZoomSync.failures.length === 1 ? "meeting" : "meetings"}. The Class remains archived; please retry Restore.`, code: "ZOOM_RESTORE_INCOMPLETE", zoomSync: slotZoomSync.status }, { status: 502 });
+        }
         if (!alreadyActive) await db.prepare("UPDATE classes SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('REMOVED','ARCHIVED')").bind(classId).run();
-        const zoomSync = classRow.platform_type === "ZOOM" ? await safeReconcileZoomClassMeeting(classId, user.id) : { status: "SKIPPED" as const };
+        const zoomSync = hasZoomSlots ? slotZoomSync : classRow.platform_type === "ZOOM" ? await safeReconcileZoomClassMeeting(classId, user.id) : { status: "SKIPPED" as const };
         // Archived Classes are excluded from the rolling materializer. Rebuild
         // their current window before selecting lessons for provider restore.
         await materializeFutureRegularLessons(db, classId, malaysiaNow().date, 8);
@@ -1115,6 +1137,12 @@ export async function POST(request: Request) {
         let recovery: Awaited<ReturnType<typeof createClassRecoverySnapshot>>;
         try { recovery = await createClassRecoverySnapshot(classId, { id: user.id, role: user.role }); }
         catch { return Response.json({ error: "Recovery snapshot creation failed. The Class was not deleted." }, { status: 503 }); }
+        const derivedZoomBookings = await db.prepare(`SELECT id,class_id,provider_account_key,provider_meeting_id,provider_status
+          FROM zoom_booking_requests WHERE class_id=? AND status='BOOKED' AND provider_meeting_id IS NOT NULL
+          ORDER BY id`).bind(classId).all<Record<string, unknown>>();
+        const derivedCleanup = await Promise.allSettled(derivedZoomBookings.results.map((booking) => removeZoomBookingMeeting(booking)));
+        const failedDerivedCleanup = derivedCleanup.filter((result) => result.status === "rejected").length;
+        if (failedDerivedCleanup) return Response.json({ error: `Permanent Delete stopped because ${failedDerivedCleanup} derived Zoom meeting${failedDerivedCleanup === 1 ? "" : "s"} could not be removed. The Class and its provider identities remain available for a safe retry.`, code: "ZOOM_DERIVED_CLEANUP_FAILED", failed: failedDerivedCleanup }, { status: 503 });
         const zoomCleanup = await removeZoomClassMeeting(classId, "permanent_delete");
         if (zoomCleanup.status === "FAILED") return Response.json({ error: "Zoom meeting cleanup failed. The Class was not permanently removed; retry safely." }, { status: 503 });
         const ownedMappings = recovery.calendarMappings.filter((row) => row.google_event_id);
@@ -1203,14 +1231,15 @@ export async function POST(request: Request) {
         const classRow = await ensureClassAccess(user, classId);
         const substitute = await db.prepare("SELECT id, english_name FROM teachers WHERE id=? AND status='ACTIVE' LIMIT 1").bind(substituteTeacherId).first<Record<string, unknown>>();
         if (!substitute) return Response.json({ error: "Select an Active Teacher." }, { status: 400 });
-        if (substituteTeacherId === String(classRow.teacher_id)) return Response.json({ error: "The Substitute Teacher must be different from the Original Teacher." }, { status: 400 });
         if (!occurrenceId) {
+          if (substituteTeacherId === String(classRow.teacher_id)) return Response.json({ error: "The Substitute Teacher must be different from the responsible Teacher." }, { status: 400 });
           const lessonDate = required(body.lessonDate, "Lesson Date"), startTime = required(body.startTime, "Start Time"), endTime = required(body.endTime, "End Time");
           occurrenceId = id();
           await db.prepare("INSERT INTO lesson_instances (id,class_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES (?,?,?,'REGULAR','ACTIVE',?,?,?)").bind(occurrenceId, classId, classRow.teacher_id, lessonDate, startTime, endTime).run();
         }
         const lesson = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=? LIMIT 1").bind(occurrenceId, classId).first<Record<string, unknown>>();
         if (!lesson || lesson.status === "CANCELLED") return Response.json({ error: "Cancelled or missing lessons cannot have a Substitute." }, { status: 409 });
+        if (substituteTeacherId === String(lesson.teacher_id)) return Response.json({ error: "The Substitute Teacher must be different from the responsible Teacher.", code: "SUBSTITUTE_SELF_ASSIGNMENT" }, { status: 400 });
         const finalized = await db.prepare("SELECT id FROM attendance_sessions WHERE lesson_instance_id=? AND status='CLOSED' LIMIT 1").bind(occurrenceId).first();
         if (finalized) return Response.json({ error: "A finalized lesson's actual Teacher cannot be changed." }, { status: 409 });
         const conflict = await db.prepare(`SELECT li.id, c.name AS class_name FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.status='ACTIVE' AND li.lesson_date=? AND li.id!=? AND (li.teacher_id=? OR li.substitute_teacher_id=?) AND li.start_time < ? AND li.end_time > ? LIMIT 1`).bind(lesson.lesson_date, occurrenceId, substituteTeacherId, substituteTeacherId, lesson.end_time, lesson.start_time).first<Record<string, unknown>>();
@@ -1308,6 +1337,8 @@ export async function POST(request: Request) {
         const occurrence = await db.prepare(`SELECT id,class_id,type,status,lesson_date FROM lesson_instances
           WHERE id=? AND class_id=? LIMIT 1`).bind(occurrenceId, classId).first<Record<string, unknown>>();
         if (!occurrence || !["EXTRA", "REPLACEMENT"].includes(String(occurrence.type)) || occurrence.status !== "ACTIVE") return Response.json({ error: "Only an active Extra or Replacement Lesson can be edited." }, { status: 409 });
+        const providerBooking = await db.prepare("SELECT id FROM zoom_booking_requests WHERE approved_lesson_id=? AND class_id=? AND status='BOOKED' AND provider_meeting_id IS NOT NULL LIMIT 1").bind(occurrenceId, classId).first();
+        if (providerBooking) return Response.json({ error: "A booked Zoom lesson cannot be edited directly. Cancel it and create a new booking if its schedule must change.", code: "ZOOM_BOOKED_LESSON_EDIT_FORBIDDEN" }, { status: 409 });
         if (String(occurrence.lesson_date) < malaysiaNow().date) return Response.json({ error: "Past lessons cannot be edited." }, { status: 409 });
         if (await db.prepare("SELECT id FROM attendance_sessions WHERE lesson_instance_id=? LIMIT 1").bind(occurrenceId).first()) return Response.json({ error: "A Lesson with Attendance cannot be edited." }, { status: 409 });
         const lessonDate = required(body.lessonDate, "Lesson Date");
@@ -1321,6 +1352,24 @@ export async function POST(request: Request) {
         else waitUntil(deleteOwnedFutureGoogleEvent(occurrenceId, "0000-01-01").then(() => undefined));
         return Response.json({ ok: true, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED" });
       }
+      case "ensure_regular_occurrence": {
+        const classId = required(body.classId, "Class");
+        const classRow = await ensureClassAccess(user, classId);
+        const classSlotId = required(body.classSlotId, "Weekly Slot");
+        const lessonDate = required(body.lessonDate, "Lesson Date");
+        const slot = await db.prepare(`SELECT ws.id,ws.class_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,
+          COALESCE((SELECT cst.teacher_id FROM class_slot_teachers cst WHERE cst.slot_id=ws.id LIMIT 1),c.teacher_id) AS teacher_id
+          FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
+          WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' LIMIT 1`).bind(classSlotId, classId).first<Record<string, unknown>>();
+        if (!slot || lessonDate < String(slot.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(slot.weekday)) return Response.json({ error: "The selected Weekly Slot occurrence is no longer valid.", code: "OCCURRENCE_IDENTITY_INVALID" }, { status: 409 });
+        const existing = await db.prepare("SELECT * FROM lesson_instances WHERE class_id=? AND class_slot_id=? AND type='REGULAR' AND lesson_date=? LIMIT 1").bind(classId, classSlotId, lessonDate).first<Record<string, unknown>>();
+        if (existing) return Response.json({ ok: true, occurrence: existing, unchanged: true });
+        const occurrenceId = id();
+        await db.prepare("INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES (?,?,?,?,'REGULAR','ACTIVE',?,?,?)")
+          .bind(occurrenceId, classId, classSlotId, slot.teacher_id ?? classRow.teacher_id, lessonDate, slot.start_time, slot.end_time).run();
+        const occurrence = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=? LIMIT 1").bind(occurrenceId, classId).first<Record<string, unknown>>();
+        return Response.json({ ok: true, occurrence }, { status: 201 });
+      }
       case "cancel_lesson": {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassAccess(user, classId);
@@ -1329,13 +1378,17 @@ export async function POST(request: Request) {
         const reason = text(body.reason) || "Cancelled by Teacher";
         const occurrenceId = text(body.occurrenceId);
         if (occurrenceId) {
-          const occurrence = await db.prepare("SELECT id, class_id, type, status, lesson_date, start_time, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
+          const occurrence = await db.prepare("SELECT id, class_id, class_slot_id, type, status, lesson_date, start_time, end_time, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
           if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
           if (["COMPLETED", "REPLACED"].includes(String(occurrence.status))) return Response.json({ error: "This historical lesson state cannot be cancelled." }, { status: 409 });
           if (occurrence.status === "CANCELLED") {
+            const zoomOccurrenceCleanup = occurrence.type === "REGULAR"
+              ? await removeZoomClassOccurrence(classId, String(occurrence.lesson_date), String(occurrence.start_time), text(occurrence.class_slot_id) || undefined)
+              : { status: "SKIPPED" as const };
             const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
-            return Response.json({ ok: true, unchanged: true, ...calendarCleanupFeedback(cleanup, "Lesson remains cancelled, but its Google Calendar event could not be removed.") });
+            return Response.json({ ok: zoomOccurrenceCleanup.status !== "FAILED", unchanged: true, zoomCleanupStatus: zoomOccurrenceCleanup.status, ...calendarCleanupFeedback(cleanup, "Lesson remains cancelled, but its Google Calendar event could not be removed.") }, { status: zoomOccurrenceCleanup.status === "FAILED" ? 502 : 200 });
           }
+          if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Lesson has ended and can no longer be cancelled. Record or finalize Attendance instead.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
           const attendanceConflict = await lessonCancellationConflict(occurrenceId);
           if (attendanceConflict && "error" in attendanceConflict) return Response.json(attendanceConflict, { status: 409 });
           const statements = [db.prepare("UPDATE lesson_instances SET status='CANCELLED', reason=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(reason, occurrenceId)];
@@ -1354,12 +1407,13 @@ export async function POST(request: Request) {
               catch { return Response.json({ error: "The Zoom meeting could not be removed. The lesson remains active." }, { status: 502 }); }
             }
           }
+          const zoomOccurrenceCleanup = occurrence.type === "REGULAR"
+            ? await removeZoomClassOccurrence(classId, String(occurrence.lesson_date), String(occurrence.start_time), text(occurrence.class_slot_id) || undefined)
+            : { status: "SKIPPED" as const };
+          if (zoomOccurrenceCleanup.status === "FAILED") return Response.json({ error: "The exact Zoom occurrence could not be removed. The lesson remains active; retry safely.", code: "ZOOM_OCCURRENCE_CANCEL_FAILED" }, { status: 502 });
           if (reactivateOriginal) statements.push(db.prepare("UPDATE lesson_instances SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='REPLACED'").bind(occurrence.replaces_lesson_id));
           if (["EXTRA", "REPLACEMENT"].includes(String(occurrence.type))) statements.push(db.prepare("UPDATE zoom_booking_requests SET status='CANCELLED',provider_status=CASE WHEN provider_meeting_id IS NULL THEN 'CANCELLED' ELSE provider_status END,updated_at=CURRENT_TIMESTAMP WHERE approved_lesson_id=? AND status='BOOKED'").bind(occurrenceId));
           await db.batch(statements);
-          const zoomOccurrenceCleanup = occurrence.type === "REGULAR" && classRow.platform_type === "ZOOM"
-            ? await removeZoomClassOccurrence(classId, String(occurrence.lesson_date), String(occurrence.start_time))
-            : { status: "SKIPPED" as const };
           const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
           if (reactivateOriginal) deferLifecycleCalendarSync([String(occurrence.replaces_lesson_id)], "restore_lesson");
           return Response.json({ ok: true, zoomCleanupStatus: zoomOccurrenceCleanup.status, ...(zoomOccurrenceCleanup.status === "FAILED" ? { zoomCleanupWarning: "Lesson cancelled, but the exact Zoom occurrence could not be removed." } : {}), ...calendarCleanupFeedback(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed.") });
@@ -1392,7 +1446,7 @@ export async function POST(request: Request) {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassAccess(user, classId);
         const occurrenceId = required(body.occurrenceId, "Lesson occurrence");
-        const occurrence = await db.prepare("SELECT id, class_id, type, status, lesson_date, calendar_sync_enabled, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
+        const occurrence = await db.prepare("SELECT id, class_id, class_slot_id, type, status, lesson_date, start_time, calendar_sync_enabled, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
         if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
         if (occurrence.type !== 'REGULAR') return Response.json({ error: "Cancelled Extra and Replacement lessons require a new booking." }, { status: 409 });
         if (!['ACTIVE', 'CANCELLED'].includes(String(occurrence.status))) return Response.json({ error: "Only a CANCELLED Lesson can be restored." }, { status: 409 });
@@ -1404,6 +1458,8 @@ export async function POST(request: Request) {
         if (!alreadyActive) {
           const attendanceConflict = await lessonCancellationConflict(occurrenceId);
           if (attendanceConflict && "error" in attendanceConflict) return Response.json(attendanceConflict, { status: 409 });
+          const zoomRestore = await restoreZoomClassOccurrence(classId, String(occurrence.lesson_date), String(occurrence.start_time), text(occurrence.class_slot_id) || undefined);
+          if (zoomRestore.status === "FAILED") return Response.json({ error: "Zoom could not restore this occurrence. The lesson remains cancelled; retry safely.", code: "ZOOM_OCCURRENCE_RESTORE_FAILED" }, { status: 502 });
           const restoreStatements = [db.prepare("UPDATE lesson_instances SET status='ACTIVE', reason=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCELLED'").bind(occurrenceId)];
           await db.batch(restoreStatements);
         }
@@ -1718,7 +1774,11 @@ export async function POST(request: Request) {
     if (error instanceof Response) return error;
     const message = error instanceof Error ? error.message : "Unable to complete the action.";
     const safeMessage = /constraint|bind message|prepared statement|postgres|foreign key|syntax error/i.test(message)
-      ? "Unable to save this change. Please check the details and try again."
+      ? operation === "remove_class"
+        ? "Zoom cleanup is incomplete, so this Class was not archived. Please retry Archive."
+        : operation === "restore_class"
+          ? "Provider reconciliation is incomplete, so this Class remains archived. Please retry Restore."
+          : "Unable to save this change. Please check the details and try again."
       : message;
     return Response.json(
       {
