@@ -12,13 +12,13 @@ const permanentDelete = api.match(/case "permanent_delete_class"[\s\S]*?case "en
 const restoreLesson = api.match(/case "restore_lesson"[\s\S]*?case "start_session"/)?.[0] ?? "";
 const restoreClass = api.match(/case "restore_class"[\s\S]*?case "permanent_delete_class"/)?.[0] ?? "";
 
-test("Regular, Extra and Replacement cancellation deletes only the exact owned mapping after cancellation", () => {
+test("Regular provider cancellation is verified before BrightPath cancellation while Calendar cleanup follows it", () => {
   assert.match(cancel, /UPDATE lesson_instances SET status='CANCELLED'[\s\S]*await db\.batch\(statements\);[\s\S]*deleteOwnedFutureGoogleEvent\(occurrenceId/);
   assert.match(cancel, /deleteOwnedFutureGoogleEvent\(String\(existing\.id\)/);
   const durableCancel = cancel.indexOf("await db.batch(statements);");
-  const zoomOccurrenceCleanup = cancel.indexOf("removeZoomClassOccurrence(classId", durableCancel);
+  const zoomOccurrenceCleanup = cancel.indexOf("removeZoomClassOccurrence(classId");
   const calendarOccurrenceCleanup = cancel.indexOf("deleteOwnedFutureGoogleEvent(occurrenceId", durableCancel);
-  assert.ok(durableCancel >= 0 && zoomOccurrenceCleanup > durableCancel, "Regular Zoom provider cleanup must follow durable cancellation");
+  assert.ok(zoomOccurrenceCleanup >= 0 && zoomOccurrenceCleanup < durableCancel, "Regular Zoom provider cleanup must succeed before durable cancellation");
   assert.ok(calendarOccurrenceCleanup > durableCancel, "the exact owned Calendar mapping must be cleaned after cancellation");
   assert.doesNotMatch(cancel.slice(durableCancel, calendarOccurrenceCleanup), /removeZoomClassMeeting\(/);
   assert.match(calendar, /WHERE l\.lesson_instance_id=\? AND l\.provider='GOOGLE'/);
