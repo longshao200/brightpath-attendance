@@ -80,20 +80,18 @@ test("import fetches both accounts independently and returns partial status", as
   assert.doesNotMatch(route, /createZoomMeeting|deleteZoomMeeting/);
 });
 
-test("one import workspace groups by account and retains bulk, Link and Ignore behavior", async () => {
+test("one import workspace groups by account and sends meetings to review", async () => {
   const ui = await read("components/zoom-import.tsx");
   assert.match(ui, /accountSections\.map/);
   assert.match(ui, /Zoom Account 1/); assert.match(ui, /Zoom Account 2/);
-  assert.match(ui, /Assign selected to Teacher/); assert.match(ui, /Subject \*/);
-  assert.match(ui, /skipZoomProviderSetup: true/);
-  assert.match(ui, />Link existing Class<\/Button>/); assert.match(ui, />Ignore<\/Button>/);
-  assert.doesNotMatch(ui, />Create Class<\/Button>|createZoomMeeting/);
+  assert.match(ui, /Create BrightPath Class/); assert.match(ui, /Review \{selectedMeetings\.length\}/);
+  assert.doesNotMatch(ui, /Link existing Class|Unlink|skipZoomProviderSetup|bulkTeacherId/);
 });
 
-test("Link and Ignore remain exact, account-qualified and incompatible-link safe", async () => {
-  const route = await read("app/api/zoom-import/route.ts");
+test("provider identity remains account-qualified and duplicate guarded in normal add_class", async () => {
+  const [route, appRoute] = await Promise.all([read("app/api/zoom-import/route.ts"), read("app/api/app/route.ts")]);
   assert.match(route, /WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
-  assert.match(route, /This BrightPath Class already has a Zoom meeting/);
-  assert.match(route, /INSERT INTO zoom_class_mappings \(provider_account_key,zoom_meeting_id/);
-  assert.doesNotMatch(route, /UPDATE classes SET|deleteZoomMeeting|createZoomMeeting/);
+  assert.match(appRoute, /WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
+  assert.match(appRoute, /ZOOM_MEETING_ALREADY_USED/);
+  assert.doesNotMatch(route, /if \(action === "link"\)/);
 });

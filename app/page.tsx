@@ -423,16 +423,16 @@ function WeekPickerDialog({ currentStart, select, close }: { currentStart: strin
   );
 }
 
-function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", calendarConnection }: { kind: "student" | "teacher" | "class" | "enrol" | "session"; open: boolean; onClose: () => void; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; initialClassId?: string; calendarConnection?: Record<string, unknown> | null }) {
+function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", calendarConnection, classPrefill }: { kind: "student" | "teacher" | "class" | "enrol" | "session"; open: boolean; onClose: (saved?: boolean) => void; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; initialClassId?: string; calendarConnection?: Record<string, unknown> | null; classPrefill?: ZoomClassPrefill | null }) {
   const defaults = getMalaysiaDefaults();
   const defaultTeacherIds = data.user.role === "TEACHER" && data.user.teacherId ? [data.user.teacherId] : [];
   const [classTeacherIds, setClassTeacherIds] = useState<string[]>(defaultTeacherIds);
-  const [classSlots, setClassSlots] = useState<WeeklySlotDraft[]>([{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(defaults.date), startDate: defaults.date, startTime: defaults.start, endTime: defaults.end, platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", teacherIds: defaultTeacherIds }]);
+  const [classSlots, setClassSlots] = useState<WeeklySlotDraft[]>(classPrefill?.weeklySlots.length ? classPrefill.weeklySlots.map((slot) => ({ ...slot, teacherIds: defaultTeacherIds })) as WeeklySlotDraft[] : [{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(defaults.date), startDate: defaults.date, startTime: defaults.start, endTime: defaults.end, platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", teacherIds: defaultTeacherIds }]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [duplicateClassPayload, setDuplicateClassPayload] = useState<Record<string, unknown> | null>(null);
   const [studentClassId, setStudentClassId] = useState(initialClassId);
-  const [classMutationId] = useState(() => crypto.randomUUID());
+  const [classMutationId] = useState(() => classPrefill?.mutationId ?? crypto.randomUUID());
   const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(Boolean(calendarConnection?.calendarSyncDefaultEnabled));
   const titles = {
     student: "Add Student",
@@ -452,9 +452,9 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
         if (classSlots.some((slot) => slot.endTime <= slot.startTime)) throw new Error("Every Weekly Slot must end after it starts.");
         const signatures = classSlots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
         if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
-        await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], teacherIds: classTeacherIds, weeklySlots: classSlots });
+        await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], teacherIds: classTeacherIds, weeklySlots: classSlots, ...(classPrefill ? { zoomImportSource: classPrefill.zoomImportSource } : {}) });
       } else await submit(values);
-      onClose();
+      onClose(true);
     } catch (err) {
       setError(kind === "class" && err instanceof DOMException && err.name === "TimeoutError" ? "The Class save timed out. Retry Save safely; the same Class will not be created twice." : err instanceof Error ? err.message : "Unable to save.");
       if (err instanceof ApiError && err.data.code === "EXACT_DUPLICATE_CLASS") setDuplicateClassPayload(values);
@@ -466,8 +466,8 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
     if (!duplicateClassPayload) return;
     setBusy(true);
     try {
-      await submit({ ...duplicateClassPayload, allowDuplicate: true });
-      onClose();
+      await submit({ ...duplicateClassPayload, allowDuplicate: true, ...(classPrefill ? { zoomImportSource: classPrefill.zoomImportSource } : {}) });
+      onClose(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to create this Class.");
     } finally {
@@ -528,7 +528,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
               <input type="hidden" name="mutationId" value={classMutationId} />
               <div className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5">
                 <div className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">1</span><h3 className="font-semibold text-slate-900">Basic Information</h3></div>
-                <div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required /><Field label="Subject *" name="subject" required /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" className="mt-2 min-h-16" /></label></div>
+              <div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required defaultValue={classPrefill?.name} /><Field label="Subject *" name="subject" required defaultValue={classPrefill?.subject} /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" className="mt-2 min-h-16" /></label></div>
               </div>
               <section className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><div><h3 className="font-semibold text-slate-900">Teachers</h3><p className="mt-0.5 text-sm text-slate-500">Add one or more teachers for this class. Each weekly time can be assigned to one teacher.</p></div></div><TeacherPicker label="Teaching Team" selected={classTeacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(teacherIds) => { setClassTeacherIds(teacherIds); setClassSlots(classSlots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => teacherIds.includes(id)) }))); }} /></section>
               <WeeklyScheduleEditor slots={classSlots} setSlots={setClassSlots} teachers={data.teachers} team={classTeacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} />
@@ -2278,6 +2278,8 @@ export default function Home() {
   const [view, setView] = useState<View>("dashboard");
   const [mobileNav, setMobileNav] = useState(false);
   const [dialog, setDialog] = useState<"student" | "teacher" | "class" | "enrol" | "session" | null>(null);
+  const [zoomImportQueue, setZoomImportQueue] = useState<Record<string, unknown>[]>([]);
+  const [zoomClassPrefill, setZoomClassPrefill] = useState<ZoomClassPrefill | null>(null);
   const [activeSession, setActiveSession] = useState<Record<string, unknown> | null>(null);
   const [editSession, setEditSession] = useState<Record<string, unknown> | null>(null);
   const [historySession, setHistorySession] = useState<Record<string, unknown> | null>(null);
@@ -2442,6 +2444,12 @@ export default function Home() {
     setHistoryContextClassId(null);
     setReturnClassId(null);
     setSelectedClass(classRow);
+  }
+  function reviewZoomImports(meetings: Record<string, unknown>[]) {
+    if (!meetings.length) return;
+    setZoomImportQueue(meetings.slice(1));
+    setZoomClassPrefill(constructZoomClassPrefill(meetings[0]));
+    setDialog("class");
   }
   function openDashboardClass(lesson: { classId: string; key: string }) {
     const classRow = findClass(lesson.classId);
@@ -3222,9 +3230,17 @@ export default function Home() {
           {view === "recovery" && user.role === "MAIN_ADMIN" && <RecoveryCenter refreshApp={load} />}
         </div>
       </main>
-      {dialog && dialog !== "teacher" && <RecordDialog kind={dialog} open data={data} calendarConnection={calendarConnection} initialClassId={dialog === "student" ? returnClassId ?? "" : ""} onClose={() => {
+      {dialog && dialog !== "teacher" && <RecordDialog key={dialog === "class" ? zoomClassPrefill?.mutationId ?? "new-class" : dialog} kind={dialog} open data={data} calendarConnection={calendarConnection} classPrefill={dialog === "class" ? zoomClassPrefill : null} initialClassId={dialog === "student" ? returnClassId ?? "" : ""} onClose={(saved) => {
         const shouldReturnToClass = dialog === "student" && Boolean(returnClassId);
-        setDialog(null);
+        if (dialog === "class" && zoomClassPrefill && saved && zoomImportQueue.length) {
+          const [next, ...remaining] = zoomImportQueue;
+          setZoomImportQueue(remaining);
+          setZoomClassPrefill(constructZoomClassPrefill(next));
+        } else {
+          setDialog(null);
+          setZoomImportQueue([]);
+          setZoomClassPrefill(null);
+        }
         if (shouldReturnToClass) restoreClassContext();
       }} submit={post} />}
       {dialog === "teacher" && <TeacherAddDialog submit={post} close={() => setDialog(null)} viewTeacher={setSelectedTeacher} editTeacher={setEditTeacher} />}{" "}

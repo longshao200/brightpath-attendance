@@ -18,7 +18,7 @@ test("active Regular Zoom occurrence exposes occurrence-only actions", () => {
 test("cancelled Zoom occurrences remain visible and hide active actions", () => {
   assert.match(zoom, /selected\.status === "ACTIVE"/);
   assert.match(zoom, /selected\.status === "ACTIVE" && Boolean\(selected\.can_manage_substitute\)/);
-  assert.match(zoom, /selected\.status === "ACTIVE" && !selectedAttendanceOpen && !selectedCompleted && !selectedEnded[\s\S]*Cancel Lesson/);
+  assert.match(zoom, /selected\.status === "ACTIVE" && !\["OPEN","CLOSED"\]\.includes\(String\(selected\.attendance_state\)\) && \(canApprove \|\| permissions\.canCancelRequest\(selected\.teacher_id\)\)[\s\S]*Cancel Lesson/);
   assert.match(api, /UPDATE lesson_instances SET status='CANCELLED'/);
 });
 

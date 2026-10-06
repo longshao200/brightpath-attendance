@@ -22,6 +22,9 @@ test("substitute picker reports responsible Teacher and truthful interval availa
   const dialog = page.match(/function AssignSubstituteDialog[\s\S]*?function ClassDetail/)?.[0] ?? "";
   assert.match(dialog, /Responsible Teacher/);
   assert.match(dialog, /Current Substitute/);
+  assert.match(dialog, /New Substitute Teacher/);
+  assert.match(dialog, /responsibleTeacherName/);
+  assert.match(dialog, /currentSubstituteId/);
   assert.match(dialog, /String\(row\.start_time\) < String\(lesson\.end_time\)/);
   assert.match(dialog, /String\(lesson\.start_time\) < String\(row\.end_time\)/);
   assert.match(dialog, /Busy — another BrightPath lesson/);
