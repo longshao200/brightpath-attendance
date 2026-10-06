@@ -64,7 +64,7 @@ test("import API is Main Admin only, fetches safely, and keeps host separate fro
   assert.match(route, /getZoomMeeting\(providerAccountKey, token, Number\(parentMeetingId\)\)/);
   assert.match(api, /type=upcoming&page_size=100/);
   assert.doesNotMatch(route, /access_token|clientSecret|ZOOM_CLIENT_SECRET/);
-  assert.match(ui, /Assign selected to Teacher/);
+  assert.match(ui, /normal Create Class form/);
   assert.doesNotMatch(ui, /teacherId: selected\.hostId/);
 });
 
@@ -90,7 +90,7 @@ test("failed imports render only an error state while successful empty imports r
   assert.match(ui, /setLoadError\(""\)/);
   assert.match(ui, /setLoadError\(message\)/);
   assert.match(ui, /!loading && loadError && <div role="alert"/);
-  assert.match(ui, /!loading && !loadError && !data\.meetings\.filter/);
+  assert.match(ui, /!loading && !loadError && !data\.meetings\.length/);
   assert.match(ui, /!loading && !loadError && accountSections\.map/);
 });
 
@@ -103,30 +103,22 @@ test("durable meeting mapping prevents duplicate links and persists ignored meet
   assert.match(route, /'IGNORED','MATCHED'/);
 });
 
-test("linking reuses matching V2 schedules and atomically adds missing Zoom schedules", async () => {
-  const route = await read("app/api/zoom-import/route.ts");
-  const link = route.slice(route.indexOf('if (action === "link")'));
-  assert.match(link, /getZoomMeeting\(providerAccountKey, token, Number\(meetingId\)\)/);
-  assert.match(link, /normalized\.weeklySchedules/);
-  assert.match(link, /currentSlots\.results\.find/);
-  assert.match(link, /INSERT INTO class_weekly_slots \(id,class_id,weekday,start_date,start_time,end_time,platform_type,status\)/);
-  assert.match(link, /await db\.batch\(statements\)/);
-  assert.doesNotMatch(link, /UPDATE classes SET/);
+test("normal add_class atomically persists imported provider identity with V2 slots", async () => {
+  const [route, prefill] = await Promise.all([read("app/api/app/route.ts"), read("lib/zoom-import-prefill.mjs")]);
+  assert.match(prefill, /meeting\.weeklySchedules/);
+  assert.match(prefill, /providerAccountKey/);
+  assert.match(route, /case "add_class"/);
+  assert.match(route, /ZOOM_MEETING_ALREADY_USED/);
+  assert.match(route, /INSERT INTO zoom_class_mappings/);
+  assert.match(route, /UPDATE class_slot_provider_mappings SET external_resource_id=\?,status='ACTIVE'/);
+  assert.match(route, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
 });
 
-test("bulk import from Zoom reuses add_class validation before writing the mapping", async () => {
-  const [ui, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
-  assert.match(ui, /action: "add_class"/);
-  assert.match(ui, /platformType: "ZOOM"/);
-  const importCandidate = ui.slice(ui.indexOf("async function importCandidate"), ui.indexOf("async function bulkImport"));
-  assert.match(importCandidate, /meeting\.weeklySchedules[\s\S]*\.map\(\(schedule\) =>/);
-  assert.match(importCandidate, /startDate: schedule\.startDate/);
-  assert.match(importCandidate, /weeklySlots,/);
-  assert.match(ui, /name: String\(meeting\.topic\)/);
-  assert.ok(ui.indexOf('action: "add_class"') < ui.indexOf('await action("link", meeting, String\(created\.id\)\)'));
-  assert.match(appRoute, /case "add_class"/);
-  assert.match(appRoute, /deriveClassWeekday\(startDate\)/);
-  assert.match(appRoute, /EXACT_DUPLICATE_CLASS/);
+test("Import UI performs review only and never posts a Class in the background", async () => {
+  const ui = await read("components/zoom-import.tsx");
+  assert.doesNotMatch(ui, /action: "add_class"|method: "POST"|skipZoomProviderSetup/);
+  assert.match(ui, /reviewClasses\(meetings\)/);
+  assert.match(ui, /Nothing is created until you review and save each Class/);
 });
 
 test("raw Zoom meetings remain outside the authoritative Class Schedule", async () => {
