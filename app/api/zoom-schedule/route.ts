@@ -54,10 +54,7 @@ async function scheduleRows(start: string, end: string, user: User) {
       LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND m.class_slot_id=ws.id AND m.disposition='LINKED'
       WHERE c.status='ACTIVE' AND (ws.id IS NOT NULL OR (c.platform_type='ZOOM' AND NOT EXISTS (SELECT 1 FROM class_weekly_slots any_ws WHERE any_ws.class_id=c.id AND any_ws.status='ACTIVE')))
       ORDER BY c.name,weekly_day,start_time`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Row>(),
-    db.prepare(`SELECT li.id,li.class_id,li.class_slot_id,li.teacher_id,li.substitute_teacher_id,li.substitute_reason,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.reason,
-      (SELECT ats.status FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED') ORDER BY CASE ats.status WHEN 'OPEN' THEN 0 ELSE 1 END,ats.created_at DESC LIMIT 1) AS attendance_state,
-      (SELECT ats.id FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED') ORDER BY CASE ats.status WHEN 'OPEN' THEN 0 ELSE 1 END,ats.created_at DESC LIMIT 1) AS session_id,
-      CASE WHEN datetime('now','+8 hours')>=datetime(li.lesson_date||' '||li.start_time) AND datetime('now','+8 hours')<datetime(li.lesson_date||' '||li.end_time) THEN 1 ELSE 0 END AS is_ongoing,
+    db.prepare(`SELECT li.id,li.id AS occurrence_id,li.class_id,li.class_slot_id,li.teacher_id,li.substitute_teacher_id,li.substitute_reason,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.reason,
       c.name AS class_name,c.subject,t.english_name AS regular_teacher_name,COALESCE(st.english_name,t.english_name) AS teacher_name,st.english_name AS substitute_teacher_name,
       ats.id AS attendance_session_id,ats.status AS attendance_status,
       CASE WHEN li.type='REGULAR' THEN COALESCE(pm.provider_account_key,m.provider_account_key) ELSE booking.provider_account_key END AS provider_account_key,

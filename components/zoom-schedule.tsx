@@ -74,7 +74,28 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   const [cancelOpen, setCancelOpen] = useState(false), [cancelChoice, setCancelChoice] = useState<"cancel" | "replacement" | null>(null), [substituteOpen, setSubstituteOpen] = useState(false), [substituteTeacherId, setSubstituteTeacherId] = useState("");
   const [form, setForm] = useState({ bookingId: crypto.randomUUID(), type: "EXTRA", classId: "", teacherId: "", lessonDate: "", startTime: "16:00", endTime: "17:00", originalLessonId: "", providerAccountKey: "", notes: "" });
   const loadVersion = useRef(0), mutationInFlight = useRef(false);
-  const load = useCallback(async (silent = false) => { const version = ++loadVersion.current; if (!silent) { setLoading(true); setError(""); } try { const nextData = await request(`/api/zoom-schedule?weekStart=${weekStart}`); if (version === loadVersion.current) setData(nextData); } catch (cause) { if (version === loadVersion.current) setError(silent ? "" : cause instanceof Error ? cause.message : "Unable to load Zoom Schedule."); } finally { if (version === loadVersion.current) setLoading(false); } }, [weekStart]);
+  const loadsInFlight = useRef(0);
+  const load = useCallback(async (silent = false) => {
+    // Polling must never invalidate a slower initial request. In staging the
+    // five-second timer repeatedly superseded an otherwise valid response,
+    // leaving the board in its initial loading state indefinitely.
+    if (silent && loadsInFlight.current > 0) return;
+    const version = ++loadVersion.current;
+    loadsInFlight.current += 1;
+    if (!silent) { setLoading(true); setError(""); }
+    try {
+      const nextData = await loadSchedule(`/api/zoom-schedule?weekStart=${weekStart}`);
+      if (version === loadVersion.current) {
+        setData(nextData);
+        setError("");
+      }
+    } catch (cause) {
+      if (version === loadVersion.current) setError(cause instanceof Error ? cause.message : "Unable to load Zoom Schedule.");
+    } finally {
+      loadsInFlight.current = Math.max(0, loadsInFlight.current - 1);
+      if (version === loadVersion.current) setLoading(false);
+    }
+  }, [weekStart]);
   useEffect(() => { const kickoff = window.setTimeout(() => void load(), 0); return () => { window.clearTimeout(kickoff); loadVersion.current += 1; }; }, [load]);
   useEffect(() => {
     const refreshVisibleSchedule = () => { if (document.visibilityState === "visible" && !mutationInFlight.current) void load(true); };

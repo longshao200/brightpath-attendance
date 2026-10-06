@@ -30,6 +30,15 @@ test("preview is read-only and normal add_class owns exact provider mapping", as
   assert.match(appRoute, /INSERT INTO zoom_class_mappings/);
 });
 
+test("Zoom import POST remains the caller-backed mapping mutation", async () => {
+  const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts")]);
+  const action = ui.slice(ui.indexOf("async function action"), ui.indexOf("function markMeeting"));
+  assert.match(action, /json\("\/api\/zoom-import", \{ method: "POST"/);
+  assert.match(route, /export async function POST\(request: Request\)/);
+  assert.match(route, /if \(action === "ignore"\)/);
+  assert.match(route, /if \(action === "link"\)/);
+});
+
 test("booking drawer uses clicked slot date without a duplicate editable Date", async () => {
   const ui = await read("components/zoom-schedule.tsx");
   const drawer = ui.slice(ui.indexOf("<Sheet open={drawer}"));

@@ -53,7 +53,7 @@ async function deleteSlotMeeting(row: Row) {
 export async function reconcileZoomClassSlots(classId: string, actedByAccountId: string) {
   const db = getDb();
   const desired = await db.prepare(`SELECT ws.id AS class_slot_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,ws.platform_type,ws.status,
-    c.id AS class_id,c.name,c.subject,pm.provider_account_key,pm.external_resource_id
+    c.id AS class_id,c.name,c.subject,pm.provider_account_key
     FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
     LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
     WHERE ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' AND pm.provider_account_key IS NOT NULL
@@ -78,19 +78,7 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
     const slotId = String(slot.class_slot_id);
     const account = String(slot.provider_account_key) as ZoomProviderAccountKey;
     let current = existing.results.find((row) => String(row.class_slot_id) === slotId);
-    const importedSeriesSlotCount = slot.external_resource_id ? desired.results.filter((candidate) => candidate.provider_account_key === account && String(candidate.external_resource_id) === String(slot.external_resource_id)).length : 0;
-    const prelinkedImportedSeries = current && importedSeriesSlotCount > 1 && current.provider_account_key === account && String(current.zoom_meeting_id) === String(slot.external_resource_id);
-    const sharedImportedSeries = !current && slot.external_resource_id && existing.results.find((row) => row.provider_account_key === account && String(row.zoom_meeting_id) === String(slot.external_resource_id));
     try {
-      // One imported recurring provider series may legitimately project more
-      // than one BrightPath Weekly Slot. Its account-qualified external ID is
-      // already authoritative; never create a duplicate meeting for siblings.
-      const importedMeeting = prelinkedImportedSeries ? current : sharedImportedSeries;
-      if (importedMeeting) {
-        await db.prepare("UPDATE class_slot_provider_mappings SET status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=? AND external_resource_id=?")
-          .bind(slotId, account, importedMeeting.zoom_meeting_id).run();
-        return { ok: true, meetingId: String(importedMeeting.zoom_meeting_id) };
-      }
       if (current && current.provider_account_key !== account) {
         await deleteSlotMeeting(current);
         await db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=? AND class_slot_id=?")

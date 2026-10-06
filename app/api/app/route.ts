@@ -1024,30 +1024,12 @@ export async function POST(request: Request) {
           const preference = await db.prepare("SELECT calendar_sync_default_enabled FROM teacher_calendar_connections WHERE teacher_id=? LIMIT 1").bind(assignedTeacherId).first<Record<string, unknown>>();
           calendarSyncEnabled = Boolean(preference?.calendar_sync_default_enabled);
         }
-        const retried = await db.prepare("SELECT id FROM classes WHERE id=? LIMIT 1").bind(classId).first<Record<string, unknown>>();
-        if (retried) {
-          const existing = await ensureClassAccess(user, classId);
-          const slotSync = importSource ? { status: "MATCHED" as const, meetingId: importedMeetingId } : await reconcileZoomClassSlots(classId, user.id);
-          const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id, text(body.zoomHostId));
-          return Response.json({ ok: true, id: classId, class: { ...existing, zoom_meeting_id: zoomSync.meetingId ?? null }, retried: true, zoomSync: zoomSync.status });
-        }
-        if (importSource) {
-          const existingImport = await db.prepare("SELECT class_id FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? LIMIT 1").bind(importedProviderAccountKey, importedMeetingId).first<Record<string, unknown>>();
-          if (existingImport) return Response.json({ error: "This Zoom meeting is already used by a BrightPath Class.", code: "ZOOM_MEETING_ALREADY_IMPORTED", classId: existingImport.class_id }, { status: 409 });
-        }
         const duplicate = await db.prepare(`SELECT id, name FROM classes WHERE status='ACTIVE' AND lower(name)=lower(?) AND lower(subject)=lower(?) AND COALESCE(teacher_id,'')=COALESCE(?,'') AND start_date=? AND weekly_day=? AND start_time=? AND end_time=? LIMIT 1`).bind(className, subject, assignedTeacherId, startDate, weeklyDay, startTime, endTime).first<Record<string, unknown>>();
         if (duplicate && body.allowDuplicate !== true) return Response.json({ error: "An identical active Class already exists.", code: "EXACT_DUPLICATE_CLASS", existingClass: duplicate }, { status: 409 });
         const insertClass = db.prepare("INSERT INTO classes (id, name, subject, teacher_id, weekly_day, start_date, start_time, end_time, location, platform_type, platform_other_name, calendar_sync_enabled, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null);
         const dbStartedAt = performance.now();
-        const relationshipWrites = slots ? v2RelationshipStatements(db, classId, team, slots, false) : [];
-        const importWrites = usesImportedMeeting && importSource ? [
-          db.prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,?,?,'LINKED','MATCHED',?)")
-            .bind(importSource.providerAccountKey, importSource.meetingId, classId, importSlots[0].id, importSource.hostId || null, importSource.topic || null, user.id),
-          ...importSlots.map((slot) => db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?")
-            .bind(importSource.meetingId, slot.id, importSource.providerAccountKey)),
-        ] : [];
-        await db.batch([insertClass, ...relationshipWrites, ...importWrites]);
+        await db.batch([insertClass, ...(slots ? v2RelationshipStatements(db, classId, team, slots, false) : [])]);
         const dbCompletedAt = performance.now();
         const malaysia = malaysiaNow();
         const materialized = await materializeFutureRegularLessons(db, classId, malaysia.date, 8);
@@ -1060,7 +1042,7 @@ export async function POST(request: Request) {
         const importingExistingZoomMeeting = usesImportedMeeting;
         const selectedZoomHostId = user.role === "MAIN_ADMIN" ? text(body.zoomHostId) : "";
         const hasV2ZoomSlots = Boolean(slots?.some((slot) => slot.platformType === "ZOOM"));
-        const zoomSync = hasV2ZoomSlots
+        const zoomSync = hasV2ZoomSlots && !importingExistingZoomMeeting
           ? await reconcileZoomClassSlots(classId, user.id)
           : platform.platformType === "ZOOM" && !importingExistingZoomMeeting
             ? await safeReconcileZoomClassMeeting(classId, user.id, selectedZoomHostId)
