@@ -30,11 +30,11 @@ test("Zoom import models one multi-day series as one Class with dated Weekly Sch
 });
 
 test("Import prefill carries every schedule and stable account without guessing Teachers", async () => {
-  const editor = await read("components/zoom-import.tsx");
-  assert.match(editor, /meeting\.weeklySchedules/);
-  assert.match(editor, /startDate: String\(schedule\.startDate\)/);
+  const [editor, prefill] = await Promise.all([read("components/zoom-import.tsx"), read("lib/zoom-import-prefill.mjs")]);
+  assert.match(prefill, /meeting\.weeklySchedules/);
+  assert.match(prefill, /startDate: String\(schedule\.startDate/);
   assert.match(editor, /providerAccountKey,/);
-  assert.match(editor, /teacherIds: \[\]/);
+  assert.match(prefill, /teacherIds: \[\]/);
   assert.doesNotMatch(editor, /teacherIds:.*meeting\.topic|english_name.*meeting\.topic/);
 });
 

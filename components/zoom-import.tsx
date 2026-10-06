@@ -5,6 +5,7 @@ import { CheckCircle2, Download, LoaderCircle, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { zoomImportIdentity } from "@/lib/zoom-import.mjs";
+import { forwardZoomImportReview } from "@/lib/zoom-import-prefill.mjs";
 
 type Row = Record<string, unknown>;
 type ImportData = { meetings: Row[]; accounts: Row[]; partial?: boolean };
@@ -45,32 +46,12 @@ const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const candidateKey = (meeting: Row) => zoomImportIdentity(meeting.providerAccountKey, meeting.meetingId);
 function displayTime(value: unknown) { const match = String(value ?? "").match(/^(\d{2}):(\d{2})$/); if (!match) return "—"; const hour = Number(match[1]); return `${hour % 12 || 12}:${match[2]} ${hour < 12 ? "AM" : "PM"}`; }
 
-function prefillFor(meeting: Row): ZoomClassPrefill {
-  const providerAccountKey = String(meeting.providerAccountKey);
-  return {
-    mutationId: zoomImportMutationId(providerAccountKey, meeting.meetingId),
-    name: String(meeting.topic ?? ""),
-    subject: String(meeting.detectedSubject ?? ""),
-    teacherIds: [],
-    weeklySlots: ((meeting.weeklySchedules as Row[] | undefined) ?? []).map((schedule) => ({
-      id: crypto.randomUUID(),
-      weekday: Number(schedule.weekday),
-      startDate: String(schedule.startDate),
-      startTime: String(schedule.startTime),
-      endTime: String(schedule.endTime),
-      platformType: "ZOOM",
-      platformOtherName: "",
-      providerAccountKey,
-      status: "ACTIVE",
-      teacherIds: [],
-    })),
-    importSource: {
-      providerAccountKey,
-      meetingId: String(meeting.meetingId),
-      hostId: String(meeting.hostId ?? ""),
-      topic: String(meeting.topic ?? ""),
-    },
-  };
+export function createZoomImportClickHandler(meeting: Row, review: (meetings: Row[]) => void) {
+  return () => review([meeting]);
+}
+
+export function ZoomImportCreateClassButton({ onClick }: { onClick: () => void }) {
+  return <Button type="button" className="mt-3" size="sm" variant="outline" onClick={onClick}><Plus/>Create BrightPath Class</Button>;
 }
 
 export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notify: (message: string, kind?: "success" | "error") => void; openCreateClass: (drafts: ZoomClassPrefill[]) => void; openClassDetail?: (classId: string) => void }) {
@@ -88,11 +69,11 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
   }
 
   function review(meetings: Row[]) {
-    const drafts = meetings.filter((meeting) => meeting.disposition === "UNLINKED" && meeting.supported).map(prefillFor);
-    if (!drafts.length) return;
-    setOpen(false);
-    setChecked([]);
-    openCreateClass(drafts);
+    forwardZoomImportReview(meetings, {
+      closePanel: () => setOpen(false),
+      clearSelection: () => setChecked([]),
+      openCreateClass,
+    });
   }
 
   const selectedMeetings = data.meetings.filter((meeting) => checked.includes(candidateKey(meeting)) && meeting.disposition === "UNLINKED" && meeting.supported);
@@ -107,7 +88,7 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
           const linked = meeting.disposition === "LINKED";
           const selected = checked.includes(candidateKey(meeting));
           return <article key={candidateKey(meeting)} className={`rounded-xl border p-4 transition ${selected ? "border-sky-300 bg-sky-50/40" : "border-slate-200 bg-white"}`}><div className="flex items-start gap-3">{!linked && meeting.supported && <input aria-label={`Select ${String(meeting.topic)}`} type="checkbox" className="mt-1 size-4" checked={selected} onChange={(event) => setChecked((current) => event.target.checked ? [...current, candidateKey(meeting)] : current.filter((key) => key !== candidateKey(meeting)))}/>}<div className="min-w-0 flex-1"><h3 className="font-semibold text-slate-900">{String(meeting.topic)}</h3>{meeting.supported ? <p className="mt-1 text-sm text-slate-700">{(meeting.weeklyDays as number[]).map((day) => days[day]).join(" & ")} · {displayTime(meeting.startTime)}–{displayTime(meeting.endTime)}</p> : <p className="mt-1 text-sm text-amber-700">{String(meeting.unsupportedReason)}</p>}<p className="mt-1 text-xs text-slate-500">{String(meeting.providerAccountLabel)} · Meeting ••••{String(meeting.meetingId).slice(-4)}</p>
-            {linked ? <div className="mt-3 rounded-lg bg-emerald-50 p-3"><p className="flex items-center gap-1.5 text-sm font-medium text-emerald-800"><CheckCircle2 className="size-4"/>Already used by BrightPath</p><p className="mt-1 text-xs text-emerald-700">{String(meeting.className)}</p><Button className="mt-3" size="sm" variant="outline" disabled={!meeting.classId || !openClassDetail} onClick={() => openClassDetail?.(String(meeting.classId))}>Open Class Detail</Button></div> : meeting.supported && <Button className="mt-3" size="sm" variant="outline" onClick={() => review([meeting])}><Plus/>Create BrightPath Class</Button>}
+            {linked ? <div className="mt-3 rounded-lg bg-emerald-50 p-3"><p className="flex items-center gap-1.5 text-sm font-medium text-emerald-800"><CheckCircle2 className="size-4"/>Already used by BrightPath</p><p className="mt-1 text-xs text-emerald-700">{String(meeting.className)}</p><Button className="mt-3" size="sm" variant="outline" disabled={!meeting.classId || !openClassDetail} onClick={() => openClassDetail?.(String(meeting.classId))}>Open Class Detail</Button></div> : meeting.supported && <ZoomImportCreateClassButton onClick={createZoomImportClickHandler(meeting, review)}/>}
           </div></div></article>;
         })}</section>)}
       </div></SheetContent></Sheet></>;

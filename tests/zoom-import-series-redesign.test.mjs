@@ -36,8 +36,8 @@ test("stable meeting-derived mutation identity makes import retries idempotent",
 });
 
 test("Import prefill leaves Teaching Team ownership to the normal Class editor", async () => {
-  const [ui, page] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx")]);
-  assert.match(ui, /teacherIds: \[\]/);
+  const [ui, page, prefill] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx"), read("lib/zoom-import-prefill.mjs")]);
+  assert.match(prefill, /teacherIds: \[\]/);
   assert.doesNotMatch(ui, /teacherId: meeting\.hostId|bulkTeacherId/);
   assert.match(page, /<TeacherPicker label="Teaching Team"/);
 });

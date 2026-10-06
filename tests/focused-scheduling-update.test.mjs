@@ -66,7 +66,7 @@ test("multi-day Zoom recurrence becomes one candidate with several Weekly Schedu
 
 test("Zoom import defers all Class persistence to the normal add Class lifecycle", async () => {
   const [ui, appRoute, importRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts"), read("app/api/zoom-import/route.ts")]);
-  assert.match(ui, /openCreateClass\(drafts\)/);
+  assert.match(ui, /forwardZoomImportReview\(meetings/);
   assert.doesNotMatch(ui, /method: "POST"|Link existing Class|Unlink/);
   assert.match(appRoute, /case "add_class"/);
   assert.match(appRoute, /const importWrites = importingExistingZoomMeeting/);
