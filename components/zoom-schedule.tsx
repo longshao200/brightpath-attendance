@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { addDays, displayTime, malaysiaToday, minutes, monthDay, startOfWeek, weekday, weekRangeLabel } from "@/lib/zoom-schedule-formatters.mjs";
@@ -17,6 +17,7 @@ import { ZoomImport } from "@/components/zoom-import";
 import { zoomAccountAvailability } from "@/lib/zoom-account-occupancy.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { zoomSchedulePermissions, type ZoomScheduleUser } from "@/lib/zoom-schedule-permissions.mjs";
+import { malaysiaLessonTiming } from "@/lib/lesson-time";
 
 type Row = Record<string, unknown>;
 type Context = { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string } | null;
@@ -69,7 +70,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   const [data, setData] = useState<Row | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState("");
   const [drawer, setDrawer] = useState(false), [busy, setBusy] = useState(false), [selected, setSelected] = useState<Row | null>(null), [approvalAccount, setApprovalAccount] = useState("");
   const [boardAccount, setBoardAccount] = useState("ZOOM_ACCOUNT_1");
-  const [cancelOpen, setCancelOpen] = useState(false), [substituteOpen, setSubstituteOpen] = useState(false), [substituteTeacherId, setSubstituteTeacherId] = useState("");
+  const [cancelOpen, setCancelOpen] = useState(false), [cancelChoice, setCancelChoice] = useState<"cancel" | "replacement" | null>(null), [substituteOpen, setSubstituteOpen] = useState(false), [substituteTeacherId, setSubstituteTeacherId] = useState("");
   const [form, setForm] = useState({ bookingId: crypto.randomUUID(), type: "EXTRA", classId: "", teacherId: "", lessonDate: "", startTime: "16:00", endTime: "17:00", originalLessonId: "", providerAccountKey: "", notes: "" });
   const loadVersion = useRef(0), mutationInFlight = useRef(false);
   const loadsInFlight = useRef(0);
@@ -146,6 +147,13 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     setSelected(null); setDrawer(true);
   }
   function inspect(row: Row) { setSelected(row); setApprovalAccount(String(row.provider_account_key ?? "")); setDrawer(true); }
+  async function exactOccurrence(row: Row) {
+    if (row.occurrence_id) return { ...row, id: row.occurrence_id, occurrence_id: row.occurrence_id };
+    if (row.type !== "REGULAR" || !row.class_slot_id) throw new Error("This exact lesson occurrence is no longer available. Refresh Zoom Schedule and try again.");
+    const result = await request("/api/app", { method: "POST", body: JSON.stringify({ action: "ensure_regular_occurrence", classId: row.class_id, classSlotId: row.class_slot_id, lessonDate: row.lesson_date }) });
+    const occurrence = result.occurrence as Row;
+    return { ...row, ...occurrence, occurrence_id: occurrence.id };
+  }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (mutationInFlight.current || !selectedAccountKey) return;
@@ -221,9 +229,24 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     finally { setBusy(false); }
   }
 
+  async function restoreSelected() {
+    if (!selected || mutationInFlight.current) return;
+    mutationInFlight.current = true; setBusy(true);
+    try {
+      const occurrence = await exactOccurrence(selected);
+      await request("/api/app", { method: "POST", body: JSON.stringify({ action: "restore_lesson", classId: selected.class_id, occurrenceId: occurrence.occurrence_id }) });
+      setDrawer(false); notify("Lesson restored."); await load();
+    } catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to restore Lesson.", "error"); }
+    finally { mutationInFlight.current = false; setBusy(false); }
+  }
+
   if (!permissions.roleKnown) return <section className="mx-auto max-w-[1480px]" aria-busy="true"><p className="text-sm text-slate-500">Loading Zoom Schedule access…</p></section>;
 
   const canApprove = permissions.canApprove && data?.canApprove === true;
+  const selectedTiming = selected ? malaysiaLessonTiming(String(selected.lesson_date), String(selected.start_time), String(selected.end_time)) : null;
+  const selectedAttendanceOpen = selected?.attendance_status === "OPEN";
+  const selectedCompleted = selected?.status === "COMPLETED" || selected?.attendance_status === "CLOSED";
+  const selectedEnded = Boolean(selectedTiming?.ended);
   return <section className="mx-auto max-w-[1480px]">
     <header className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
