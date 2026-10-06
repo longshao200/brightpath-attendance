@@ -68,7 +68,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     document.addEventListener("visibilitychange", refreshVisibleSchedule);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refreshVisibleSchedule); document.removeEventListener("visibilitychange", refreshVisibleSchedule); };
   }, [load]);
-  const classes = (data?.classes as Row[] | undefined) ?? [], items = ((data?.items as Row[] | undefined) ?? []).filter((row) => !["CANCELLED", "REPLACED"].includes(String(row.status)));
+  const classes = (data?.classes as Row[] | undefined) ?? [], items = (data?.items as Row[] | undefined) ?? [];
   // Provider identity is static application metadata, so account labels need
   // not wait for the week-specific schedule response.
   const providerAccounts = (data?.providerAccounts as Row[] | undefined) ?? ZOOM_PROVIDER_ACCOUNTS;
