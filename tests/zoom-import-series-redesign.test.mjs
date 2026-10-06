@@ -46,8 +46,9 @@ test("normal save maps the existing meeting before materialization without dupli
   const [ui, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
   assert.match(ui, /importSource:/);
   assert.doesNotMatch(ui, /createZoomMeeting|skipZoomProviderSetup/);
-  assert.match(appRoute, /const importMapping =/);
-  assert.match(appRoute, /importingExistingZoomMeeting = Boolean\(importMapping\)/);
+  assert.match(appRoute, /const importingExistingZoomMeeting = usesImportedMeeting/);
+  assert.match(appRoute, /const importWrites = importingExistingZoomMeeting/);
+  assert.match(appRoute, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
   assert.match(appRoute, /materializeFutureRegularLessons\(db, classId, malaysia\.date, 8\)/);
 });
 

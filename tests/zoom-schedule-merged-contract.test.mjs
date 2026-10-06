@@ -8,14 +8,14 @@ test("one ZoomSchedule invocation merges import and lesson-action props", async 
   const page = await read("app/page.tsx");
   assert.equal((page.match(/<ZoomSchedule\b/g) ?? []).length, 1);
   const invocation = page.slice(page.indexOf("<ZoomSchedule"), page.indexOf("/>", page.indexOf("<ZoomSchedule")) + 2);
-  for (const prop of ["currentUser", "initialContext", "clearContext", "notify", "reviewZoomImports", "openImportedClass", "createReplacement", "openAttendance"]) assert.match(invocation, new RegExp(`${prop}=`));
+  for (const prop of ["currentUser", "initialContext", "clearContext", "notify", "createClassFromZoom", "openClassDetail", "createReplacement", "openAttendance"]) assert.match(invocation, new RegExp(`${prop}=`));
 });
 
 test("one ZoomSchedule definition accepts both merged feature contracts", async () => {
   const component = await read("components/zoom-schedule.tsx");
   assert.equal((component.match(/export function ZoomSchedule\b/g) ?? []).length, 1);
   const signature = component.slice(component.indexOf("export function ZoomSchedule"), component.indexOf(") {", component.indexOf("export function ZoomSchedule")) + 3);
-  for (const prop of ["reviewZoomImports", "openImportedClass", "createReplacement", "openAttendance"]) assert.match(signature, new RegExp(prop));
+  for (const prop of ["createClassFromZoom", "openClassDetail", "createReplacement", "openAttendance"]) assert.match(signature, new RegExp(prop));
 });
 
 test("Regular cancellation resolves and submits the exact occurrence identity", async () => {
@@ -25,7 +25,7 @@ test("Regular cancellation resolves and submits the exact occurrence identity", 
   assert.match(cancellation, /occurrenceId: occurrence\.id/);
   assert.doesNotMatch(cancellation, /startsWith\("regular:"\) \? ""/);
   assert.match(component, /Cancel &amp; Create Replacement/);
-  assert.match(cancellation, /createReplacement\(occurrence/);
+  assert.match(cancellation, /createReplacement\?\.\(occurrence/);
 });
 
 test("attendance and cancelled-Regular actions remain available", async () => {
@@ -33,18 +33,18 @@ test("attendance and cancelled-Regular actions remain available", async () => {
   assert.match(route, /attendance_state: regular\?\.attendance_state, session_id: regular\?\.session_id/);
   assert.match(component, /Continue Attendance/);
   assert.match(component, /View Attendance/);
-  assert.match(component, /openAttendance\(\{ \.\.\.occurrence/);
+  assert.match(component, /openAttendance\?\.\(selected\)/);
   assert.match(component, /selected\.status === "CANCELLED" && selected\.type === "REGULAR"/);
   assert.match(component, /Restore Lesson/);
   assert.match(component, /Cancel ongoing lesson/);
-  assert.match(component, /!\["OPEN","CLOSED"\]\.includes/);
+  assert.match(component, /selectedAttendanceOpen &&[\s\S]*selectedCompleted &&/);
 });
 
 test("Import review and exact Class navigation remain wired", async () => {
   const [component, importer] = await Promise.all([read("components/zoom-schedule.tsx"), read("components/zoom-import.tsx")]);
-  assert.match(component, /reviewClasses=\{reviewZoomImports\}/);
-  assert.match(component, /openClass=\{openImportedClass\}/);
+  assert.match(component, /openCreateClass=\{createClassFromZoom\}/);
+  assert.match(component, /openClassDetail=\{openClassDetail\}/);
   assert.match(importer, /Create BrightPath Class/);
-  assert.match(importer, /openClass\(String\(meeting\.classId\)\)/);
+  assert.match(importer, /openClassDetail\?\.\(String\(meeting\.classId\)\)/);
   assert.doesNotMatch(importer, /Link existing Class|Unlink/);
 });

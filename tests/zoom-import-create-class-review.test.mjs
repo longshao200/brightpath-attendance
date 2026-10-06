@@ -22,7 +22,12 @@ test("Account 1 and Account 2 identities prefill every generated Zoom slot", () 
     assert.equal(prefill.weeklySlots.length, 2);
     assert.deepEqual(prefill.weeklySlots.map((slot) => slot.providerAccountKey), [account, account]);
     assert.deepEqual(prefill.weeklySlots.map((slot) => slot.platformType), ["ZOOM", "ZOOM"]);
-    assert.deepEqual(prefill.zoomImportSource.sourceSlotIds, ["slot-1", "slot-2"]);
+    assert.deepEqual(prefill.importSource, {
+      providerAccountKey: account,
+      meetingId: "2152",
+      hostId: "host-1",
+      topic: "2026 S3C 高三文商数学补习",
+    });
   }
 });
 
@@ -45,7 +50,7 @@ test("normal Create Class editor owns imported draft Teachers, slots and final s
   assert.match(page, /WeeklyScheduleEditor/);
   assert.match(page, /Add another weekly time/);
   assert.match(page, /setClassSlots/);
-  assert.match(page, /submit\(\{ \.\.\.values,[\s\S]*weeklySlots: classSlots,[\s\S]*zoomImportSource/);
+  assert.match(page, /submit\(\{ \.\.\.values,[\s\S]*weeklySlots: classSlots,[\s\S]*importSource/);
   assert.doesNotMatch(await read("components/zoom-import.tsx"), /method: "POST"|action: "add_class"/);
 });
 
@@ -53,15 +58,17 @@ test("normal add_class validates account ownership, maps existing meeting, and s
   const [route, sync] = await Promise.all([read("app/api/app/route.ts"), read("lib/zoom-class-sync.ts")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
   assert.match(add, /weeklySlotInputs\(body\.weeklySlots\)/);
-  assert.match(add, /importProviderAccountKey/);
+  assert.match(add, /importedProviderAccountKey/);
   assert.match(add, /ZOOM_MEETING_ALREADY_USED/);
   assert.match(add, /INSERT INTO zoom_class_mappings/);
   assert.match(add, /UPDATE class_slot_provider_mappings SET external_resource_id=\?,status='ACTIVE'/);
   assert.match(add, /const importingExistingZoomMeeting = usesImportedMeeting/);
+  assert.match(add, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
+  assert.match(add, /const zoomSync = importingExistingZoomMeeting[\s\S]*meetingId: importedMeetingId/);
   assert.match(add, /hasV2ZoomSlots[\s\S]*await reconcileZoomClassSlots/);
-  assert.match(sync, /prelinkedImportedSeries/);
-  assert.match(sync, /sharedImportedSeries/);
-  assert.ok(sync.indexOf("if (importedMeeting)") < sync.indexOf("createZoomMeeting", sync.indexOf("reconcileZoomClassSlots")));
+  assert.doesNotMatch(add, /zoomImportSource|rawImportSource/);
+  assert.match(sync, /if \(current\?\.zoom_meeting_id && current\.reconciliation_state !== "PROVIDER_MISSING"\)[\s\S]*await updateZoomMeeting/);
+  assert.ok(sync.indexOf("if (current?.zoom_meeting_id") < sync.indexOf("const created = await createZoomMeeting", sync.indexOf("reconcileZoomClassSlots")));
 });
 
 test("import retry identity is stable across independently opened draft slots", () => {
@@ -70,20 +77,23 @@ test("import retry identity is stable across independently opened draft slots", 
   assert.equal(first.mutationId, retry.mutationId);
 });
 
-test("multiple selection is reviewed sequentially and edited independently", async () => {
+test("selected Zoom imports are reviewed in the normal Create Class editor", async () => {
   const [ui, page] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx")]);
   assert.match(ui, /selectedMeetings/);
-  assert.match(ui, /reviewClasses\(meetings\)/);
-  assert.match(page, /setZoomImportQueue\(meetings\.slice\(1\)\)/);
-  assert.match(page, /const \[next, \.\.\.remaining\] = zoomImportQueue/);
-  assert.match(page, /setZoomClassPrefill\(constructZoomClassPrefill\(next\)\)/);
-  assert.match(page, /key=\{dialog === "class" \? zoomClassPrefill\?\.mutationId/);
+  assert.match(ui, /function review\(meetings: Row\[\]\)/);
+  assert.match(ui, /openCreateClass\(drafts\)/);
+  assert.match(page, /function reviewZoomImports\(drafts: ZoomClassPrefill\[\]\)/);
+  assert.match(page, /setImportClassQueue\(drafts\)/);
+  assert.match(page, /<ZoomSchedule[\s\S]*createClassFromZoom=\{reviewZoomImports\}/);
+  assert.match(page, /classPrefill=\{dialog === "class" \? importClassQueue\[importClassIndex\] \?\? null : null\}/);
+  assert.match(page, /setDialog\("class"\)/);
+  assert.match(page, /key=\{dialog === "class" && importClassQueue\.length \? `zoom-import-\$\{importClassIndex\}` : dialog\}/);
 });
 
 test("associated meetings expose exact-id Class navigation without Link or Unlink", async () => {
   const ui = await read("components/zoom-import.tsx");
   assert.match(ui, /Already used by BrightPath/);
-  assert.match(ui, /openClass\(String\(meeting\.classId\)\)/);
+  assert.match(ui, /openClassDetail\?\.\(String\(meeting\.classId\)\)/);
   assert.doesNotMatch(ui, /Link Existing Class|Link existing Class|Unlink/);
 });
 

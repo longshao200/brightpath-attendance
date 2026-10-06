@@ -69,8 +69,10 @@ test("Zoom import defers all Class persistence to the normal add Class lifecycle
   assert.match(ui, /openCreateClass\(drafts\)/);
   assert.doesNotMatch(ui, /method: "POST"|Link existing Class|Unlink/);
   assert.match(appRoute, /case "add_class"/);
-  assert.match(appRoute, /const importMapping =/);
-  assert.doesNotMatch(importRoute, /export async function POST/);
+  assert.match(appRoute, /const importWrites = importingExistingZoomMeeting/);
+  assert.match(importRoute, /export async function POST\(request: Request\)/);
+  assert.match(importRoute, /action === "ignore"/);
+  assert.doesNotMatch(importRoute, /action === "link"/);
 });
 
 test("single occurrence cancellation, Replacement context, and Extra Date remain focused", async () => {

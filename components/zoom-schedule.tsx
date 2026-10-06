@@ -105,6 +105,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refreshVisibleSchedule); document.removeEventListener("visibilitychange", refreshVisibleSchedule); };
   }, [load]);
   const classes = (data?.classes as Row[] | undefined) ?? [], items = (data?.items as Row[] | undefined) ?? [];
+  const activeItems = items;
   // Provider identity is static application metadata, so account labels need
   // not wait for the week-specific schedule response.
   const providerAccounts = (data?.providerAccounts as Row[] | undefined) ?? ZOOM_PROVIDER_ACCOUNTS;
@@ -112,10 +113,6 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   const bookableClasses = data?.teacherId ? classes.filter((row) => String(row.teacher_id) === String(data.teacherId)) : classes;
   const allReplacementSourceLessons = (data?.replacementSourceLessons as Row[] | undefined) ?? [];
   const replacementSourceLessons = allReplacementSourceLessons.filter((row) => String(row.class_id) === form.classId);
-  const selectedAttendanceOpen = String(selected?.attendance_state ?? "") === "OPEN";
-  const selectedCompleted = String(selected?.attendance_state ?? "") === "CLOSED" || String(selected?.status ?? "") === "COMPLETED";
-  const selectedEnded = Boolean(selected?.lesson_date && selected?.end_time)
-    && new Date(`${String(selected.lesson_date)}T${String(selected.end_time).slice(0, 5)}:00+08:00`).getTime() <= currentTime;
   function exactOccurrence(row: Row) {
     if (String(row.type) !== "REGULAR" || !String(row.id).startsWith("regular:")) return row;
     return allReplacementSourceLessons.find((candidate) => String(candidate.class_id) === String(row.class_id)
@@ -236,8 +233,8 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
 
   const canApprove = permissions.canApprove && data?.canApprove === true;
   const selectedTiming = selected ? malaysiaLessonTiming(String(selected.lesson_date), String(selected.start_time), String(selected.end_time)) : null;
-  const selectedAttendanceOpen = selected?.attendance_status === "OPEN";
-  const selectedCompleted = selected?.status === "COMPLETED" || selected?.attendance_status === "CLOSED";
+  const selectedAttendanceOpen = String(selected?.attendance_state ?? selected?.attendance_status ?? "") === "OPEN";
+  const selectedCompleted = selected?.status === "COMPLETED" || selected?.attendance_state === "CLOSED" || selected?.attendance_status === "CLOSED";
   const selectedEnded = Boolean(selectedTiming?.ended);
   return <section className="mx-auto max-w-[1480px]">
     <header className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

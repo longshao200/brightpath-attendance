@@ -64,7 +64,7 @@ test("import preview is Main Admin only and never assigns a Teacher from the Zoo
   assert.match(ui, /teacherIds: \[\]/);
   assert.doesNotMatch(ui, /teacherId:.*hostId|access_token|clientSecret/);
   assert.doesNotMatch(route, /access_token|clientSecret|ZOOM_CLIENT_SECRET/);
-  assert.match(ui, /normal Create Class form/);
+  assert.match(ui, /normal Create Class editor/);
   assert.doesNotMatch(ui, /teacherId: selected\.hostId/);
 });
 
@@ -98,13 +98,16 @@ test("normal Class save atomically guards and persists exact imported provider i
   const [route, migration] = await Promise.all([read("app/api/app/route.ts"), read("drizzle-postgres/0012_zoom_provider_account_identity.sql")]);
   assert.match(migration, /PRIMARY KEY \("provider_account_key","zoom_meeting_id"\)/);
   assert.match(route, /SELECT class_id FROM zoom_class_mappings WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
-  assert.match(route, /ZOOM_MEETING_ALREADY_IMPORTED/);
-  assert.match(route, /insertClass[\s\S]*importMapping/);
+  assert.match(route, /ZOOM_MEETING_ALREADY_USED/);
+  assert.match(route, /const importWrites = importingExistingZoomMeeting/);
+  assert.match(route, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
 });
 
 test("Import has no separate Link endpoint or schedule mutation path", async () => {
   const [route, page] = await Promise.all([read("app/api/zoom-import/route.ts"), read("app/page.tsx")]);
-  assert.doesNotMatch(route, /export async function POST|action === "link"|INSERT INTO class_weekly_slots/);
+  assert.match(route, /export async function POST\(request: Request\)/);
+  assert.match(route, /action === "ignore"/);
+  assert.doesNotMatch(route, /action === "link"|INSERT INTO class_weekly_slots/);
   assert.match(page, /classPrefill/);
   assert.match(page, /weeklySlots: classSlots/);
 });

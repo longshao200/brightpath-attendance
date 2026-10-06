@@ -9,7 +9,8 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 test("non-Zoom creation skips the provider while a Zoom Class requests one recurring meeting", async () => {
   const [route, sync, api] = await Promise.all([read("app/api/app/route.ts"), read("lib/zoom-class-sync.ts"), read("lib/zoom-api.ts")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
-  assert.match(add, /hasV2ZoomSlots && !importingExistingZoomMeeting[\s\S]*reconcileZoomClassSlots/);
+  assert.match(add, /const zoomSync = importingExistingZoomMeeting[\s\S]*: hasV2ZoomSlots[\s\S]*await reconcileZoomClassSlots/);
+  assert.match(add, /platform\.platformType === "ZOOM"/);
   assert.match(add, /safeReconcileZoomClassMeeting/);
   assert.match(add, /hasV2ZoomSlots/);
   assert.match(sync, /createZoomMeeting\(providerAccountKey, token, host\.id, providerInput\(classRow\)\)/);
@@ -71,7 +72,7 @@ test("provider mapping is written after creation and existing identity prevents 
 test("provider failures preserve BrightPath writes and expose retry status", async () => {
   const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
-  assert.ok(add.indexOf("INSERT INTO classes") < add.indexOf("const zoomSync = hasV2ZoomSlots"));
+  assert.ok(add.indexOf("INSERT INTO classes") < add.indexOf("const zoomSync = importingExistingZoomMeeting"));
   assert.match(route, /case "retry_zoom_class_setup"/);
   assert.match(page, /Zoom Meeting/);
   assert.match(page, /Select Zoom host to create meeting/);
@@ -132,6 +133,7 @@ test("Extra and Replacement approval remains lesson-level and does not create re
 test("Create Class from Zoom links the imported meeting without creating a duplicate provider meeting", async () => {
   const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
   assert.match(ui, /importSource:/);
-  assert.match(route, /const importMapping =/);
-  assert.match(route, /importingExistingZoomMeeting = Boolean\(importMapping\)/);
+  assert.match(route, /const importingExistingZoomMeeting = usesImportedMeeting/);
+  assert.match(route, /const importWrites = importingExistingZoomMeeting/);
+  assert.match(route, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
 });
