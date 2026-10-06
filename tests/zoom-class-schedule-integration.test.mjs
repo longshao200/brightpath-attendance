@@ -15,7 +15,8 @@ test("Class Schedule consumes finalized Zoom lessons from the authoritative effe
   assert.match(appGet, /FROM lesson_instances li JOIN classes c/);
   assert.match(appGet, /c\.platform_type/);
   assert.match(appGet, /buildEffectiveOccurrences\(classes\.results[^;]+upcomingInstances\.results/);
-  assert.doesNotMatch(appGet, /zoom_booking_requests/);
+  assert.match(appGet, /zoom_booking_requests z WHERE z\.approved_lesson_id=li\.id AND z\.status='BOOKED'/);
+  assert.doesNotMatch(appGet, /FROM zoom_booking_requests[^\n]+UNION|items\.push/);
 
   assert.match(approval, /'EXTRA','ACTIVE'/);
   assert.match(approval, /'REPLACEMENT','ACTIVE'/);
