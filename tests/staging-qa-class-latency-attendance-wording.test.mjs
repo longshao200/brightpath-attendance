@@ -42,7 +42,7 @@ test("create retry is idempotent and delayed/failing saves become actionable", (
   assert.match(create, /SELECT id FROM classes WHERE id=\?/);
   assert.match(create, /const retried = await db\.prepare\("SELECT id FROM classes WHERE id=\? LIMIT 1"\)/);
   assert.match(create, /retried: true/);
-  assert.match(page, /AbortSignal\.timeout\(15_000\)/);
+  assert.doesNotMatch(page, /AbortSignal\.timeout/);
   assert.match(page, /Retry Save safely; the same Class will not be created twice/);
   assert.match(page, /err instanceof Error \? err\.message/);
 });
