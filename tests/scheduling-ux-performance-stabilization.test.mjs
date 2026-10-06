@@ -17,7 +17,7 @@ test("account identity renders without waiting for a schedule request and switch
   const ui = await read("components/zoom-schedule.tsx");
   assert.match(ui, /\?\? ZOOM_PROVIDER_ACCOUNTS/);
   assert.match(ui, /onClick=\{\(\) => setBoardAccount\(key\)\}/);
-  assert.equal((ui.match(/request\(`\/api\/zoom-schedule\?weekStart=/g) ?? []).length, 1);
+  assert.equal((ui.match(/loadSchedule\(`\/api\/zoom-schedule\?weekStart=/g) ?? []).length, 1);
   assert.doesNotMatch(ui, /setWeekStart[^\n]+setBoardAccount|setBoardAccount[^\n]+setWeekStart/);
 });
 

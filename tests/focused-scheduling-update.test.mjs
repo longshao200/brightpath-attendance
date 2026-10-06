@@ -64,12 +64,12 @@ test("multi-day Zoom recurrence becomes one candidate with several Weekly Schedu
   assert.deepEqual(meeting.weeklySchedules.map(({ weekday, startDate }) => [weekday, startDate]), [[4, "2026-10-08"], [6, "2026-10-10"]]);
 });
 
-test("Zoom linking reuses matching Weekly Schedules and atomically adds missing ones", async () => {
-  const route = await read("app/api/zoom-import/route.ts");
-  assert.match(route, /currentSlots\.results\.find/);
-  assert.match(route, /INSERT INTO class_weekly_slots/);
-  assert.match(route, /await db\.batch\(statements\)/);
-  assert.match(route, /existing\) return Response\.json\(\{ ok: true, unchanged: true/);
+test("Zoom import sends provider schedules through normal atomic V2 Class creation", async () => {
+  const [route, prefill] = await Promise.all([read("app/api/app/route.ts"), read("lib/zoom-import-prefill.mjs")]);
+  assert.match(prefill, /meeting\.weeklySchedules/);
+  assert.match(route, /v2RelationshipStatements\(db, classId, team, slots, false\)/);
+  assert.match(route, /INSERT INTO zoom_class_mappings/);
+  assert.match(route, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
 });
 
 test("single occurrence cancellation, Replacement context, and Extra Date remain focused", async () => {
