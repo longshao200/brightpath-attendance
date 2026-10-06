@@ -127,3 +127,24 @@ export async function GET(request: Request) {
     return Response.json(safeError(error), { status: error instanceof ZoomApiError ? 502 : 500 });
   }
 }
+
+export async function POST(request: Request) {
+  try {
+    const user = await admin(request);
+    const body = await request.json() as Row;
+    const action = clean(body.action), meetingId = clean(body.meetingId), hostId = clean(body.hostId), topic = clean(body.topic);
+    const providerAccountKey = providerAccount(body.providerAccountKey);
+    if (!meetingId || !providerAccountKey) return Response.json({ error: "Zoom provider identity is required." }, { status: 400 });
+    const db = getDb();
+    const existing = await db.prepare("SELECT disposition,class_id FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? LIMIT 1").bind(providerAccountKey, meetingId).first<Row>();
+    if (existing) return Response.json({ ok: true, unchanged: true, disposition: existing.disposition, classId: existing.class_id ?? null, message: existing.disposition === "LINKED" ? "Already imported" : "Already ignored" });
+    if (action === "ignore") {
+      await db.prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,'IGNORED','MATCHED',?)").bind(providerAccountKey, meetingId, hostId || null, topic || null, user.id).run();
+      return Response.json({ ok: true, disposition: "IGNORED" });
+    }
+    return Response.json({ error: "Unsupported import action." }, { status: 400 });
+  } catch (error) {
+    if (error instanceof Response) return error;
+    return Response.json(safeError(error), { status: 500 });
+  }
+}

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CheckCircle2, Download, LoaderCircle, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { zoomImportIdentity, zoomImportMutationId } from "@/lib/zoom-import.mjs";
+import { zoomImportIdentity } from "@/lib/zoom-import.mjs";
 
 type Row = Record<string, unknown>;
 type ImportData = { meetings: Row[]; accounts: Row[]; partial?: boolean };
@@ -95,6 +95,7 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
     openCreateClass(drafts);
   }
 
+  const selectedMeetings = data.meetings.filter((meeting) => checked.includes(candidateKey(meeting)) && meeting.disposition === "UNLINKED" && meeting.supported);
   return <><Button size="sm" variant="outline" className="gap-1.5" onClick={() => { setOpen(true); void load(); }}><Download className="size-3.5"/>Import from Zoom</Button>
     <Sheet open={open} onOpenChange={setOpen}><SheetContent className="w-full overflow-y-auto p-0 sm:max-w-2xl"><SheetHeader className="border-b bg-slate-50 p-6"><SheetTitle>Import from Zoom</SheetTitle><SheetDescription>Select a recurring Zoom meeting, then review every detail in the normal Create Class editor before saving.</SheetDescription></SheetHeader>
       <div className="space-y-5 p-4 sm:p-6">

@@ -63,6 +63,9 @@ test("import preview is Main Admin only and never assigns a Teacher from the Zoo
   assert.match(api, /type=upcoming&page_size=100/);
   assert.match(ui, /teacherIds: \[\]/);
   assert.doesNotMatch(ui, /teacherId:.*hostId|access_token|clientSecret/);
+  assert.doesNotMatch(route, /access_token|clientSecret|ZOOM_CLIENT_SECRET/);
+  assert.match(ui, /normal Create Class form/);
+  assert.doesNotMatch(ui, /teacherId: selected\.hostId/);
 });
 
 test("staging import diagnostics identify safe GET stages without logging credentials", async () => {

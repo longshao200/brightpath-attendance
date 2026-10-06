@@ -22,9 +22,12 @@ test("booked Extra and Replacement occupy only their explicit account", () => {
   assert.equal(availability.states[1].conflicts.length, 1);
 });
 
-test("cancelled, replaced, pending and unassigned rows never create definite account occupancy", () => {
+test("pending requests reserve their selected account while terminal and unassigned rows do not", () => {
   const rows = [item("ZOOM_ACCOUNT_1", { status: "CANCELLED" }), item("ZOOM_ACCOUNT_2", { status: "REPLACED" }), item("ZOOM_ACCOUNT_1", { status: "PENDING" }), item(null, { status: "BOOKED" })];
-  assert.equal(zoomAccountAvailability(rows, interval).occupied, 0);
+  const availability = zoomAccountAvailability(rows, interval);
+  assert.equal(availability.occupied, 1);
+  assert.equal(availability.states[0].busy, true);
+  assert.equal(availability.states[1].busy, false);
   assert.equal(withZoomAccountLabel(rows[3]).provider_account_label, "Account not assigned");
 });
 
