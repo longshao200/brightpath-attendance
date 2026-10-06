@@ -50,3 +50,14 @@ test("Class and Student restores retain identity and avoid duplicate relationshi
   assert.match(recovery, /old provider event IDs were not reused/);
   assert.match(page, /Recovery Center/);
 });
+
+test("Class recovery snapshots and restores the complete V2 scheduling graph", () => {
+  for (const collection of ["classTeachers", "weeklySlots", "slotTeachers", "slotProviderMappings"]) assert.match(recovery, new RegExp(collection));
+  assert.match(recovery, /INSERT INTO class_teachers/);
+  assert.match(recovery, /INSERT INTO class_weekly_slots/);
+  assert.match(recovery, /INSERT INTO class_slot_teachers/);
+  assert.match(recovery, /INSERT INTO class_slot_provider_mappings/);
+  assert.match(recovery, /class_slot_id,teacher_id,substitute_teacher_id/);
+  assert.match(recovery, /Zoom schedule ownership was restored; provider reconciliation is required/);
+  assert.doesNotMatch(recovery, /external_resource_id,.*mapping\.external_resource_id/);
+});

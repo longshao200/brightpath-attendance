@@ -55,6 +55,8 @@ async function scheduleRows(start: string, end: string, user: User) {
       WHERE c.status='ACTIVE' AND (ws.id IS NOT NULL OR (c.platform_type='ZOOM' AND NOT EXISTS (SELECT 1 FROM class_weekly_slots any_ws WHERE any_ws.class_id=c.id AND any_ws.status='ACTIVE')))
       ORDER BY c.name,weekly_day,start_time`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Row>(),
     db.prepare(`SELECT li.id,li.class_id,li.class_slot_id,li.teacher_id,li.substitute_teacher_id,li.substitute_reason,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.reason,
+      (SELECT ats.status FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED') ORDER BY CASE ats.status WHEN 'OPEN' THEN 0 ELSE 1 END,ats.created_at DESC LIMIT 1) AS attendance_state,
+      (SELECT ats.id FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED') ORDER BY CASE ats.status WHEN 'OPEN' THEN 0 ELSE 1 END,ats.created_at DESC LIMIT 1) AS session_id,
       c.name AS class_name,c.subject,t.english_name AS regular_teacher_name,COALESCE(st.english_name,t.english_name) AS teacher_name,st.english_name AS substitute_teacher_name,
       CASE WHEN li.type='REGULAR' THEN COALESCE(pm.provider_account_key,m.provider_account_key) ELSE booking.provider_account_key END AS provider_account_key,
       CASE WHEN li.type='REGULAR' THEN m.zoom_meeting_id ELSE booking.provider_meeting_id END AS zoom_meeting_id,
@@ -66,7 +68,7 @@ async function scheduleRows(start: string, end: string, user: User) {
       WHERE c.status='ACTIVE' AND (c.platform_type='ZOOM' OR EXISTS (SELECT 1 FROM class_weekly_slots zoom_ws WHERE zoom_ws.id=li.class_slot_id AND zoom_ws.platform_type='ZOOM')) AND li.lesson_date>=? AND li.lesson_date<=? ORDER BY li.lesson_date,li.start_time`).bind(start, end).all<Row>(),
     db.prepare(`SELECT z.*,c.name AS class_name,c.subject,t.english_name AS teacher_name
       FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id LEFT JOIN teachers t ON t.id=z.teacher_id
-      WHERE z.lesson_date>=? AND z.lesson_date<=? AND z.status IN ('PENDING','BOOKED') ORDER BY z.lesson_date,z.start_time`).bind(start, end).all<Row>(),
+      WHERE c.status='ACTIVE' AND z.lesson_date>=? AND z.lesson_date<=? AND z.status IN ('PENDING','BOOKED') ORDER BY z.lesson_date,z.start_time`).bind(start, end).all<Row>(),
     db.prepare("SELECT id,english_name FROM teachers WHERE status='ACTIVE' ORDER BY english_name").all<Row>(),
   ]);
   const lessonRows = lessons.results;
@@ -81,6 +83,9 @@ async function scheduleRows(start: string, end: string, user: User) {
         type: "REGULAR", status: regular?.status ?? "ACTIVE", lesson_date: date,
         start_time: regular?.start_time ?? classRow.start_time, end_time: regular?.end_time ?? classRow.end_time,
         provider_account_key: regular?.provider_account_key ?? classRow.provider_account_key, zoom_meeting_id: regular?.zoom_meeting_id ?? classRow.zoom_meeting_id,
+        attendance_state: regular?.attendance_state, session_id: regular?.session_id,
+        regular_teacher_name: regular?.regular_teacher_name ?? classRow.teacher_name,
+        substitute_teacher_id: regular?.substitute_teacher_id, substitute_teacher_name: regular?.substitute_teacher_name,
         can_manage_substitute: classRow.can_manage_substitute,
       });
     }
@@ -99,7 +104,7 @@ async function scheduleRows(start: string, end: string, user: User) {
 async function replacementSourceRows(user: User) {
   const today = malaysiaToday();
   const windowEnd = addDays(today, 55);
-  const rows = await getDb().prepare(`SELECT li.id,li.class_id,li.type,li.status,li.lesson_date,li.start_time,li.end_time,
+  const rows = await getDb().prepare(`SELECT li.id,li.class_id,li.class_slot_id,li.type,li.status,li.lesson_date,li.start_time,li.end_time,
       c.name AS class_name,c.subject,c.teacher_id,t.english_name AS teacher_name,
       EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status='CLOSED') AS attendance_finalized,
       EXISTS(SELECT 1 FROM lesson_instances replacement WHERE replacement.class_id=li.class_id AND replacement.type='REPLACEMENT' AND replacement.status!='CANCELLED' AND (replacement.replaces_lesson_id=li.id OR replacement.original_occurrence_date=li.lesson_date)) AS has_replacement,
