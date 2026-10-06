@@ -379,6 +379,7 @@ function buildAttendanceLessons(effectiveOccurrences: Record<string, unknown>[],
 }
 
 export async function GET(request: Request) {
+  const getStartedAt = performance.now();
   try {
     const user = await requireUser(request);
     const db = getDb();
@@ -572,6 +573,7 @@ export async function GET(request: Request) {
         .bind(occurrenceRangeStart, ...(user.role === "TEACHER" ? [user.teacherId, user.teacherId, user.teacherId, user.teacherId] : []))
         .all(),
     ]);
+    const baseQueriesCompletedAt = performance.now();
     const classStudentRows = classStudents.results as Record<string, unknown>[];
     const activeRosterByClass = new Map<string, Set<string>>();
     for (const row of classStudentRows) {
@@ -589,28 +591,34 @@ export async function GET(request: Request) {
       ...row,
       qr_available: malaysiaLessonTiming(String(row.lesson_date), String(row.start_time), String(row.end_time), now).active ? 1 : 0,
     }));
-    const accessibleSlots = await db.prepare(`SELECT s.*,
+    const [accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, teacherZoomAccess] = await Promise.all([
+      db.prepare(`SELECT s.*,
       COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),c.teacher_id) AS teacher_id,
       COALESCE((SELECT t.english_name FROM class_slot_teachers st JOIN teachers t ON t.id=st.teacher_id WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),ct.english_name) AS teacher_name
       FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id LEFT JOIN teachers ct ON ct.id=c.teacher_id
       WHERE c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?) OR EXISTS (SELECT 1 FROM class_slot_teachers x WHERE x.slot_id=s.id AND x.teacher_id=?))
-      ORDER BY s.class_id,s.created_at,s.id`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Record<string, unknown>>();
-    const accessibleClassTeachers = await db.prepare(`SELECT ct.class_id,ct.teacher_id,t.english_name AS teacher_name
+      ORDER BY s.class_id,s.created_at,s.id`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Record<string, unknown>>(),
+      db.prepare(`SELECT ct.class_id,ct.teacher_id,t.english_name AS teacher_name
       FROM class_teachers ct JOIN classes c ON c.id=ct.class_id JOIN teachers t ON t.id=ct.teacher_id
       WHERE (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?))
-      ORDER BY ct.class_id,ct.created_at,ct.teacher_id`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>();
-    const accessibleSlotTeachers = await db.prepare(`SELECT st.slot_id,st.teacher_id,t.english_name AS teacher_name
+      ORDER BY ct.class_id,ct.created_at,ct.teacher_id`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>(),
+      db.prepare(`SELECT st.slot_id,st.teacher_id,t.english_name AS teacher_name
       FROM class_slot_teachers st JOIN class_weekly_slots s ON s.id=st.slot_id JOIN classes c ON c.id=s.class_id JOIN teachers t ON t.id=st.teacher_id
       WHERE (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?))
-      ORDER BY st.slot_id,st.created_at,st.teacher_id`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>();
-    const accessibleSlotProviderMappings = await db.prepare(`SELECT pm.slot_id,pm.provider,pm.provider_account_key,pm.external_resource_id,pm.status
+      ORDER BY st.slot_id,st.created_at,st.teacher_id`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>(),
+      db.prepare(`SELECT pm.slot_id,pm.provider,pm.provider_account_key,pm.external_resource_id,pm.status
       FROM class_slot_provider_mappings pm JOIN class_weekly_slots s ON s.id=pm.slot_id JOIN classes c ON c.id=s.class_id
       WHERE (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?))
-      ORDER BY pm.slot_id,pm.provider`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>();
+      ORDER BY pm.slot_id,pm.provider`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>(),
+      user.role === "MAIN_ADMIN" || !user.teacherId
+        ? Promise.resolve(null)
+        : db.prepare("SELECT zoom_scheduling_enabled FROM teachers WHERE id=? LIMIT 1").bind(user.teacherId).first<Record<string, unknown>>(),
+    ]);
+    const relationshipQueriesCompletedAt = performance.now();
     const effectiveOccurrences = buildEffectiveOccurrences(classes.results as Record<string, unknown>[], upcomingInstances.results as Record<string, unknown>[], accessibleSlots.results, today, selectedWeekStart, selectedWeekEnd);
     const upcoming = effectiveOccurrences.filter((row) => String(row.lesson_date) >= today);
     const attendanceLessons = buildAttendanceLessons(effectiveOccurrences, today, now, sessionRows, history.results as Record<string, unknown>[], selectedWeekStart, selectedWeekEnd);
-    const zoomAccess = user.role === "MAIN_ADMIN" ? true : Boolean(user.teacherId && Number((await db.prepare("SELECT zoom_scheduling_enabled FROM teachers WHERE id=? LIMIT 1").bind(user.teacherId).first<Record<string, unknown>>())?.zoom_scheduling_enabled) === 1);
+    const zoomAccess = user.role === "MAIN_ADMIN" ? true : Boolean(user.teacherId && Number(teacherZoomAccess?.zoom_scheduling_enabled) === 1);
     return Response.json(
       {
         user: { ...user, zoomSchedulingEnabled: zoomAccess },
@@ -635,7 +643,10 @@ export async function GET(request: Request) {
         history: history.results,
         historyRecords: historyRecords.results,
       },
-      { headers: { "Cache-Control": "private, no-store, max-age=0" } },
+      { headers: {
+        "Cache-Control": "private, no-store, max-age=0",
+        "Server-Timing": `base;dur=${Math.round(baseQueriesCompletedAt - getStartedAt)}, relationships;dur=${Math.round(relationshipQueriesCompletedAt - baseQueriesCompletedAt)}, projection;dur=${Math.round(performance.now() - relationshipQueriesCompletedAt)}`,
+      } },
     );
   } catch (error) {
     if (error instanceof Response) return error;

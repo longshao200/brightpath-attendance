@@ -26,6 +26,7 @@ import { platformLabel } from "@/lib/platform.mjs";
 import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/class-students-view.mjs";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
+import { isRetiredScheduleOccurrence } from "@/lib/class-detail-lessons.mjs";
 
 function formatLastLogin(value: unknown, now = new Date()) {
   if (!value) return "Never";
@@ -603,7 +604,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
               Cancel
             </Button>
             <Button disabled={busy} className="bg-[#0e3a5a] hover:bg-[#0a304b]">
-              {busy ? "Saving…" : "Save"}
+              {busy && kind === "class" ? "Saving Class and schedules…" : busy ? "Saving…" : "Save"}
             </Button>
           </div>
         </form>
@@ -1259,7 +1260,7 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       <WeeklyScheduleEditor slots={slots} setSlots={setSlots} teachers={data.teachers} team={teacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} />
       <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value) => setCalendarSyncEnabled(value === true)} /> Sync future lessons to Google Calendar</label>
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 sm:col-span-2">{error}</p>}
-      <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" onClick={() => close(false)}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save Class"}</Button></div>
+      <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" onClick={() => close(false)}>Cancel</Button><Button disabled={busy}>{busy ? "Saving Class and schedules…" : "Save Class"}</Button></div>
     </form></DialogContent></Dialog>;
 }
 function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: (removed?: boolean) => void }) {
@@ -2048,6 +2049,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
   });
   data.attendanceLessons.filter((row) => row.class_id === classRow.id).forEach((row) => rowsByOccurrence.set(String(row.occurrence_key), row));
   const priority: Record<string, number> = { OPEN: 0, NOT_RECORDED: 1, AVAILABLE: 2, UPCOMING: 3, CANCELLED: 4, REPLACED: 5, CLOSED: 6 };
+  const today = getMalaysiaDefaults().date;
   const lessons = [...rowsByOccurrence.values()]
     .sort((a, b) => {
       const stateA = String(a.attendance_state);
@@ -2057,7 +2059,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
       const direction = stateA === "UPCOMING" ? 1 : -1;
       return direction * `${a.lesson_date} ${a.start_time}`.localeCompare(`${b.lesson_date} ${b.start_time}`);
     })
-    .filter((row) => String(row.attendance_state) !== "CLOSED");
+    .filter((row) => String(row.attendance_state) !== "CLOSED" && !isRetiredScheduleOccurrence(row, today));
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [cancelLessonTarget, setCancelLessonTarget] = useState<Record<string, unknown> | null>(null);
@@ -2332,10 +2334,13 @@ export default function Home() {
   const [calendarBusy, setCalendarBusy] = useState(false);
   const [search, setSearch] = useState("");
   const dataVersion = useRef(0);
+  const loadSequence = useRef(0);
   const load = useCallback(async (version = dataVersion.current) => {
+    const sequence = ++loadSequence.current;
     try {
       const result = await api(`/api/app?weekStart=${encodeURIComponent(dashboardWeekStart)}`);
       if (version !== dataVersion.current) return;
+      if (sequence !== loadSequence.current) return;
       setData(result);
       setUser(result.user);
       setSelectedClass((current) => current

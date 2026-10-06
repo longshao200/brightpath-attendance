@@ -44,6 +44,20 @@ async function request(url: string, init?: RequestInit) {
   return body;
 }
 
+const SCHEDULE_LOAD_LIMIT_MS = 20_000;
+async function loadSchedule(url: string) {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), SCHEDULE_LOAD_LIMIT_MS);
+  try {
+    return await request(url, { signal: controller.signal });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === "AbortError") throw new Error("Zoom Schedule took too long to load. Retry the schedule.");
+    throw cause;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 function ApprovalAccountSelector({ availability, value, onChange }: { availability: ReturnType<typeof zoomAccountAvailability>; value: string; onChange: (key: string) => void }) {
   return <label className="block text-sm font-medium text-slate-700">Approval Zoom account<Select value={value} onValueChange={onChange}><SelectTrigger className="mt-1.5 w-full bg-white"><SelectValue placeholder="Select an available account"/></SelectTrigger><SelectContent>{availability.states.map((account) => <SelectItem key={account.key} value={account.key} disabled={account.busy}>{account.label}{account.busy ? " — unavailable" : ""}</SelectItem>)}</SelectContent></Select></label>;
 }
@@ -59,7 +73,28 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   const [cancelOpen, setCancelOpen] = useState(false), [cancelChoice, setCancelChoice] = useState<"cancel" | "replacement" | null>(null), [substituteOpen, setSubstituteOpen] = useState(false), [substituteTeacherId, setSubstituteTeacherId] = useState("");
   const [form, setForm] = useState({ bookingId: crypto.randomUUID(), type: "EXTRA", classId: "", teacherId: "", lessonDate: "", startTime: "16:00", endTime: "17:00", originalLessonId: "", providerAccountKey: "", notes: "" });
   const loadVersion = useRef(0), mutationInFlight = useRef(false);
-  const load = useCallback(async (silent = false) => { const version = ++loadVersion.current; if (!silent) { setLoading(true); setError(""); } try { const nextData = await request(`/api/zoom-schedule?weekStart=${weekStart}`); if (version === loadVersion.current) setData(nextData); } catch (cause) { if (version === loadVersion.current) setError(silent ? "" : cause instanceof Error ? cause.message : "Unable to load Zoom Schedule."); } finally { if (version === loadVersion.current) setLoading(false); } }, [weekStart]);
+  const loadsInFlight = useRef(0);
+  const load = useCallback(async (silent = false) => {
+    // Polling must never invalidate a slower initial request. In staging the
+    // five-second timer repeatedly superseded an otherwise valid response,
+    // leaving the board in its initial loading state indefinitely.
+    if (silent && loadsInFlight.current > 0) return;
+    const version = ++loadVersion.current;
+    loadsInFlight.current += 1;
+    if (!silent) { setLoading(true); setError(""); }
+    try {
+      const nextData = await loadSchedule(`/api/zoom-schedule?weekStart=${weekStart}`);
+      if (version === loadVersion.current) {
+        setData(nextData);
+        setError("");
+      }
+    } catch (cause) {
+      if (version === loadVersion.current) setError(cause instanceof Error ? cause.message : "Unable to load Zoom Schedule.");
+    } finally {
+      loadsInFlight.current = Math.max(0, loadsInFlight.current - 1);
+      if (version === loadVersion.current) setLoading(false);
+    }
+  }, [weekStart]);
   useEffect(() => { const kickoff = window.setTimeout(() => void load(), 0); return () => { window.clearTimeout(kickoff); loadVersion.current += 1; }; }, [load]);
   useEffect(() => {
     const refreshVisibleSchedule = () => { if (document.visibilityState === "visible" && !mutationInFlight.current) void load(true); };
@@ -184,7 +219,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
       {canApprove && <ZoomImport notify={notify} onChanged={load}/>}
     </header>
 
-    {error && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
+    {error && <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"><span>{error}</span><Button size="sm" variant="outline" disabled={loading} onClick={() => void load()}>{loading ? "Retrying…" : "Retry schedule"}</Button></div>}
 
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_12px_40px_rgba(14,58,90,0.07)]">
       <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[#f8fafc] px-4 py-2.5" aria-label="Zoom Schedule week controls">
