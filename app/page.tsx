@@ -1269,9 +1269,12 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
 }
 function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: (removed?: boolean) => void }) {
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [voiding, setVoiding] = useState(false);
   const [error, setError] = useState("");
   async function remove() {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -1280,6 +1283,7 @@ function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<strin
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to remove this Class.");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -1298,7 +1302,7 @@ function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<strin
   const openSessions = Number(classRow.open_session_count ?? 0);
   const canVoid = openSessions > 0 && Number(classRow.student_count ?? 0) === 0 && Number(classRow.active_enrolment_count ?? 0) === 0;
   return (
-    <AlertDialog open onOpenChange={(open) => !open && close(false)}>
+    <AlertDialog open onOpenChange={(open) => !open && !busy && close(false)}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-amber-50 text-amber-700"><Archive className="size-6" /></div>
@@ -1318,8 +1322,11 @@ function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<strin
 
 function RestoreClassDialog({ classRow, submit, close }: { classRow: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState("");
   async function restore() {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -1328,6 +1335,7 @@ function RestoreClassDialog({ classRow, submit, close }: { classRow: Record<stri
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to restore this Class.");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -1980,7 +1988,8 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
   const [reason, setReason] = useState(String(lesson.substitute_reason ?? ""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const teachers = data.teachers.filter((teacher) => teacher.status === "ACTIVE" && String(teacher.id) !== String(classRow.teacher_id));
+  const responsibleTeacherId = String(lesson.teacher_id ?? classRow.teacher_id);
+  const teachers = data.teachers.filter((teacher) => teacher.status === "ACTIVE" && String(teacher.id) !== responsibleTeacherId);
   async function assign() {
     if (!teacherId) { setError("Select an Active Teacher."); return; }
     setBusy(true);
@@ -1994,7 +2003,7 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
       setBusy(false);
     }
   }
-  return <Dialog open onOpenChange={(open) => !open && !busy && close()}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>Assign Substitute Teacher</DialogTitle><DialogDescription>Choose an Active Teacher for this lesson only.</DialogDescription></DialogHeader>
+  return <Dialog open onOpenChange={(open) => !open && !busy && close()}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>{lesson.substitute_teacher_id ? "Change Substitute Teacher" : "Assign Substitute Teacher"}</DialogTitle><DialogDescription>Choose an Active Teacher to replace the responsible Teacher for this lesson only.</DialogDescription></DialogHeader>
     <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm"><div><dt className="text-xs text-slate-500">Lesson</dt><dd className="font-semibold">{String(classRow.name)}</dd></div><div><dt className="text-xs text-slate-500">Subject</dt><dd>{String(classRow.subject)}</dd></div><div><dt className="text-xs text-slate-500">Date</dt><dd>{formatLessonDate(lesson.lesson_date)}</dd></div><div><dt className="text-xs text-slate-500">Time</dt><dd>{String(lesson.start_time)} – {String(lesson.end_time)}</dd></div></dl>
     <label className="text-sm font-medium text-slate-700">Substitute Teacher *<Select value={teacherId} onValueChange={(value)=>{setTeacherId(value);setError("");}}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent>{teachers.map((teacher)=><SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
     <label className="text-sm font-medium text-slate-700">Reason <span className="font-normal text-slate-400">(optional)</span><Textarea value={reason} onChange={(event)=>setReason(event.target.value)} className="mt-2 min-h-20 rounded-xl" /></label>
@@ -2109,10 +2118,9 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     return [...rowsByOccurrence.values()].find((candidate) => candidate.type === "REPLACEMENT" && String(candidate.original_occurrence_date) === String(row.lesson_date) && String(candidate.occurrence_status ?? candidate.status) !== "CANCELLED");
   }
   function lessonActions(row: Record<string, unknown>, state: string, session?: Record<string, unknown>) {
-    const cancelLabel = classRow.platform_type === "ZOOM" && ["EXTRA", "REPLACEMENT"].includes(String(row.type)) ? "Cancel Zoom Lesson" : "Cancel Lesson";
     if (state === "NOT_RECORDED") return <Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row,"MANUAL")}><ClipboardCheck/> Manual Attendance</Button>;
-    if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button><Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> {cancelLabel}</Button></>;
-    if (state === "UPCOMING") return <>{["EXTRA","REPLACEMENT"].includes(String(row.type))&&<Button size="sm" variant="outline" onClick={()=>editScheduled(row)}><Pencil/> Edit Lesson</Button>}<Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> {cancelLabel}</Button></>;
+    if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button><Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></>;
+    if (state === "UPCOMING") return <>{["EXTRA","REPLACEMENT"].includes(String(row.type))&&!row.provider_meeting_id&&<Button size="sm" variant="outline" onClick={()=>editScheduled(row)}><Pencil/> Edit Lesson</Button>}<Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></>;
     if (state === "OPEN" && session) return <Button size="sm" onClick={()=>{close();openLive(session);}}><Eye/> Continue Attendance</Button>;
     if (state === "CANCELLED" && row.type === "REGULAR") return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
     if (state === "REPLACED") { const replacement=linkedReplacement(row); return replacement ? <Button size="sm" variant="outline" onClick={()=>setReplacedLessonTarget({original:row,replacement})}><Eye/> View Replacement</Button> : <span className="px-2 py-1 text-sm text-slate-500">Replacement unavailable</span>; }
@@ -2403,6 +2411,26 @@ export default function Home() {
     openClassDetail(classRow);
     window.setTimeout(() => document.getElementById(`lesson-${lesson.key}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
   }
+  function openZoomClassDetail(classId: string) {
+    const classRow = findClass(classId);
+    if (!classRow || classRow.status !== "ACTIVE") { showNotice("This Class is no longer available or you no longer have access.", "error"); return; }
+    setView("classes");
+    openClassDetail(classRow);
+  }
+  function openZoomAttendance(lesson: Record<string, unknown>) {
+    const occurrenceId = String(lesson.occurrence_id ?? lesson.id ?? "");
+    const openSession = data?.sessions.find((session) => String(session.lesson_instance_id) === occurrenceId);
+    if (openSession) { setView("dashboard"); setActiveSession(openSession); return; }
+    const closedSession = data?.history.find((session) => String(session.lesson_instance_id) === occurrenceId);
+    if (closedSession) { setHistorySession(closedSession); return; }
+    showNotice("Attendance state changed. Refreshing the latest lesson data.", "error");
+    void load();
+  }
+  function createZoomReplacement(lesson: Record<string, unknown>) {
+    const classRow = findClass(String(lesson.class_id));
+    if (!classRow || !lesson.occurrence_id) { showNotice("The exact source lesson is no longer available.", "error"); return; }
+    setScheduleLessonTarget({ classRow, originalLesson: lesson, replacementOnly: true });
+  }
   function applyAuthoritativeRoster(classId: string, roster: Record<string, unknown>[]) {
     setData((current) => current ? {
       ...current,
@@ -2444,7 +2472,7 @@ export default function Home() {
       if (result.passwordResetUrl) showNotice("Teacher password reset link copied.");
       else
       showNotice(result.restored ? "Teacher restored. New activation link copied." : result.activationRecovered ? "New activation link copied." : "Teacher created. Activation link copied.");
-    } else if (result.removed) showNotice("Class removed. Attendance History and Reports were preserved.");
+    } else if (result.removed) showNotice("Class archived. Attendance History and Reports were preserved.");
     else if (result.teacherRemoved) showNotice("Teacher removed. Historical Attendance was preserved.");
     else if (result.permanentlyDeleted) showNotice("Class was permanently deleted.");
     else if (result.studentPermanentlyDeleted) showNotice("Student was permanently deleted.");
@@ -2897,7 +2925,7 @@ export default function Home() {
             </section>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
-          {view === "zoom" && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} />}
+          {view === "zoom" && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} />}
           {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>
