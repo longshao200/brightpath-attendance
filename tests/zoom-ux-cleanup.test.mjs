@@ -23,20 +23,15 @@ test("single and multiple candidates use editable review drafts", async () => {
 });
 
 test("preview is read-only and normal add_class owns exact provider mapping", async () => {
-  const [ui, importRoute, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts"), read("app/api/app/route.ts")]);
+  const [ui, importRoute, appRoute, page] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts"), read("app/api/app/route.ts"), read("app/page.tsx")]);
   assert.doesNotMatch(ui, /method: "POST"|add_class|createZoomMeeting/);
-  assert.doesNotMatch(importRoute, /export async function POST/);
-  assert.match(appRoute, /ZOOM_MEETING_ALREADY_IMPORTED/);
+  assert.match(ui, /openCreateClass\(drafts\)/);
+  assert.match(importRoute, /export async function POST\(request: Request\)/);
+  assert.match(importRoute, /if \(action === "ignore"\)/);
+  assert.doesNotMatch(importRoute, /action === "link"/);
+  assert.match(page, /createClassFromZoom=\{reviewZoomImports\}/);
+  assert.match(appRoute, /ZOOM_MEETING_ALREADY_USED/);
   assert.match(appRoute, /INSERT INTO zoom_class_mappings/);
-});
-
-test("Zoom import POST remains the caller-backed mapping mutation", async () => {
-  const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts")]);
-  const action = ui.slice(ui.indexOf("async function action"), ui.indexOf("function markMeeting"));
-  assert.match(action, /json\("\/api\/zoom-import", \{ method: "POST"/);
-  assert.match(route, /export async function POST\(request: Request\)/);
-  assert.match(route, /if \(action === "ignore"\)/);
-  assert.match(route, /if \(action === "link"\)/);
 });
 
 test("booking drawer uses clicked slot date without a duplicate editable Date", async () => {

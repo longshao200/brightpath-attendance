@@ -93,7 +93,7 @@ test("one import workspace groups by account and supports review-before-save", a
 test("normal Class save remains exact, account-qualified and duplicate safe", async () => {
   const route = await read("app/api/app/route.ts");
   assert.match(route, /WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
-  assert.match(route, /This Zoom meeting is already used by a BrightPath Class/);
-  assert.match(route, /INSERT INTO zoom_class_mappings \(provider_account_key,zoom_meeting_id/);
-  assert.match(route, /importingExistingZoomMeeting = Boolean\(importMapping\)/);
+  assert.match(route, /This Zoom meeting is already used by BrightPath\./);
+  assert.match(route, /INSERT INTO zoom_class_mappings \(provider_account_key,zoom_meeting_id,class_id,class_slot_id/);
+  assert.match(route, /const importingExistingZoomMeeting = usesImportedMeeting/);
 });

@@ -27,7 +27,7 @@ import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/c
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { isRetiredScheduleOccurrence } from "@/lib/class-detail-lessons.mjs";
-import { constructZoomClassPrefill, type ZoomClassPrefill } from "@/lib/zoom-import-prefill.mjs";
+import type { ZoomClassPrefill } from "@/components/zoom-import";
 
 function formatLastLogin(value: unknown, now = new Date()) {
   if (!value) return "Never";
@@ -2448,10 +2448,10 @@ export default function Home() {
     setReturnClassId(null);
     setSelectedClass(classRow);
   }
-  function reviewZoomImports(meetings: Record<string, unknown>[]) {
-    if (!meetings.length) return;
-    setZoomImportQueue(meetings.slice(1));
-    setZoomClassPrefill(constructZoomClassPrefill(meetings[0]));
+  function reviewZoomImports(drafts: ZoomClassPrefill[]) {
+    if (!drafts.length) return;
+    setImportClassQueue(drafts);
+    setImportClassIndex(0);
     setDialog("class");
   }
   function openDashboardClass(lesson: { classId: string; key: string }) {
@@ -2976,7 +2976,7 @@ export default function Home() {
             </section>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
-          {view === "zoom" && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} />}
+          {view === "zoom" && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createClassFromZoom={reviewZoomImports} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} />}
           {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>

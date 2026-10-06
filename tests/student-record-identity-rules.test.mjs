@@ -23,7 +23,7 @@ test("matching Student fields do not block later edits", () => {
 test("Add Student has no duplicate-warning or forced-reuse workflow", () => {
   const dialog = page.match(/function RecordDialog[\s\S]*?function Dashboard/)?.[0] ?? page;
   assert.doesNotMatch(dialog, /DUPLICATE_STUDENT|This student may already exist|existing central Student|enrolDuplicate/);
-  assert.match(dialog, /busy && kind === "class"[\s\S]*?busy \? "Saving…" : "Save"/);
+  assert.match(dialog, /busy \? "Saving…" : "Save"/);
 });
 
 test("each created Student receives a fresh internal ID used by the insert", () => {

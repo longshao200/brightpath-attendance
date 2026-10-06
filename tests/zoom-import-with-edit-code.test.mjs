@@ -44,7 +44,9 @@ test("normal add_class owns imported mapping idempotency and Link Existing Class
   const write = appRoute.indexOf("INSERT INTO zoom_class_mappings", guard);
   assert.ok(guard >= 0 && write > guard);
   assert.match(appRoute, /const retried = await db\.prepare/);
-  assert.doesNotMatch(importRoute, /export async function POST/);
+  assert.match(importRoute, /export async function POST\(request: Request\)/);
+  assert.match(importRoute, /action === "ignore"/);
+  assert.doesNotMatch(importRoute, /action === "link"/);
   assert.doesNotMatch(ui, /Link Existing Class|Unlink/);
 });
 
