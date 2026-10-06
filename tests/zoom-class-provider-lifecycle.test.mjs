@@ -131,6 +131,7 @@ test("Extra and Replacement approval remains lesson-level and does not create re
 
 test("Create Class from Zoom links the imported meeting without creating a duplicate provider meeting", async () => {
   const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
-  assert.match(ui, /skipZoomProviderSetup: true/);
-  assert.match(route, /body\.skipZoomProviderSetup === true && user\.role === "MAIN_ADMIN"/);
+  assert.match(ui, /importSource:/);
+  assert.match(route, /const importMapping =/);
+  assert.match(route, /importingExistingZoomMeeting = Boolean\(importMapping\)/);
 });

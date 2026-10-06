@@ -37,11 +37,11 @@ test("Account 2 auth failure does not poison Account 1 token state", async () =>
   assert.equal(cache.get("ZOOM_ACCOUNT_1"), "account-one-token");
 });
 
-test("schema migrations scope mappings, ignores, and nullable booking resources", async () => {
+test("schema and normal Class save scope imported provider mappings by account", async () => {
   const [sqlite, postgres, route] = await Promise.all([
     read("drizzle/0008_zoom_provider_account_identity.sql"),
     read("drizzle-postgres/0012_zoom_provider_account_identity.sql"),
-    read("app/api/zoom-import/route.ts"),
+    read("app/api/app/route.ts"),
   ]);
   for (const migration of [sqlite, postgres]) {
     assert.match(migration, /provider_account_key/);
@@ -82,7 +82,7 @@ test("provider lifecycle routes exact reads, writes, and deletes through the map
 test("client identity is account-qualified and credentials stay server-only", async () => {
   const [ui, api] = await Promise.all([read("components/zoom-import.tsx"), read("lib/zoom-api.ts")]);
   assert.match(ui, /candidateKey = .*zoomImportIdentity\(meeting\.providerAccountKey, meeting\.meetingId\)/);
-  assert.match(ui, /providerAccountKey: meeting\.providerAccountKey/);
+  assert.match(ui, /const providerAccountKey = String\(meeting\.providerAccountKey\)/);
   assert.doesNotMatch(ui, /ZOOM_CLIENT_SECRET|ZOOM_ACCOUNT_ID|access_token/);
   assert.match(api, /ZOOM_ACCOUNT_2_ACCOUNT_ID/);
   assert.match(api, /ZOOM_ACCOUNT_2_CLIENT_ID/);

@@ -5,26 +5,18 @@ import { mapWithConcurrency } from "../lib/bounded-concurrency.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("Zoom import editors render inside the selected meeting card and support switching and cancel", async () => {
+test("Zoom import cards open the shared Create Class editor instead of an inline editor", async () => {
   const ui = await read("components/zoom-import.tsx");
-  assert.match(ui, /\{editor\(meeting\)\}/);
-  assert.ok(ui.indexOf("{editor(meeting)}") < ui.indexOf("</article>"));
-  assert.match(ui, /candidateKey\(selected\) !== candidateKey\(meeting\)/);
-  assert.match(ui, /function cancel\(\)/);
-  assert.match(ui, /setSelected\(null\); setEditorError\(""\)/);
-  assert.match(ui, /editorFocusRef\.current\?\.focus\(\)/);
+  assert.match(ui, /Create BrightPath Class/);
+  assert.match(ui, /openCreateClass\(drafts\)/);
+  assert.doesNotMatch(ui, /function editor|Link existing Class|Confirm link/);
 });
 
-test("link editor exposes explicit selection and visible mutation states", async () => {
+test("multiple selections enter review-before-save and never background-create Classes", async () => {
   const ui = await read("components/zoom-import.tsx");
-  for (const label of ["Link existing Class", "BrightPath Zoom Class", "Confirm link", "Saving…"]) assert.match(ui, new RegExp(label));
-  assert.match(ui, /disabled=\{busy \|\| !classId\}/);
-  assert.match(ui, /if \(!selected \|\| busy \|\| !classId\) return/);
-  assert.match(ui, /setEditorError\(message\)/);
-  assert.match(ui, /Your entries have been kept; you can retry/);
-  assert.match(ui, /markMeeting\(selected, "LINKED"/);
-  assert.doesNotMatch(ui, />Create Class<|Create and link/);
-  assert.doesNotMatch(ui, /await Promise\.all\(\[load\(\), onChanged\(\)\]\)/);
+  assert.match(ui, /Review \{checked\.length\}/);
+  assert.match(ui, /Each Class will be reviewed and saved separately/);
+  assert.doesNotMatch(ui, /method: "POST"|async function importCandidate|bulkImport/);
 });
 
 test("bounded mapper preserves order and never exceeds its provider request limit", async () => {

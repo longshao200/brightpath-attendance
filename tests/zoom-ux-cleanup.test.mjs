@@ -4,41 +4,30 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("Zoom import cards retain selection, Link and Ignore but no per-card create action", async () => {
+test("Zoom import cards offer Create Class review and remove Link/Unlink concepts", async () => {
   const ui = await read("components/zoom-import.tsx");
-  const cards = ui.slice(ui.indexOf("data.meetings.filter"), ui.indexOf("{editor(meeting)}"));
-  assert.match(cards, /type="checkbox"/);
-  assert.match(cards, />Link existing Class<\/Button>/);
-  assert.match(cards, />Ignore<\/Button>/);
-  assert.doesNotMatch(cards, />Create Class<\/Button>|Create and link/);
+  assert.match(ui, /type="checkbox"/);
+  assert.match(ui, /Create BrightPath Class/);
+  assert.match(ui, /Already used by BrightPath/);
+  assert.match(ui, /Open Class Detail/);
+  assert.doesNotMatch(ui, /Link existing Class|Unlink|Confirm link/);
 });
 
-test("single and multiple candidate creation stays in the bulk workflow", async () => {
+test("single and multiple candidates use editable review drafts", async () => {
   const ui = await read("components/zoom-import.tsx");
-  const importCandidate = ui.slice(ui.indexOf("async function importCandidate"), ui.indexOf("async function bulkImport"));
-  assert.match(ui, /Assign selected to Teacher/);
-  assert.match(ui, /Import \{checked\.length\} Classes/);
-  assert.match(ui, /subjects\[candidateKey\(meeting\)\]\?\.trim\(\)/);
-  assert.match(ui, /for \(const meeting of candidates\)/);
-  assert.match(importCandidate, /meeting\.weeklySchedules[\s\S]*\.map\(\(schedule\) =>/);
-  assert.match(importCandidate, /weeklySlots,/);
-  const v2TeacherAssignments = importCandidate.match(/teacherIds: assignedTeacherId \? \[assignedTeacherId\] : \[\]/g) ?? [];
-  assert.equal(v2TeacherAssignments.length, 2, "the Class Teaching Team and every generated Weekly Schedule use the selected Teacher");
-  assert.doesNotMatch(importCandidate, /teacherId: assignedTeacherId/);
-  assert.match(importCandidate, /skipZoomProviderSetup: true/);
-  assert.doesNotMatch(ui, /createZoomMeeting/);
+  assert.match(ui, /Review \{checked\.length\}/);
+  assert.match(ui, /openCreateClass\(drafts\)/);
+  assert.match(ui, /meeting\.weeklySchedules/);
+  assert.match(ui, /providerAccountKey,/);
+  assert.doesNotMatch(ui, /method: "POST"|createZoomMeeting/);
 });
 
-test("Link and Ignore retain exact provider identity and do not create Classes", async () => {
-  const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts")]);
-  const action = ui.slice(ui.indexOf("async function action"), ui.indexOf("function markMeeting"));
-  assert.match(action, /meetingId: meeting\.meetingId/);
-  assert.match(action, /action: actionName/);
-  assert.doesNotMatch(action, /add_class|createZoomMeeting/);
-  assert.match(route, /zoom_meeting_id=\?/);
-  assert.match(route, /This BrightPath Class already has a Zoom meeting/);
-  assert.match(route, /'IGNORED','MATCHED'/);
-  assert.match(route, /Already imported/);
+test("preview is read-only and normal add_class owns exact provider mapping", async () => {
+  const [ui, importRoute, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts"), read("app/api/app/route.ts")]);
+  assert.doesNotMatch(ui, /method: "POST"|add_class|createZoomMeeting/);
+  assert.doesNotMatch(importRoute, /export async function POST/);
+  assert.match(appRoute, /ZOOM_MEETING_ALREADY_IMPORTED/);
+  assert.match(appRoute, /INSERT INTO zoom_class_mappings/);
 });
 
 test("booking drawer uses clicked slot date without a duplicate editable Date", async () => {

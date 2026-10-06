@@ -1,16 +1,13 @@
 import { env } from "cloudflare:workers";
 import { getDb, requireUser } from "@/lib/server-auth";
-import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
+import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2, ZoomApiError } from "@/lib/zoom-api";
 import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch } from "@/lib/zoom-import.mjs";
 import { mapWithConcurrency } from "@/lib/bounded-concurrency.mjs";
 import { zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
-import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 
 type Row = Record<string, unknown>;
 type ImportStage = "main_admin_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "get_zoom_meeting_details" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
 const ZOOM_REQUEST_CONCURRENCY = 5;
-const clean = (value: unknown) => typeof value === "string" ? value.trim() : "";
-const providerAccount = (value: unknown): ZoomProviderAccountKey | null => value === "ZOOM_ACCOUNT_1" || value === "ZOOM_ACCOUNT_2" ? value : null;
 const safeError = (error: unknown) => error instanceof ZoomApiError ? { error: "Zoom could not load meetings.", providerStatus: error.status, providerCode: error.zoomCode } : { error: error instanceof Error && error.message === "zoom_not_configured" ? "Zoom is not configured." : "Unable to import Zoom meetings." };
 
 function diagnosticMessage(error: unknown) {
@@ -110,10 +107,9 @@ export async function GET(request: Request) {
     const providerResults = await Promise.allSettled(providerKeys.map((key) => loadProviderAccount(key)));
     context = {};
     stage = "query_zoom_class_mappings";
-    const [mappings, classes, teachers] = await Promise.all([
+    const [mappings, classes] = await Promise.all([
       db.prepare(`SELECT m.*,c.name AS class_name,c.weekly_day,c.start_time,c.end_time FROM zoom_class_mappings m LEFT JOIN classes c ON c.id=m.class_id`).all<Row>(),
       db.prepare("SELECT id,name,teacher_id,weekly_day,start_date,start_time,end_time,platform_type FROM classes WHERE status='ACTIVE' ORDER BY name").all<Row>(),
-      db.prepare("SELECT id,english_name FROM teachers WHERE status='ACTIVE' ORDER BY english_name").all<Row>(),
     ]);
     stage = "meeting_normalization";
     const mappingByMeeting = new Map(mappings.results.map((row) => [`${String(row.provider_account_key)}:${String(row.zoom_meeting_id)}`, row]));
@@ -124,62 +120,10 @@ export async function GET(request: Request) {
       return { ...normalized, providerAccountLabel: zoomProviderAccountLabel(normalized.providerAccountKey), disposition: mapping?.disposition ?? "UNLINKED", classId: mapping?.class_id ?? null, className: mapping?.class_name ?? null, reconciliationState: linkedClass && !schedulesMatch(normalized, linkedClass) ? "SCHEDULE_MISMATCH" : mapping?.reconciliation_state ?? (normalized.supported ? "MATCHED" : "UNSUPPORTED_RECURRENCE") };
     }));
     const accounts = providerKeys.map((key, index) => ({ providerAccountKey: key, label: zoomProviderAccountLabel(key), status: providerResults[index].status === "fulfilled" ? "LOADED" : "ERROR", candidateCount: meetings.filter((meeting) => meeting.providerAccountKey === key && meeting.disposition !== "IGNORED" && meeting.supported).length, ...(providerResults[index].status === "rejected" ? { error: "Unable to load provider meetings." } : {}) }));
-    return Response.json({ meetings, accounts, classes: classes.results, teachers: teachers.results, partial: accounts.some((account) => account.status === "ERROR") }, { headers: { "Cache-Control": "private, no-store" } });
+    return Response.json({ meetings, accounts, partial: accounts.some((account) => account.status === "ERROR") }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     logGetFailure(stage, error, context);
     if (error instanceof Response) return error;
     return Response.json(safeError(error), { status: error instanceof ZoomApiError ? 502 : 500 });
-  }
-}
-
-export async function POST(request: Request) {
-  try {
-    const user = await admin(request);
-    const body = await request.json() as Row;
-    const action = clean(body.action), meetingId = clean(body.meetingId), hostId = clean(body.hostId), topic = clean(body.topic);
-    const providerAccountKey = providerAccount(body.providerAccountKey);
-    if (!meetingId || !providerAccountKey) return Response.json({ error: "Zoom provider identity is required." }, { status: 400 });
-    const db = getDb();
-    const existing = await db.prepare("SELECT disposition,class_id FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? LIMIT 1").bind(providerAccountKey, meetingId).first<Row>();
-    if (existing) return Response.json({ ok: true, unchanged: true, disposition: existing.disposition, classId: existing.class_id ?? null, message: existing.disposition === "LINKED" ? "Already imported" : "Already ignored" });
-    if (action === "ignore") {
-      await db.prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,'IGNORED','MATCHED',?)").bind(providerAccountKey, meetingId, hostId || null, topic || null, user.id).run();
-      return Response.json({ ok: true, disposition: "IGNORED" });
-    }
-    if (action === "link") {
-      const classId = clean(body.classId);
-      const classRow = await db.prepare("SELECT id,teacher_id,weekly_day,start_date,start_time,end_time,platform_type FROM classes WHERE id=? AND status='ACTIVE' LIMIT 1").bind(classId).first<Row>();
-      if (!classRow) return Response.json({ error: "Select an active Class." }, { status: 400 });
-      const classMapping = await db.prepare("SELECT provider_account_key,zoom_meeting_id FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' LIMIT 1").bind(classId).first<Row>();
-      if (classMapping) return Response.json({ error: "This BrightPath Class already has a Zoom meeting." }, { status: 409 });
-      const token = await getZoomAccessToken(providerAccountKey);
-      const normalized = normalizeZoomMeeting((await getZoomMeeting(providerAccountKey, token, Number(meetingId))).data, undefined, providerAccountKey);
-      if (!normalized.supported) return Response.json({ error: "This Zoom recurrence does not have a supported weekly schedule." }, { status: 400 });
-      const currentSlots = await db.prepare("SELECT id,weekday,start_date,start_time,end_time FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE'").bind(classId).all<Row>();
-      const statements = [];
-      const linkedSlotIds: string[] = [];
-      for (const schedule of normalized.weeklySchedules) {
-        // A BrightPath start date is a calendar date. It remains authoritative
-        // even if provider recurrence metadata contains a contradictory day.
-        const derivedWeekday = weekdayFromCalendarDate(schedule.startDate);
-        const match = currentSlots.results.find((slot) => Number(slot.weekday) === derivedWeekday && String(slot.start_time).slice(0, 5) === schedule.startTime);
-        if (match) {
-          linkedSlotIds.push(String(match.id));
-          statements.push(db.prepare("UPDATE class_weekly_slots SET weekday=?,start_date=?,end_time=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND class_id=?").bind(derivedWeekday,schedule.startDate,schedule.endTime,match.id,classId));
-          continue;
-        }
-        const slotId = crypto.randomUUID();
-        linkedSlotIds.push(slotId);
-        statements.push(db.prepare("INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,platform_type,status) VALUES (?,?,?,?,?,?,'ZOOM','ACTIVE')").bind(slotId,classId,derivedWeekday,schedule.startDate,schedule.startTime,schedule.endTime));
-        if (classRow.teacher_id) statements.push(db.prepare("INSERT INTO class_slot_teachers (slot_id,teacher_id) VALUES (?,?) ON CONFLICT(slot_id,teacher_id) DO NOTHING").bind(slotId,classRow.teacher_id));
-      }
-      statements.push(db.prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,?,?,'LINKED','MATCHED',?)").bind(providerAccountKey, meetingId, classId, linkedSlotIds[0] ?? null, hostId || null, topic || null, user.id));
-      await db.batch(statements);
-      return Response.json({ ok: true, disposition: "LINKED", classId, linkedSlotIds, addedSchedules: statements.length - 1 });
-    }
-    return Response.json({ error: "Unsupported import action." }, { status: 400 });
-  } catch (error) {
-    if (error instanceof Response) return error;
-    return Response.json(safeError(error), { status: 500 });
   }
 }
