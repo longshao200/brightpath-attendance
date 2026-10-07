@@ -44,12 +44,14 @@ test("Zoom edit confirms before exact cancellation and cannot transition after f
   assert.match(page, /Keep current booking/);
   assert.match(page, /await post\(\{\s*action:\s*"cancel_lesson",\s*classId:\s*classRow\.id,\s*occurrenceId/);
   assert.match(page, /catch\s*\(err\)\s*\{\s*setZoomRescheduleError/);
-  assert.match(page, /rescheduleZoomLesson\(\{\s*draftId:/);
+  assert.match(page, /const draft: ZoomRescheduleDraft = \{ draftId:/);
+  assert.match(page, /navigate: rescheduleZoomLesson/);
 });
 
 test("cancelled Zoom lesson produces a user-scoped recoverable prefilled draft", async () => {
   const [page, schedule] = await Promise.all([read("app/page.tsx"), read("components/zoom-schedule.tsx")]);
-  assert.match(page, /sessionStorage\.setItem\(`brightpath:zoom-reschedule:\$\{data\.user\.id\}`/);
+  assert.match(page, /persistThenCancelZoomReschedule\(/);
+  assert.match(page, /storage: sessionStorage[\s\S]*userId: String\(data\.user\.id\)/);
   for (const field of ["classId", "teacherId", "type", "originalLessonId", "lessonDate", "startTime", "endTime", "providerAccountKey"]) assert.match(page, new RegExp(`${field}:`));
   assert.match(schedule, /setDrawer\(true\)/);
   assert.match(schedule, /Continue rescheduling/);
@@ -59,7 +61,8 @@ test("cancelled Zoom lesson produces a user-scoped recoverable prefilled draft",
 test("reschedule submission is retry-safe and traceable without reusing meeting identity", async () => {
   const [schedule, route] = await Promise.all([read("components/zoom-schedule.tsx"), read("app/api/zoom-schedule/route.ts")]);
   assert.match(schedule, /bookingId: draft\.draftId \?\? crypto\.randomUUID\(\)/);
-  assert.match(schedule, /rescheduledFromBookingId: rescheduleDraft\?\.sourceBookingId/);
+  assert.match(schedule, /zoomRescheduleSubmissionFields\(submittedReschedule\)/);
+  assert.match(schedule, /setActiveRescheduleDraft\(null\)/);
   assert.doesNotMatch(schedule, /providerMeetingId: rescheduleDraft/);
   assert.match(route, /ZOOM_RESCHEDULE_SOURCE_INVALID/);
   assert.match(route, /Rescheduled from booking/);

@@ -8,6 +8,7 @@ import { createOrVerifyZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 import { getZoomAccessToken, getZoomMeeting, ZoomApiError, type ZoomProviderAccountKey } from "@/lib/zoom-api";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { zoomAttendanceState, zoomMeetingJoinUrl } from "@/lib/zoom-schedule-projection.mjs";
+import { isValidZoomRescheduleSource } from "@/lib/zoom-reschedule-draft.mjs";
 
 type Row = Record<string, unknown>;
 type User = Awaited<ReturnType<typeof requireUser>>;
@@ -261,10 +262,12 @@ export async function POST(request: Request) {
       const rescheduledFromBookingId = clean(body.rescheduledFromBookingId);
       const rescheduledFromOccurrenceId = clean(body.rescheduledFromOccurrenceId);
       if (rescheduledFromBookingId || rescheduledFromOccurrenceId) {
-        const source = await db.prepare(`SELECT z.id,z.class_id,z.lesson_type,z.status,z.approved_lesson_id,li.status AS lesson_status
+        const originalLessonId = clean(body.originalLessonId);
+        const source = await db.prepare(`SELECT z.id,z.class_id,z.lesson_type,z.status,z.approved_lesson_id,z.provider_account_key,z.provider_meeting_id,
+          li.class_id AS occurrence_class_id,li.status AS lesson_status,li.type AS occurrence_type,li.replaces_lesson_id
           FROM zoom_booking_requests z LEFT JOIN lesson_instances li ON li.id=z.approved_lesson_id
-          WHERE z.id=? AND z.approved_lesson_id=? LIMIT 1`).bind(rescheduledFromBookingId,rescheduledFromOccurrenceId).first<Row>();
-        if (!source || String(source.class_id) !== classId || String(source.lesson_type) !== type || source.status !== "CANCELLED" || source.lesson_status !== "CANCELLED") {
+          WHERE z.id=? AND z.approved_lesson_id=? LIMIT 1`).bind(rescheduledFromBookingId, rescheduledFromOccurrenceId).first<Row>();
+        if (!isValidZoomRescheduleSource({ source, classId, type, bookingId: rescheduledFromBookingId, occurrenceId: rescheduledFromOccurrenceId, originalLessonId })) {
           return Response.json({ error: "The cancelled Zoom booking could not be verified for rescheduling.", code: "ZOOM_RESCHEDULE_SOURCE_INVALID" }, { status: 409 });
         }
       }

@@ -48,7 +48,7 @@ test("booking drawer uses clicked slot date without a duplicate editable Date", 
   const drawer = ui.slice(ui.indexOf("<Sheet open={drawer}"));
   assert.match(ui, /function openSlot\(date: string, minute: number, providerAccountKey: string\)/);
   assert.match(ui, /lessonDate: date/);
-  assert.match(ui, /rescheduledFromBookingId: rescheduleDraft\?\.sourceBookingId/);
+  assert.match(ui, /zoomRescheduleSubmissionFields\(submittedReschedule\)/);
   assert.match(drawer, />Selected slot</);
   assert.match(drawer, /type="date"/);
   assert.match(drawer, /value=\{form\.startTime\}/);

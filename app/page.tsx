@@ -27,6 +27,7 @@ import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/c
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { isRetiredScheduleOccurrence } from "@/lib/class-detail-lessons.mjs";
+import { persistThenCancelZoomReschedule, ZoomRescheduleDraftStorageError } from "@/lib/zoom-reschedule-draft.mjs";
 import type { ZoomClassPrefill } from "@/components/zoom-import";
 import { queueZoomClassReview } from "@/lib/zoom-import-prefill.mjs";
 
@@ -77,7 +78,7 @@ type Data = {
 };
 
 type WeeklySlotDraft = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; teacherIds: string[] };
-type ZoomRescheduleDraft = { draftId: string; sourceOccurrenceId: string; sourceBookingId: string; classId: string; teacherId: string; type: "REPLACEMENT" | "EXTRA"; originalLessonId: string; lessonDate: string; startTime: string; endTime: string; providerAccountKey: string; notes: string; cancelled: true };
+type ZoomRescheduleDraft = { draftId: string; sourceOccurrenceId: string; sourceBookingId: string; classId: string; teacherId: string; type: "REPLACEMENT" | "EXTRA"; originalLessonId: string; lessonDate: string; startTime: string; endTime: string; providerAccountKey: string; notes: string; cancellationStatus: "CANCELLING" | "CANCELLED" };
 type ImportClassDraft = { mutationId: string; name: string; subject: string; teacherIds: string[]; weeklySlots: WeeklySlotDraft[]; importSource: { providerAccountKey: string; meetingId: string; hostId: string; topic: string } };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["MICROSOFT_TEAMS", "Microsoft Teams"], ["GOOGLE_MEET", "Google Meet"], ["OTHER", "Other"]] as const;
@@ -2195,10 +2196,20 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
         setZoomRescheduleError("");
         try {
           const occurrenceId = String(zoomRescheduleTarget.occurrence_id ?? zoomRescheduleTarget.id ?? "");
-          await post({ action: "cancel_lesson", classId: classRow.id, occurrenceId, lessonDate: zoomRescheduleTarget.lesson_date, reason: "Zoom lesson cancelled for rescheduling" });
-          rescheduleZoomLesson({ draftId: crypto.randomUUID(), sourceOccurrenceId: occurrenceId, sourceBookingId: String(zoomRescheduleTarget.booking_id ?? ""), classId: String(classRow.id), teacherId: String(zoomRescheduleTarget.teacher_id ?? classRow.teacher_id ?? ""), type: String(zoomRescheduleTarget.type) as "REPLACEMENT" | "EXTRA", originalLessonId: String(zoomRescheduleTarget.replaces_lesson_id ?? ""), lessonDate: String(zoomRescheduleTarget.lesson_date), startTime: String(zoomRescheduleTarget.start_time).slice(0, 5), endTime: String(zoomRescheduleTarget.end_time).slice(0, 5), providerAccountKey: String(zoomRescheduleTarget.provider_account_key ?? ""), notes: String(zoomRescheduleTarget.reason ?? ""), cancelled: true });
+          const draft: ZoomRescheduleDraft = { draftId: crypto.randomUUID(), sourceOccurrenceId: occurrenceId, sourceBookingId: String(zoomRescheduleTarget.booking_id ?? ""), classId: String(classRow.id), teacherId: String(zoomRescheduleTarget.teacher_id ?? classRow.teacher_id ?? ""), type: String(zoomRescheduleTarget.type) as "REPLACEMENT" | "EXTRA", originalLessonId: String(zoomRescheduleTarget.replaces_lesson_id ?? ""), lessonDate: String(zoomRescheduleTarget.lesson_date), startTime: String(zoomRescheduleTarget.start_time).slice(0, 5), endTime: String(zoomRescheduleTarget.end_time).slice(0, 5), providerAccountKey: String(zoomRescheduleTarget.provider_account_key ?? ""), notes: String(zoomRescheduleTarget.reason ?? ""), cancellationStatus: "CANCELLING" };
+          const result = await persistThenCancelZoomReschedule({
+            storage: sessionStorage,
+            userId: String(data.user.id),
+            draft,
+            cancel: () => post({ action: "cancel_lesson", classId: classRow.id, occurrenceId, lessonDate: zoomRescheduleTarget.lesson_date, reason: "Zoom lesson cancelled for rescheduling" }),
+            navigate: rescheduleZoomLesson,
+          });
+          if (!result.navigationSucceeded) setZoomRescheduleError("The lesson was cancelled and its draft is saved. Open Zoom Schedule and choose Continue rescheduling.");
+          else if (!result.statusPersisted) showNotice("Lesson cancelled. The saved draft will verify its source booking before rescheduling.", "error");
         } catch (err) {
-          setZoomRescheduleError(err instanceof Error ? err.message : "Unable to cancel this Zoom lesson. The booking remains unchanged.");
+          setZoomRescheduleError(err instanceof ZoomRescheduleDraftStorageError
+            ? "Unable to save the recovery draft. The lesson was not cancelled."
+            : "Cancellation could not be confirmed. The recovery draft is saved; verify it before continuing.");
         } finally {
           setZoomRescheduleBusy(false);
         }
@@ -2512,7 +2523,6 @@ export default function Home() {
   }
   function rescheduleZoomLesson(draft: ZoomRescheduleDraft) {
     if (!data?.user.id) return;
-    sessionStorage.setItem(`brightpath:zoom-reschedule:${data.user.id}`, JSON.stringify(draft));
     setZoomContext(draft);
     setSelectedClass(null);
     setView("zoom");
