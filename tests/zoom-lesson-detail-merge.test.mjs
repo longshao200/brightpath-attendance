@@ -17,7 +17,7 @@ test("merged lesson detail retains provider, attendance, substitute and cancella
   for (const behavior of [
     "slotProviderInfo",
     "Retry Zoom setup",
-    "Replacement / Extra",
+    "Add Schedule",
     "Assign substitute",
     "Change substitute",
     "Remove Substitute",

@@ -10,7 +10,9 @@ const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8")
 test("active Regular Zoom occurrence exposes occurrence-only actions", () => {
   assert.match(zoom, /selected\.status === "ACTIVE"[\s\S]*Assign Substitute Teacher/);
   assert.match(zoom, /Cancel Lesson/);
-  assert.match(zoom, /Cancel only this exact lesson/);
+  assert.match(zoom, /cancellationHasChoice/);
+  assert.match(zoom, /<strong>Cancel<\/strong>/);
+  assert.doesNotMatch(zoom, /Cancel only this exact lesson|Cancel Only/);
   assert.doesNotMatch(zoom, />Cancel Class</);
   assert.match(zoom, /const occurrence = await exactOccurrence\(selected\)/);
 });

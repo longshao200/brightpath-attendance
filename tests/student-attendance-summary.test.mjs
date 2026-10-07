@@ -4,6 +4,7 @@ import test from "node:test";
 
 const summarySource = fs.readFileSync("lib/attendance-report-summary.ts", "utf8");
 const pdf = fs.readFileSync("app/api/reports/pdf/route.ts", "utf8");
+const renderer = fs.readFileSync("lib/report-pdf-renderer.mjs", "utf8");
 const page = fs.readFileSync("app/page.tsx", "utf8");
 
 test("student summary uses one authoritative row set and explicit attendance states", () => {
@@ -43,7 +44,7 @@ test("aggregation is linear and does not issue a query per Student", () => {
 });
 
 test("PDF preserves Chinese and English Student names with a Unicode CJK font", () => {
-  assert.match(pdf, /UniGB-UCS2-H/);
-  assert.match(pdf, /utf16Hex/);
-  assert.doesNotMatch(pdf, /function safe[^\n]*normalize\("NFKD"\)/);
+  assert.match(renderer, /UniGB-UCS2-H/);
+  assert.match(renderer, /utf16Hex/);
+  assert.doesNotMatch(renderer, /function safe[^\n]*normalize\("NFKD"\)/);
 });

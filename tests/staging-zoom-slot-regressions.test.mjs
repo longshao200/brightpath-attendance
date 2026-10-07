@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { persistedClassZoomAccount } from "../lib/class-zoom-account.mjs";
+import { applyLessonCancellation } from "../lib/lesson-cancellation-state.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const [page, appRoute, schedule, component, permissions, sync, migration] = await Promise.all([
@@ -55,6 +57,53 @@ test("multiple slots and accounts have independent provider ownership", () => {
   assert.match(sync, /current\.provider_account_key !== account/);
   assert.match(migration, /linked_slot_unique/);
   assert.doesNotMatch(migration, /\("class_id"\) WHERE "disposition"='LINKED';/);
+});
+
+test("Class Edit restores exact V2 and imported Zoom accounts without sibling or mixed-platform fallback", () => {
+  const mappings = [
+    { slot_id: "slot-a", provider: "ZOOM", provider_account_key: "ZOOM_ACCOUNT_2" },
+    { slot_id: "slot-b", provider: "ZOOM", provider_account_key: "ZOOM_ACCOUNT_1" },
+  ];
+  const exact = (slotId, platformType = "ZOOM") => persistedClassZoomAccount({ classId: "class-1", slotId, platformType, hasWeeklySlots: true, mappings, legacyMappings: [] });
+  assert.equal(exact("slot-a"), "ZOOM_ACCOUNT_2");
+  assert.equal(exact("slot-b"), "ZOOM_ACCOUNT_1");
+  assert.equal(exact("slot-a", "MICROSOFT_TEAMS"), "");
+  assert.equal(exact("missing-slot"), "");
+  assert.equal(persistedClassZoomAccount({ classId: "class-1", slotId: "legacy", platformType: "ZOOM", hasWeeklySlots: false, mappings: [], legacyMappings: [{ class_id: "class-1", provider_account_key: "ZOOM_ACCOUNT_2", mapping_count: 1 }], allowLegacyFallback: true }), "ZOOM_ACCOUNT_2");
+  assert.equal(persistedClassZoomAccount({ classId: "class-1", slotId: "legacy", platformType: "ZOOM", hasWeeklySlots: true, mappings, legacyMappings: [{ class_id: "class-1", provider_account_key: "ZOOM_ACCOUNT_2", mapping_count: 1 }], allowLegacyFallback: true }), "");
+  assert.equal(persistedClassZoomAccount({ classId: "class-1", slotId: "legacy", platformType: "ZOOM", hasWeeklySlots: false, mappings: [], legacyMappings: [{ class_id: "class-1", provider_account_key: "ZOOM_ACCOUNT_2", mapping_count: 2 }], allowLegacyFallback: true }), "");
+  assert.match(appRoute, /zcm\.class_slot_id=s\.id/);
+  assert.match(appRoute, /unique_mapping\.disposition='LINKED'\)=1/);
+  assert.match(appRoute, /NOT EXISTS \(SELECT 1 FROM class_weekly_slots s WHERE s\.class_id=c\.id\)/);
+  assert.match(page, /persistedClassZoomAccount\(/);
+});
+
+test("unique legacy meeting identity is bound only to the original marked slot in the same write batch", () => {
+  const edit = appRoute.slice(appRoute.indexOf('case "edit_class"'), appRoute.indexOf('case "retry_zoom_class_setup"'));
+  assert.match(page, /legacyMappingSource: Boolean\(legacyAccountKey\)/);
+  assert.match(edit, /filter\(\(slot\) => slot\.legacyMappingSource && slot\.platformType === "ZOOM"\)/);
+  assert.match(edit, /class_slot_id IS NULL[\s\S]*unique_mapping[\s\S]*NOT EXISTS \(SELECT 1 FROM class_weekly_slots existing_slot/);
+  assert.match(edit, /relationshipWrites\.push\(db\.prepare\(`UPDATE zoom_class_mappings SET class_slot_id=\?/);
+  assert.match(edit, /await db\.batch\(\[updateClass, \.\.\.relationshipWrites\]\)/);
+  assert.match(sync, /existing\.results\.find\(\(row\) => String\(row\.class_slot_id\) === slotId\)/);
+});
+
+test("confirmed cancellation updates only the exact occurrence and restores its Replacement source", () => {
+  const original = {
+    upcoming: [{ occurrence_id: "extra-a", status: "ACTIVE" }, { occurrence_id: "extra-b", status: "ACTIVE" }, { occurrence_id: "regular-a", status: "REPLACED" }],
+    attendanceLessons: [{ occurrence_id: "extra-a", attendance_state: "UPCOMING" }, { occurrence_id: "regular-a", attendance_state: "REPLACED" }],
+    substituteDuties: [{ occurrence_id: "extra-a", status: "ACTIVE" }, { occurrence_id: "extra-b", status: "ACTIVE" }],
+  };
+  const next = applyLessonCancellation(original, {
+    cancelledOccurrence: { id: "extra-a" },
+    reactivatedOccurrence: { id: "regular-a" },
+  });
+  assert.equal(next.upcoming[0].occurrence_status, "CANCELLED");
+  assert.equal(next.upcoming[1].status, "ACTIVE");
+  assert.equal(next.upcoming[2].attendance_state, "UPCOMING");
+  assert.equal(next.attendanceLessons[0].attendance_state, "CANCELLED");
+  assert.equal(next.substituteDuties[0].status, "CANCELLED");
+  assert.equal(original.upcoming[0].status, "ACTIVE");
 });
 
 test("slot edits retire only stale mappings and failures remain truthful and retryable", () => {

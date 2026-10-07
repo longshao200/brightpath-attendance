@@ -7,6 +7,7 @@ const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), 
 const adapter = await readFile(new URL("../lib/postgres-d1-adapter.ts", import.meta.url), "utf8");
 const reminders = await readFile(new URL("../lib/email-notifications.ts", import.meta.url), "utf8");
 const pdf = await readFile(new URL("../app/api/reports/pdf/route.ts", import.meta.url), "utf8");
+const renderer = await readFile(new URL("../lib/report-pdf-renderer.mjs", import.meta.url), "utf8");
 
 test("Student insert binds all eleven columns and create-plus-enrol is atomic", () => {
   const creation = api.match(/case "add_student"[\s\S]*?case "archive_student"/)?.[0] ?? "";
@@ -49,8 +50,9 @@ test("PDF uses a downloadable blob backed by a real contextual PDF response", ()
   assert.match(pdf, /Teacher Attendance Report|\$\{type\[0\]\.toUpperCase\(\)\+type\.slice\(1\)\} Attendance Report/);
   assert.match(pdf, /Attendance Report/);
   assert.match(pdf, /filename=/);
-  assert.match(pdf, /Student attendance summary/);
-  assert.match(pdf, /Recent completed lessons/);
+  assert.match(pdf, /buildStudentAttendanceSummary\(rows\)/);
+  assert.match(pdf, /heading:"Attendance by Lesson"/);
+  assert.match(pdf, /makeReportPdf\(/);
 });
 
 test("Reminder delivery is T-30, T-5 and end-10 while retaining the durable identifier", () => {

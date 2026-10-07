@@ -13,7 +13,7 @@ test("future schedule-change retirements leave the operational Class Detail with
 
 test("Zoom Schedule polling cannot supersede an active load and stalled reads expose retry", async () => {
   const source = await readFile(new URL("../components/zoom-schedule.tsx", import.meta.url), "utf8");
-  assert.match(source, /if \(silent && loadsInFlight\.current > 0\) return/);
+  assert.match(source, /if \(silent && loadsInFlight\.current > 0 && !afterMutation\) return/);
   assert.match(source, /SCHEDULE_LOAD_LIMIT_MS = 20_000/);
   assert.match(source, /Zoom Schedule took too long to load\. Retry the schedule\./);
   assert.match(source, /"Retry schedule"/);
@@ -28,7 +28,7 @@ test("authoritative app loads discard older overlapping responses", async () => 
 
 test("authoritative refresh reports real phases and parallelizes independent V2 relationship reads", async () => {
   const source = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-  assert.match(source, /\[accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, teacherZoomAccess, substituteDuties\] = await Promise\.all/);
+  assert.match(source, /\[accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, accessibleLegacyZoomMappings, teacherZoomAccess, substituteDuties\] = await Promise\.all/);
   assert.match(source, /"Server-Timing": `base;dur=\$\{Math\.round/);
   assert.match(source, /relationships;dur=/);
   assert.match(source, /projection;dur=/);

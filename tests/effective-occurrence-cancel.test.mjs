@@ -37,10 +37,12 @@ test("single occurrence cancellation is authorized and Attendance-safe", () => {
   assert.match(api, /manualRecords/);
   assert.match(api, /status='CANCELLED'/);
   assert.match(page, /Cancel Lesson\?/);
-  assert.match(page, /Cancel Only/);
-  assert.match(page, /Cancel &amp; Create Replacement/);
+  const cancelDialog = page.match(/function CancelLessonDialog[\s\S]*?function ReplacedLessonDialog/)?.[0] ?? "";
+  assert.match(cancelDialog, /CalendarX[\s\S]*?\/> Cancel</);
+  assert.doesNotMatch(cancelDialog, /Cancel Only/);
+  assert.match(cancelDialog, /CalendarDays[\s\S]*?\/> Replacement</);
   assert.match(page, />Back</);
-  assert.match(page, /"Continuing…" : "Continue"/);
+  assert.match(cancelDialog, /canCreateReplacement \? "Continue" : "Cancel Lesson"/);
   assert.match(page, /formatLessonDate\(lessonRow\.lesson_date\)/);
   assert.doesNotMatch(page, /Only this occurrence is affected/);
 });
