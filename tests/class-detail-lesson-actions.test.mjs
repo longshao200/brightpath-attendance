@@ -8,7 +8,7 @@ test("substitute actions require an additional active saved Teaching Team member
   const page = await read("app/page.tsx");
   assert.match(page, /data\.classTeachers\.some\([\s\S]*member\.class_id[\s\S]*member\.teacher_id[\s\S]*teacher\.status === "ACTIVE"/);
   assert.match(page, /if \(!eligibleTeam && !row\.substitute_teacher_id\) return null/);
-  assert.match(page, /aria-label="Assign substitute"[\s\S]*<UsersRound/);
+  assert.match(page, /aria-label=\{row\.substitute_teacher_id \? "Change substitute" : "Assign substitute"\}[\s\S]*<UsersRound/);
   assert.doesNotMatch(page, />Assign Substitute<\/Button>/);
 });
 
@@ -42,9 +42,9 @@ test("Zoom edit confirms before exact cancellation and cannot transition after f
   const page = await read("app/page.tsx");
   assert.match(page, /Cancel this Zoom lesson and reschedule it\?/);
   assert.match(page, /Keep current booking/);
-  assert.match(page, /await post\(\{action:"cancel_lesson",classId:classRow\.id,occurrenceId/);
-  assert.match(page, /catch\(err\)\{setZoomRescheduleError/);
-  assert.match(page, /rescheduleZoomLesson\(\{draftId:/);
+  assert.match(page, /await post\(\{\s*action:\s*"cancel_lesson",\s*classId:\s*classRow\.id,\s*occurrenceId/);
+  assert.match(page, /catch\s*\(err\)\s*\{\s*setZoomRescheduleError/);
+  assert.match(page, /rescheduleZoomLesson\(\{\s*draftId:/);
 });
 
 test("cancelled Zoom lesson produces a user-scoped recoverable prefilled draft", async () => {
@@ -53,7 +53,7 @@ test("cancelled Zoom lesson produces a user-scoped recoverable prefilled draft",
   for (const field of ["classId", "teacherId", "type", "originalLessonId", "lessonDate", "startTime", "endTime", "providerAccountKey"]) assert.match(page, new RegExp(`${field}:`));
   assert.match(schedule, /setDrawer\(true\)/);
   assert.match(schedule, /Continue rescheduling/);
-  assert.match(schedule, /old booking is cancelled/);
+  assert.match(schedule, /old booking is cancelled/i);
 });
 
 test("reschedule submission is retry-safe and traceable without reusing meeting identity", async () => {
@@ -64,5 +64,6 @@ test("reschedule submission is retry-safe and traceable without reusing meeting 
   assert.match(route, /ZOOM_RESCHEDULE_SOURCE_INVALID/);
   assert.match(route, /Rescheduled from booking/);
   assert.match(route, /if \(retriedRequest\)/);
-  assert.match(schedule, /Save rescheduled lesson/);
+  assert.match(schedule, /Continue rescheduling/);
+  assert.match(schedule, /Rescheduled Zoom lesson saved\./);
 });

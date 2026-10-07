@@ -62,6 +62,49 @@ test("platform filtering narrows the same bounded weekly dataset", () => {
   assert.deepEqual(lessons.filter((lesson) => lesson.platformType === "GOOGLE_MEET").map((lesson) => lesson.key), ["meet"]);
 });
 
+test("mixed-platform Weekly Slots keep their own platform in either slot order", () => {
+  const slots = [
+    occurrence({ id: "thu-zoom", class_id: "class-a", teacher_id: "teacher-a", platform_type: "ZOOM", lesson_date: "2026-10-01", class_slot_id: "thu" }),
+    occurrence({ id: "fri-other", class_id: "class-a", teacher_id: "teacher-a", platform_type: "OTHER", platform_other_name: "In person", lesson_date: "2026-10-02", class_slot_id: "fri" }),
+  ];
+  for (const ordered of [slots, [...slots].reverse()]) {
+    const lessons = buildTimetableDataset(ordered, [classes[0]], null, "2026-09-28", "2026-10-04");
+    assert.deepEqual(Object.fromEntries(lessons.map((lesson) => [lesson.key, lesson.platformType])), { "thu-zoom": "ZOOM", "fri-other": "OTHER" });
+  }
+  const explicit = buildTimetableDataset([occurrence({ ...slots[0], platform_type: "GOOGLE_MEET" })], [classes[0]], null, "2026-09-28", "2026-10-04");
+  assert.equal(explicit[0].platformType, "GOOGLE_MEET");
+});
+
+test("creating, editing, and removing one slot preserves its sibling platform mapping", () => {
+  const createdSlots = [
+    { id: "thu", weekday: 4, platformType: "ZOOM", startTime: "03:00", endTime: "04:00", providerAccountKey: "ZOOM_ACCOUNT_1" },
+    { id: "fri", weekday: 5, platformType: "OTHER", platformOtherName: "In person", startTime: "03:00", endTime: "04:00" },
+  ];
+  const project = (slots) => buildTimetableDataset(slots.map((slot) => occurrence({
+    id: slot.id, class_id: "class-a", teacher_id: "teacher-a", class_slot_id: slot.id,
+    lesson_date: slot.id === "thu" ? "2026-10-01" : "2026-10-02",
+    start_time: slot.startTime, end_time: slot.endTime,
+    platform_type: slot.platformType, platform_other_name: slot.platformOtherName,
+  })), [classes[0]], null, "2026-09-28", "2026-10-04");
+  const created = project(createdSlots);
+  const edited = project(createdSlots.map((slot) => slot.id === "thu" ? { ...slot, endTime: "04:30" } : slot));
+  const removed = project(createdSlots.filter((slot) => slot.id !== "thu"));
+  assert.deepEqual(created.map((lesson) => [lesson.key, lesson.platformType]), [["thu", "ZOOM"], ["fri", "OTHER"]]);
+  assert.deepEqual(edited.map((lesson) => [lesson.key, lesson.platformType, lesson.endTime]), [["thu", "ZOOM", "04:30"], ["fri", "OTHER", "04:00"]]);
+  assert.deepEqual(removed.map((lesson) => [lesson.key, lesson.platformType]), [["fri", "OTHER"]]);
+});
+
+test("API occurrence projections take platform data from the matching slot", () => {
+  const route = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  assert.match(route, /COALESCE\(ws\.platform_type,c\.platform_type\) AS platform_type/);
+  assert.match(route, /platform_type: rule\.platform_type \?\? rule\.platformType \?\? classRow\.platform_type/);
+  assert.match(route, /class_weekly_slots ws ON ws\.id=li\.class_slot_id AND ws\.class_id=li\.class_id/);
+  assert.match(route, /ON CONFLICT\(id\) DO UPDATE/);
+  assert.match(page, /activeSlots\.some\(\(slot\) => slot\.platform_type === "ZOOM"\)/);
+  assert.match(page, /lesson\.platform_type \?\? occurrenceSlot\?\.platform_type \?\? selectedClass\.platform_type/);
+});
+
 test("simultaneous centre lessons receive deterministic visible lanes", () => {
   const lessons = buildTimetableDataset(occurrences, classes, null, "2026-09-28", "2026-10-04");
   const positioned = positionTimetableOverlaps(lessons);

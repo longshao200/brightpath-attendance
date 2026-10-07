@@ -51,9 +51,9 @@ test("cancelling a future Replacement reactivates the same exact Regular identit
 });
 
 test("archive is explicit provider deletion that preserves mapping evidence for restore", async () => {
-  const sync = await read("lib/zoom-class-sync.ts");
-  assert.match(sync, /operation === "archive"/);
+  const [sync, lifecycle] = await Promise.all([read("lib/zoom-class-sync.ts"), read("lib/zoom-class-lifecycle.mjs")]);
+  assert.match(lifecycle, /operation === "archive" \? markMissing\(resource\) : deleteMapping\(resource\)/);
   assert.match(sync, /reconciliation_state='PROVIDER_MISSING'/);
-  assert.match(sync, /else \{[\s\S]*DELETE FROM zoom_class_mappings/);
+  assert.match(sync, /deleteMapping: \(existing\) => db\.prepare\("DELETE FROM zoom_class_mappings/);
   assert.doesNotMatch(sync.slice(sync.indexOf("export async function inspectZoomClassMeeting"), sync.indexOf("export async function reconcileZoomClassMeeting")), /deleteZoomMeeting/);
 });

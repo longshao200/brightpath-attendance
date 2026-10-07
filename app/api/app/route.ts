@@ -130,15 +130,16 @@ function deferClassCalendarSync(lessonIds: string[], operation: "add_class" | "e
   const uniqueIds = [...new Set(lessonIds)];
   const uniqueResetIds = [...new Set(resetIds)];
   if (!uniqueIds.length && !uniqueResetIds.length) return;
+  const startedAt = performance.now();
   waitUntil(Promise.all(uniqueResetIds.map(async (lessonId) => ({ lessonId, result: await deleteFutureRegularGoogleEvent(lessonId, "0000-01-01") })))
     .then(async (cleanupResults) => {
       const failedResetIds = new Set(cleanupResults.filter(({ result }) => result.status === "FAILED").map(({ lessonId }) => lessonId));
       const summary = await syncRegularLessons(uniqueIds.filter((lessonId) => !failedResetIds.has(lessonId)));
       return { ...summary, cleanupFailed: failedResetIds.size };
     }).then((summary) => {
-    console.info("brightpath_deferred_calendar_sync", { operation, lessons: uniqueIds.length, ...summary });
+    console.info("brightpath_deferred_calendar_sync", { operation, lessons: uniqueIds.length, elapsed_ms: Math.round(performance.now() - startedAt), ...summary });
   }).catch(() => {
-    console.warn("brightpath_deferred_calendar_sync_failed", { operation, lessons: uniqueIds.length });
+    console.warn("brightpath_deferred_calendar_sync_failed", { operation, lessons: uniqueIds.length, elapsed_ms: Math.round(performance.now() - startedAt) });
   }));
 }
 
@@ -343,6 +344,8 @@ function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanc
         class_id: classId,
         class_slot_id: slotId,
         class_name: classRow.name,
+        platform_type: rule.platform_type ?? rule.platformType ?? classRow.platform_type,
+        platform_other_name: rule.platform_other_name ?? rule.platformOtherName ?? classRow.platform_other_name,
         teacher_id: rule.teacher_id ?? classRow.teacher_id,
         teacher_name: rule.teacher_name ?? classRow.teacher_name,
         type: "REGULAR",
@@ -566,8 +569,9 @@ export async function GET(request: Request) {
         (SELECT z.provider_meeting_id FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_meeting_id,
         (SELECT z.provider_account_key FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_account_key,
         (SELECT z.id FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS booking_id,
-        c.name AS class_name, c.subject, c.platform_type, c.platform_other_name, t.english_name AS teacher_name, st.english_name AS substitute_teacher_name
+        c.name AS class_name, c.subject, COALESCE(ws.platform_type,c.platform_type) AS platform_type, COALESCE(ws.platform_other_name,c.platform_other_name) AS platform_other_name, t.english_name AS teacher_name, st.english_name AS substitute_teacher_name
         FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id LEFT JOIN teachers st ON st.id=li.substitute_teacher_id
+        LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=li.class_id
         WHERE c.status='ACTIVE' AND li.lesson_date>=?${lessonTeacherFilter}
         ORDER BY li.lesson_date, li.start_time`,
         )
@@ -982,11 +986,24 @@ export async function POST(request: Request) {
         const endTime = firstSlot?.endTime ?? required(body.endTime, "End Time");
         const weeklyDay = firstSlot?.weekday ?? deriveClassWeekday(startDate);
         const platform = firstSlot ? { platformType: firstSlot.platformType, platformOtherName: firstSlot.platformOtherName } : normalizePlatform(body.platformType, body.platformOtherName);
+        const importSource = body.importSource && typeof body.importSource === "object" ? body.importSource as Record<string, unknown> : null;
+        const importedProviderAccountKey = importSource ? text(importSource.providerAccountKey) : "";
+        const importedMeetingId = importSource ? text(importSource.meetingId) : "";
+        if (importSource && (user.role !== "MAIN_ADMIN" || user.actorRole !== "MAIN_ADMIN")) throw new Response(JSON.stringify({ error: "Only the Main Admin can import Zoom meetings." }), { status: 403 });
+        const importedSlot = importSource ? slots?.find((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === importedProviderAccountKey) : null;
+        if (importSource && (!importedSlot || !ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === importedProviderAccountKey) || !/^\d+$/.test(importedMeetingId))) {
+          throw new Response(JSON.stringify({ error: "The imported Zoom meeting identity no longer matches an active Zoom Weekly Schedule. Review the Zoom Account and try again." }), { status: 400, headers: { "content-type": "application/json" } });
+        }
+        const usesImportedMeeting = Boolean(importSource && importedSlot);
+        const importingExistingZoomMeeting = usesImportedMeeting;
         const team = [...new Set([...(assignedTeacherId ? [assignedTeacherId] : []), ...requestedTeam])];
         await validateTeachingTeam(db, body.teacherIds, team, slots);
         const retried = await db.prepare("SELECT id FROM classes WHERE id=? LIMIT 1").bind(classId).first<Record<string, unknown>>();
         if (retried) {
           const existing = await ensureClassAccess(user, classId);
+          if (importingExistingZoomMeeting) {
+            return Response.json({ ok: true, id: classId, class: { ...existing, zoom_meeting_id: importedMeetingId }, retried: true, zoomSync: "MATCHED" });
+          }
           const slotSync = await reconcileZoomClassSlots(classId, user.id);
           const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id, text(body.zoomHostId));
           return Response.json({ ok: true, id: classId, class: { ...existing, zoom_meeting_id: zoomSync.meetingId ?? null }, retried: true, zoomSync: zoomSync.status });
@@ -994,6 +1011,10 @@ export async function POST(request: Request) {
         for (const slot of slots ?? []) {
           const collision = await db.prepare("SELECT class_id FROM class_weekly_slots WHERE id=? LIMIT 1").bind(slot.id).first<Record<string, unknown>>();
           if (collision) throw new Error("A Weekly Slot ID is already in use.");
+        }
+        if (importingExistingZoomMeeting && importedSlot) {
+          const used = await db.prepare("SELECT class_id FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? LIMIT 1").bind(importedProviderAccountKey, importedMeetingId).first<Record<string, unknown>>();
+          if (used) return Response.json({ error: "This Zoom meeting is already used by BrightPath.", code: "ZOOM_MEETING_ALREADY_USED", classId: used.class_id ?? null }, { status: 409 });
         }
         let calendarSyncEnabled = body.calendarSyncEnabled === true || body.calendarSyncEnabled === "true" || body.calendarSyncEnabled === "on";
         if (body.calendarSyncEnabled === undefined && assignedTeacherId) {
@@ -1005,7 +1026,14 @@ export async function POST(request: Request) {
         const insertClass = db.prepare("INSERT INTO classes (id, name, subject, teacher_id, weekly_day, start_date, start_time, end_time, location, platform_type, platform_other_name, calendar_sync_enabled, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null);
         const dbStartedAt = performance.now();
-        await db.batch([insertClass, ...(slots ? v2RelationshipStatements(db, classId, team, slots, false) : [])]);
+        const relationshipWrites = slots ? v2RelationshipStatements(db, classId, team, slots, false) : [];
+        const importWrites = importingExistingZoomMeeting && importedSlot && importSource ? [
+          db.prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,?,?,'LINKED','MATCHED',?)")
+            .bind(importedProviderAccountKey, importedMeetingId, classId, importedSlot.id, text(importSource.hostId) || null, text(importSource.topic) || null, user.id),
+          db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?")
+            .bind(importedMeetingId, importedSlot.id, importedProviderAccountKey),
+        ] : [];
+        await db.batch([insertClass, ...relationshipWrites, ...importWrites]);
         const dbCompletedAt = performance.now();
         const malaysia = malaysiaNow();
         const materialized = await materializeFutureRegularLessons(db, classId, malaysia.date, 8);
@@ -1015,16 +1043,17 @@ export async function POST(request: Request) {
           EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=t.id AND tc.provider='GOOGLE') AS calendar_connected,
           COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=t.id AND tc.provider='GOOGLE' LIMIT 1),0) AS calendar_sync_default_enabled
           FROM teachers t WHERE t.id=? LIMIT 1`).bind(assignedTeacherId).first<Record<string, unknown>>() : null;
-        const importingExistingZoomMeeting = body.skipZoomProviderSetup === true && user.role === "MAIN_ADMIN";
         const selectedZoomHostId = user.role === "MAIN_ADMIN" ? text(body.zoomHostId) : "";
         const hasV2ZoomSlots = Boolean(slots?.some((slot) => slot.platformType === "ZOOM"));
-        const zoomSync = hasV2ZoomSlots && !importingExistingZoomMeeting
+        const providerStartedAt = performance.now();
+        const zoomSync = importingExistingZoomMeeting
+          ? { status: "MATCHED" as const, meetingId: importedMeetingId }
+          : hasV2ZoomSlots
           ? await reconcileZoomClassSlots(classId, user.id)
-          : platform.platformType === "ZOOM" && !importingExistingZoomMeeting
+          : platform.platformType === "ZOOM"
             ? await safeReconcileZoomClassMeeting(classId, user.id, selectedZoomHostId)
             : { status: "SKIPPED" as const };
         const providerCompletedAt = performance.now();
-        console.info("brightpath_class_save_stages", { operation: "add_class", class_id: classId, db_ms: Math.round(dbCompletedAt - dbStartedAt), materialization_ms: Math.round(materializationCompletedAt - dbCompletedAt), provider_ms: Math.round(providerCompletedAt - materializationCompletedAt), total_ms: Math.round(providerCompletedAt - classSaveStartedAt), zoom_status: zoomSync.status, calendar_deferred: calendarSyncEnabled });
         const createdClass = { id: classId, name: className, subject, teacher_id: assignedTeacherId, teacher_name: teacher?.english_name ?? null, teacher_ids: team, weekly_slots: slots ?? [], teacher_calendar_connected: Boolean(teacher?.calendar_connected), teacher_calendar_sync_default_enabled: Boolean(teacher?.calendar_sync_default_enabled), weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: platform.platformOtherName ?? platform.platformType, platform_type: platform.platformType, platform_other_name: platform.platformOtherName, calendar_sync_enabled: calendarSyncEnabled ? 1 : 0, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0, zoom_meeting_id: zoomSync.meetingId ?? null };
         // add_class is reconciled locally by the client rather than following the
         // mutation with the expensive whole-app query. Return the same effective
@@ -1034,9 +1063,12 @@ export async function POST(request: Request) {
         const weekStart = addDays(malaysia.date, -((weekday + 6) % 7));
         const weekEnd = addDays(weekStart, 6);
         const instanceRows = await db.prepare("SELECT * FROM lesson_instances WHERE class_id=? AND lesson_date>=? ORDER BY lesson_date").bind(classId, malaysia.date).all<Record<string, unknown>>();
-        const occurrences = buildEffectiveOccurrences([createdClass], instanceRows.results, (slots ?? []).map((slot) => ({ ...slot, class_id: classId, start_date: slot.startDate, start_time: slot.startTime, end_time: slot.endTime, teacher_id: slot.teacherIds[0] ?? assignedTeacherId })), malaysia.date, weekStart, weekEnd);
+        const occurrences = buildEffectiveOccurrences([createdClass], instanceRows.results, (slots ?? []).map((slot) => ({ ...slot, class_id: classId, start_date: slot.startDate, start_time: slot.startTime, end_time: slot.endTime, platform_type: slot.platformType, platform_other_name: slot.platformOtherName, teacher_id: slot.teacherIds[0] ?? assignedTeacherId })), malaysia.date, weekStart, weekEnd);
         const attendanceLessons = buildAttendanceLessons(occurrences, malaysia.date, Date.now(), [], [], weekStart, weekEnd);
-        return Response.json({ ok: true, id: classId, class: createdClass, occurrences, attendanceLessons, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED", zoomSync: zoomSync.status }, { status: 201 });
+        const response = Response.json({ ok: true, id: classId, class: createdClass, occurrences, attendanceLessons, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED", zoomSync: zoomSync.status }, { status: 201 });
+        const responseCompletedAt = performance.now();
+        console.info("brightpath_class_save_stages", { operation: "add_class", class_id: classId, db_ms: Math.round(dbCompletedAt - dbStartedAt), materialization_ms: Math.round(materializationCompletedAt - dbCompletedAt), response_lookup_ms: Math.round(providerStartedAt - materializationCompletedAt), provider_ms: Math.round(providerCompletedAt - providerStartedAt), response_ms: Math.round(responseCompletedAt - providerCompletedAt), total_ms: Math.round(responseCompletedAt - classSaveStartedAt), provider_requests: "providerRequests" in zoomSync ? zoomSync.providerRequests : null, zoom_status: zoomSync.status, calendar_deferred: calendarSyncEnabled });
+        return response;
       }
       case "edit_class": {
         const classSaveStartedAt = performance.now();
@@ -1059,6 +1091,22 @@ export async function POST(request: Request) {
         const updateClass = db.prepare("UPDATE classes SET name=?, subject=?, teacher_id=?, previous_teacher_id=NULL, weekly_day=?, start_date=?, start_time=?, end_time=?, location=?, platform_type=?, platform_other_name=?, calendar_sync_enabled=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
           .bind(required(body.name, "Class Name"), required(body.subject, "Subject"), assignedTeacherId ?? currentClass.teacher_id ?? null, weeklyDay, startDate, firstSlot?.startTime ?? required(body.startTime, "Start Time"), firstSlot?.endTime ?? required(body.endTime, "End Time"), platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null, classId);
         const dbStartedAt = performance.now();
+        const previousSlots = slots ? (await db.prepare(`SELECT ws.id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,ws.platform_type,ws.platform_other_name,pm.provider_account_key
+          FROM class_weekly_slots ws LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
+          WHERE ws.class_id=? AND ws.status='ACTIVE'`).bind(classId).all<Record<string, unknown>>()).results : [];
+        const previousById = new Map(previousSlots.map((slot) => [String(slot.id), slot]));
+        const classTopicChanged = String(currentClass.name) !== required(body.name, "Class Name") || String(currentClass.subject) !== required(body.subject, "Subject");
+        const changedZoomSlotIds = (slots ?? []).filter((slot) => {
+          if (slot.status !== "ACTIVE" || slot.platformType !== "ZOOM") return false;
+          const previous = previousById.get(slot.id);
+          return classTopicChanged || !previous
+            || Number(previous.weekday) !== slot.weekday
+            || String(previous.start_date) !== slot.startDate
+            || String(previous.start_time).slice(0, 5) !== slot.startTime.slice(0, 5)
+            || String(previous.end_time).slice(0, 5) !== slot.endTime.slice(0, 5)
+            || String(previous.platform_type) !== slot.platformType
+            || String(previous.provider_account_key ?? "") !== String(slot.providerAccountKey ?? "");
+        }).map((slot) => slot.id);
         await db.batch([updateClass, ...(slots ? v2RelationshipStatements(db, classId, team, slots, true) : [])]);
         const dbCompletedAt = performance.now();
         const materialized = await materializeFutureRegularLessons(db, classId, malaysiaNow().date, 8);
@@ -1070,14 +1118,18 @@ export async function POST(request: Request) {
           COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE' LIMIT 1),0) AS teacher_calendar_sync_default_enabled,
           (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=c.id AND e.status='ACTIVE' AND st.status='ACTIVE') AS student_count
           FROM classes c LEFT JOIN teachers t ON t.id=c.teacher_id WHERE c.id=? LIMIT 1`).bind(classId).first<Record<string, unknown>>();
+        const providerStartedAt = performance.now();
         const zoomSync = slots
-          ? await reconcileZoomClassSlots(classId, user.id)
+          ? await reconcileZoomClassSlots(classId, user.id, changedZoomSlotIds)
           : platform.platformType === "ZOOM"
             ? await safeReconcileZoomClassMeeting(classId, user.id)
             : { status: "SKIPPED" as const };
         const providerCompletedAt = performance.now();
-        console.info("brightpath_class_save_stages", { operation: "edit_class", class_id: classId, db_ms: Math.round(dbCompletedAt - dbStartedAt), materialization_ms: Math.round(materializationCompletedAt - dbCompletedAt), provider_ms: Math.round(providerCompletedAt - materializationCompletedAt), total_ms: Math.round(providerCompletedAt - classSaveStartedAt), zoom_status: zoomSync.status, calendar_deferred: true });
-        return Response.json({ ok: true, class: { ...savedClass, zoom_meeting_id: zoomSync.meetingId ?? null }, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED", zoomSync: zoomSync.status });
+        const responseStartedAt = performance.now();
+        const response = Response.json({ ok: true, class: { ...savedClass, zoom_meeting_id: zoomSync.meetingId ?? null }, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED", zoomSync: zoomSync.status });
+        const responseCompletedAt = performance.now();
+        console.info("brightpath_class_save_stages", { operation: "edit_class", class_id: classId, db_ms: Math.round(dbCompletedAt - dbStartedAt), materialization_ms: Math.round(materializationCompletedAt - dbCompletedAt), response_lookup_ms: Math.round(providerStartedAt - materializationCompletedAt), provider_ms: Math.round(providerCompletedAt - providerStartedAt), response_ms: Math.round(responseCompletedAt - responseStartedAt), total_ms: Math.round(responseCompletedAt - classSaveStartedAt), provider_requests: "providerRequests" in zoomSync ? zoomSync.providerRequests : null, changed_zoom_slots: changedZoomSlotIds.length, zoom_status: zoomSync.status, calendar_deferred: true });
+        return response;
       }
       case "retry_zoom_class_setup": {
         const classId = required(body.classId, "Class");

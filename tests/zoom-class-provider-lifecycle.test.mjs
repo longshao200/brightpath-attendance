@@ -9,7 +9,8 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 test("non-Zoom creation skips the provider while a Zoom Class requests one recurring meeting", async () => {
   const [route, sync, api] = await Promise.all([read("app/api/app/route.ts"), read("lib/zoom-class-sync.ts"), read("lib/zoom-api.ts")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
-  assert.match(add, /hasV2ZoomSlots && !importingExistingZoomMeeting[\s\S]*reconcileZoomClassSlots/);
+  assert.match(add, /const zoomSync = importingExistingZoomMeeting[\s\S]*: hasV2ZoomSlots[\s\S]*await reconcileZoomClassSlots/);
+  assert.match(add, /platform\.platformType === "ZOOM"/);
   assert.match(add, /safeReconcileZoomClassMeeting/);
   assert.match(add, /hasV2ZoomSlots/);
   assert.match(sync, /createZoomMeeting\(providerAccountKey, token, host\.id, providerInput\(classRow\)\)/);
@@ -71,7 +72,7 @@ test("provider mapping is written after creation and existing identity prevents 
 test("provider failures preserve BrightPath writes and expose retry status", async () => {
   const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
-  assert.ok(add.indexOf("INSERT INTO classes") < add.indexOf("const zoomSync = hasV2ZoomSlots"));
+  assert.ok(add.indexOf("INSERT INTO classes") < add.indexOf("const zoomSync = importingExistingZoomMeeting"));
   assert.match(route, /case "retry_zoom_class_setup"/);
   assert.match(page, /Zoom Meeting/);
   assert.match(page, /Select Zoom host to create meeting/);
@@ -100,17 +101,21 @@ test("archive removes provider mapping explicitly, restore reconciles once, and 
 
 test("Zoom Schedule uses database subject for regular, extra, replacement and pending cards without provider reads", async () => {
   const [route, component] = await Promise.all([read("app/api/zoom-schedule/route.ts"), read("components/zoom-schedule.tsx")]);
+  const pageRead = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
   assert.match(route, /c\.name AS class_name,c\.subject/);
   assert.match(route, /class_name: classRow\.name, subject: classRow\.subject/);
   assert.match(component, /title=\{lessonIdentity\(row\)\}/);
   assert.match(component, /line-clamp-2 block text-\[10px\]/);
   assert.match(component, /selected\.subject \?\? "No subject"/);
-  assert.doesNotMatch(route, /getZoomMeeting|listZoomMeetings|getZoomAccessToken/);
+  assert.doesNotMatch(pageRead, /getZoomMeeting|listZoomMeetings|getZoomAccessToken/);
+  assert.match(route, /body\.action === "meeting_link"[\s\S]*getZoomMeeting\(account, token, Number\(resource\.zoom_meeting_id\)\)/);
 });
 
 test("normal application and Zoom Schedule reads never reconcile every provider meeting", async () => {
   const [schedule, appRoute] = await Promise.all([read("app/api/zoom-schedule/route.ts"), read("app/api/app/route.ts")]);
-  assert.doesNotMatch(schedule, /getZoomMeeting|inspectZoomClassMeeting/);
+  const scheduleRead = schedule.slice(schedule.indexOf("export async function GET"), schedule.indexOf("export async function POST"));
+  assert.doesNotMatch(scheduleRead, /getZoomMeeting|inspectZoomClassMeeting/);
+  assert.match(schedule, /body\.action === "meeting_link"[\s\S]*getZoomMeeting\(account, token, Number\(resource\.zoom_meeting_id\)\)/);
   const loading = appRoute.slice(appRoute.indexOf('if (request.method === "GET")'), appRoute.indexOf('if (request.method !== "POST")'));
   assert.doesNotMatch(loading, /getZoomMeeting|inspectZoomClassMeeting/);
 });
@@ -131,6 +136,8 @@ test("Extra and Replacement approval remains lesson-level and does not create re
 
 test("Create Class from Zoom links the imported meeting without creating a duplicate provider meeting", async () => {
   const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
-  assert.match(ui, /skipZoomProviderSetup: true/);
-  assert.match(route, /body\.skipZoomProviderSetup === true && user\.role === "MAIN_ADMIN"/);
+  assert.match(ui, /importSource:/);
+  assert.match(route, /const importingExistingZoomMeeting = usesImportedMeeting/);
+  assert.match(route, /const importWrites = importingExistingZoomMeeting/);
+  assert.match(route, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
 });
