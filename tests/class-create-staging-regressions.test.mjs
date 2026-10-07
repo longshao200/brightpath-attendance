@@ -41,7 +41,8 @@ test("Zoom account is schedule-local, static, required, persisted, and hydrated 
   assert.doesNotMatch(page, />Zoom Host \*</);
   assert.match(api, /Weekly Schedule \$\{index \+ 1\} Zoom Account/);
   assert.match(api, /INSERT INTO class_slot_provider_mappings/);
-  assert.match(api, /DELETE FROM class_slot_provider_mappings WHERE slot_id=\? AND provider='ZOOM'/);
+  assert.match(api, /UPDATE class_slot_provider_mappings SET status='DISABLED'/);
+  assert.match(api, /ON CONFLICT\(slot_id,provider\) DO UPDATE/);
   assert.match(page, /data\.slotProviderMappings\.find/);
 });
 

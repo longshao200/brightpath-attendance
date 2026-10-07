@@ -37,11 +37,12 @@ test("slot removal preserves rows and history while stopping future materializat
   assert.doesNotMatch(route.slice(route.indexOf("function v2RelationshipStatements"), route.indexOf("function calendarSyncFeedback")), /DELETE FROM class_weekly_slots/);
 });
 
-test("Extra uses an explicit editable clicked date and active schedule excludes terminal lessons", async () => {
+test("Extra uses an explicit editable clicked date and schedule retains terminal lesson actions", async () => {
   const schedule = await read("components/zoom-schedule.tsx");
   assert.match(schedule, /lessonDate: date/);
   assert.match(schedule, /type="date" required value=\{form\.lessonDate\}/);
-  assert.match(schedule, /!\["CANCELLED", "REPLACED"\]\.includes\(String\(row\.status\)\)/);
+  assert.match(schedule, /selected\.status === "CANCELLED"[\s\S]*Restore Lesson/);
+  assert.match(schedule, /eventTone[\s\S]*\["CANCELLED", "REPLACED"\]/);
   assert.match(schedule, /originalLessonId/);
 });
 

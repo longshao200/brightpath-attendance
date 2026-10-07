@@ -17,14 +17,14 @@ test("account identity renders without waiting for a schedule request and switch
   const ui = await read("components/zoom-schedule.tsx");
   assert.match(ui, /\?\? ZOOM_PROVIDER_ACCOUNTS/);
   assert.match(ui, /onClick=\{\(\) => setBoardAccount\(key\)\}/);
-  assert.equal((ui.match(/request\(`\/api\/zoom-schedule\?weekStart=/g) ?? []).length, 1);
+  assert.equal((ui.match(/loadSchedule\(`\/api\/zoom-schedule\?weekStart=/g) ?? []).length, 1);
   assert.doesNotMatch(ui, /setWeekStart[^\n]+setBoardAccount|setBoardAccount[^\n]+setWeekStart/);
 });
 
 test("schedule reads parallelize independent database metadata and remain provider-read-free", async () => {
   const route = await read("app/api/zoom-schedule/route.ts");
   const scheduleRows = route.slice(route.indexOf("async function scheduleRows"), route.indexOf("async function replacementSourceRows"));
-  assert.match(scheduleRows, /\[classes, lessons, bookings, teachers\] = await Promise\.all/);
+  assert.match(scheduleRows, /\[classes, lessons, bookings, teachers, classTeachers\] = await Promise\.all/);
   const get = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
   assert.doesNotMatch(get, /getZoomMeeting|listZoomMeetings|getZoomAccessToken|createZoomMeeting|api\.zoom\.us/i);
 });

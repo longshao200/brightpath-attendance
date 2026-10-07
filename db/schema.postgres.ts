@@ -262,7 +262,8 @@ export const zoomClassMappings = brightpath.table("zoom_class_mappings", {
   ...timestamps,
 }, (table) => [
   uniqueIndex("zoom_class_mappings_provider_identity_unique").on(table.providerAccountKey, table.zoomMeetingId),
-  uniqueIndex("zoom_class_mappings_linked_class_unique").on(table.classId),
+  uniqueIndex("zoom_class_mappings_linked_legacy_class_unique").on(table.classId).where(sql`${table.disposition} = 'LINKED' and ${table.classSlotId} is null`),
+  uniqueIndex("zoom_class_mappings_linked_slot_unique").on(table.classSlotId).where(sql`${table.disposition} = 'LINKED' and ${table.classSlotId} is not null`),
   index("zoom_class_mappings_class_idx").on(table.classId),
   check("zoom_class_mappings_provider_account_check", sql`${table.providerAccountKey} in ('ZOOM_ACCOUNT_1', 'ZOOM_ACCOUNT_2')`),
 ]);
