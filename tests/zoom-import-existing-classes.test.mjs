@@ -70,15 +70,15 @@ test("import preview is Main Admin only and never assigns a Teacher from the Zoo
 
 test("staging import diagnostics identify safe GET stages without logging credentials", async () => {
   const route = await read("app/api/zoom-import/route.ts");
-  for (const stage of ["main_admin_authorization", "database_initialization", "zoom_oauth_token_acquisition", "list_zoom_users", "list_zoom_meetings", "get_zoom_meeting_details", "query_zoom_class_mappings", "query_classes", "query_teachers", "meeting_normalization"]) assert.match(route, new RegExp(`stage =? \\"${stage}\\"|\\"${stage}\\"`));
+  for (const stage of ["user_authorization", "database_initialization", "zoom_oauth_token_acquisition", "list_zoom_users", "list_zoom_meetings", "get_zoom_meeting_details", "query_zoom_class_mappings", "query_classes", "query_teachers", "meeting_normalization"]) assert.match(route, new RegExp(`stage =? \\"${stage}\\"|\\"${stage}\\"`));
   assert.match(route, /runtime\.ENVIRONMENT !== "staging"/);
   assert.match(route, /errorName:/);
   assert.match(route, /errorMessage: diagnosticMessage\(error\)/);
   assert.match(route, /providerStatus: error\.status, providerCode: error\.zoomCode/);
   assert.match(route, /databaseCode/);
-  const diagnosticBlock = route.slice(route.indexOf("function logGetFailure"), route.indexOf("async function admin"));
+  const diagnosticBlock = route.slice(route.indexOf("function logGetFailure"), route.indexOf("async function importUser"));
   assert.doesNotMatch(diagnosticBlock, /ZOOM_CLIENT_SECRET|ZOOM_CLIENT_ID|ZOOM_ACCOUNT_ID|connectionString|access_token/);
-  const shapeBlock = route.slice(route.indexOf("function logRecurrenceShape"), route.indexOf("async function admin"));
+  const shapeBlock = route.slice(route.indexOf("function logRecurrenceShape"), route.indexOf("async function importUser"));
   assert.match(shapeBlock, /maskedMeetingId/);
   assert.match(shapeBlock, /recurrenceWeeklyDays/);
   assert.match(shapeBlock, /occurrenceCount/);

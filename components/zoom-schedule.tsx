@@ -330,7 +330,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
       <div>
         <h2 className="text-2xl font-semibold tracking-[-0.025em] text-[#123b57]">Zoom Schedule</h2>
       </div>
-      <div className="flex flex-wrap items-center gap-2">{rescheduleDraft?.cancellationStatus && <><span role="status" className="text-sm text-slate-600">{rescheduleDraft.cancellationStatus === "CANCELLED" ? "Cancelled · Draft saved" : "Verifying · Draft saved"}</span><Button size="sm" variant="outline" onClick={() => openRescheduleDraft(rescheduleDraft)}>Continue</Button></>}{canApprove && createClassFromZoom && <ZoomImport notify={notify} openCreateClass={createClassFromZoom} openClassDetail={openClassDetail}/>}</div>
+      <div className="flex flex-wrap items-center gap-2">{rescheduleDraft?.cancellationStatus && <><span role="status" className="text-sm text-slate-600">{rescheduleDraft.cancellationStatus === "CANCELLED" ? "Cancelled · Draft saved" : "Verifying · Draft saved"}</span><Button size="sm" variant="outline" onClick={() => openRescheduleDraft(rescheduleDraft)}>Continue</Button></>}{createClassFromZoom && <ZoomImport notify={notify} openCreateClass={createClassFromZoom} openClassDetail={openClassDetail}/>}</div>
     </header>
 
     {error && <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"><span>{error}</span><Button size="sm" variant="outline" disabled={loading} onClick={() => void load()}>{loading ? "Retrying…" : "Retry schedule"}</Button></div>}

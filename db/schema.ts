@@ -136,6 +136,7 @@ export const classWeeklySlots = sqliteTable("class_weekly_slots", {
   startDate: text("start_date"),
   startTime: text("start_time").notNull(),
   endTime: text("end_time").notNull(),
+  assignmentMode: text("assignment_mode", { enum: ["LEGACY", "FIXED", "TEAM"] }).notNull().default("LEGACY"),
   platformType: text("platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }).notNull().default("OTHER"),
   platformOtherName: text("platform_other_name"),
   status: text("status", { enum: ["ACTIVE", "DISABLED"] }).notNull().default("ACTIVE"),

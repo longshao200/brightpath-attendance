@@ -40,10 +40,10 @@ function weekBounds(request: Request) {
 async function scheduleRows(start: string, end: string, user: User) {
   const db = getDb();
   const [classes, lessons, bookings, teachers, classTeachers] = await Promise.all([
-    db.prepare(`SELECT c.id,c.name,c.subject,COALESCE(st.teacher_id,c.teacher_id) AS teacher_id,
+    db.prepare(`SELECT c.id,c.name,c.subject,CASE WHEN ws.assignment_mode='TEAM' THEN NULL ELSE COALESCE(st.teacher_id,CASE WHEN ws.id IS NULL OR ws.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id,
       COALESCE(ws.weekday,c.weekly_day) AS weekly_day,COALESCE(ws.start_date,c.start_date) AS start_date,
       COALESCE(ws.start_time,c.start_time) AS start_time,COALESCE(ws.end_time,c.end_time) AS end_time,
-      COALESCE(wt.english_name,t.english_name) AS teacher_name,ws.id AS class_slot_id,
+      CASE WHEN ws.assignment_mode='TEAM' THEN 'Teaching Team' ELSE COALESCE(wt.english_name,CASE WHEN ws.id IS NULL OR ws.assignment_mode='LEGACY' THEN t.english_name END) END AS teacher_name,ws.id AS class_slot_id,
       COALESCE(pm.provider_account_key,m.provider_account_key) AS provider_account_key,m.zoom_meeting_id,
       CASE WHEN ?='MAIN_ADMIN' OR c.teacher_id=?
         OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)
@@ -94,7 +94,7 @@ async function scheduleRows(start: string, end: string, user: User) {
       const regular = lessonRows.find((row) => row.class_id === classRow.id && row.type === "REGULAR" && String(row.lesson_date) === date && String(row.class_slot_id ?? "") === String(classRow.class_slot_id ?? ""));
       items.push({
         id: regular?.id ?? `regular:${classRow.id}:${String(classRow.class_slot_id ?? "legacy")}:${date}`, occurrence_id: regular?.id ?? null, class_id: classRow.id, class_slot_id: classRow.class_slot_id, class_name: classRow.name, subject: classRow.subject,
-        teacher_id: regular?.teacher_id ?? classRow.teacher_id, teacher_name: regular?.teacher_name ?? classRow.teacher_name,
+        teacher_id: regular ? regular.teacher_id : classRow.teacher_id, teacher_name: regular?.teacher_name ?? classRow.teacher_name,
         type: "REGULAR", status: regular?.status ?? "ACTIVE", lesson_date: date,
         start_time: regular?.start_time ?? classRow.start_time, end_time: regular?.end_time ?? classRow.end_time,
         provider_account_key: regular?.provider_account_key ?? classRow.provider_account_key, zoom_meeting_id: regular?.zoom_meeting_id ?? classRow.zoom_meeting_id,

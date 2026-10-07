@@ -31,7 +31,7 @@ test("deterministic Regular IDs and existence checks make repeated materializati
 
 test("materialized lessons copy Class teacher and start/end time", () => {
   assert.match(materializer, /rule\.teacher_id, date, rule\.start_time, rule\.end_time/);
-  assert.match(materializer, /UPDATE lesson_instances SET teacher_id=\?, start_time=\?, end_time=\?/);
+  assert.match(materializer, /UPDATE lesson_instances SET teacher_id=CASE WHEN \?='TEAM' THEN teacher_id ELSE \? END, start_time=\?, end_time=\?/);
 });
 
 test("Add Class saves first, materializes eight occurrences per schedule, then defers Google sync", () => {

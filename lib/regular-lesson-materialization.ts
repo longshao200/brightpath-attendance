@@ -21,8 +21,8 @@ export async function materializeFutureRegularLessons(
   const classRule = await db.prepare(`SELECT id, teacher_id, weekly_day, start_date, start_time, end_time
     FROM classes WHERE id=? AND status='ACTIVE' LIMIT 1`).bind(classId).first<Record<string, unknown>>();
   if (!classRule) return { lessonIds: [], createdIds: [], changedIds: [], removedIds: [], removalFailures: 0 };
-  const slotRows = await db.prepare(`SELECT s.id, s.weekday AS weekly_day, COALESCE(s.start_date,c.start_date) AS start_date, s.start_time, s.end_time,
-    COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1), c.teacher_id) AS teacher_id
+  const slotRows = await db.prepare(`SELECT s.id, s.assignment_mode, s.weekday AS weekly_day, COALESCE(s.start_date,c.start_date) AS start_date, s.start_time, s.end_time,
+    CASE WHEN s.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1), CASE WHEN s.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id
     FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id
     WHERE s.class_id=? AND s.status='ACTIVE' ORDER BY s.created_at,s.id`).bind(classId).all<Record<string, unknown>>();
   // V2 is authoritative whenever at least one active Slot exists. Otherwise the
@@ -59,12 +59,13 @@ export async function materializeFutureRegularLessons(
     const row = byRuleDate.get(`${slotId ?? "legacy"}:${date}`);
     if (row) {
       if (row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)) continue;
-      const teacherChanged = String(row.teacher_id ?? "") !== String(rule.teacher_id ?? "");
+      const effectiveTeacherId = rule.assignment_mode === "TEAM" ? row.teacher_id : rule.teacher_id;
+      const teacherChanged = String(row.teacher_id ?? "") !== String(effectiveTeacherId ?? "");
       const changed = teacherChanged || String(row.start_time).slice(0, 5) !== String(rule.start_time).slice(0, 5)
         || String(row.end_time).slice(0, 5) !== String(rule.end_time).slice(0, 5);
       if (changed) {
-        writes.push(db.prepare(`UPDATE lesson_instances SET teacher_id=?, start_time=?, end_time=?, updated_at=CURRENT_TIMESTAMP
-          WHERE id=? AND status='ACTIVE'`).bind(rule.teacher_id, rule.start_time, rule.end_time, row.id));
+        writes.push(db.prepare(`UPDATE lesson_instances SET teacher_id=CASE WHEN ?='TEAM' THEN teacher_id ELSE ? END, start_time=?, end_time=?, updated_at=CURRENT_TIMESTAMP
+          WHERE id=? AND status='ACTIVE' AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`).bind(rule.assignment_mode ?? "LEGACY", effectiveTeacherId, rule.start_time, rule.end_time, row.id));
         result.changedIds.push(String(row.id));
       }
       result.lessonIds.push(String(row.id));

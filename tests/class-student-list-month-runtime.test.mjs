@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { compile, database, teacher } from './support/route-runtime.mjs';
+import { reportMonthWindow, slotOccursInReportMonth } from '../lib/report-month.mjs';
+import { reportSlug } from '../lib/report-pdf-renderer.mjs';
+const source=(await readFile(new URL('../app/api/reports/pdf/route.ts',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replaceAll('export ','');
+function harness(user=teacher('alice')) {
+  const {sqlite,db}=database();
+  sqlite.exec("ALTER TABLE classes ADD COLUMN subject TEXT DEFAULT 'Math'; ALTER TABLE class_weekly_slots ADD COLUMN platform_type TEXT DEFAULT 'OTHER'; ALTER TABLE class_weekly_slots ADD COLUMN platform_other_name TEXT DEFAULT 'Classroom'; CREATE TABLE enrolments(class_id TEXT,student_id TEXT,status TEXT); CREATE TABLE students(id TEXT,english_full_name TEXT,status TEXT); INSERT INTO students VALUES('student','中文 Student','ACTIVE'); INSERT INTO enrolments VALUES('class','student','ACTIVE'); INSERT INTO class_weekly_slots(id,class_id,weekday,start_date,start_time,end_time,assignment_mode) VALUES('future','class',4,'2026-11-01','12:00','13:00','FIXED')");
+  let rendered;
+  const get=compile(source,{requireUser:async()=>user,getDb:()=>db,Response,reportMonthWindow,slotOccursInReportMonth,reportSlug,makeReportPdf:(title,meta,sections)=>{rendered={title,meta,sections};return new Uint8Array();}},'return GET;');
+  return {sqlite,get,rendered:()=>rendered};
+}
+test('selected PDF month bounds schedules, labels TEAM and preserves current CJK roster and renderer',async()=>{
+  const h=harness();const response=await h.get(new Request('https://example.test/api/reports/pdf?type=class_students&id=class&month=2026-10'));
+  assert.equal(response.status,200);assert.match(response.headers.get('Content-Disposition'),/2026-10\.pdf/);
+  const pdf=h.rendered();assert.match(pdf.title,/Oct 2026/);assert.match(pdf.meta.join(' '),/Current roster/);
+  assert.match(pdf.sections[0].meta.join(' '),/20:00-21:00 · Teaching Team/);assert.doesNotMatch(pdf.sections[0].meta.join(' '),/12:00-13:00/);
+  assert.equal(pdf.sections[0].rows.length,1);assert.equal(pdf.sections[0].rows[0][2],'中文 Student');h.sqlite.close();
+});
+test('PDF month rejects malformed input and unauthorized Class access',async()=>{
+  const h=harness();assert.equal((await h.get(new Request('https://example.test?type=class_students&id=class&month=2026-13'))).status,400);h.sqlite.close();
+  const outsider=harness(teacher('outsider'));assert.equal((await outsider.get(new Request('https://example.test?type=class_students&id=class&month=2026-10'))).status,403);outsider.sqlite.close();
+});

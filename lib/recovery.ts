@@ -109,8 +109,8 @@ async function restoreClass(snapshot: Snapshot) {
     await db.prepare("INSERT INTO class_teachers (class_id,teacher_id,created_at) VALUES (?,?,?) ON CONFLICT(class_id,teacher_id) DO NOTHING").bind(entity.id, relationTeacherId, relation.created_at).run();
   }
   for (const slot of (snapshot.weeklySlots as Record<string, unknown>[] | undefined) ?? []) {
-    await db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,platform_type,platform_other_name,status,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).bind(slot.id, entity.id, slot.weekday, slot.start_date, slot.start_time, slot.end_time, slot.platform_type, slot.platform_other_name ?? null, slot.status, slot.created_at, slot.updated_at).run();
+    await db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,assignment_mode,platform_type,platform_other_name,status,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).bind(slot.id, entity.id, slot.weekday, slot.start_date, slot.start_time, slot.end_time, slot.assignment_mode ?? "LEGACY", slot.platform_type, slot.platform_other_name ?? null, slot.status, slot.created_at, slot.updated_at).run();
   }
   for (const relation of (snapshot.slotTeachers as Record<string, unknown>[] | undefined) ?? []) {
     if (!availableTeachers.has(String(relation.teacher_id))) continue;
@@ -132,7 +132,7 @@ async function restoreClass(snapshot: Snapshot) {
   for (const lesson of (snapshot.futureLessons as Record<string, unknown>[] | undefined) ?? []) {
     const conflict = await db.prepare("SELECT id FROM lesson_instances WHERE id=? OR (class_id=? AND type=? AND lesson_date=? AND status='ACTIVE') LIMIT 1").bind(lesson.id, entity.id, lesson.type, lesson.lesson_date).first();
     if (conflict) { skippedLessons += 1; continue; }
-    const lessonTeacherId = lesson.teacher_id && await db.prepare("SELECT id FROM teachers WHERE id=? LIMIT 1").bind(lesson.teacher_id).first() ? lesson.teacher_id : teacherId;
+    const lessonTeacherId = lesson.teacher_id && await db.prepare("SELECT id FROM teachers WHERE id=? LIMIT 1").bind(lesson.teacher_id).first() ? lesson.teacher_id : lesson.class_slot_id ? null : teacherId;
     await db.prepare(`INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,substitute_teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(lesson.id, entity.id, lesson.class_slot_id ?? null, lessonTeacherId, lesson.substitute_teacher_id ?? null, lesson.type, lesson.status, lesson.lesson_date, lesson.start_time, lesson.end_time, lesson.original_occurrence_date ?? null, lesson.replaces_lesson_id ?? null, lesson.reason ?? null, lesson.calendar_sync_enabled ? 1 : 0, lesson.created_at, lesson.updated_at).run();
     if (entity.calendar_sync_enabled && lesson.calendar_sync_enabled && lessonTeacherId && lesson.status === "ACTIVE") reconciliationLessonIds.push(String(lesson.id));
