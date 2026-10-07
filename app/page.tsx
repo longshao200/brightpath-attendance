@@ -426,13 +426,14 @@ function WeekPickerDialog({ currentStart, select, close }: { currentStart: strin
   );
 }
 
-function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", calendarConnection, classPrefill, reviewPosition = 1, reviewTotal = 1 }: { kind: "student" | "teacher" | "class" | "enrol" | "session"; open: boolean; onClose: (saved?: boolean) => void; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; initialClassId?: string; calendarConnection?: Record<string, unknown> | null; classPrefill?: ImportClassDraft | null; reviewPosition?: number; reviewTotal?: number }) {
+function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", calendarConnection, classPrefill, reviewPosition = 1, reviewTotal = 1 }: { kind: "student" | "teacher" | "class" | "enrol" | "session"; open: boolean; onClose: (saved?: boolean) => void; data: Data; submit: (payload: Record<string, unknown>, onStage?: (stage: string) => void) => Promise<unknown>; initialClassId?: string; calendarConnection?: Record<string, unknown> | null; classPrefill?: ImportClassDraft | null; reviewPosition?: number; reviewTotal?: number }) {
   const defaults = getMalaysiaDefaults();
   const defaultTeacherIds = data.user.role === "TEACHER" && data.user.teacherId ? [data.user.teacherId] : [];
   const [classTeacherIds, setClassTeacherIds] = useState<string[]>(classPrefill?.teacherIds.length ? classPrefill.teacherIds : defaultTeacherIds);
   const [classSlots, setClassSlots] = useState<WeeklySlotDraft[]>(classPrefill?.weeklySlots.length ? classPrefill.weeklySlots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.length ? slot.teacherIds : defaultTeacherIds })) : [{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(defaults.date), startDate: defaults.date, startTime: defaults.start, endTime: defaults.end, platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", teacherIds: defaultTeacherIds }]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saveStage, setSaveStage] = useState("");
   const [duplicateClassPayload, setDuplicateClassPayload] = useState<Record<string, unknown> | null>(null);
   const [studentClassId, setStudentClassId] = useState(initialClassId);
   const [classMutationId] = useState(() => classPrefill?.mutationId ?? crypto.randomUUID());
@@ -456,7 +457,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
         const signatures = classSlots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
         if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
         const keepsImportedMeeting = classPrefill && classSlots.some((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === classPrefill.importSource.providerAccountKey);
-        await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], teacherIds: classTeacherIds, weeklySlots: classSlots, ...(keepsImportedMeeting ? { importSource: classPrefill.importSource } : {}) });
+        await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], teacherIds: classTeacherIds, weeklySlots: classSlots, ...(keepsImportedMeeting ? { importSource: classPrefill.importSource } : {}) }, setSaveStage);
       } else await submit(values);
       onClose(true);
     } catch (err) {
@@ -464,18 +465,20 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
       if (err instanceof ApiError && err.data.code === "EXACT_DUPLICATE_CLASS") setDuplicateClassPayload(values);
     } finally {
       setBusy(false);
+      setSaveStage("");
     }
   }
   async function createDuplicateClass() {
     if (!duplicateClassPayload) return;
     setBusy(true);
     try {
-      await submit({ ...duplicateClassPayload, allowDuplicate: true });
+      await submit({ ...duplicateClassPayload, allowDuplicate: true }, setSaveStage);
       onClose(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to create this Class.");
     } finally {
       setBusy(false);
+      setSaveStage("");
     }
   }
   return (
@@ -486,6 +489,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
           {kind === "class" && <DialogDescription>{classPrefill && reviewTotal > 1 ? `Zoom Class ${reviewPosition} of ${reviewTotal}. ` : ""}Set up the basic information, teachers and weekly schedule.</DialogDescription>}
         </DialogHeader>
         <form onSubmit={handle} className="grid gap-4 pt-2 sm:grid-cols-2">
+          {kind === "class" && busy && <p role="status" className="text-sm text-slate-600 sm:col-span-2">{saveStage || "Saving Class and schedules…"}</p>}
           {kind === "student" && (
             <>
               <input type="hidden" name="action" value="add_student" />
@@ -1236,7 +1240,7 @@ function TeacherAddDialog({ submit, close, viewTeacher, editTeacher }: { submit:
   );
 }
 
-function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<string, unknown>; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: (saved?: boolean) => void }) {
+function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<string, unknown>; data: Data; submit: (payload: Record<string, unknown>, onStage?: (stage: string) => void) => Promise<unknown>; close: (saved?: boolean) => void }) {
   const classId = String(classRow.id);
   const initialTeam = data.classTeachers.filter((row) => String(row.class_id) === classId).map((row) => String(row.teacher_id));
   const legacyTeacher = String(classRow.teacher_id ?? "");
@@ -1244,6 +1248,7 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
   const initialSlots = data.weeklySlots.filter((row) => String(row.class_id) === classId && row.status === "ACTIVE").map((row): WeeklySlotDraft => { const startDate = String(row.start_date ?? classRow.start_date); const mapping = data.slotProviderMappings.find((item) => String(item.slot_id) === String(row.id) && item.provider === "ZOOM"); return { id: String(row.id), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: String(row.start_time), endTime: String(row.end_time), platformType: String(row.platform_type), platformOtherName: String(row.platform_other_name ?? ""), providerAccountKey: String(mapping?.provider_account_key ?? ""), status: "ACTIVE", teacherIds: data.slotTeachers.filter((teacher) => String(teacher.slot_id) === String(row.id)).map((teacher) => String(teacher.teacher_id)) }; });
   const [slots, setSlots] = useState<WeeklySlotDraft[]>(initialSlots.length ? initialSlots : [{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(String(classRow.start_date)), startDate: String(classRow.start_date), startTime: String(classRow.start_time), endTime: String(classRow.end_time), platformType: String(classRow.platform_type ?? "OTHER"), platformOtherName: String(classRow.platform_other_name ?? ""), providerAccountKey: "", status: "ACTIVE", teacherIds: legacyTeacher ? [legacyTeacher] : [] }]);
   const [busy, setBusy] = useState(false);
+  const [saveStage, setSaveStage] = useState("");
   const [error, setError] = useState("");
   const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(Boolean(classRow.calendar_sync_enabled));
   async function save(event: React.FormEvent<HTMLFormElement>) {
@@ -1253,12 +1258,13 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       if (slots.some((slot) => slot.endTime <= slot.startTime)) throw new Error("Every Weekly Slot must end after it starts.");
       const signatures = slots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
       if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
-      await submit({ action: "edit_class", classId: classRow.id, ...Object.fromEntries(new FormData(event.currentTarget)), startDate: slots.map((slot) => slot.startDate).sort()[0], teacherIds, weeklySlots: slots });
+      await submit({ action: "edit_class", classId: classRow.id, ...Object.fromEntries(new FormData(event.currentTarget)), startDate: slots.map((slot) => slot.startDate).sort()[0], teacherIds, weeklySlots: slots }, setSaveStage);
       close(true);
-    } catch (err) { setError(err instanceof Error ? err.message : "Unable to edit Class."); } finally { setBusy(false); }
+    } catch (err) { setError(err instanceof Error ? err.message : "Unable to edit Class."); } finally { setBusy(false); setSaveStage(""); }
   }
   return <Dialog open onOpenChange={(value) => !value && close(false)}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle>Edit Class</DialogTitle><DialogDescription>Update the basic information, teachers and weekly schedule. Historical attendance stays unchanged.</DialogDescription></DialogHeader>
     <form onSubmit={save} className="grid gap-5 sm:grid-cols-2">
+      {busy && <p role="status" className="text-sm text-slate-600 sm:col-span-2">{saveStage || "Saving Class and schedules…"}</p>}
       <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">1</span><h3 className="font-semibold text-slate-900">Basic Information</h3></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required defaultValue={String(classRow.name)} /><Field label="Subject *" name="subject" required defaultValue={String(classRow.subject)} /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" defaultValue={String(classRow.notes ?? "")} className="mt-2 min-h-16" /></label></div></section>
       <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><div><h3 className="font-semibold text-slate-900">Teachers</h3><p className="mt-0.5 text-sm text-slate-500">Add one or more teachers for this class. Each weekly time can be assigned to one teacher.</p></div></div><TeacherPicker label="Teaching Team" selected={teacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(ids) => { setTeacherIds(ids); setSlots(slots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => ids.includes(id)) }))); }} /></section>
       <WeeklyScheduleEditor slots={slots} setSlots={setSlots} teachers={data.teachers} team={teacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} />
@@ -2492,14 +2498,18 @@ export default function Home() {
     } : current);
     setSelectedClass((current) => current && String(current.id) === classId ? { ...current, student_count: roster.length, active_enrolment_count: roster.length } : current);
   }
-  async function post(payload: Record<string, unknown>, refresh = true) {
+  async function post(payload: Record<string, unknown>, refresh = true, onStage?: (stage: string) => void) {
     const version = ++dataVersion.current;
+    const clientStartedAt = performance.now();
+    const requestStartedAt = performance.now();
+    if (["add_class", "edit_class"].includes(String(payload.action))) onStage?.("Saving Class and reconciling required Zoom changes…");
     const result = await api("/api/app", {
       method: "POST",
       body: JSON.stringify(payload),
       // Class writes are mutation-idempotent. Do not abort a request after the
       // database may have committed and falsely present the save as uncommitted.
     });
+    const serverResponseAt = performance.now();
     localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`);
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
@@ -2579,7 +2589,11 @@ export default function Home() {
       setData((current) => current ? { ...current, sessions: current.sessions.filter((row) => row.id !== (result.session as Record<string, unknown>).id) } : current);
       if (refresh) void load(version);
     } else if (refresh && (schedulingActions.has(String(payload.action)) || !targetedActions.has(String(payload.action)))) {
+      if (["add_class", "edit_class"].includes(String(payload.action))) onStage?.("Refreshing saved Class and timetable data…");
+      const refreshStartedAt = performance.now();
       const refreshed = await load(version);
+      const refreshCompletedAt = performance.now();
+      if (["add_class", "edit_class"].includes(String(payload.action))) console.info("brightpath_class_mutation_client_stages", { operation: payload.action, server_request_ms: Math.round(serverResponseAt - requestStartedAt), client_processing_ms: Math.round(refreshStartedAt - serverResponseAt), authoritative_refresh_ms: Math.round(refreshCompletedAt - refreshStartedAt), total_ms: Math.round(refreshCompletedAt - clientStartedAt), refresh_succeeded: Boolean(refreshed) });
       if (!refreshed) showNotice("Saved. Latest data could not be refreshed yet. Retry Refresh when convenient.", "error");
     }
     return result as Record<string, unknown>;
@@ -3244,7 +3258,7 @@ export default function Home() {
         setDialog(null);
         if (dialog === "class") { setImportClassQueue([]); setImportClassIndex(0); }
         if (shouldReturnToClass) restoreClassContext();
-      }} submit={post} />}
+      }} submit={(payload, onStage) => post(payload, true, onStage)} />}
       {dialog === "teacher" && <TeacherAddDialog submit={post} close={() => setDialog(null)} viewTeacher={setSelectedTeacher} editTeacher={setEditTeacher} />}{" "}
       {activeSession && (
         <LiveSession
@@ -3446,8 +3460,8 @@ export default function Home() {
         <ClassEditDialog
           classRow={editClass}
           data={data}
-          submit={async (payload) => {
-            const result = await post(payload);
+          submit={async (payload, onStage) => {
+            const result = await post(payload, true, onStage);
             if (returnClassId && result.class) setSelectedClass(result.class as Record<string, unknown>);
           }}
           close={(saved) => {
