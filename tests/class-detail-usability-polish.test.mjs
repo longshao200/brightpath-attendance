@@ -60,7 +60,7 @@ test("existing substitutes can be changed or removed without weakening finalized
   assert.match(page, />Remove Substitute</);
   assert.match(page, /row\.substitute_teacher_id&&<Button/);
   assert.match(api, /status='CLOSED'/);
-  assert.match(api, /finalized lesson's actual Teacher cannot be changed/);
+  assert.match(api, /OPEN or CLOSED Attendance cannot (?:change|remove) Substitute/);
 });
 
 test("Class header separates Auto Sync preference from operational failure", () => {

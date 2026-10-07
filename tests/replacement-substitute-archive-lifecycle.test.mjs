@@ -28,7 +28,7 @@ test("Replacement substitute remains occurrence-specific and preserves provider 
 });
 
 test("Class Detail offers Assign, Change and Remove Substitute for active occurrence types", () => {
-  assert.match(page, /if \(removed \|\| \["CANCELLED", "REPLACED", "CLOSED", "OPEN"\]\.includes\(state\)\) return null/);
+  assert.match(page, /if \(removed \|\| \["CANCELLED", "REPLACED", "CLOSED", "OPEN"\]\.includes\(state\) \|\| malaysiaLessonTiming/);
   assert.match(page, /Change Substitute/);
   assert.match(page, /Remove Substitute/);
   assert.match(page, /aria-label=\{row\.substitute_teacher_id \? "Change substitute" : "Assign substitute"\}/);

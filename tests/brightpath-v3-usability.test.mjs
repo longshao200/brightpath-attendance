@@ -30,7 +30,7 @@ test("Class dates derive a readonly weekday in create and edit UI and API", () =
 });
 
 test("Reports are role-aware, compact and table first", () => {
-  assert.match(page, /\[\['teacher','Teacher'\],\['class','Class'\],\['student','Student'\]\]/);
+  assert.match(page, /\['class_students','Class Student List'\]/);
   assert.match(page, /aria-label="Report month" type="month"/);
   assert.match(page, /This Week/);
   assert.match(page, /Custom Date Range/);

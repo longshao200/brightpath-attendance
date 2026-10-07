@@ -31,7 +31,7 @@ test("one Cancel Lesson action drives provider-aware Extra, Replacement and Regu
   assert.match(cancel, /removeZoomBookingMeeting\(zoomBooking\)/);
   assert.match(cancel, /removeZoomClassOccurrence/);
   assert.match(cancel, /deleteOwnedFutureGoogleEvent/);
-  assert.match(cancel, /ensureClassAccess\(user, classId\)/);
+assert.match(cancel, /substituteCancelling[\s\S]*await ensureClassAccess\(user,classId\)/);
 });
 
 test("Permanent Delete removes every exact one-off provider identity before local descendants", () => {
