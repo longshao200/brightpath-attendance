@@ -6,6 +6,7 @@ const api = fs.readFileSync("app/api/app/route.ts", "utf8");
 const page = fs.readFileSync("app/page.tsx", "utf8");
 const zoomRoute = fs.readFileSync("app/api/zoom-schedule/route.ts", "utf8");
 const sync = fs.readFileSync("lib/zoom-class-sync.ts", "utf8");
+const lifecycle = fs.readFileSync("lib/zoom-class-lifecycle.mjs", "utf8");
 const substitute = api.slice(api.indexOf('case "assign_substitute"'), api.indexOf('case "remove_substitute"'));
 const archive = api.slice(api.indexOf('case "remove_class"'), api.indexOf('case "restore_class"'));
 const restore = api.slice(api.indexOf('case "restore_class"'), api.indexOf('case "permanent_delete_class"'));
@@ -44,9 +45,11 @@ test("Archive and Restore dialogs are single-flight and cannot close while busy"
 });
 
 test("multi-account Archive is concurrent, retryable and reports account-specific failure", () => {
-  assert.match(sync, /Promise\.all\(owned\.map/);
-  assert.match(sync, /providerAccountKey, classSlotId/);
-  assert.match(sync, /error\.status === 404 \|\| error\.zoomCode === 3001/);
+  assert.match(sync, /removeOwnedZoomMappings\(\{/);
+  assert.match(lifecycle, /Promise\.all\(owned\.map/);
+  assert.match(lifecycle, /providerAccountKey: String\(resource\.provider_account_key\).*classSlotId/);
+  assert.match(sync, /isZoomResourceAbsent\(error\)/);
+  assert.match(sync, /providerStatus: error\.status, providerCode: error\.zoomCode/);
   assert.match(archive, /Zoom Account 1/);
   assert.match(archive, /Zoom Account 2/);
   assert.match(archive, /ZOOM_ARCHIVE_INCOMPLETE/);

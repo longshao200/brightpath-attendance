@@ -101,17 +101,21 @@ test("archive removes provider mapping explicitly, restore reconciles once, and 
 
 test("Zoom Schedule uses database subject for regular, extra, replacement and pending cards without provider reads", async () => {
   const [route, component] = await Promise.all([read("app/api/zoom-schedule/route.ts"), read("components/zoom-schedule.tsx")]);
+  const pageRead = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
   assert.match(route, /c\.name AS class_name,c\.subject/);
   assert.match(route, /class_name: classRow\.name, subject: classRow\.subject/);
   assert.match(component, /title=\{lessonIdentity\(row\)\}/);
   assert.match(component, /line-clamp-2 block text-\[10px\]/);
   assert.match(component, /selected\.subject \?\? "No subject"/);
-  assert.doesNotMatch(route, /getZoomMeeting|listZoomMeetings|getZoomAccessToken/);
+  assert.doesNotMatch(pageRead, /getZoomMeeting|listZoomMeetings|getZoomAccessToken/);
+  assert.match(route, /body\.action === "meeting_link"[\s\S]*getZoomMeeting\(account, token, Number\(resource\.zoom_meeting_id\)\)/);
 });
 
 test("normal application and Zoom Schedule reads never reconcile every provider meeting", async () => {
   const [schedule, appRoute] = await Promise.all([read("app/api/zoom-schedule/route.ts"), read("app/api/app/route.ts")]);
-  assert.doesNotMatch(schedule, /getZoomMeeting|inspectZoomClassMeeting/);
+  const scheduleRead = schedule.slice(schedule.indexOf("export async function GET"), schedule.indexOf("export async function POST"));
+  assert.doesNotMatch(scheduleRead, /getZoomMeeting|inspectZoomClassMeeting/);
+  assert.match(schedule, /body\.action === "meeting_link"[\s\S]*getZoomMeeting\(account, token, Number\(resource\.zoom_meeting_id\)\)/);
   const loading = appRoute.slice(appRoute.indexOf('if (request.method === "GET")'), appRoute.indexOf('if (request.method !== "POST")'));
   assert.doesNotMatch(loading, /getZoomMeeting|inspectZoomClassMeeting/);
 });
