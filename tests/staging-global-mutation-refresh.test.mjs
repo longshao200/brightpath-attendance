@@ -25,7 +25,7 @@ test("substitute picker reports responsible Teacher and truthful interval availa
   assert.match(dialog, /String\(row\.start_time\) < String\(lesson\.end_time\)/);
   assert.match(dialog, /String\(lesson\.start_time\) < String\(row\.end_time\)/);
   assert.match(dialog, /Busy — another BrightPath lesson/);
-  assert.match(dialog, /Only active members of this Class&apos;s saved Teaching Team are eligible/);
+  assert.match(dialog, /Google Calendar availability is not shown unless it can be verified/);
 });
 
 test("mutations never force a full-page reload", () => {

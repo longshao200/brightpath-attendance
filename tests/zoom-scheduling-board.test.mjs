@@ -74,7 +74,8 @@ test("weekly board has seven days, empty plus affordance, drawer context, compac
   assert.match(ui, /initialContext/);
   assert.match(ui, /classId: initialContext\?\.classId/);
   assert.match(ui, /teacherId: initialContext\?\.teacherId/);
-  assert.match(ui, /type: initialContext\?\.type/);
+  assert.match(ui, /type: cameFromRescheduleDraft \? "EXTRA" : initialContext\?\.type \?\? current\.type/);
+  assert.match(ui, /setActiveRescheduleDraft\(null\)/);
   assert.match(ui, /CANCELLED/);
   assert.match(ui, /PENDING/);
   assert.match(ui, /review\("approve"\)/);

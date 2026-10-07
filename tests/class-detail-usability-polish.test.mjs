@@ -33,8 +33,9 @@ test("permanent removal uses short copy without changing deletion or recovery", 
 });
 
 test("substitute UI lists only eligible Active Teachers and excludes the class owner", () => {
-  assert.match(page, /aria-label="Assign substitute"/);
-  assert.match(page, /"Assign Substitute Teacher"/);
+  assert.match(page, /eligibleTeam = data\.classTeachers\.some/);
+  assert.match(page, /aria-label=\{row\.substitute_teacher_id \? "Change substitute" : "Assign substitute"\}/);
+  assert.doesNotMatch(page, />Assign Substitute<\/Button>/);
   assert.match(page, />Responsible Teacher<\/dt><dd className="font-semibold">\{responsibleTeacherName\}<\/dd>/);
   assert.match(page, /responsibleTeacherName = String\(data\.teachers\.find\(\(teacher\) => String\(teacher\.id\) === responsibleTeacherId\)\?\.english_name \?\? lesson\.teacher_name \?\? classRow\.teacher_name/);
   assert.match(page, /currentSubstituteId = String\(lesson\.substitute_teacher_id \?\? ""\)/);
@@ -55,7 +56,7 @@ test("substitute conflicts are clear and block assignment", () => {
 
 test("existing substitutes can be changed or removed without weakening finalized history", () => {
   assert.match(page, /Substitute:<\/span> \{String\(row\.substitute_teacher_name/);
-  assert.match(page, /aria-label="Assign substitute"/);
+  assert.match(page, /row\.substitute_teacher_id \? "Change substitute" : "Assign substitute"/);
   assert.match(page, />Remove Substitute</);
   assert.match(page, /row\.substitute_teacher_id&&<Button/);
   assert.match(api, /status='CLOSED'/);

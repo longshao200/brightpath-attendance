@@ -27,6 +27,9 @@ import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/c
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { isRetiredScheduleOccurrence } from "@/lib/class-detail-lessons.mjs";
+import { persistThenCancelZoomReschedule, ZoomRescheduleDraftStorageError } from "@/lib/zoom-reschedule-draft.mjs";
+import type { ZoomClassPrefill } from "@/components/zoom-import";
+import { queueZoomClassReview } from "@/lib/zoom-import-prefill.mjs";
 
 function formatLastLogin(value: unknown, now = new Date()) {
   if (!value) return "Never";
@@ -76,7 +79,8 @@ type Data = {
 };
 
 type WeeklySlotDraft = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; teacherIds: string[] };
-type ZoomRescheduleDraft = { draftId: string; sourceOccurrenceId: string; sourceBookingId: string; classId: string; teacherId: string; type: "REPLACEMENT" | "EXTRA"; originalLessonId: string; lessonDate: string; startTime: string; endTime: string; providerAccountKey: string; notes: string; cancelled: true };
+type ZoomRescheduleDraft = { draftId: string; sourceOccurrenceId: string; sourceBookingId: string; classId: string; teacherId: string; type: "REPLACEMENT" | "EXTRA"; originalLessonId: string; lessonDate: string; startTime: string; endTime: string; providerAccountKey: string; notes: string; cancellationStatus: "CANCELLING" | "CANCELLED" };
+type ImportClassDraft = { mutationId: string; name: string; subject: string; teacherIds: string[]; weeklySlots: WeeklySlotDraft[]; importSource: { providerAccountKey: string; meetingId: string; hostId: string; topic: string } };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["MICROSOFT_TEAMS", "Microsoft Teams"], ["GOOGLE_MEET", "Google Meet"], ["OTHER", "Other"]] as const;
 const APP_MUTATION_SIGNAL = "brightpath:authoritative-mutation";
@@ -425,16 +429,17 @@ function WeekPickerDialog({ currentStart, select, close }: { currentStart: strin
   );
 }
 
-function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", calendarConnection }: { kind: "student" | "teacher" | "class" | "enrol" | "session"; open: boolean; onClose: () => void; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; initialClassId?: string; calendarConnection?: Record<string, unknown> | null }) {
+function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", calendarConnection, classPrefill, reviewPosition = 1, reviewTotal = 1 }: { kind: "student" | "teacher" | "class" | "enrol" | "session"; open: boolean; onClose: (saved?: boolean) => void; data: Data; submit: (payload: Record<string, unknown>, onStage?: (stage: string) => void) => Promise<unknown>; initialClassId?: string; calendarConnection?: Record<string, unknown> | null; classPrefill?: ImportClassDraft | null; reviewPosition?: number; reviewTotal?: number }) {
   const defaults = getMalaysiaDefaults();
   const defaultTeacherIds = data.user.role === "TEACHER" && data.user.teacherId ? [data.user.teacherId] : [];
-  const [classTeacherIds, setClassTeacherIds] = useState<string[]>(defaultTeacherIds);
-  const [classSlots, setClassSlots] = useState<WeeklySlotDraft[]>([{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(defaults.date), startDate: defaults.date, startTime: defaults.start, endTime: defaults.end, platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", teacherIds: defaultTeacherIds }]);
+  const [classTeacherIds, setClassTeacherIds] = useState<string[]>(classPrefill?.teacherIds.length ? classPrefill.teacherIds : defaultTeacherIds);
+  const [classSlots, setClassSlots] = useState<WeeklySlotDraft[]>(classPrefill?.weeklySlots.length ? classPrefill.weeklySlots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.length ? slot.teacherIds : defaultTeacherIds })) : [{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(defaults.date), startDate: defaults.date, startTime: defaults.start, endTime: defaults.end, platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", teacherIds: defaultTeacherIds }]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saveStage, setSaveStage] = useState("");
   const [duplicateClassPayload, setDuplicateClassPayload] = useState<Record<string, unknown> | null>(null);
   const [studentClassId, setStudentClassId] = useState(initialClassId);
-  const [classMutationId] = useState(() => crypto.randomUUID());
+  const [classMutationId] = useState(() => classPrefill?.mutationId ?? crypto.randomUUID());
   const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(Boolean(calendarConnection?.calendarSyncDefaultEnabled));
   const titles = {
     student: "Add Student",
@@ -454,26 +459,29 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
         if (classSlots.some((slot) => slot.endTime <= slot.startTime)) throw new Error("Every Weekly Slot must end after it starts.");
         const signatures = classSlots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
         if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
-        await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], teacherIds: classTeacherIds, weeklySlots: classSlots });
+        const keepsImportedMeeting = classPrefill && classSlots.some((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === classPrefill.importSource.providerAccountKey);
+        await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], teacherIds: classTeacherIds, weeklySlots: classSlots, ...(keepsImportedMeeting ? { importSource: classPrefill.importSource } : {}) }, setSaveStage);
       } else await submit(values);
-      onClose();
+      onClose(true);
     } catch (err) {
       setError(kind === "class" && err instanceof DOMException && err.name === "TimeoutError" ? "The Class save timed out. Retry Save safely; the same Class will not be created twice." : err instanceof Error ? err.message : "Unable to save.");
       if (err instanceof ApiError && err.data.code === "EXACT_DUPLICATE_CLASS") setDuplicateClassPayload(values);
     } finally {
       setBusy(false);
+      setSaveStage("");
     }
   }
   async function createDuplicateClass() {
     if (!duplicateClassPayload) return;
     setBusy(true);
     try {
-      await submit({ ...duplicateClassPayload, allowDuplicate: true });
-      onClose();
+      await submit({ ...duplicateClassPayload, allowDuplicate: true }, setSaveStage);
+      onClose(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to create this Class.");
     } finally {
       setBusy(false);
+      setSaveStage("");
     }
   }
   return (
@@ -481,9 +489,10 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
       <DialogContent className={`max-h-[94vh] overflow-y-auto rounded-2xl ${kind === "class" ? "sm:max-w-6xl" : "sm:max-w-4xl"}`}>
         <DialogHeader>
           <DialogTitle>{titles[kind]}</DialogTitle>
-          {kind === "class" && <DialogDescription>Set up the basic information, teachers and weekly schedule.</DialogDescription>}
+          {kind === "class" && <DialogDescription>{classPrefill && reviewTotal > 1 ? `Zoom Class ${reviewPosition} of ${reviewTotal}. ` : ""}Set up the basic information, teachers and weekly schedule.</DialogDescription>}
         </DialogHeader>
         <form onSubmit={handle} className="grid gap-4 pt-2 sm:grid-cols-2">
+          {kind === "class" && busy && <p role="status" className="text-sm text-slate-600 sm:col-span-2">{saveStage || "Saving Class and schedules…"}</p>}
           {kind === "student" && (
             <>
               <input type="hidden" name="action" value="add_student" />
@@ -530,7 +539,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
               <input type="hidden" name="mutationId" value={classMutationId} />
               <div className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5">
                 <div className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">1</span><h3 className="font-semibold text-slate-900">Basic Information</h3></div>
-                <div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required /><Field label="Subject *" name="subject" required /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" className="mt-2 min-h-16" /></label></div>
+                <div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required defaultValue={classPrefill?.name} /><Field label="Subject *" name="subject" required defaultValue={classPrefill?.subject} /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" className="mt-2 min-h-16" /></label></div>
               </div>
               <section className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><div><h3 className="font-semibold text-slate-900">Teachers</h3><p className="mt-0.5 text-sm text-slate-500">Add one or more teachers for this class. Each weekly time can be assigned to one teacher.</p></div></div><TeacherPicker label="Teaching Team" selected={classTeacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(teacherIds) => { setClassTeacherIds(teacherIds); setClassSlots(classSlots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => teacherIds.includes(id)) }))); }} /></section>
               <WeeklyScheduleEditor slots={classSlots} setSlots={setClassSlots} teachers={data.teachers} team={classTeacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} />
@@ -602,11 +611,11 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
             </div>
           )}
           <div className="mt-2 flex justify-end gap-3 sm:col-span-2">
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="outline" onClick={() => onClose(false)}>
               Cancel
             </Button>
             <Button disabled={busy} className="bg-[#0e3a5a] hover:bg-[#0a304b]">
-              {busy && kind === "class" ? "Saving Class and schedules…" : busy ? "Saving…" : "Save"}
+              {kind === "class" ? (busy ? "Saving…" : classPrefill && reviewPosition < reviewTotal ? "Save & Next" : "Save Class") : <>{busy ? "Saving…" : "Save"}</>}
             </Button>
           </div>
         </form>
@@ -1234,7 +1243,7 @@ function TeacherAddDialog({ submit, close, viewTeacher, editTeacher }: { submit:
   );
 }
 
-function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<string, unknown>; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: (saved?: boolean) => void }) {
+function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<string, unknown>; data: Data; submit: (payload: Record<string, unknown>, onStage?: (stage: string) => void) => Promise<unknown>; close: (saved?: boolean) => void }) {
   const classId = String(classRow.id);
   const initialTeam = data.classTeachers.filter((row) => String(row.class_id) === classId).map((row) => String(row.teacher_id));
   const legacyTeacher = String(classRow.teacher_id ?? "");
@@ -1242,6 +1251,7 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
   const initialSlots = data.weeklySlots.filter((row) => String(row.class_id) === classId && row.status === "ACTIVE").map((row): WeeklySlotDraft => { const startDate = String(row.start_date ?? classRow.start_date); const mapping = data.slotProviderMappings.find((item) => String(item.slot_id) === String(row.id) && item.provider === "ZOOM"); return { id: String(row.id), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: String(row.start_time), endTime: String(row.end_time), platformType: String(row.platform_type), platformOtherName: String(row.platform_other_name ?? ""), providerAccountKey: String(mapping?.provider_account_key ?? ""), status: "ACTIVE", teacherIds: data.slotTeachers.filter((teacher) => String(teacher.slot_id) === String(row.id)).map((teacher) => String(teacher.teacher_id)) }; });
   const [slots, setSlots] = useState<WeeklySlotDraft[]>(initialSlots.length ? initialSlots : [{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(String(classRow.start_date)), startDate: String(classRow.start_date), startTime: String(classRow.start_time), endTime: String(classRow.end_time), platformType: String(classRow.platform_type ?? "OTHER"), platformOtherName: String(classRow.platform_other_name ?? ""), providerAccountKey: "", status: "ACTIVE", teacherIds: legacyTeacher ? [legacyTeacher] : [] }]);
   const [busy, setBusy] = useState(false);
+  const [saveStage, setSaveStage] = useState("");
   const [error, setError] = useState("");
   const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(Boolean(classRow.calendar_sync_enabled));
   async function save(event: React.FormEvent<HTMLFormElement>) {
@@ -1251,12 +1261,13 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       if (slots.some((slot) => slot.endTime <= slot.startTime)) throw new Error("Every Weekly Slot must end after it starts.");
       const signatures = slots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
       if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
-      await submit({ action: "edit_class", classId: classRow.id, ...Object.fromEntries(new FormData(event.currentTarget)), startDate: slots.map((slot) => slot.startDate).sort()[0], teacherIds, weeklySlots: slots });
+      await submit({ action: "edit_class", classId: classRow.id, ...Object.fromEntries(new FormData(event.currentTarget)), startDate: slots.map((slot) => slot.startDate).sort()[0], teacherIds, weeklySlots: slots }, setSaveStage);
       close(true);
-    } catch (err) { setError(err instanceof Error ? err.message : "Unable to edit Class."); } finally { setBusy(false); }
+    } catch (err) { setError(err instanceof Error ? err.message : "Unable to edit Class."); } finally { setBusy(false); setSaveStage(""); }
   }
   return <Dialog open onOpenChange={(value) => !value && close(false)}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle>Edit Class</DialogTitle><DialogDescription>Update the basic information, teachers and weekly schedule. Historical attendance stays unchanged.</DialogDescription></DialogHeader>
     <form onSubmit={save} className="grid gap-5 sm:grid-cols-2">
+      {busy && <p role="status" className="text-sm text-slate-600 sm:col-span-2">{saveStage || "Saving Class and schedules…"}</p>}
       <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">1</span><h3 className="font-semibold text-slate-900">Basic Information</h3></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required defaultValue={String(classRow.name)} /><Field label="Subject *" name="subject" required defaultValue={String(classRow.subject)} /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" defaultValue={String(classRow.notes ?? "")} className="mt-2 min-h-16" /></label></div></section>
       <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><div><h3 className="font-semibold text-slate-900">Teachers</h3><p className="mt-0.5 text-sm text-slate-500">Add one or more teachers for this class. Each weekly time can be assigned to one teacher.</p></div></div><TeacherPicker label="Teaching Team" selected={teacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(ids) => { setTeacherIds(ids); setSlots(slots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => ids.includes(id)) }))); }} /></section>
       <WeeklyScheduleEditor slots={slots} setSlots={setSlots} teachers={data.teachers} team={teacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} />
@@ -2019,7 +2030,7 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
   }
   return <Dialog open onOpenChange={(open) => !open && !busy && close()}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>{lesson.substitute_teacher_id ? "Change Substitute Teacher" : "Assign Substitute Teacher"}</DialogTitle><DialogDescription>Choose an Active Teacher to replace the responsible Teacher for this lesson only.</DialogDescription></DialogHeader>
     <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm"><div><dt className="text-xs text-slate-500">Lesson</dt><dd className="font-semibold">{String(classRow.name)}</dd></div><div><dt className="text-xs text-slate-500">Subject</dt><dd>{String(classRow.subject)}</dd></div><div><dt className="text-xs text-slate-500">Responsible Teacher</dt><dd className="font-semibold">{responsibleTeacherName}</dd></div>{currentSubstituteId && <div><dt className="text-xs text-slate-500">Current Substitute</dt><dd className="font-semibold">{currentSubstituteName}</dd></div>}<div><dt className="text-xs text-slate-500">Date</dt><dd>{formatLessonDate(lesson.lesson_date)}</dd></div><div><dt className="text-xs text-slate-500">Time</dt><dd>{String(lesson.start_time)} – {String(lesson.end_time)}</dd></div></dl>
-    <label className="text-sm font-medium text-slate-700">{currentSubstituteId ? "New Substitute Teacher *" : "Substitute Teacher *"}<Select value={teacherId} onValueChange={(value)=>{setTeacherId(value);setError("");}}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select Teaching Team member" /></SelectTrigger><SelectContent>{candidates.map(({teacher,brightPathConflict})=><SelectItem key={String(teacher.id)} value={String(teacher.id)} disabled={brightPathConflict}>{String(teacher.english_name)} · {brightPathConflict ? "Busy — another BrightPath lesson" : "Available in BrightPath"}</SelectItem>)}</SelectContent></Select><p className="mt-1 text-xs font-normal text-slate-500">Only active members of this Class&apos;s saved Teaching Team are eligible. Availability is checked for this exact interval.</p></label>
+    <label className="text-sm font-medium text-slate-700">{currentSubstituteId ? "New Substitute Teacher *" : "Substitute Teacher *"}<Select value={teacherId} onValueChange={(value)=>{setTeacherId(value);setError("");}}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select Teaching Team member" /></SelectTrigger><SelectContent>{candidates.map(({teacher,brightPathConflict})=><SelectItem key={String(teacher.id)} value={String(teacher.id)} disabled={brightPathConflict}>{String(teacher.english_name)} · {brightPathConflict ? "Busy — another BrightPath lesson" : "Available in BrightPath"}</SelectItem>)}</SelectContent></Select><p className="mt-1 text-xs font-normal text-slate-500">Only active members of this Class&apos;s saved Teaching Team are eligible. Availability is checked against BrightPath lessons for this exact interval. Google Calendar availability is not shown unless it can be verified.</p></label>
     <label className="text-sm font-medium text-slate-700">Reason <span className="font-normal text-slate-400">(optional)</span><Textarea value={reason} onChange={(event)=>setReason(event.target.value)} className="mt-2 min-h-20 rounded-xl" /></label>
     {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
     <div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy || !teacherId} onClick={()=>void assign()}>{busy ? "Assigning…" : "Assign"}</Button></div>
@@ -2156,7 +2167,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
       && String(member.teacher_id) !== responsibleTeacherId
       && data.teachers.some((teacher) => String(teacher.id) === String(member.teacher_id) && teacher.status === "ACTIVE"));
     if (!eligibleTeam && !row.substitute_teacher_id) return null;
-    return <>{eligibleTeam&&<Button size="icon" variant="outline" title="Assign substitute" aria-label="Assign substitute" onClick={()=>setSubstituteTarget(row)}><UsersRound /></Button>}{row.substitute_teacher_id&&<Button size="sm" variant="ghost" className="text-rose-700" disabled={busy===`substitute:${String(row.occurrence_key)}`} onClick={()=>void removeSubstitute(row)}>Remove Substitute</Button>}</>;
+    return <>{eligibleTeam&&<Button size="icon" variant="outline" title={row.substitute_teacher_id ? "Change substitute" : "Assign substitute"} aria-label={row.substitute_teacher_id ? "Change substitute" : "Assign substitute"} onClick={()=>setSubstituteTarget(row)}><UsersRound /></Button>}{row.substitute_teacher_id&&<Button size="sm" variant="ghost" className="text-rose-700" disabled={busy===`substitute:${String(row.occurrence_key)}`} onClick={()=>void removeSubstitute(row)}>Remove Substitute</Button>}</>;
   }
   return (
     <>
@@ -2181,7 +2192,29 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
       </Dialog>
       {cancelLessonTarget && <CancelLessonDialog classRow={classRow} lessonRow={cancelLessonTarget} post={post} close={() => setCancelLessonTarget(null)} createReplacement={(lesson, reason) => { setCancelLessonTarget(null); scheduleReplacement(lesson, reason); }} />}
       {substituteTarget && <AssignSubstituteDialog classRow={classRow} lesson={substituteTarget} data={data} post={post} close={()=>setSubstituteTarget(null)} />}
-      {zoomRescheduleTarget&&<AlertDialog open onOpenChange={(open)=>!open&&!zoomRescheduleBusy&&setZoomRescheduleTarget(null)}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Cancel this Zoom lesson and reschedule it?</AlertDialogTitle><AlertDialogDescription>The current booking will be cancelled. You will continue in Zoom Schedule with the lesson details already filled in.</AlertDialogDescription></AlertDialogHeader>{zoomRescheduleError&&<p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{zoomRescheduleError}</p>}<AlertDialogFooter><AlertDialogCancel disabled={zoomRescheduleBusy}>Keep current booking</AlertDialogCancel><Button disabled={zoomRescheduleBusy} onClick={()=>void (async()=>{setZoomRescheduleBusy(true);setZoomRescheduleError("");try{const occurrenceId=String(zoomRescheduleTarget.occurrence_id??zoomRescheduleTarget.id??"");await post({action:"cancel_lesson",classId:classRow.id,occurrenceId,lessonDate:zoomRescheduleTarget.lesson_date,reason:"Zoom lesson cancelled for rescheduling"});rescheduleZoomLesson({draftId:crypto.randomUUID(),sourceOccurrenceId:occurrenceId,sourceBookingId:String(zoomRescheduleTarget.booking_id??""),classId:String(classRow.id),teacherId:String(zoomRescheduleTarget.teacher_id??classRow.teacher_id??""),type:String(zoomRescheduleTarget.type) as "REPLACEMENT"|"EXTRA",originalLessonId:String(zoomRescheduleTarget.replaces_lesson_id??""),lessonDate:String(zoomRescheduleTarget.lesson_date),startTime:String(zoomRescheduleTarget.start_time).slice(0,5),endTime:String(zoomRescheduleTarget.end_time).slice(0,5),providerAccountKey:String(zoomRescheduleTarget.provider_account_key??""),notes:String(zoomRescheduleTarget.reason??""),cancelled:true});}catch(err){setZoomRescheduleError(err instanceof Error?err.message:"Unable to cancel this Zoom lesson. The booking remains unchanged.");}finally{setZoomRescheduleBusy(false);}})()}>{zoomRescheduleBusy?"Cancelling…":"Cancel and reschedule"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>}
+      {zoomRescheduleTarget && <AlertDialog open onOpenChange={(open) => !open && !zoomRescheduleBusy && setZoomRescheduleTarget(null)}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Cancel this Zoom lesson and reschedule it?</AlertDialogTitle><AlertDialogDescription>The current booking will be cancelled. You will continue in Zoom Schedule with the lesson details already filled in.</AlertDialogDescription></AlertDialogHeader>{zoomRescheduleError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{zoomRescheduleError}</p>}<AlertDialogFooter><AlertDialogCancel disabled={zoomRescheduleBusy}>Keep current booking</AlertDialogCancel><Button disabled={zoomRescheduleBusy} onClick={() => void (async () => {
+        setZoomRescheduleBusy(true);
+        setZoomRescheduleError("");
+        try {
+          const occurrenceId = String(zoomRescheduleTarget.occurrence_id ?? zoomRescheduleTarget.id ?? "");
+          const draft: ZoomRescheduleDraft = { draftId: crypto.randomUUID(), sourceOccurrenceId: occurrenceId, sourceBookingId: String(zoomRescheduleTarget.booking_id ?? ""), classId: String(classRow.id), teacherId: String(zoomRescheduleTarget.teacher_id ?? classRow.teacher_id ?? ""), type: String(zoomRescheduleTarget.type) as "REPLACEMENT" | "EXTRA", originalLessonId: String(zoomRescheduleTarget.replaces_lesson_id ?? ""), lessonDate: String(zoomRescheduleTarget.lesson_date), startTime: String(zoomRescheduleTarget.start_time).slice(0, 5), endTime: String(zoomRescheduleTarget.end_time).slice(0, 5), providerAccountKey: String(zoomRescheduleTarget.provider_account_key ?? ""), notes: String(zoomRescheduleTarget.reason ?? ""), cancellationStatus: "CANCELLING" };
+          const result = await persistThenCancelZoomReschedule({
+            storage: sessionStorage,
+            userId: String(data.user.id),
+            draft,
+            cancel: () => post({ action: "cancel_lesson", classId: classRow.id, occurrenceId, lessonDate: zoomRescheduleTarget.lesson_date, reason: "Zoom lesson cancelled for rescheduling" }),
+            navigate: rescheduleZoomLesson,
+          });
+          if (!result.navigationSucceeded) setZoomRescheduleError("The lesson was cancelled and its draft is saved. Open Zoom Schedule and choose Continue rescheduling.");
+          else if (!result.statusPersisted) showNotice("Lesson cancelled. The saved draft will verify its source booking before rescheduling.", "error");
+        } catch (err) {
+          setZoomRescheduleError(err instanceof ZoomRescheduleDraftStorageError
+            ? "Unable to save the recovery draft. The lesson was not cancelled."
+            : "Cancellation could not be confirmed. The recovery draft is saved; verify it before continuing.");
+        } finally {
+          setZoomRescheduleBusy(false);
+        }
+      })()}>{zoomRescheduleBusy ? "Cancelling…" : "Cancel and reschedule"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>}
       {studentsOpen && <ClassStudentsDialog students={students} studentProfiles={data.students} removed={removed} busy={busy} close={()=>setStudentsOpen(false)} viewStudent={(student)=>{setStudentsOpen(false);viewStudent(student);}} editStudent={(student)=>{setStudentsOpen(false);editStudent(student);}} removeStudent={(student)=>{setStudentsOpen(false);setRemoveStudentTarget(student);}} />}
       {replacedLessonTarget && <ReplacedLessonDialog classRow={classRow} original={replacedLessonTarget.original} replacement={replacedLessonTarget.replacement} post={post} close={()=>setReplacedLessonTarget(null)} viewReplacement={()=>{const key=String(replacedLessonTarget.replacement.occurrence_key);setReplacedLessonTarget(null);window.setTimeout(()=>document.getElementById(`lesson-${key}`)?.scrollIntoView({behavior:"smooth",block:"center"}),0);}}/>}
       {removeStudentTarget && <ConfirmationDialog title="Remove Student from Class?" description={<><strong>{String(removeStudentTarget.english_full_name)}</strong><br />From {String(classRow.name)}</>} confirmLabel="Remove" workingLabel="Removing…" icon={UserMinus} tone="warning" onConfirm={() => removeStudent(removeStudentTarget.student_id)} close={() => setRemoveStudentTarget(null)} />}
@@ -2298,6 +2331,8 @@ export default function Home() {
   const [view, setView] = useState<View>("dashboard");
   const [mobileNav, setMobileNav] = useState(false);
   const [dialog, setDialog] = useState<"student" | "teacher" | "class" | "enrol" | "session" | null>(null);
+  const [importClassQueue, setImportClassQueue] = useState<ImportClassDraft[]>([]);
+  const [importClassIndex, setImportClassIndex] = useState(0);
   const [activeSession, setActiveSession] = useState<Record<string, unknown> | null>(null);
   const [editSession, setEditSession] = useState<Record<string, unknown> | null>(null);
   const [historySession, setHistorySession] = useState<Record<string, unknown> | null>(null);
@@ -2329,7 +2364,7 @@ export default function Home() {
   const [scheduleLessonTarget, setScheduleLessonTarget] = useState<{ classRow: Record<string, unknown>; originalLesson?: Record<string, unknown>; editLesson?: Record<string, unknown>; replacementOnly?: boolean; reason?: string } | null>(null);
   const [selectedSubstituteDuty,setSelectedSubstituteDuty]=useState<Record<string,unknown>|null>(null);
   const [substituteHistoryOpen,setSubstituteHistoryOpen]=useState(false);
-  const [zoomContext, setZoomContext] = useState<({ classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string } & Partial<ZoomRescheduleDraft>) | null>(null);
+  const [zoomContext, setZoomContext] = useState<(ZoomRescheduleDraft & { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string }) | { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string } | null>(null);
   const [historyClassFilter, setHistoryClassFilter] = useState<string | null>(null);
   const [historyTeacherFilter, setHistoryTeacherFilter] = useState("all");
   const [historyStudentFilter, setHistoryStudentFilter] = useState("all");
@@ -2465,6 +2500,13 @@ export default function Home() {
     setReturnClassId(null);
     setSelectedClass(classRow);
   }
+  function reviewZoomClasses(drafts: ZoomClassPrefill[]) {
+    queueZoomClassReview(drafts, {
+      setQueue: setImportClassQueue,
+      resetIndex: () => setImportClassIndex(0),
+      openClassDialog: () => setDialog("class"),
+    });
+  }
   function openDashboardClass(lesson: { classId: string; key: string }) {
     const classRow = findClass(lesson.classId);
     if (!classRow) { showNotice("This Class is no longer available.", "error"); return; }
@@ -2491,6 +2533,12 @@ export default function Home() {
     if (!classRow || !lesson.occurrence_id) { showNotice("The exact source lesson is no longer available.", "error"); return; }
     setScheduleLessonTarget({ classRow, originalLesson: lesson, replacementOnly: true });
   }
+  function rescheduleZoomLesson(draft: ZoomRescheduleDraft) {
+    if (!data?.user.id) return;
+    setZoomContext(draft);
+    setSelectedClass(null);
+    setView("zoom");
+  }
   function applyAuthoritativeRoster(classId: string, roster: Record<string, unknown>[]) {
     setData((current) => current ? {
       ...current,
@@ -2501,14 +2549,18 @@ export default function Home() {
     } : current);
     setSelectedClass((current) => current && String(current.id) === classId ? { ...current, student_count: roster.length, active_enrolment_count: roster.length } : current);
   }
-  async function post(payload: Record<string, unknown>, refresh = true) {
+  async function post(payload: Record<string, unknown>, refresh = true, onStage?: (stage: string) => void) {
     const version = ++dataVersion.current;
+    const clientStartedAt = performance.now();
+    const requestStartedAt = performance.now();
+    if (["add_class", "edit_class"].includes(String(payload.action))) onStage?.("Saving Class and reconciling required Zoom changes…");
     const result = await api("/api/app", {
       method: "POST",
       body: JSON.stringify(payload),
       // Class writes are mutation-idempotent. Do not abort a request after the
       // database may have committed and falsely present the save as uncommitted.
     });
+    const serverResponseAt = performance.now();
     localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`);
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
@@ -2588,7 +2640,11 @@ export default function Home() {
       setData((current) => current ? { ...current, sessions: current.sessions.filter((row) => row.id !== (result.session as Record<string, unknown>).id) } : current);
       if (refresh) void load(version);
     } else if (refresh && (schedulingActions.has(String(payload.action)) || !targetedActions.has(String(payload.action)))) {
+      if (["add_class", "edit_class"].includes(String(payload.action))) onStage?.("Refreshing saved Class and timetable data…");
+      const refreshStartedAt = performance.now();
       const refreshed = await load(version);
+      const refreshCompletedAt = performance.now();
+      if (["add_class", "edit_class"].includes(String(payload.action))) console.info("brightpath_class_mutation_client_stages", { operation: payload.action, server_request_ms: Math.round(serverResponseAt - requestStartedAt), client_processing_ms: Math.round(refreshStartedAt - serverResponseAt), authoritative_refresh_ms: Math.round(refreshCompletedAt - refreshStartedAt), total_ms: Math.round(refreshCompletedAt - clientStartedAt), refresh_succeeded: Boolean(refreshed) });
       if (!refreshed) showNotice("Saved. Latest data could not be refreshed yet. Retry Refresh when convenient.", "error");
     }
     return result as Record<string, unknown>;
@@ -2987,7 +3043,7 @@ export default function Home() {
             </section>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
-          {view === "zoom" && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} />}
+          {view === "zoom" && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createClassFromZoom={reviewZoomClasses} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} />}
           {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>
@@ -3245,11 +3301,16 @@ export default function Home() {
           {view === "recovery" && user.role === "MAIN_ADMIN" && <RecoveryCenter refreshApp={load} />}
         </div>
       </main>
-      {dialog && dialog !== "teacher" && <RecordDialog kind={dialog} open data={data} calendarConnection={calendarConnection} initialClassId={dialog === "student" ? returnClassId ?? "" : ""} onClose={() => {
+      {dialog && dialog !== "teacher" && <RecordDialog key={dialog === "class" && importClassQueue.length ? `zoom-import-${importClassIndex}` : dialog} kind={dialog} open data={data} calendarConnection={calendarConnection} classPrefill={dialog === "class" ? importClassQueue[importClassIndex] ?? null : null} reviewPosition={importClassIndex + 1} reviewTotal={importClassQueue.length || 1} initialClassId={dialog === "student" ? returnClassId ?? "" : ""} onClose={(saved) => {
         const shouldReturnToClass = dialog === "student" && Boolean(returnClassId);
+        if (dialog === "class" && saved && importClassIndex < importClassQueue.length - 1) {
+          setImportClassIndex((index) => index + 1);
+          return;
+        }
         setDialog(null);
+        if (dialog === "class") { setImportClassQueue([]); setImportClassIndex(0); }
         if (shouldReturnToClass) restoreClassContext();
-      }} submit={post} />}
+      }} submit={(payload, onStage) => post(payload, true, onStage)} />}
       {dialog === "teacher" && <TeacherAddDialog submit={post} close={() => setDialog(null)} viewTeacher={setSelectedTeacher} editTeacher={setEditTeacher} />}{" "}
       {activeSession && (
         <LiveSession
@@ -3365,7 +3426,9 @@ export default function Home() {
             setReturnClassId(null);
           }}
           schedule={() => {
-            if (selectedClass.platform_type === "ZOOM") {
+            const activeSlots = data.weeklySlots.filter((slot) => String(slot.class_id) === String(selectedClass.id) && slot.status === "ACTIVE");
+            const usesZoom = activeSlots.length ? activeSlots.some((slot) => slot.platform_type === "ZOOM") : selectedClass.platform_type === "ZOOM";
+            if (usesZoom) {
               setZoomContext({ classId: String(selectedClass.id), teacherId: String(selectedClass.teacher_id ?? ""), type: "EXTRA" });
               setSelectedClass(null);
               setView("zoom");
@@ -3376,7 +3439,9 @@ export default function Home() {
             setSelectedClass(null);
           }}
           scheduleReplacement={(lesson, reason) => {
-            if (selectedClass.platform_type === "ZOOM") {
+            const occurrenceSlot = data.weeklySlots.find((slot) => String(slot.id) === String(lesson.class_slot_id ?? ""));
+            const occurrencePlatform = String(lesson.platform_type ?? occurrenceSlot?.platform_type ?? selectedClass.platform_type);
+            if (occurrencePlatform === "ZOOM") {
               setZoomContext({ classId: String(selectedClass.id), teacherId: String(selectedClass.teacher_id ?? ""), type: "REPLACEMENT", originalLessonId: String(lesson.occurrence_id ?? "") });
               setSelectedClass(null);
               setView("zoom");
@@ -3391,12 +3456,7 @@ export default function Home() {
             setScheduleLessonTarget({ classRow: selectedClass, editLesson: lesson });
             setSelectedClass(null);
           }}
-          rescheduleZoomLesson={(draft) => {
-            sessionStorage.setItem(`brightpath:zoom-reschedule:${data.user.id}`, JSON.stringify(draft));
-            setZoomContext(draft);
-            setSelectedClass(null);
-            setView("zoom");
-          }}
+          rescheduleZoomLesson={rescheduleZoomLesson}
           edit={() => {
             setReturnClassId(String(selectedClass.id));
             setEditClass(selectedClass);
@@ -3454,8 +3514,8 @@ export default function Home() {
         <ClassEditDialog
           classRow={editClass}
           data={data}
-          submit={async (payload) => {
-            const result = await post(payload);
+          submit={async (payload, onStage) => {
+            const result = await post(payload, true, onStage);
             if (returnClassId && result.class) setSelectedClass(result.class as Record<string, unknown>);
           }}
           close={(saved) => {

@@ -1,6 +1,8 @@
 import { getDb } from "@/lib/server-auth";
 import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZoomAccessToken, getZoomMeeting, listZoomUsers, updateZoomMeeting, ZOOM_ACCOUNT_1, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
 import { validateZoomWeeklyMeeting, zoomWeeklyRecurrence } from "@/lib/zoom-recurrence.mjs";
+import { isZoomResourceAbsent, occurrenceAt, removeExactZoomOccurrence, removeOwnedZoomMappings, selectOccurrenceMapping } from "@/lib/zoom-class-lifecycle.mjs";
+import { shouldReconcileZoomSlot } from "@/lib/zoom-slot-reconciliation.mjs";
 
 type Row = Record<string, unknown>;
 const MALAYSIA_TIMEZONE = "Asia/Kuala_Lumpur";
@@ -39,21 +41,30 @@ function slotProviderInput(classRow: Row) {
 
 async function deleteSlotMeeting(row: Row) {
   const providerAccountKey = String(row.provider_account_key) as ZoomProviderAccountKey;
+  const meetingId = Number(row.zoom_meeting_id);
   try {
     const token = await getZoomAccessToken(providerAccountKey);
-    await deleteZoomMeeting(providerAccountKey, token, Number(row.zoom_meeting_id));
+    console.info("zoom_class_provider_request", { operation: "delete_meeting", providerAccountKey, zoomMeetingId: String(row.zoom_meeting_id), classId: String(row.class_id ?? ""), classSlotId: String(row.class_slot_id ?? "legacy") });
+    const response = await deleteZoomMeeting(providerAccountKey, token, meetingId);
+    console.info("zoom_class_provider_response", { operation: "delete_meeting", providerAccountKey, zoomMeetingId: String(row.zoom_meeting_id), providerStatus: response.status });
+    return response.status;
   } catch (error) {
-    if (!(error instanceof ZoomApiError) || (error.status !== 404 && error.zoomCode !== 3001)) throw error;
+    if (error instanceof ZoomApiError && isZoomResourceAbsent(error)) {
+      console.info("zoom_class_provider_response", { operation: "delete_meeting", providerAccountKey, zoomMeetingId: String(row.zoom_meeting_id), providerStatus: error.status, providerCode: error.zoomCode, reconciliationResult: "ALREADY_ABSENT" });
+      return error.status;
+    }
+    throw error;
   }
 }
 
 /** Reconcile every V2 Weekly Schedule independently. Class data is already
  * committed when this runs; a provider failure therefore remains visible as a
  * disabled slot projection and can safely be retried with the same slot ID. */
-export async function reconcileZoomClassSlots(classId: string, actedByAccountId: string) {
+export async function reconcileZoomClassSlots(classId: string, actedByAccountId: string, changedSlotIds?: string[]) {
   const db = getDb();
+  let providerRequests = 0;
   const desired = await db.prepare(`SELECT ws.id AS class_slot_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,ws.platform_type,ws.status,
-    c.id AS class_id,c.name,c.subject,pm.provider_account_key
+    c.id AS class_id,c.name,c.subject,pm.provider_account_key,pm.status AS provider_mapping_status
     FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
     LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
     WHERE ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' AND pm.provider_account_key IS NOT NULL
@@ -62,6 +73,7 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
   const wantedIds = new Set(desired.results.map((row) => String(row.class_slot_id)));
   const staleResults = await Promise.all(existing.results.filter((row) => !wantedIds.has(String(row.class_slot_id))).map(async (stale) => {
     try {
+      providerRequests += 1;
       await deleteSlotMeeting(stale);
       await db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=? AND class_slot_id=?")
         .bind(stale.provider_account_key, stale.zoom_meeting_id, classId, stale.class_slot_id).run();
@@ -78,8 +90,12 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
     const slotId = String(slot.class_slot_id);
     const account = String(slot.provider_account_key) as ZoomProviderAccountKey;
     let current = existing.results.find((row) => String(row.class_slot_id) === slotId);
+      if (!shouldReconcileZoomSlot({ changedSlotIds, classSlotId: slotId, current, providerAccountKey: account, providerMappingStatus: slot.provider_mapping_status })) {
+        return { ok: true, meetingId: String(current?.zoom_meeting_id), skipped: true };
+      }
     try {
       if (current && current.provider_account_key !== account) {
+        providerRequests += 1;
         await deleteSlotMeeting(current);
         await db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=? AND class_slot_id=?")
           .bind(current.provider_account_key, current.zoom_meeting_id, classId, slotId).run();
@@ -88,7 +104,9 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
       const token = await getZoomAccessToken(account);
       const input = slotProviderInput(slot);
       if (current?.zoom_meeting_id && current.reconciliation_state !== "PROVIDER_MISSING") {
+        providerRequests += 1;
         await updateZoomMeeting(account, token, Number(current.zoom_meeting_id), input);
+        providerRequests += 1;
         await verifiedMeeting(account, token, Number(current.zoom_meeting_id), { ...slot, id: classId, weekly_day: slot.weekday });
         await db.prepare("UPDATE zoom_class_mappings SET zoom_topic_snapshot=?,reconciliation_state='MATCHED',acted_by_account_id=?,last_seen_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider_account_key=? AND zoom_meeting_id=? AND class_slot_id=?")
           .bind(input.topic, actedByAccountId, account, current.zoom_meeting_id, slotId).run();
@@ -96,11 +114,14 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
           .bind(account, current.zoom_meeting_id, slotId).run();
         return { ok: true, meetingId: String(current.zoom_meeting_id) };
       }
+      providerRequests += 1;
       const users = (await listZoomUsers(account, token)).data.users;
       const host = users.find((user) => user.type === 2) || users.at(0);
       if (!host) throw new Error("zoom_host_unavailable");
+      providerRequests += 1;
       const created = await createZoomMeeting(account, token, host.id, input);
       try {
+        providerRequests += 1;
         await verifiedMeeting(account, token, created.data.id, { ...slot, id: classId, weekly_day: slot.weekday });
         if (current?.zoom_meeting_id) {
           await db.prepare("UPDATE zoom_class_mappings SET zoom_meeting_id=?,zoom_host_id=?,zoom_topic_snapshot=?,reconciliation_state='MATCHED',acted_by_account_id=?,last_seen_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=? AND class_slot_id=?")
@@ -126,8 +147,9 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
   }));
   const failed = staleResults.some((ok) => !ok) || slotResults.some((result) => !result.ok);
   const meetingIds = slotResults.flatMap((result) => result.meetingId ? [result.meetingId] : []);
+  console.info("zoom_class_slot_reconciliation", { class_id: classId, provider_requests: providerRequests, skipped_unchanged: slotResults.filter((result) => result.skipped).length, failed });
   return { status: failed ? "FAILED" as const : meetingIds.length ? "MATCHED" as const : "SKIPPED" as const, meetingId: meetingIds[0], meetingIds,
-    failures: slotResults.filter((result) => !result.ok).map((result) => ({ providerAccountKey: result.providerAccountKey, classSlotId: result.classSlotId })) };
+    providerRequests, failures: slotResults.filter((result) => !result.ok).map((result) => ({ providerAccountKey: result.providerAccountKey, classSlotId: result.classSlotId })) };
 }
 
 function safeLog(operation: string, classId: string, error: unknown) {
@@ -144,7 +166,7 @@ async function mapping(classId: string) {
 }
 
 async function mappings(classId: string) {
-  return getDb().prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' ORDER BY class_slot_id,provider_account_key,zoom_meeting_id").bind(classId).all<Row>();
+  return getDb().prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id,disposition FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' ORDER BY class_slot_id,provider_account_key,zoom_meeting_id").bind(classId).all<Row>();
 }
 
 async function activeClass(classId: string) {
@@ -246,54 +268,37 @@ export async function safeReconcileZoomClassMeeting(classId: string, actedByAcco
 
 export async function removeZoomClassMeeting(classId: string, operation: "archive" | "permanent_delete") {
   const db = getDb();
-  const owned = (await mappings(classId)).results.filter((row) => row.zoom_meeting_id);
-  if (!owned.length) return { status: "SKIPPED" as const, removed: 0, failed: 0 };
-  const results = await Promise.all(owned.map(async (existing) => {
-    const providerAccountKey = String(existing.provider_account_key) as ZoomProviderAccountKey;
-    try {
+  const result = await removeOwnedZoomMappings({
+    mappings: (await mappings(classId)).results,
+    operation,
+    deleteMeeting: async (existing) => {
+      const providerAccountKey = String(existing.provider_account_key) as ZoomProviderAccountKey;
       const token = await getZoomAccessToken(providerAccountKey);
-      await deleteZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id));
-      if (operation === "archive") {
-        await db.prepare("UPDATE zoom_class_mappings SET reconciliation_state='PROVIDER_MISSING',updated_at=CURRENT_TIMESTAMP WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(providerAccountKey, existing.zoom_meeting_id, classId).run();
-      } else {
-        await db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(providerAccountKey, existing.zoom_meeting_id, classId).run();
-      }
-      return { ok: true, providerAccountKey, classSlotId: String(existing.class_slot_id ?? "legacy") };
-    } catch (error) {
-      if (error instanceof ZoomApiError && (error.status === 404 || error.zoomCode === 3001)) {
-        try {
-          if (operation === "archive") await db.prepare("UPDATE zoom_class_mappings SET reconciliation_state='PROVIDER_MISSING',updated_at=CURRENT_TIMESTAMP WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(providerAccountKey, existing.zoom_meeting_id, classId).run();
-          else await db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(providerAccountKey, existing.zoom_meeting_id, classId).run();
-          return { ok: true, providerAccountKey, classSlotId: String(existing.class_slot_id ?? "legacy") };
-        } catch (mappingError) {
-          safeLog(`${operation}_mapping`, `${classId}:${String(existing.class_slot_id ?? "legacy")}`, mappingError);
-        }
-      } else {
-        safeLog(operation, `${classId}:${String(existing.class_slot_id ?? "legacy")}`, error);
-      }
-      return { ok: false, providerAccountKey, classSlotId: String(existing.class_slot_id ?? "legacy") };
-    }
-  }));
-  const removed = results.filter((result) => result.ok).length;
-  const failed = results.length - removed;
-  return { status: failed ? "FAILED" as const : "REMOVED" as const, removed, failed, failures: results.filter((result) => !result.ok).map(({ providerAccountKey, classSlotId }) => ({ providerAccountKey, classSlotId })) };
-}
-
-function occurrenceAt(meeting: Awaited<ReturnType<typeof getZoomMeeting>>["data"], lessonDate: string, startTime: string) {
-  return meeting.occurrences?.find((item) => {
-    if (!item.start_time) return false;
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: MALAYSIA_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(item.start_time));
-    const value = (type: string) => parts.find((part) => part.type === type)?.value;
-    return `${value("year")}-${value("month")}-${value("day")}` === lessonDate && `${value("hour")}:${value("minute")}` === startTime.slice(0, 5);
+      console.info("zoom_class_provider_request", { operation: "delete_meeting", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), classId, classSlotId: String(existing.class_slot_id ?? "legacy") });
+      const response = await deleteZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id));
+      console.info("zoom_class_provider_response", { operation: "delete_meeting", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), providerStatus: response.status });
+    },
+    markMissing: (existing) => db.prepare("UPDATE zoom_class_mappings SET reconciliation_state='PROVIDER_MISSING',updated_at=CURRENT_TIMESTAMP WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(existing.provider_account_key, existing.zoom_meeting_id, classId).run(),
+    deleteMapping: (existing) => db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(existing.provider_account_key, existing.zoom_meeting_id, classId).run(),
+    isAbsent: (error, resource) => {
+      if (!(error instanceof ZoomApiError) || !isZoomResourceAbsent(error)) return false;
+      console.info("zoom_class_provider_response", { operation: "delete_meeting", providerAccountKey: String(resource.provider_account_key), zoomMeetingId: String(resource.zoom_meeting_id), classId, classSlotId: String(resource.class_slot_id ?? "legacy"), reconciliationResult: "ALREADY_ABSENT", providerStatus: error.status, providerCode: error.zoomCode });
+      return true;
+    },
+    onFailure: (error, existing) => {
+      console.error("zoom_class_cleanup_failed", { operation, classId, classSlotId: String(existing.class_slot_id ?? "legacy"), providerAccountKey: String(existing.provider_account_key), zoomMeetingId: String(existing.zoom_meeting_id), ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : { errorName: error instanceof Error ? error.name : typeof error }) });
+    },
   });
+  return result;
 }
 
 async function occurrenceMapping(classId: string, classSlotId?: string) {
+  let slotMapping: Row | null = null;
   if (classSlotId) {
-    const slotMapping = await getDb().prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id FROM zoom_class_mappings WHERE class_id=? AND class_slot_id=? AND disposition='LINKED' LIMIT 1").bind(classId, classSlotId).first<Row>();
-    if (slotMapping) return slotMapping;
+    slotMapping = await getDb().prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id FROM zoom_class_mappings WHERE class_id=? AND class_slot_id=? AND disposition='LINKED' LIMIT 1").bind(classId, classSlotId).first<Row>();
   }
-  return mapping(classId);
+  const legacyMapping = classSlotId ? null : await getDb().prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id FROM zoom_class_mappings WHERE class_id=? AND class_slot_id IS NULL AND disposition='LINKED' LIMIT 1").bind(classId).first<Row>();
+  return selectOccurrenceMapping(classSlotId, slotMapping, legacyMapping);
 }
 
 /** Exact occurrence cleanup; never deletes the recurring meeting. */
@@ -303,11 +308,30 @@ export async function removeZoomClassOccurrence(classId: string, lessonDate: str
   try {
     const providerAccountKey = String(existing.provider_account_key) as ZoomProviderAccountKey;
     const token = await getZoomAccessToken(providerAccountKey);
-    const meeting = (await getZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id))).data;
-    const occurrence = occurrenceAt(meeting, lessonDate, startTime);
-    if (!occurrence?.occurrence_id) return { status: "SKIPPED" as const };
-    await deleteZoomMeetingOccurrence(providerAccountKey, token, Number(existing.zoom_meeting_id), occurrence.occurrence_id);
-    return { status: "REMOVED" as const };
+    const result = await removeExactZoomOccurrence({
+      lessonDate,
+      startTime,
+      getMeeting: async () => {
+        console.info("zoom_class_provider_request", { operation: "get_occurrences", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), classId, classSlotId: String(existing.class_slot_id ?? "legacy"), lessonDate, startTime });
+        const response = await getZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id));
+        console.info("zoom_class_provider_response", { operation: "get_occurrences", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), providerStatus: response.status, occurrenceCount: response.data.occurrences?.length ?? 0 });
+        return response.data;
+      },
+      deleteOccurrence: async (occurrenceId) => {
+        console.info("zoom_class_provider_request", { operation: "delete_occurrence", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), classId, classSlotId: String(existing.class_slot_id ?? "legacy"), occurrenceId, lessonDate, startTime });
+        const response = await deleteZoomMeetingOccurrence(providerAccountKey, token, Number(existing.zoom_meeting_id), occurrenceId);
+        console.info("zoom_class_provider_response", { operation: "delete_occurrence", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), occurrenceId, providerStatus: response.status });
+      },
+      isAbsent: (error) => {
+        if (!(error instanceof ZoomApiError) || !isZoomResourceAbsent(error)) return false;
+        console.info("zoom_class_provider_response", { operation: "occurrence_reconciliation", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), classId, classSlotId: String(existing.class_slot_id ?? "legacy"), lessonDate, startTime, providerStatus: error.status, providerCode: error.zoomCode, reconciliationResult: "ALREADY_ABSENT" });
+        return true;
+      },
+    }).catch((error) => {
+      safeLog("cancel_occurrence", classId, error);
+      return "FAILED" as const;
+    });
+    return { status: result === "FAILED" ? "FAILED" as const : result === "REMOVED" ? "REMOVED" as const : "SKIPPED" as const };
   } catch (error) {
     safeLog("cancel_occurrence", classId, error);
     return { status: "FAILED" as const };

@@ -6,6 +6,7 @@ import { intervalsOverlap } from "../lib/zoom-scheduling.mjs";
 import { strictZoomOverlap, zoomAccountAvailability } from "../lib/zoom-account-occupancy.mjs";
 
 const sync = fs.readFileSync("lib/zoom-class-sync.ts", "utf8");
+const lifecycle = fs.readFileSync("lib/zoom-class-lifecycle.mjs", "utf8");
 const route = fs.readFileSync("app/api/app/route.ts", "utf8");
 const zoomRoute = fs.readFileSync("app/api/zoom-schedule/route.ts", "utf8");
 const schedule = fs.readFileSync("components/zoom-schedule.tsx", "utf8");
@@ -27,10 +28,11 @@ test("half-open boundaries are shared by Extra, Replacement and approval capacit
 });
 
 test("Archive processes every mapping concurrently, preserves evidence and reports partial failure", () => {
-  assert.match(sync, /const owned = \(await mappings\(classId\)\)\.results/);
-  assert.match(sync, /Promise\.all\(owned\.map/);
+  assert.match(sync, /removeOwnedZoomMappings\(\{/);
+  assert.match(lifecycle, /mappings\.filter\(\(row\) => row\.disposition === "LINKED"/);
+  assert.match(lifecycle, /Promise\.all\(owned\.map/);
   assert.match(sync, /reconciliation_state='PROVIDER_MISSING'/);
-  const cleanup = sync.slice(sync.indexOf("export async function removeZoomClassMeeting"), sync.indexOf("function occurrenceAt"));
+  const cleanup = sync.slice(sync.indexOf("export async function removeZoomClassMeeting"), sync.indexOf("async function occurrenceMapping"));
   assert.doesNotMatch(cleanup, /LIMIT 1/);
   assert.ok(archive.indexOf("removeZoomClassMeeting") < archive.indexOf("UPDATE classes SET status='ARCHIVED'"));
   assert.match(archive, /ZOOM_ARCHIVE_INCOMPLETE/);

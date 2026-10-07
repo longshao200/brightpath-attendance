@@ -10,9 +10,11 @@ const cancel = api.slice(api.indexOf('case "cancel_lesson"'), api.indexOf('case 
 const permanentDelete = api.slice(api.indexOf('case "permanent_delete_class"'), api.indexOf('case "enrol_student"'));
 
 test("Class Detail hides ordinary edit only for provider-backed Extra and Replacement lessons", () => {
-  assert.match(page, /editable=\["EXTRA","REPLACEMENT"\]\.includes/);
+  assert.match(page, /editable=\["EXTRA","REPLACEMENT"\]\.includes\(String\(row\.type\)\)/);
+  assert.match(page, /row\.provider_meeting_id\|\|row\.provider_account_key\|\|slot\?\.platform_type==="ZOOM"/);
+  assert.match(page, /zoom\?setZoomRescheduleTarget\(row\):editScheduled\(row\)/);
   assert.match(api, /AS provider_meeting_id/);
-  assert.match(page, /aria-label="Edit lesson"/);
+  assert.match(page, /size="icon" variant="outline" title="Edit lesson" aria-label="Edit lesson"/);
   assert.doesNotMatch(page, /Cancel Zoom Lesson/);
 });
 
@@ -29,7 +31,7 @@ test("one Cancel Lesson action drives provider-aware Extra, Replacement and Regu
   assert.match(cancel, /removeZoomBookingMeeting\(zoomBooking\)/);
   assert.match(cancel, /removeZoomClassOccurrence/);
   assert.match(cancel, /deleteOwnedFutureGoogleEvent/);
-  assert.match(cancel, /substituteCancelling[\s\S]*await ensureClassAccess\(user,classId\)/);
+assert.match(cancel, /substituteCancelling[\s\S]*await ensureClassAccess\(user,classId\)/);
 });
 
 test("Permanent Delete removes every exact one-off provider identity before local descendants", () => {

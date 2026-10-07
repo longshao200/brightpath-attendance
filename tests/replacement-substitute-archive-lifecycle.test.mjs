@@ -6,6 +6,7 @@ const api = fs.readFileSync("app/api/app/route.ts", "utf8");
 const page = fs.readFileSync("app/page.tsx", "utf8");
 const zoomRoute = fs.readFileSync("app/api/zoom-schedule/route.ts", "utf8");
 const sync = fs.readFileSync("lib/zoom-class-sync.ts", "utf8");
+const lifecycle = fs.readFileSync("lib/zoom-class-lifecycle.mjs", "utf8");
 const substitute = api.slice(api.indexOf('case "assign_substitute"'), api.indexOf('case "remove_substitute"'));
 const archive = api.slice(api.indexOf('case "remove_class"'), api.indexOf('case "restore_class"'));
 const restore = api.slice(api.indexOf('case "restore_class"'), api.indexOf('case "permanent_delete_class"'));
@@ -26,12 +27,12 @@ test("Replacement substitute remains occurrence-specific and preserves provider 
   assert.match(zoomRoute, /t\.english_name AS regular_teacher_name/);
 });
 
-test("Class Detail offers the scoped substitute icon and removal only for eligible active occurrences", () => {
+test("Class Detail offers Assign, Change and Remove Substitute for active occurrence types", () => {
   assert.match(page, /if \(removed \|\| \["CANCELLED", "REPLACED", "CLOSED", "OPEN"\]\.includes\(state\) \|\| malaysiaLessonTiming/);
-  assert.match(page, /eligibleTeam/);
-  assert.match(page, /aria-label="Assign substitute"/);
+  assert.match(page, /Change Substitute/);
   assert.match(page, /Remove Substitute/);
-  assert.doesNotMatch(page, />Assign Substitute<\/Button>/);
+  assert.match(page, /aria-label=\{row\.substitute_teacher_id \? "Change substitute" : "Assign substitute"\}/);
+  assert.match(page, /eligibleTeam&&<Button size="icon"/);
   assert.doesNotMatch(page, /Cancel Zoom Lesson/);
 });
 
@@ -45,9 +46,11 @@ test("Archive and Restore dialogs are single-flight and cannot close while busy"
 });
 
 test("multi-account Archive is concurrent, retryable and reports account-specific failure", () => {
-  assert.match(sync, /Promise\.all\(owned\.map/);
-  assert.match(sync, /providerAccountKey, classSlotId/);
-  assert.match(sync, /error\.status === 404 \|\| error\.zoomCode === 3001/);
+  assert.match(sync, /removeOwnedZoomMappings\(\{/);
+  assert.match(lifecycle, /Promise\.all\(owned\.map/);
+  assert.match(lifecycle, /providerAccountKey: String\(resource\.provider_account_key\).*classSlotId/);
+  assert.match(sync, /isZoomResourceAbsent\(error\)/);
+  assert.match(sync, /providerStatus: error\.status, providerCode: error\.zoomCode/);
   assert.match(archive, /Zoom Account 1/);
   assert.match(archive, /Zoom Account 2/);
   assert.match(archive, /ZOOM_ARCHIVE_INCOMPLETE/);

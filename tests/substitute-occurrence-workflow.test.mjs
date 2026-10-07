@@ -10,7 +10,7 @@ test("saved Teaching Team eligibility is enforced in UI and API", async () => {
   assert.match(page,/savedTeamIds\.has\(String\(teacher\.id\)\)/);
   assert.match(route,/FROM class_teachers ct JOIN teachers t ON t\.id=ct\.teacher_id/);
   assert.match(route,/SUBSTITUTE_NOT_IN_TEACHING_TEAM/);
-  assert.match(page,/aria-label="Assign substitute"/);
+  assert.match(page,/aria-label=\{row\.substitute_teacher_id \? "Change substitute" : "Assign substitute"\}/);
 });
 
 test("synthetic V2 duty materializes exact slot identity without a slotless duplicate", async () => {
