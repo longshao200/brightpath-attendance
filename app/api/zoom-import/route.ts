@@ -1,13 +1,15 @@
 import { env } from "cloudflare:workers";
 import { getDb, requireUser } from "@/lib/server-auth";
-import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2, ZoomApiError } from "@/lib/zoom-api";
+import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2, ZoomApiError, type ZoomProviderAccountKey } from "@/lib/zoom-api";
 import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch } from "@/lib/zoom-import.mjs";
 import { mapWithConcurrency } from "@/lib/bounded-concurrency.mjs";
 import { zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
 
 type Row = Record<string, unknown>;
-type ImportStage = "main_admin_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "get_zoom_meeting_details" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
+type ImportStage = "user_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "get_zoom_meeting_details" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
 const ZOOM_REQUEST_CONCURRENCY = 5;
+const clean = (value: unknown) => typeof value === "string" ? value.trim() : "";
+const providerAccount = (value: unknown): ZoomProviderAccountKey | null => value === "ZOOM_ACCOUNT_1" || value === "ZOOM_ACCOUNT_2" ? value : null;
 const safeError = (error: unknown) => error instanceof ZoomApiError ? { error: "Zoom could not load meetings.", providerStatus: error.status, providerCode: error.zoomCode } : { error: error instanceof Error && error.message === "zoom_not_configured" ? "Zoom is not configured." : "Unable to import Zoom meetings." };
 
 function diagnosticMessage(error: unknown) {
@@ -62,9 +64,9 @@ function logRecurrenceShape(source: "list" | "detail", meeting: Row) {
   });
 }
 
-async function admin(request: Request) {
+async function importUser(request: Request) {
   const user = await requireUser(request);
-  if (user.role !== "MAIN_ADMIN" || user.actorRole !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Only the Main Admin can import Zoom meetings." }), { status: 403, headers: { "content-type": "application/json" } });
+  if (user.role !== "MAIN_ADMIN" && (user.role !== "TEACHER" || !user.teacherId)) throw new Response(JSON.stringify({ error: "Zoom Import requires an active Teacher or Main Admin account." }), { status: 403, headers: { "content-type": "application/json" } });
   return user;
 }
 
@@ -96,10 +98,10 @@ async function loadProviderAccount(providerAccountKey: ZoomProviderAccountKey) {
 }
 
 export async function GET(request: Request) {
-  let stage: ImportStage = "main_admin_authorization";
+  let stage: ImportStage = "user_authorization";
   let context: { hostIndex?: number } = {};
   try {
-    await admin(request);
+    const user = await importUser(request);
     stage = "database_initialization";
     const db = getDb();
     stage = "zoom_oauth_token_acquisition";
@@ -109,7 +111,11 @@ export async function GET(request: Request) {
     stage = "query_zoom_class_mappings";
     const [mappings, classes] = await Promise.all([
       db.prepare(`SELECT m.*,c.name AS class_name,c.weekly_day,c.start_time,c.end_time FROM zoom_class_mappings m LEFT JOIN classes c ON c.id=m.class_id`).all<Row>(),
-      db.prepare("SELECT id,name,teacher_id,weekly_day,start_date,start_time,end_time,platform_type FROM classes WHERE status='ACTIVE' ORDER BY name").all<Row>(),
+      db.prepare(`SELECT c.id,c.name,c.teacher_id,c.weekly_day,c.start_date,c.start_time,c.end_time,c.platform_type FROM classes c
+        WHERE c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (
+          SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR EXISTS (
+          SELECT 1 FROM class_weekly_slots ws JOIN class_slot_teachers st ON st.slot_id=ws.id WHERE ws.class_id=c.id AND st.teacher_id=?)) ORDER BY c.name`)
+        .bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Row>(),
     ]);
     stage = "meeting_normalization";
     const mappingByMeeting = new Map(mappings.results.map((row) => [`${String(row.provider_account_key)}:${String(row.zoom_meeting_id)}`, row]));
@@ -117,7 +123,8 @@ export async function GET(request: Request) {
     const meetings = groupZoomImportCandidates(normalizedRows.map((normalized) => {
       const mapping = mappingByMeeting.get(`${normalized.providerAccountKey}:${normalized.meetingId}`);
       const linkedClass = mapping?.class_id ? classes.results.find((row) => row.id === mapping.class_id) : null;
-      return { ...normalized, providerAccountLabel: zoomProviderAccountLabel(normalized.providerAccountKey), disposition: mapping?.disposition ?? "UNLINKED", classId: mapping?.class_id ?? null, className: mapping?.class_name ?? null, reconciliationState: linkedClass && !schedulesMatch(normalized, linkedClass) ? "SCHEDULE_MISMATCH" : mapping?.reconciliation_state ?? (normalized.supported ? "MATCHED" : "UNSUPPORTED_RECURRENCE") };
+      const maySeeLinkedClass = user.role === "MAIN_ADMIN" || Boolean(linkedClass);
+      return { ...normalized, providerAccountLabel: zoomProviderAccountLabel(normalized.providerAccountKey), disposition: mapping?.disposition ?? "UNLINKED", classId: maySeeLinkedClass ? mapping?.class_id ?? null : null, className: maySeeLinkedClass ? mapping?.class_name ?? null : mapping?.class_id ? "Linked BrightPath Class" : null, reconciliationState: linkedClass && !schedulesMatch(normalized, linkedClass) ? "SCHEDULE_MISMATCH" : mapping?.reconciliation_state ?? (normalized.supported ? "MATCHED" : "UNSUPPORTED_RECURRENCE") };
     }));
     const accounts = providerKeys.map((key, index) => ({ providerAccountKey: key, label: zoomProviderAccountLabel(key), status: providerResults[index].status === "fulfilled" ? "LOADED" : "ERROR", candidateCount: meetings.filter((meeting) => meeting.providerAccountKey === key && meeting.disposition !== "IGNORED" && meeting.supported).length, ...(providerResults[index].status === "rejected" ? { error: "Unable to load provider meetings." } : {}) }));
     return Response.json({ meetings, accounts, partial: accounts.some((account) => account.status === "ERROR") }, { headers: { "Cache-Control": "private, no-store" } });
@@ -130,7 +137,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const user = await admin(request);
+    const user = await importUser(request);
+    if (user.role !== "MAIN_ADMIN" || user.actorRole !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can ignore Zoom meetings." }, { status: 403 });
     const body = await request.json() as Row;
     const action = clean(body.action), meetingId = clean(body.meetingId), hostId = clean(body.hostId), topic = clean(body.topic);
     const providerAccountKey = providerAccount(body.providerAccountKey);

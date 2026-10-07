@@ -23,7 +23,7 @@ test("active Teacher roster supports an immediate multi-Teacher team without dup
 
 test("each schedule selects at most one current Teaching Team member and local rows use a sensible default", () => {
   assert.match(page, /team\.includes\(String\(teacher\.id\)\)/);
-  assert.match(page, /teacherId === "__unassigned" \? \[\] : \[teacherId\]/);
+  assert.match(page, /teacherId === "__team" \? \[\] : \[teacherId\]/);
   assert.match(page, /preferredTeacherId && team\.includes\(preferredTeacherId\) \? preferredTeacherId : team\[0\]/);
   assert.match(page, /setSlots\(\[\.\.\.slots,/);
   assert.match(api, /supports one Teacher/);

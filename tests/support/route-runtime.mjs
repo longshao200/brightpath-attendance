@@ -1,0 +1,39 @@
+import ts from 'typescript';
+import { DatabaseSync } from 'node:sqlite';
+
+export function compile(source, dependencies = {}, result = '') {
+  const javascript = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  return new Function(...Object.keys(dependencies), `${javascript}\n${result}`)(...Object.values(dependencies));
+}
+
+export function database() {
+  const sqlite = new DatabaseSync(':memory:');
+  const db = {
+    prepare(sql) {
+      let bindings = [];
+      return {
+        bind(...values) { bindings = values.map(value => value === undefined ? null : value); return this; },
+        async first() { return sqlite.prepare(sql).get(...bindings) ?? null; },
+        async all() { return { results: sqlite.prepare(sql).all(...bindings) }; },
+        async run() { return { meta: { changes: Number(sqlite.prepare(sql).run(...bindings).changes) } }; },
+      };
+    },
+    async batch(statements) { return Promise.all(statements.map(statement => statement.run())); },
+  };
+  sqlite.exec(`
+    CREATE TABLE teachers(id TEXT PRIMARY KEY, english_name TEXT, status TEXT DEFAULT 'ACTIVE');
+    CREATE TABLE classes(id TEXT PRIMARY KEY, name TEXT, teacher_id TEXT, status TEXT DEFAULT 'ACTIVE', weekly_day INTEGER, start_date TEXT, start_time TEXT, end_time TEXT, platform_type TEXT);
+    CREATE TABLE class_teachers(class_id TEXT, teacher_id TEXT);
+    CREATE TABLE class_weekly_slots(id TEXT PRIMARY KEY, class_id TEXT, weekday INTEGER, start_date TEXT, start_time TEXT, end_time TEXT, assignment_mode TEXT DEFAULT 'LEGACY', status TEXT DEFAULT 'ACTIVE', created_at TEXT);
+    CREATE TABLE class_slot_teachers(slot_id TEXT, teacher_id TEXT, created_at TEXT);
+    CREATE TABLE lesson_instances(id TEXT PRIMARY KEY, class_id TEXT, class_slot_id TEXT, teacher_id TEXT, substitute_teacher_id TEXT, type TEXT, status TEXT DEFAULT 'ACTIVE', lesson_date TEXT, start_time TEXT, end_time TEXT, reason TEXT, updated_at TEXT);
+    CREATE TABLE attendance_sessions(id TEXT, lesson_instance_id TEXT, status TEXT);
+    INSERT INTO teachers(id,english_name) VALUES ('alice','Alice'),('bob','Bob'),('outsider','Outsider');
+    INSERT INTO classes VALUES ('class','Class','alice','ACTIVE',4,'2026-10-01','20:00','21:00','OTHER');
+    INSERT INTO class_teachers VALUES ('class','alice'),('class','bob');
+    INSERT INTO class_weekly_slots VALUES ('slot','class',4,'2026-10-01','20:00','21:00','TEAM','ACTIVE',NULL);
+  `);
+  return { sqlite, db };
+}
+export const teacher = (teacherId) => ({ id: teacherId, role: 'TEACHER', actorRole: 'TEACHER', teacherId });
+export const required = (value, label) => { if (!value) throw new Error(`${label} is required.`); return String(value); };

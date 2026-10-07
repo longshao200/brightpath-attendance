@@ -4,6 +4,7 @@ import { env, waitUntil } from "cloudflare:workers";
 import { sendTeacherActivationEmail, stagingEmailConfiguration } from "@/lib/email-notifications";
 import { deleteFutureRegularGoogleEvent, deleteOwnedFutureGoogleEvent, deleteOwnedGoogleEventMapping, syncLessonToGoogle, type SyncResult } from "@/lib/google-calendar-sync";
 import { normalizePlatform } from "@/lib/platform.mjs";
+import { deterministicRegularLessonId } from "@/lib/regular-lesson-dates.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
 import { inspectZoomClassMeeting, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting } from "@/lib/zoom-class-sync";
@@ -27,7 +28,7 @@ function id() {
   return crypto.randomUUID();
 }
 
-type WeeklySlotInput = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; providerAccountKey: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; legacyMappingSource?: boolean };
+type WeeklySlotInput = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; providerAccountKey: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
 
 function stringIds(value: unknown) {
   return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
@@ -53,12 +54,16 @@ function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
     const teacherIds = stringIds(source.teacherIds);
     if (Array.isArray(source.teacherIds) && source.teacherIds.map(text).filter(Boolean).length !== teacherIds.length) throw new Error(`Weekly Schedule ${index + 1} contains a duplicate Teacher.`);
     if (teacherIds.length > 1) throw new Error(`Weekly Schedule ${index + 1} supports one Teacher.`);
+    if (source.assignmentMode != null && !["FIXED", "TEAM"].includes(String(source.assignmentMode))) throw new Error("Invalid Weekly Schedule assignment mode.");
+    const assignmentMode = source.assignmentMode === "TEAM" ? "TEAM" : "FIXED";
+    if (assignmentMode === "FIXED" && teacherIds.length !== 1) throw new Error(`Weekly Schedule ${index + 1} must select a Teacher or Teaching Team.`);
+    if (assignmentMode === "TEAM" && teacherIds.length) throw new Error(`Weekly Schedule ${index + 1} cannot combine Teaching Team with a fixed Teacher.`);
     const providerAccountKey = platform.platformType === "ZOOM" ? required(source.providerAccountKey, `Weekly Schedule ${index + 1} Zoom Account`) : null;
     if (providerAccountKey && !ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === providerAccountKey)) throw new Error(`Weekly Schedule ${index + 1} has an invalid Zoom Account.`);
     const signature = `${weekday}:${startTime}:${endTime}:${platform.platformType}:${platform.platformOtherName ?? ""}`;
     if (signatures.has(signature)) throw new Error("Duplicate identical Weekly Slots are not allowed.");
     signatures.add(signature);
-    return { id: slotId, weekday, startDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, providerAccountKey, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds, legacyMappingSource: source.legacyMappingSource === true };
+    return { id: slotId, weekday, startDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, providerAccountKey, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds, assignmentMode, legacyMappingSource: source.legacyMappingSource === true };
   });
 }
 
@@ -69,10 +74,16 @@ function v2RelationshipStatements(db: ReturnType<typeof getDb>, classId: string,
   ] : [];
   for (const teacherId of teacherIds) statements.push(db.prepare("INSERT INTO class_teachers (class_id,teacher_id) VALUES (?,?) ON CONFLICT(class_id,teacher_id) DO NOTHING").bind(classId, teacherId));
   for (const slot of slots) {
-    statements.push(db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,platform_type,platform_other_name,status)
-      VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weekday=excluded.weekday,start_date=excluded.start_date,start_time=excluded.start_time,end_time=excluded.end_time,
+    if (slot.assignmentMode === "TEAM") statements.push(db.prepare(`UPDATE lesson_instances SET teacher_id=NULL,updated_at=CURRENT_TIMESTAMP
+      WHERE class_id=? AND class_slot_id=? AND type='REGULAR' AND status='ACTIVE' AND lesson_date>=?
+        AND substitute_teacher_id IS NULL
+        AND EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.id=lesson_instances.class_slot_id AND ws.assignment_mode!='TEAM')
+        AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`)
+      .bind(classId,slot.id,malaysiaNow().date));
+    statements.push(db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,assignment_mode,platform_type,platform_other_name,status)
+      VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weekday=excluded.weekday,start_date=excluded.start_date,start_time=excluded.start_time,end_time=excluded.end_time,assignment_mode=excluded.assignment_mode,
       platform_type=excluded.platform_type,platform_other_name=excluded.platform_other_name,status=excluded.status,updated_at=CURRENT_TIMESTAMP
-      WHERE class_weekly_slots.class_id=excluded.class_id`).bind(slot.id,classId,slot.weekday,slot.startDate,slot.startTime,slot.endTime,slot.platformType,slot.platformOtherName,slot.status));
+      WHERE class_weekly_slots.class_id=excluded.class_id`).bind(slot.id,classId,slot.weekday,slot.startDate,slot.startTime,slot.endTime,slot.assignmentMode,slot.platformType,slot.platformOtherName,slot.status));
     statements.push(db.prepare("DELETE FROM class_slot_teachers WHERE slot_id=?").bind(slot.id));
     for (const teacherId of slot.teacherIds) statements.push(db.prepare(`INSERT INTO class_slot_teachers (slot_id,teacher_id)
       SELECT ?,? WHERE EXISTS (SELECT 1 FROM class_teachers WHERE class_id=? AND teacher_id=?)
@@ -93,6 +104,7 @@ async function validateTeachingTeam(db: ReturnType<typeof getDb>, rawTeacherIds:
   if (submitted.length !== new Set(submitted).size) throw new Error("A Teacher cannot be added to the Teaching Team twice.");
   const slotIds = slots?.flatMap((slot) => slot.teacherIds) ?? [];
   if (slotIds.some((teacherId) => !team.includes(teacherId))) throw new Error("Every Weekly Schedule Teacher must belong to the Teaching Team.");
+  if (!team.length && slots?.some((slot) => slot.assignmentMode === "TEAM")) throw new Error("A shared Weekly Schedule requires a Teaching Team.");
   if (!team.length) return;
   const placeholders = team.map(() => "?").join(",");
   const active = await db.prepare(`SELECT id FROM teachers WHERE status='ACTIVE' AND id IN (${placeholders})`).bind(...team).all<Record<string, unknown>>();
@@ -173,9 +185,7 @@ async function ensureLessonAttendanceAccess(user: Awaited<ReturnType<typeof requ
   const row = await getDb().prepare(`SELECT li.*, c.teacher_id AS class_teacher_id, c.name AS class_name, c.subject AS class_subject
     FROM lesson_instances li JOIN classes c ON c.id=li.class_id
     WHERE li.id=? AND c.status='ACTIVE' LIMIT 1`).bind(lessonInstanceId).first<Record<string, unknown>>();
-  const relationship = row && user.role === "TEACHER" ? await getDb().prepare(`SELECT 1 AS allowed FROM class_teachers WHERE class_id=? AND teacher_id=?
-    UNION SELECT 1 FROM class_slot_teachers WHERE slot_id=? AND teacher_id=? LIMIT 1`).bind(row.class_id,user.teacherId,row.class_slot_id,user.teacherId).first() : null;
-  if (!row || (user.role === "TEACHER" && row.class_teacher_id !== user.teacherId && row.substitute_teacher_id !== user.teacherId && !relationship)) {
+  if (!row || (user.role === "TEACHER" && row.teacher_id !== user.teacherId && row.substitute_teacher_id !== user.teacherId)) {
     throw new Response(JSON.stringify({ error: "Lesson not found or access denied." }), { status: 403, headers: { "content-type": "application/json" } });
   }
   return row;
@@ -352,8 +362,8 @@ function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanc
         class_name: classRow.name,
         platform_type: rule.platform_type ?? rule.platformType ?? classRow.platform_type,
         platform_other_name: rule.platform_other_name ?? rule.platformOtherName ?? classRow.platform_other_name,
-        teacher_id: rule.teacher_id ?? classRow.teacher_id,
-        teacher_name: rule.teacher_name ?? classRow.teacher_name,
+        teacher_id: slotId ? rule.teacher_id ?? null : classRow.teacher_id,
+        teacher_name: slotId ? rule.teacher_name ?? null : classRow.teacher_name,
         type: "REGULAR",
         status: replacementKeys.has(recurrenceKey) ? "REPLACED" : "ACTIVE",
         occurrence_status: replacementKeys.has(recurrenceKey) ? "REPLACED" : "ACTIVE",
@@ -608,8 +618,8 @@ export async function GET(request: Request) {
     }));
     const [accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, accessibleLegacyZoomMappings, teacherZoomAccess, substituteDuties] = await Promise.all([
       db.prepare(`SELECT s.*,
-      COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),c.teacher_id) AS teacher_id,
-      COALESCE((SELECT t.english_name FROM class_slot_teachers st JOIN teachers t ON t.id=st.teacher_id WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),ct.english_name) AS teacher_name
+      CASE WHEN s.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),CASE WHEN s.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id,
+      CASE WHEN s.assignment_mode='TEAM' THEN 'Teaching Team' ELSE COALESCE((SELECT t.english_name FROM class_slot_teachers st JOIN teachers t ON t.id=st.teacher_id WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),CASE WHEN s.assignment_mode='LEGACY' THEN ct.english_name END) END AS teacher_name
       FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id LEFT JOIN teachers ct ON ct.id=c.teacher_id
       WHERE c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?) OR EXISTS (SELECT 1 FROM class_slot_teachers x WHERE x.slot_id=s.id AND x.teacher_id=?))
       ORDER BY s.class_id,s.created_at,s.id`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Record<string, unknown>>(),
@@ -1027,7 +1037,7 @@ export async function POST(request: Request) {
         const importSource = body.importSource && typeof body.importSource === "object" ? body.importSource as Record<string, unknown> : null;
         const importedProviderAccountKey = importSource ? text(importSource.providerAccountKey) : "";
         const importedMeetingId = importSource ? text(importSource.meetingId) : "";
-        if (importSource && (user.role !== "MAIN_ADMIN" || user.actorRole !== "MAIN_ADMIN")) throw new Response(JSON.stringify({ error: "Only the Main Admin can import Zoom meetings." }), { status: 403 });
+        if (importSource && user.role !== "MAIN_ADMIN" && (user.role !== "TEACHER" || !user.teacherId)) throw new Response(JSON.stringify({ error: "Zoom Import requires an active Teacher or Main Admin account." }), { status: 403 });
         const importedSlot = importSource ? slots?.find((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === importedProviderAccountKey) : null;
         if (importSource && (!importedSlot || !ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === importedProviderAccountKey) || !/^\d+$/.test(importedMeetingId))) {
           throw new Response(JSON.stringify({ error: "The imported Zoom meeting identity no longer matches an active Zoom Weekly Schedule. Review the Zoom Account and try again." }), { status: 400, headers: { "content-type": "application/json" } });
@@ -1052,7 +1062,7 @@ export async function POST(request: Request) {
         }
         if (importingExistingZoomMeeting && importedSlot) {
           const used = await db.prepare("SELECT class_id FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? LIMIT 1").bind(importedProviderAccountKey, importedMeetingId).first<Record<string, unknown>>();
-          if (used) return Response.json({ error: "This Zoom meeting is already used by BrightPath.", code: "ZOOM_MEETING_ALREADY_USED", classId: used.class_id ?? null }, { status: 409 });
+          if (used) return Response.json({ error: "This Zoom meeting is already used by BrightPath.", code: "ZOOM_MEETING_ALREADY_USED", ...(user.role === "MAIN_ADMIN" ? { classId: used.class_id ?? null } : {}) }, { status: 409 });
         }
         let calendarSyncEnabled = body.calendarSyncEnabled === true || body.calendarSyncEnabled === "true" || body.calendarSyncEnabled === "on";
         if (body.calendarSyncEnabled === undefined && assignedTeacherId) {
@@ -1374,13 +1384,14 @@ export async function POST(request: Request) {
           if (hasV2Schedule) {
             if (!classSlotId) return Response.json({ error: "Select the exact Weekly Slot occurrence for substitution.", code: "SUBSTITUTE_OCCURRENCE_REQUIRED" }, { status: 400 });
             const slot = await db.prepare(`SELECT ws.id,ws.start_date,ws.weekday,ws.start_time,ws.end_time,
-              COALESCE((SELECT cst.teacher_id FROM class_slot_teachers cst WHERE cst.slot_id=ws.id LIMIT 1),c.teacher_id) AS teacher_id
+              CASE WHEN ws.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT cst.teacher_id FROM class_slot_teachers cst WHERE cst.slot_id=ws.id LIMIT 1),CASE WHEN ws.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id
               FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
               WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' LIMIT 1`).bind(classSlotId,classId).first<Record<string,unknown>>();
             if (!slot || lessonDate<String(slot.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay()!==Number(slot.weekday) || String(slot.start_time).slice(0,5)!==startTime.slice(0,5) || String(slot.end_time).slice(0,5)!==endTime.slice(0,5)) return Response.json({ error: "The exact Weekly Slot occurrence is no longer valid.", code: "SUBSTITUTE_OCCURRENCE_INVALID" }, { status: 409 });
             const existing = await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND class_slot_id=? AND type='REGULAR' AND lesson_date=? LIMIT 1").bind(classId,classSlotId,lessonDate).first<Record<string,unknown>>();
-            occurrenceId=String(existing?.id??id());
-            if(!existing) await db.prepare("INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES (?,?,?,?,'REGULAR','ACTIVE',?,?,?)").bind(occurrenceId,classId,classSlotId,slot.teacher_id??classRow.teacher_id,lessonDate,slot.start_time,slot.end_time).run();
+            if (!existing && !slot.teacher_id) return Response.json({ error: "Take this shared Lesson before assigning a Substitute.", code: "SHARED_OCCURRENCE_UNCLAIMED" }, { status: 409 });
+            occurrenceId=String(existing?.id??deterministicRegularLessonId(classId,lessonDate,classSlotId));
+            if(!existing) await db.prepare("INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES (?,?,?,?,'REGULAR','ACTIVE',?,?,?) ON CONFLICT(id) DO NOTHING").bind(occurrenceId,classId,classSlotId,slot.teacher_id??null,lessonDate,slot.start_time,slot.end_time).run();
           } else {
             if (substituteTeacherId === String(classRow.teacher_id)) return Response.json({ error: "The Substitute Teacher must be different from the responsible Teacher." }, { status: 400 });
             occurrenceId = id();
@@ -1389,6 +1400,7 @@ export async function POST(request: Request) {
         }
         const lesson = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=? LIMIT 1").bind(occurrenceId, classId).first<Record<string, unknown>>();
         if (!lesson || lesson.status !== "ACTIVE") return Response.json({ error: "Only an active lesson can have a Substitute." }, { status: 409 });
+        if (!lesson.teacher_id) return Response.json({ error: "Take this shared Lesson before assigning a Substitute.", code: "SHARED_OCCURRENCE_UNCLAIMED" }, { status: 409 });
         if (substituteTeacherId === String(lesson.teacher_id)) return Response.json({ error: "The Substitute Teacher must be different from the responsible Teacher.", code: "SUBSTITUTE_SELF_ASSIGNMENT" }, { status: 400 });
         if (malaysiaLessonTiming(String(lesson.lesson_date),String(lesson.start_time),String(lesson.end_time)).ended) return Response.json({ error: "An ended lesson's Substitute cannot be changed.", code: "SUBSTITUTE_LESSON_ENDED" }, { status: 409 });
         const attendance = await db.prepare("SELECT id,status FROM attendance_sessions WHERE lesson_instance_id=? AND status IN ('OPEN','CLOSED') LIMIT 1").bind(occurrenceId).first<Record<string,unknown>>();
@@ -1506,21 +1518,53 @@ export async function POST(request: Request) {
       }
       case "ensure_regular_occurrence": {
         const classId = required(body.classId, "Class");
-        const classRow = await ensureClassAccess(user, classId);
+        await ensureClassAccess(user, classId);
         const classSlotId = required(body.classSlotId, "Weekly Slot");
         const lessonDate = required(body.lessonDate, "Lesson Date");
         const slot = await db.prepare(`SELECT ws.id,ws.class_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,
-          COALESCE((SELECT cst.teacher_id FROM class_slot_teachers cst WHERE cst.slot_id=ws.id LIMIT 1),c.teacher_id) AS teacher_id
+          CASE WHEN ws.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT cst.teacher_id FROM class_slot_teachers cst WHERE cst.slot_id=ws.id LIMIT 1),CASE WHEN ws.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id
           FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
           WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' LIMIT 1`).bind(classSlotId, classId).first<Record<string, unknown>>();
         if (!slot || lessonDate < String(slot.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(slot.weekday)) return Response.json({ error: "The selected Weekly Slot occurrence is no longer valid.", code: "OCCURRENCE_IDENTITY_INVALID" }, { status: 409 });
         const existing = await db.prepare("SELECT * FROM lesson_instances WHERE class_id=? AND class_slot_id=? AND type='REGULAR' AND lesson_date=? LIMIT 1").bind(classId, classSlotId, lessonDate).first<Record<string, unknown>>();
         if (existing) return Response.json({ ok: true, occurrence: existing, unchanged: true });
-        const occurrenceId = id();
-        await db.prepare("INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES (?,?,?,?,'REGULAR','ACTIVE',?,?,?)")
-          .bind(occurrenceId, classId, classSlotId, slot.teacher_id ?? classRow.teacher_id, lessonDate, slot.start_time, slot.end_time).run();
+        const occurrenceId = deterministicRegularLessonId(classId,lessonDate,classSlotId);
+        await db.prepare("INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES (?,?,?,?,'REGULAR','ACTIVE',?,?,?) ON CONFLICT(id) DO NOTHING")
+          .bind(occurrenceId, classId, classSlotId, slot.teacher_id ?? null, lessonDate, slot.start_time, slot.end_time).run();
         const occurrence = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=? LIMIT 1").bind(occurrenceId, classId).first<Record<string, unknown>>();
         return Response.json({ ok: true, occurrence }, { status: 201 });
+      }
+      case "claim_shared_occurrence": {
+        if (user.role !== "TEACHER" || !user.teacherId) return Response.json({ error: "An active Teacher account is required." }, { status: 403 });
+        const classId = required(body.classId, "Class");
+        const classSlotId = required(body.classSlotId, "Weekly Slot");
+        const lessonDate = required(body.lessonDate, "Lesson Date");
+        const slot = await db.prepare(`SELECT ws.id,ws.class_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,ws.assignment_mode
+          FROM class_weekly_slots ws JOIN class_teachers ct ON ct.class_id=ws.class_id
+          JOIN classes c ON c.id=ws.class_id AND c.status='ACTIVE'
+          JOIN teachers t ON t.id=ct.teacher_id AND t.status='ACTIVE'
+          WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.assignment_mode='TEAM' AND ct.teacher_id=? LIMIT 1`)
+          .bind(classSlotId,classId,user.teacherId).first<Record<string,unknown>>();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(lessonDate) || !Number.isFinite(Date.parse(`${lessonDate}T00:00:00Z`)) || new Date(`${lessonDate}T00:00:00Z`).toISOString().slice(0,10) !== lessonDate || !slot || lessonDate < String(slot.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(slot.weekday)) return Response.json({ error: "This shared Teaching Team occurrence is not available.", code: "SHARED_OCCURRENCE_INVALID" }, { status: 403 });
+        const timing = malaysiaLessonTiming(lessonDate,String(slot.start_time),String(slot.end_time));
+        if (timing.ended) return Response.json({ error: "An ended lesson cannot be claimed.", code: "SHARED_OCCURRENCE_ENDED" }, { status: 409 });
+        const occurrenceId = deterministicRegularLessonId(classId,lessonDate,classSlotId);
+        await db.prepare(`INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time)
+          SELECT ?,?,?,NULL,'REGULAR','ACTIVE',?,?,? WHERE NOT EXISTS (SELECT 1 FROM lesson_instances WHERE class_id=? AND class_slot_id=? AND type='REGULAR' AND lesson_date=?) ON CONFLICT(id) DO NOTHING`)
+          .bind(occurrenceId,classId,classSlotId,lessonDate,slot.start_time,slot.end_time,classId,classSlotId,lessonDate).run();
+        const claimed = await db.prepare(`UPDATE lesson_instances SET teacher_id=?,updated_at=CURRENT_TIMESTAMP
+          WHERE class_id=? AND class_slot_id=? AND type='REGULAR' AND lesson_date=? AND status='ACTIVE' AND teacher_id IS NULL AND substitute_teacher_id IS NULL
+          AND EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
+            JOIN class_teachers ct ON ct.class_id=c.id JOIN teachers t ON t.id=ct.teacher_id
+            WHERE ws.id=lesson_instances.class_slot_id AND ws.status='ACTIVE' AND ws.assignment_mode='TEAM'
+              AND c.status='ACTIVE' AND ct.teacher_id=? AND t.status='ACTIVE')
+          AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`)
+          .bind(user.teacherId,classId,classSlotId,lessonDate,user.teacherId).run();
+        const occurrence = await db.prepare("SELECT * FROM lesson_instances WHERE class_id=? AND class_slot_id=? AND type='REGULAR' AND lesson_date=? LIMIT 1").bind(classId,classSlotId,lessonDate).first<Record<string,unknown>>();
+        if (!occurrence || (Number(claimed.meta.changes) !== 1 && String(occurrence.teacher_id) !== user.teacherId)) return Response.json({ error: "Another Teaching Team member has already taken this lesson.", code: "SHARED_OCCURRENCE_ALREADY_CLAIMED", occurrence }, { status: 409 });
+        if (Number(claimed.meta.changes) !== 1) return Response.json({ ok: true, occurrence, unchanged: true });
+        const sync = await syncLessonToGoogle(String(occurrence.id), { operation: "claim_shared_occurrence" });
+        return Response.json({ ok: true, occurrence, unchanged: Number(claimed.meta.changes) !== 1, ...calendarSyncFeedback(sync) });
       }
       case "cancel_lesson": {
         const classId = required(body.classId, "Class");
@@ -1533,6 +1577,7 @@ export async function POST(request: Request) {
         const classRow = substituteCancelling ? await db.prepare("SELECT * FROM classes WHERE id=? AND status='ACTIVE' LIMIT 1").bind(classId).first<Record<string,unknown>>() : await ensureClassAccess(user,classId);
         if(!classRow)return Response.json({error:"Class not found or access denied."},{status:403});
         if (occurrenceId) {
+          if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user,occurrenceId);
           const occurrence = requestedOccurrence;
           if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
           if(substituteCancelling){
@@ -1621,6 +1666,7 @@ export async function POST(request: Request) {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassAccess(user, classId);
         const occurrenceId = required(body.occurrenceId, "Lesson occurrence");
+        if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user,occurrenceId);
         const occurrence = await db.prepare("SELECT id, class_id, class_slot_id, type, status, lesson_date, start_time, calendar_sync_enabled, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
         if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
         if (occurrence.type !== 'REGULAR') return Response.json({ error: "Cancelled Extra and Replacement lessons require a new booking." }, { status: 409 });
