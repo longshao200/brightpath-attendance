@@ -20,9 +20,10 @@ import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { zoomSchedulePermissions, type ZoomScheduleUser } from "@/lib/zoom-schedule-permissions.mjs";
 import { malaysiaLessonTiming } from "@/lib/lesson-time";
 import { zoomMeetingRequestKey } from "@/lib/zoom-schedule-projection.mjs";
+import { clearMatchingZoomRescheduleDraft, normalizeZoomRescheduleDraft, zoomRescheduleStorageKey, zoomRescheduleSubmissionFields } from "@/lib/zoom-reschedule-draft.mjs";
 
 type Row = Record<string, unknown>;
-type Context = { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string } | null;
+type Context = { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string; draftId?: string; sourceOccurrenceId?: string; sourceBookingId?: string; lessonDate?: string; startTime?: string; endTime?: string; providerAccountKey?: string; notes?: string; cancellationStatus?: "CANCELLING" | "CANCELLED" } | null;
 const HOURS = Array.from({ length: END_HOUR - START_HOUR }, (_, index) => index + START_HOUR);
 const TIME_LABELS = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, index) => index + START_HOUR);
 const timeValue = (total: number) => `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
@@ -90,6 +91,8 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   const [boardAccount, setBoardAccount] = useState("ZOOM_ACCOUNT_1");
   const [cancelOpen, setCancelOpen] = useState(false), [cancelChoice, setCancelChoice] = useState<"cancel" | "replacement" | null>(null), [substituteOpen, setSubstituteOpen] = useState(false), [substituteTeacherId, setSubstituteTeacherId] = useState("");
   const [form, setForm] = useState({ bookingId: crypto.randomUUID(), type: "EXTRA", classId: "", teacherId: "", lessonDate: "", startTime: "16:00", endTime: "17:00", originalLessonId: "", providerAccountKey: "", notes: "" });
+  const [rescheduleDraft, setRescheduleDraft] = useState<Context>(() => normalizeZoomRescheduleDraft(initialContext));
+  const [activeRescheduleDraft, setActiveRescheduleDraft] = useState<Context>(null);
   const loadVersion = useRef(0), mutationInFlight = useRef(false);
   const loadsInFlight = useRef(0);
   const load = useCallback(async (silent = false) => {
@@ -113,6 +116,29 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
       if (version === loadVersion.current) setLoading(false);
     }
   }, [weekStart]);
+  const openRescheduleDraft = useCallback((draft: Exclude<Context, null>) => {
+    if (!draft.lessonDate) return;
+    setRescheduleDraft(draft);
+    setActiveRescheduleDraft(draft);
+    setWeekStart(startOfWeek(draft.lessonDate));
+    setBoardAccount(draft.providerAccountKey ?? "ZOOM_ACCOUNT_1");
+    setForm({ bookingId: draft.draftId ?? crypto.randomUUID(), type: draft.type ?? "EXTRA", classId: draft.classId ?? "", teacherId: draft.teacherId ?? "", lessonDate: draft.lessonDate, startTime: draft.startTime ?? "16:00", endTime: draft.endTime ?? "17:00", originalLessonId: draft.originalLessonId ?? "", providerAccountKey: draft.providerAccountKey ?? "", notes: draft.notes ?? "" });
+    setSelected(null);
+    setDrawer(true);
+  }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const initialDraft = normalizeZoomRescheduleDraft(initialContext);
+      if (initialDraft) { openRescheduleDraft(initialDraft); return; }
+      if (!currentUser?.id) return;
+      const draftKey = zoomRescheduleStorageKey(currentUser.id);
+      const stored = sessionStorage.getItem(draftKey);
+      if (!stored) return;
+      try { const draft = normalizeZoomRescheduleDraft(JSON.parse(stored)); if (draft) setRescheduleDraft(draft); }
+      catch { sessionStorage.removeItem(draftKey); }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [currentUser?.id, initialContext, openRescheduleDraft]);
   useEffect(() => { const kickoff = window.setTimeout(() => void load(), 0); return () => { window.clearTimeout(kickoff); loadVersion.current += 1; }; }, [load]);
   useEffect(() => {
     const refreshVisibleSchedule = () => { if (document.visibilityState === "visible" && !mutationInFlight.current) void load(true); };
@@ -169,7 +195,9 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     const availability = zoomAccountAvailability(activeItems, { date, start: timeValue(start), end: timeValue(start + 60) });
     if (availability.states.find((account) => account.key === providerAccountKey)?.busy) return;
     const selectedClass = bookableClasses.find((row) => String(row.id) === (initialContext?.classId ?? form.classId));
-    setForm((current) => ({ ...current, bookingId: crypto.randomUUID(), classId: initialContext?.classId ?? current.classId, teacherId: initialContext?.teacherId ?? String(selectedClass?.teacher_id ?? current.teacherId), type: initialContext?.type ?? current.type, lessonDate: date, startTime: timeValue(start), endTime: timeValue(start + 60), originalLessonId: initialContext?.originalLessonId ?? current.originalLessonId, providerAccountKey }));
+    const cameFromRescheduleDraft = Boolean(activeRescheduleDraft || normalizeZoomRescheduleDraft(initialContext));
+    setActiveRescheduleDraft(null);
+    setForm((current) => ({ ...current, bookingId: crypto.randomUUID(), classId: initialContext?.classId ?? current.classId, teacherId: initialContext?.teacherId ?? String(selectedClass?.teacher_id ?? current.teacherId), type: cameFromRescheduleDraft ? "EXTRA" : initialContext?.type ?? current.type, lessonDate: date, startTime: timeValue(start), endTime: timeValue(start + 60), originalLessonId: cameFromRescheduleDraft ? "" : initialContext?.originalLessonId ?? current.originalLessonId, providerAccountKey }));
     setSelected(null); setDrawer(true);
   }
   function inspect(row: Row) { setSelectionVersion((version) => version + 1); setSelected(row); setApprovalAccount(String(row.provider_account_key ?? "")); setDrawer(true); }
@@ -197,7 +225,18 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     event.preventDefault();
     if (mutationInFlight.current || !selectedAccountKey) return;
     mutationInFlight.current = true; setBusy(true);
-    try { await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action: "submit", ...form, providerAccountKey: selectedAccountKey }) }); signalMutation("zoom-submit"); setDrawer(false); clearContext(); notify(canApprove ? "Zoom lesson created." : "Zoom slot request submitted for approval."); await load(); }
+    const submittedReschedule = activeRescheduleDraft;
+    try {
+      await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action: "submit", ...form, providerAccountKey: selectedAccountKey, ...zoomRescheduleSubmissionFields(submittedReschedule) }) });
+      signalMutation("zoom-submit"); setDrawer(false); clearContext();
+      if (submittedReschedule?.draftId && currentUser?.id) {
+        const removed = clearMatchingZoomRescheduleDraft(sessionStorage, currentUser.id, submittedReschedule.draftId);
+        if (removed) setRescheduleDraft((saved) => saved?.draftId === submittedReschedule.draftId ? null : saved);
+        setActiveRescheduleDraft(null);
+      }
+      notify(submittedReschedule ? "Rescheduled Zoom lesson saved." : canApprove ? "Zoom lesson created." : "Zoom slot request submitted for approval.");
+      await load();
+    }
     catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to submit booking.", "error"); }
     finally { mutationInFlight.current = false; setBusy(false); }
   }
@@ -280,7 +319,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
         <h2 className="text-2xl font-semibold tracking-[-0.025em] text-[#123b57]">Zoom Schedule</h2>
         <p className="mt-0.5 text-sm text-slate-500">One shared view for every BrightPath Zoom lesson.</p>
       </div>
-      {canApprove && createClassFromZoom && <ZoomImport notify={notify} openCreateClass={createClassFromZoom} openClassDetail={openClassDetail}/>}
+      <div className="flex flex-wrap items-center gap-2">{rescheduleDraft?.cancellationStatus && <><span role="status" className="text-sm text-slate-600">{rescheduleDraft.cancellationStatus === "CANCELLED" ? "Old booking is cancelled. Your reschedule draft is saved." : "Cancellation status needs verification. Your draft is saved."}</span><Button size="sm" variant="outline" onClick={() => openRescheduleDraft(rescheduleDraft)}>Continue rescheduling</Button></>}{canApprove && createClassFromZoom && <ZoomImport notify={notify} openCreateClass={createClassFromZoom} openClassDetail={openClassDetail}/>}</div>
     </header>
 
     {error && <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"><span>{error}</span><Button size="sm" variant="outline" disabled={loading} onClick={() => void load()}>{loading ? "Retrying…" : "Retry schedule"}</Button></div>}

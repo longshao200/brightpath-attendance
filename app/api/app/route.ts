@@ -568,6 +568,7 @@ export async function GET(request: Request) {
         (SELECT z.provider_status FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS zoom_provider_status,
         (SELECT z.provider_meeting_id FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_meeting_id,
         (SELECT z.provider_account_key FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_account_key,
+        (SELECT z.id FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS booking_id,
         c.name AS class_name, c.subject, COALESCE(ws.platform_type,c.platform_type) AS platform_type, COALESCE(ws.platform_other_name,c.platform_other_name) AS platform_other_name, t.english_name AS teacher_name, st.english_name AS substitute_teacher_name
         FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id LEFT JOIN teachers st ON st.id=li.substitute_teacher_id
         LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=li.class_id
@@ -1306,8 +1307,10 @@ export async function POST(request: Request) {
         // check server-side: being the substitute for a different occurrence
         // does not grant permanent Class administration rights.
         const classRow = await ensureClassAccess(user, classId);
-        const substitute = await db.prepare("SELECT id, english_name FROM teachers WHERE id=? AND status='ACTIVE' LIMIT 1").bind(substituteTeacherId).first<Record<string, unknown>>();
-        if (!substitute) return Response.json({ error: "Select an Active Teacher." }, { status: 400 });
+        const substitute = await db.prepare(`SELECT t.id,t.english_name
+          FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id
+          WHERE ct.class_id=? AND ct.teacher_id=? AND t.status='ACTIVE' LIMIT 1`).bind(classId, substituteTeacherId).first<Record<string, unknown>>();
+        if (!substitute) return Response.json({ error: "Select an eligible active Teacher from this Class's Teaching Team.", code: "SUBSTITUTE_NOT_IN_TEACHING_TEAM" }, { status: 400 });
         if (!occurrenceId) {
           if (substituteTeacherId === String(classRow.teacher_id)) return Response.json({ error: "The Substitute Teacher must be different from the responsible Teacher." }, { status: 400 });
           const lessonDate = required(body.lessonDate, "Lesson Date"), startTime = required(body.startTime, "Start Time"), endTime = required(body.endTime, "End Time");

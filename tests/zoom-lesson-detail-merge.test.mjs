@@ -18,8 +18,8 @@ test("merged lesson detail retains provider, attendance, substitute and cancella
     "slotProviderInfo",
     "Retry Zoom setup",
     "Replacement / Extra",
-    "Assign Substitute",
-    "Change Substitute",
+    "Assign substitute",
+    "Change substitute",
     "Remove Substitute",
     "Cancel Lesson",
     "CancelLessonDialog",
@@ -28,6 +28,7 @@ test("merged lesson detail retains provider, attendance, substitute and cancella
     "Continue Attendance",
     "View Attendance",
   ]) assert.match(detail, new RegExp(behavior.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(detail, /eligibleTeam&&<Button size="icon"/);
   assert.match(detail, /data\.user\.role !== "MAIN_ADMIN"/);
   assert.match(detail, /class_slot_provider_mappings|slotProviderMappings/);
 });

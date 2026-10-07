@@ -34,12 +34,21 @@ test("preview is read-only and normal add_class owns exact provider mapping", as
   assert.match(appRoute, /INSERT INTO zoom_class_mappings/);
 });
 
+test("Zoom import uses the read-only review flow and keeps Ignore caller-backed", async () => {
+  const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts")]);
+  assert.match(ui, /forwardZoomImportReview\(meetings/);
+  assert.doesNotMatch(ui, /method: "POST"/);
+  assert.match(route, /export async function POST\(request: Request\)/);
+  assert.match(route, /if \(action === "ignore"\)/);
+  assert.doesNotMatch(route, /action === "link"/);
+});
+
 test("booking drawer uses clicked slot date without a duplicate editable Date", async () => {
   const ui = await read("components/zoom-schedule.tsx");
   const drawer = ui.slice(ui.indexOf("<Sheet open={drawer}"));
   assert.match(ui, /function openSlot\(date: string, minute: number, providerAccountKey: string\)/);
   assert.match(ui, /lessonDate: date/);
-  assert.match(ui, /JSON\.stringify\(\{ action: "submit", \.\.\.form, providerAccountKey: selectedAccountKey \}\)/);
+  assert.match(ui, /zoomRescheduleSubmissionFields\(submittedReschedule\)/);
   assert.match(drawer, />Selected slot</);
   assert.match(drawer, /type="date"/);
   assert.match(drawer, /value=\{form\.startTime\}/);
