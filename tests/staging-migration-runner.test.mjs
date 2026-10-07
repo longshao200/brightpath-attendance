@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { loadMigrationPlan, runMigrationPlan, safeMigrationDiagnostic } from "../scripts/migrate-postgres-staging.mjs";
+import { summarizeWeeklyStartDateState } from "../scripts/inspect-staging-migration-state.mjs";
 
 const silentLogger = { log() {} };
 
@@ -49,7 +50,7 @@ test("staging migration diagnostics retain useful PostgreSQL errors and redact c
 test("pending 0014 and future journal migrations are discovered generically", async () => {
   const plan = await loadMigrationPlan();
   assert.equal(plan.find(({ tag }) => tag === "0015_weekly_schedule_start_date")?.tag, "0015_weekly_schedule_start_date");
-  assert.equal(plan.at(-1).tag, "0016_replacement_source_reservation");
+  assert.equal(plan.at(-1).tag, "0017_zoom_slot_provider_ownership");
   const root = await fixture({
     entries: [{ idx: 0, when: 1, tag: "0013_current", breakpoints: true }, { idx: 1, when: 2, tag: "0014_future", breakpoints: true }],
     files: { "0013_current": "SELECT 13;", "0014_future": "SELECT 14;" },
@@ -72,6 +73,30 @@ test("runner stops on start_date migration history/schema drift in either direct
   const item = migration("0015_weekly_schedule_start_date", "ALTER TABLE example ADD COLUMN start_date date", 15);
   await assert.rejects(runMigrationPlan(mockClient({ recorded: [item.hash] }), [item], silentLogger), /history=applied, column=missing/);
   await assert.rejects(runMigrationPlan(mockClient({ weeklyStartDate: { data_type: "date", is_nullable: "YES" } }), [item], silentLogger), /history=pending, column=present/);
+});
+
+test("runner rejects duplicate 0015 history records even when the physical column exists", async () => {
+  const item = migration("0015_weekly_schedule_start_date", "ALTER TABLE example ADD COLUMN start_date date", 15);
+  const client = mockClient({ recorded: [item.hash, item.hash], weeklyStartDate: { data_type: "date", is_nullable: "YES" } });
+  await assert.rejects(runMigrationPlan(client, [item], silentLogger), /recorded 2 times; expected exactly once/);
+});
+
+test("inspection summary reports schema, type, nullability, exact history count, and alignment", () => {
+  assert.deepEqual(summarizeWeeklyStartDateState({
+    schemaExists: true,
+    tableExists: true,
+    column: { data_type: "date", is_nullable: "YES" },
+    matchingHistoryRows: [{ id: 15 }],
+  }), {
+    brightpath_schema_exists: true,
+    class_weekly_slots_exists: true,
+    start_date_exists: true,
+    start_date_type: "date",
+    start_date_nullable: true,
+    migration_0015_record_count: 1,
+    migration_0015_recorded_exactly_once: true,
+    schema_history_aligned: true,
+  });
 });
 
 test("migration is recorded only after SQL succeeds and failure leaves it unapplied", async () => {
