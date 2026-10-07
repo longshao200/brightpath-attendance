@@ -65,9 +65,11 @@ test("permanent provider failures are not converted into successful cleanup", as
 
 test("slot-specific cancellation never falls back to another account's series", () => {
   const sibling = { provider_account_key: "ZOOM_ACCOUNT_2", zoom_meeting_id: "202", class_slot_id: "friday" };
+  const legacy = { provider_account_key: "ZOOM_ACCOUNT_1", zoom_meeting_id: "101", class_slot_id: null };
   assert.equal(selectOccurrenceMapping("thursday", null, sibling), null);
   assert.equal(selectOccurrenceMapping("friday", sibling, null), sibling);
-  assert.equal(selectOccurrenceMapping(undefined, null, sibling), sibling);
+  assert.equal(selectOccurrenceMapping(undefined, null, sibling), null);
+  assert.equal(selectOccurrenceMapping(undefined, null, legacy), legacy);
 });
 
 test("exact occurrence uses Malaysia wall time, keeps siblings, and safely retries after ambiguous 404", async () => {

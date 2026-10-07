@@ -8,6 +8,7 @@ const [datesSource, materializer, zoomSync, appRoute] = await Promise.all([
   read("lib/regular-lesson-dates.mjs"), read("lib/regular-lesson-materialization.ts"),
   read("lib/zoom-class-sync.ts"), read("app/api/app/route.ts"),
 ]);
+const lifecycle = await read("lib/zoom-class-lifecycle.mjs");
 
 test("rolling window is eight inclusive occurrences and never includes the ninth", () => {
   const dates = futureRegularDates({ start_date: "2026-10-06", weekly_day: 2 }, "2026-10-06", 8);
@@ -48,20 +49,21 @@ test("Calendar sync consumes the same bounded materialized lesson IDs", () => {
 
 test("Permanent Delete iterates every owned account-qualified meeting", () => {
   const cleanup = zoomSync.slice(zoomSync.indexOf("export async function removeZoomClassMeeting"), zoomSync.indexOf("export async function removeZoomClassOccurrence"));
-  assert.match(cleanup, /const owned = \(await mappings\(classId\)\)\.results/);
-  assert.match(cleanup, /Promise\.all\(owned\.map\(async \(existing\)/);
+  assert.match(cleanup, /removeOwnedZoomMappings\(\{/);
+  assert.match(lifecycle, /mappings\.filter\(\(row\) => row\.disposition === "LINKED"/);
+  assert.match(lifecycle, /Promise\.all\(owned\.map/);
   assert.match(cleanup, /String\(existing\.provider_account_key\)/);
   assert.match(cleanup, /deleteZoomMeeting\(providerAccountKey, token, Number\(existing\.zoom_meeting_id\)\)/);
-  assert.doesNotMatch(cleanup, /const existing = await mapping\(classId\)/);
+  assert.match(zoomSync, /DELETE FROM zoom_class_mappings WHERE provider_account_key=\? AND zoom_meeting_id=\? AND class_id=\?/);
 });
 
 test("provider deletion is truthful, retryable, and mapping-safe", () => {
-  const cleanup = zoomSync.slice(zoomSync.indexOf("export async function removeZoomClassMeeting"), zoomSync.indexOf("export async function removeZoomClassOccurrence"));
-  assert.ok(cleanup.indexOf("await deleteZoomMeeting") < cleanup.indexOf("DELETE FROM zoom_class_mappings"));
-  assert.match(cleanup, /error\.status === 404 \|\| error\.zoomCode === 3001/);
-  assert.match(cleanup, /ok: false[\s\S]*const failed = results\.length - removed/);
-  assert.match(cleanup, /status: failed \? "FAILED"/);
-  assert.match(cleanup, /provider_account_key=\? AND zoom_meeting_id=\? AND class_id=\?/);
+  assert.ok(lifecycle.indexOf("await deleteMeeting(resource)") < lifecycle.indexOf("await persistResult()"));
+  assert.match(zoomSync, /isZoomResourceAbsent\(error\)/);
+  assert.match(lifecycle, /if \(!isAbsent\(error, resource\)\) throw error/);
+  assert.match(lifecycle, /ok: false/);
+  assert.match(lifecycle, /status: failed \? "FAILED"/);
+  assert.match(zoomSync, /provider_account_key=\? AND zoom_meeting_id=\? AND class_id=\?/);
 });
 
 test("Permanent Delete always checks slot and legacy mappings while Archive remains distinct", () => {
@@ -71,5 +73,7 @@ test("Permanent Delete always checks slot and legacy mappings while Archive rema
   assert.match(permanent, /removeZoomClassMeeting\(classId, "permanent_delete"\)/);
   assert.match(permanent, /if \(zoomCleanup\.status === "FAILED"\)/);
   assert.ok(permanent.indexOf("removeZoomClassMeeting") < permanent.indexOf("DELETE FROM zoom_class_mappings"));
-  assert.match(zoomSync, /operation === "archive"[\s\S]*reconciliation_state='PROVIDER_MISSING'/);
+  assert.match(lifecycle, /operation === "archive" \? markMissing\(resource\) : deleteMapping\(resource\)/);
+  assert.match(zoomSync, /markMissing: \(existing\) => db\.prepare\("UPDATE zoom_class_mappings SET reconciliation_state='PROVIDER_MISSING'/);
+  assert.match(zoomSync, /reconciliation_state='PROVIDER_MISSING'/);
 });
