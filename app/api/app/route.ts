@@ -343,6 +343,8 @@ function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanc
         class_id: classId,
         class_slot_id: slotId,
         class_name: classRow.name,
+        platform_type: rule.platform_type ?? rule.platformType ?? classRow.platform_type,
+        platform_other_name: rule.platform_other_name ?? rule.platformOtherName ?? classRow.platform_other_name,
         teacher_id: rule.teacher_id ?? classRow.teacher_id,
         teacher_name: rule.teacher_name ?? classRow.teacher_name,
         type: "REGULAR",
@@ -565,8 +567,9 @@ export async function GET(request: Request) {
         (SELECT z.provider_status FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS zoom_provider_status,
         (SELECT z.provider_meeting_id FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_meeting_id,
         (SELECT z.provider_account_key FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_account_key,
-        c.name AS class_name, c.subject, c.platform_type, c.platform_other_name, t.english_name AS teacher_name, st.english_name AS substitute_teacher_name
+        c.name AS class_name, c.subject, COALESCE(ws.platform_type,c.platform_type) AS platform_type, COALESCE(ws.platform_other_name,c.platform_other_name) AS platform_other_name, t.english_name AS teacher_name, st.english_name AS substitute_teacher_name
         FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id LEFT JOIN teachers st ON st.id=li.substitute_teacher_id
+        LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=li.class_id
         WHERE c.status='ACTIVE' AND li.lesson_date>=?${lessonTeacherFilter}
         ORDER BY li.lesson_date, li.start_time`,
         )
@@ -1058,7 +1061,7 @@ export async function POST(request: Request) {
         const weekStart = addDays(malaysia.date, -((weekday + 6) % 7));
         const weekEnd = addDays(weekStart, 6);
         const instanceRows = await db.prepare("SELECT * FROM lesson_instances WHERE class_id=? AND lesson_date>=? ORDER BY lesson_date").bind(classId, malaysia.date).all<Record<string, unknown>>();
-        const occurrences = buildEffectiveOccurrences([createdClass], instanceRows.results, (slots ?? []).map((slot) => ({ ...slot, class_id: classId, start_date: slot.startDate, start_time: slot.startTime, end_time: slot.endTime, teacher_id: slot.teacherIds[0] ?? assignedTeacherId })), malaysia.date, weekStart, weekEnd);
+        const occurrences = buildEffectiveOccurrences([createdClass], instanceRows.results, (slots ?? []).map((slot) => ({ ...slot, class_id: classId, start_date: slot.startDate, start_time: slot.startTime, end_time: slot.endTime, platform_type: slot.platformType, platform_other_name: slot.platformOtherName, teacher_id: slot.teacherIds[0] ?? assignedTeacherId })), malaysia.date, weekStart, weekEnd);
         const attendanceLessons = buildAttendanceLessons(occurrences, malaysia.date, Date.now(), [], [], weekStart, weekEnd);
         return Response.json({ ok: true, id: classId, class: createdClass, occurrences, attendanceLessons, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED", zoomSync: zoomSync.status }, { status: 201 });
       }
