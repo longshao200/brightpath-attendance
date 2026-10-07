@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { zoomAttendanceState, zoomMeetingJoinUrl } from "../lib/zoom-schedule-projection.mjs";
+import { zoomAttendanceState, zoomMeetingJoinUrl, zoomMeetingRequestKey } from "../lib/zoom-schedule-projection.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -27,6 +27,24 @@ test("meeting action accepts only real HTTPS Zoom join URLs", () => {
   assert.equal(zoomMeetingJoinUrl("https://attacker.example/j/123"), null);
   assert.equal(zoomMeetingJoinUrl("https://user:password@zoom.us/j/123"), null);
   assert.equal(zoomMeetingJoinUrl(undefined), null);
+});
+
+test("meeting link cache identity changes with lesson, provider, meeting, and drawer selection", async () => {
+  const lesson = { class_id: "class-a", class_slot_id: "slot-a", occurrence_id: "lesson-a", lesson_date: "2026-10-08", type: "REGULAR", provider_account_key: "ZOOM_ACCOUNT_1", zoom_meeting_id: "123" };
+  const original = zoomMeetingRequestKey(1, lesson);
+  assert.notEqual(zoomMeetingRequestKey(2, lesson), original);
+  assert.notEqual(zoomMeetingRequestKey(1, { ...lesson, provider_account_key: "ZOOM_ACCOUNT_2" }), original);
+  assert.notEqual(zoomMeetingRequestKey(1, { ...lesson, zoom_meeting_id: "456" }), original);
+  assert.notEqual(zoomMeetingRequestKey(1, { ...lesson, occurrence_id: "lesson-b" }), original);
+
+  const [component, projection] = await Promise.all([read("components/zoom-schedule.tsx"), read("lib/zoom-schedule-projection.mjs")]);
+  const start = component.indexOf("if (!selectedCanHaveMeeting || !selectedHasMeeting || !selected) return;");
+  const end = component.indexOf("async function exactOccurrence", start);
+  const effect = component.slice(start, end);
+  assert.doesNotMatch(effect.slice(0, effect.indexOf("void request(")), /setMeetingLink/);
+  assert.match(component, /meetingLink\.key === selectedMeetingKey/);
+  assert.match(projection, /lesson\?\.provider_account_key/);
+  assert.match(effect, /selectedMeetingKey/);
 });
 
 test("overnight Attendance status uses the next Malaysia calendar date", () => {

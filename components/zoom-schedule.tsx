@@ -19,6 +19,7 @@ import { zoomAccountAvailability } from "@/lib/zoom-account-occupancy.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { zoomSchedulePermissions, type ZoomScheduleUser } from "@/lib/zoom-schedule-permissions.mjs";
 import { malaysiaLessonTiming } from "@/lib/lesson-time";
+import { zoomMeetingRequestKey } from "@/lib/zoom-schedule-projection.mjs";
 
 type Row = Record<string, unknown>;
 type Context = { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string } | null;
@@ -84,8 +85,8 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   const [datePickerOpen, setDatePickerOpen] = useState(false), [focusDate, setFocusDate] = useState<string | null>(null);
   const [data, setData] = useState<Row | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState("");
   const [drawer, setDrawer] = useState(false), [busy, setBusy] = useState(false), [selected, setSelected] = useState<Row | null>(null), [approvalAccount, setApprovalAccount] = useState("");
-  const [meetingUrl, setMeetingUrl] = useState("");
-  const [meetingUrlState, setMeetingUrlState] = useState<"IDLE" | "LOADING" | "AVAILABLE" | "UNAVAILABLE" | "FAILED">("IDLE");
+  const [meetingLink, setMeetingLink] = useState<{ key: string; url?: string; status: "AVAILABLE" | "UNAVAILABLE" | "FAILED" }>({ key: "", status: "UNAVAILABLE" });
+  const [selectionVersion, setSelectionVersion] = useState(0);
   const [boardAccount, setBoardAccount] = useState("ZOOM_ACCOUNT_1");
   const [cancelOpen, setCancelOpen] = useState(false), [cancelChoice, setCancelChoice] = useState<"cancel" | "replacement" | null>(null), [substituteOpen, setSubstituteOpen] = useState(false), [substituteTeacherId, setSubstituteTeacherId] = useState("");
   const [form, setForm] = useState({ bookingId: crypto.randomUUID(), type: "EXTRA", classId: "", teacherId: "", lessonDate: "", startTime: "16:00", endTime: "17:00", originalLessonId: "", providerAccountKey: "", notes: "" });
@@ -122,6 +123,14 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   }, [load]);
   const classes = (data?.classes as Row[] | undefined) ?? [], items = (data?.items as Row[] | undefined) ?? [];
   const activeItems = items;
+  const selectedMeetingKey = selected ? zoomMeetingRequestKey(selectionVersion, selected) : "";
+  const selectedMeetingLink = meetingLink.key === selectedMeetingKey ? meetingLink : null;
+  const selectedCanHaveMeeting = Boolean(drawer && selected && ["ACTIVE", "BOOKED"].includes(String(selected.status)));
+  const selectedHasMeeting = Boolean(selected?.zoom_meeting_id ?? selected?.provider_meeting_id);
+  const meetingUrl = selectedMeetingLink?.url ?? "";
+  const meetingUrlState = !selectedCanHaveMeeting ? "IDLE"
+    : !selectedHasMeeting ? "UNAVAILABLE"
+      : selectedMeetingLink?.status ?? "LOADING";
   // Provider identity is static application metadata, so account labels need
   // not wait for the week-specific schedule response.
   const providerAccounts = (data?.providerAccounts as Row[] | undefined) ?? ZOOM_PROVIDER_ACCOUNTS;
@@ -163,27 +172,20 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     setForm((current) => ({ ...current, bookingId: crypto.randomUUID(), classId: initialContext?.classId ?? current.classId, teacherId: initialContext?.teacherId ?? String(selectedClass?.teacher_id ?? current.teacherId), type: initialContext?.type ?? current.type, lessonDate: date, startTime: timeValue(start), endTime: timeValue(start + 60), originalLessonId: initialContext?.originalLessonId ?? current.originalLessonId, providerAccountKey }));
     setSelected(null); setDrawer(true);
   }
-  function inspect(row: Row) { setSelected(row); setMeetingUrl(""); setMeetingUrlState("IDLE"); setApprovalAccount(String(row.provider_account_key ?? "")); setDrawer(true); }
+  function inspect(row: Row) { setSelectionVersion((version) => version + 1); setSelected(row); setApprovalAccount(String(row.provider_account_key ?? "")); setDrawer(true); }
   useEffect(() => {
-    if (!drawer || !selected || !["ACTIVE", "BOOKED"].includes(String(selected.status)) || !(selected.zoom_meeting_id ?? selected.provider_meeting_id)) {
-      setMeetingUrl("");
-      setMeetingUrlState("IDLE");
-      return;
-    }
+    if (!selectedCanHaveMeeting || !selectedHasMeeting || !selected) return;
     let current = true;
-    setMeetingUrl("");
-    setMeetingUrlState("LOADING");
     void request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({
       action: "meeting_link", classId: selected.class_id, classSlotId: selected.class_slot_id,
       occurrenceId: selected.occurrence_id, lessonDate: selected.lesson_date, type: selected.type,
       bookingId: selected.booking_id,
     }) }).then((result) => {
       if (!current) return;
-      setMeetingUrl(typeof result.meetingUrl === "string" ? result.meetingUrl : "");
-      setMeetingUrlState(result.status === "AVAILABLE" && typeof result.meetingUrl === "string" ? "AVAILABLE" : "UNAVAILABLE");
-    }).catch(() => { if (current) setMeetingUrlState("FAILED"); });
+      setMeetingLink({ key: selectedMeetingKey, url: typeof result.meetingUrl === "string" ? result.meetingUrl : undefined, status: result.status === "AVAILABLE" && typeof result.meetingUrl === "string" ? "AVAILABLE" : "UNAVAILABLE" });
+    }).catch(() => { if (current) setMeetingLink({ key: selectedMeetingKey, status: "FAILED" }); });
     return () => { current = false; };
-  }, [drawer, selected?.id, selected?.class_id, selected?.class_slot_id, selected?.occurrence_id, selected?.lesson_date, selected?.type, selected?.booking_id, selected?.status, selected?.zoom_meeting_id, selected?.provider_meeting_id]);
+  }, [selectedCanHaveMeeting, selectedHasMeeting, selectedMeetingKey, selected]);
   async function exactOccurrence(row: Row) {
     if (row.occurrence_id) return { ...row, id: row.occurrence_id, occurrence_id: row.occurrence_id };
     if (row.type !== "REGULAR" || !row.class_slot_id) throw new Error("This exact lesson occurrence is no longer available. Refresh Zoom Schedule and try again.");
