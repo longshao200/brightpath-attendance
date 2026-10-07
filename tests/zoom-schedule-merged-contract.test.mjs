@@ -24,7 +24,9 @@ test("Regular cancellation resolves and submits the exact occurrence identity", 
   assert.match(cancellation, /const occurrence = exactOccurrence\(selected\)/);
   assert.match(cancellation, /occurrenceId: occurrence\.id/);
   assert.doesNotMatch(cancellation, /startsWith\("regular:"\) \? ""/);
-  assert.match(component, /Cancel &amp; Create Replacement/);
+  assert.match(component, /cancellationHasChoice/);
+  assert.match(component, /<strong>Replacement<\/strong>/);
+  assert.doesNotMatch(component, /Cancel &amp; Create Replacement|Cancel Only/);
   assert.match(cancellation, /createReplacement\?\.\(occurrence/);
 });
 

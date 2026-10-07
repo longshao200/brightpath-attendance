@@ -33,8 +33,14 @@ test("Open Class Detail resolves stable class_id through authoritative app state
 });
 
 test("Regular cancellation offers Cancel Only and the shared Replacement flow", () => {
-  assert.match(zoom, /Cancel Only/);
-  assert.match(zoom, /Cancel &amp; Create Replacement/);
+  const cancelDialog = zoom.slice(zoom.indexOf('<AlertDialog open={cancelOpen'), zoom.indexOf('<Dialog open={substituteOpen'));
+  assert.match(cancelDialog, /cancellationHasChoice/);
+  assert.match(cancelDialog, /<strong>Cancel<\/strong>/);
+  assert.match(cancelDialog, /<strong>Replacement<\/strong>/);
+  assert.match(cancelDialog, /cancellationHasChoice\?"Continue"/);
+  assert.match(cancelDialog, /Back/);
+  assert.match(cancelDialog, /Cancel Lesson/);
+  assert.doesNotMatch(cancelDialog, /Cancel Only|Cancel &amp; Create Replacement/);
   assert.match(zoom, /createReplacement\?\.\(occurrence\)/);
   assert.match(app, /setScheduleLessonTarget\(\{ classRow, originalLesson: lesson, replacementOnly: true \}\)/);
   assert.match(app, /<ScheduleLessonDialog/);
@@ -42,9 +48,9 @@ test("Regular cancellation offers Cancel Only and the shared Replacement flow", 
 });
 
 test("Extra and Replacement never expose nested Replacement creation", () => {
-  assert.match(zoom, /selected\?\.type==="REGULAR"&&<button[\s\S]*Cancel &amp; Create Replacement/);
-  assert.doesNotMatch(zoom, /selected\?\.type==="EXTRA"[\s\S]{0,100}Create Replacement/);
-  assert.doesNotMatch(zoom, /selected\?\.type==="REPLACEMENT"[\s\S]{0,100}Create Replacement/);
+  assert.match(zoom, /const cancellationHasChoice = selected\?\.type === "REGULAR"/);
+  assert.match(zoom, /\{cancellationHasChoice&&<div/);
+  assert.doesNotMatch(zoom, /Cancel Only|Cancel &amp; Create Replacement/);
 });
 
 test("attendance and terminal states gate cancellation truthfully", () => {
@@ -60,7 +66,7 @@ test("attendance and terminal states gate cancellation truthfully", () => {
 test("ongoing cancellation uses Malaysia timing and an explicit warning", () => {
   assert.match(zoom, /malaysiaLessonTiming/);
   assert.match(zoom, /Cancel ongoing lesson\?/);
-  assert.match(zoom, /This lesson has already started/);
+  assert.match(zoom, /This lesson has started/);
 });
 
 test("exact cancellation remains provider and Calendar scoped", () => {

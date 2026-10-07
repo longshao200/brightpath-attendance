@@ -5,6 +5,7 @@ import test from "node:test";
 const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const pdf = await readFile(new URL("../app/api/reports/pdf/route.ts", import.meta.url), "utf8");
+const renderer = await readFile(new URL("../lib/report-pdf-renderer.mjs", import.meta.url), "utf8");
 const report = await readFile(new URL("../lib/teacher-report-model.ts", import.meta.url), "utf8");
 
 test("Student phone remains controlled and edit hydrates persisted phone", () => {
@@ -43,9 +44,11 @@ test("screen and PDF share Teacher report semantics", () => {
 });
 
 test("PDF renders whole strings and identifies Export All Student rows", () => {
-  assert.match(pdf, /0 Tc 0 Tw 1 0 0 1/);
-  assert.match(pdf, /utf16Hex\(value\)/);
-  assert.match(pdf, /\$\{safe\(value\)\}\)\`/);
+  assert.match(renderer, /0 Tc 0 Tw 1 0 0 1/);
+  assert.match(renderer, /utf16Hex\(part\)/);
+  assert.match(renderer, /safe\(part\)/);
+  assert.match(renderer, /getTextWidth\(part\)/);
+  assert.match(pdf, /makeReportPdf\(/);
   assert.match(pdf, /headers:\["Student","Date","Class","Status"\]/);
   assert.ok(pdf.indexOf('heading:"ATTENDANCE SUMMARY"') < pdf.indexOf('heading:"DETAILED ATTENDANCE"'));
 });

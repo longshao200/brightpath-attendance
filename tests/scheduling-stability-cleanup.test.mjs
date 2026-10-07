@@ -77,7 +77,7 @@ test("Class Detail uses compact secondary Zoom diagnostics without the oversized
   assert.match(detail, /Zoom · \{zoomProviderState/);
   assert.match(detail, /Check Zoom status/);
   assert.doesNotMatch(detail, /text-xs font-medium text-slate-500">Zoom Meeting/);
-  for (const label of ["Edit Class", "Archive Class", "Permanent Delete", "Lessons & Attendance", "Current Students", "Assign substitute", "Cancel Lesson", "Replacement / Extra"]) assert.match(detail, new RegExp(label.replace(" / ", " \\/ ")));
+    for (const label of ["Edit Class", "Archive Class", "Permanent Delete", "Lessons & Attendance", "Current Students", "Assign substitute", "Cancel Lesson", "Add Schedule"]) assert.match(detail, new RegExp(label));
 });
 
 test("PostgreSQL start-date migration is additive, journaled, nullable, and drift-checked", async () => {

@@ -36,7 +36,8 @@ test("V2 Class writes save metadata, team, Slots and Slot Teachers in one batch"
   const route = await read("app/api/app/route.ts");
   assert.match(route, /const relationshipWrites = slots \? v2RelationshipStatements/);
   assert.match(route, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
-  assert.match(route, /await db\.batch\(\[updateClass, \.\.\.\(slots \? v2RelationshipStatements/);
+  assert.match(route, /await db\.batch\(\[updateClass, \.\.\.relationshipWrites\]\)/);
+  assert.match(route, /relationshipWrites\.push\(db\.prepare\(`UPDATE zoom_class_mappings SET class_slot_id=\?/);
   assert.match(route, /UPDATE class_weekly_slots SET status='DISABLED'/);
   assert.match(route, /validateTeachingTeam/);
   assert.doesNotMatch(route, /Teachers cannot assign other Teachers/);

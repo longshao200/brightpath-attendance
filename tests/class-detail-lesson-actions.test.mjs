@@ -40,8 +40,9 @@ test("non-Zoom Extra and Replacement edits preserve occurrence identity and rela
 
 test("Zoom edit confirms before exact cancellation and cannot transition after failure", async () => {
   const page = await read("app/page.tsx");
-  assert.match(page, /Cancel this Zoom lesson and reschedule it\?/);
-  assert.match(page, /Keep current booking/);
+  assert.match(page, /Cancel and reschedule\?/);
+  assert.match(page, />Back</);
+  assert.match(page, /The recovery draft is saved before cancellation/);
   assert.match(page, /await post\(\{\s*action:\s*"cancel_lesson",\s*classId:\s*classRow\.id,\s*occurrenceId/);
   assert.match(page, /catch\s*\(err\)\s*\{\s*setZoomRescheduleError/);
   assert.match(page, /const draft: ZoomRescheduleDraft = \{ draftId:/);
@@ -54,8 +55,8 @@ test("cancelled Zoom lesson produces a user-scoped recoverable prefilled draft",
   assert.match(page, /storage: sessionStorage[\s\S]*userId: String\(data\.user\.id\)/);
   for (const field of ["classId", "teacherId", "type", "originalLessonId", "lessonDate", "startTime", "endTime", "providerAccountKey"]) assert.match(page, new RegExp(`${field}:`));
   assert.match(schedule, /setDrawer\(true\)/);
-  assert.match(schedule, /Continue rescheduling/);
-  assert.match(schedule, /old booking is cancelled/i);
+  assert.match(schedule, />Continue</);
+  assert.match(schedule, /Cancelled · Draft saved/);
 });
 
 test("reschedule submission is retry-safe and traceable without reusing meeting identity", async () => {
@@ -67,6 +68,6 @@ test("reschedule submission is retry-safe and traceable without reusing meeting 
   assert.match(route, /ZOOM_RESCHEDULE_SOURCE_INVALID/);
   assert.match(route, /Rescheduled from booking/);
   assert.match(route, /if \(retriedRequest\)/);
-  assert.match(schedule, /Continue rescheduling/);
+  assert.match(schedule, />Continue</);
   assert.match(schedule, /Rescheduled Zoom lesson saved\./);
 });
