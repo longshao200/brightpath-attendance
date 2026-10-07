@@ -7,7 +7,7 @@ import { zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 
 type Row = Record<string, unknown>;
-type ImportStage = "main_admin_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "get_zoom_meeting_details" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
+type ImportStage = "user_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "get_zoom_meeting_details" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
 const ZOOM_REQUEST_CONCURRENCY = 5;
 const clean = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const providerAccount = (value: unknown): ZoomProviderAccountKey | null => value === "ZOOM_ACCOUNT_1" || value === "ZOOM_ACCOUNT_2" ? value : null;
@@ -65,10 +65,19 @@ function logRecurrenceShape(source: "list" | "detail", meeting: Row) {
   });
 }
 
-async function admin(request: Request) {
+async function importUser(request: Request) {
   const user = await requireUser(request);
-  if (user.role !== "MAIN_ADMIN" || user.actorRole !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Only the Main Admin can import Zoom meetings." }), { status: 403, headers: { "content-type": "application/json" } });
+  if (user.role !== "MAIN_ADMIN" && (user.role !== "TEACHER" || !user.teacherId)) throw new Response(JSON.stringify({ error: "Zoom Import access requires an active Teacher or Main Admin account." }), { status: 403, headers: { "content-type": "application/json" } });
   return user;
+}
+
+async function canManageClass(db: ReturnType<typeof getDb>, user: Awaited<ReturnType<typeof requireUser>>, classId: string) {
+  if (user.role === "MAIN_ADMIN") return true;
+  if (!user.teacherId) return false;
+  return Boolean(await db.prepare(`SELECT 1 FROM classes c WHERE c.id=? AND c.status='ACTIVE' AND (
+    c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)
+    OR EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN class_slot_teachers st ON st.slot_id=ws.id WHERE ws.class_id=c.id AND st.teacher_id=?)) LIMIT 1`)
+    .bind(classId, user.teacherId, user.teacherId, user.teacherId).first());
 }
 
 async function loadProviderAccount(providerAccountKey: ZoomProviderAccountKey) {
@@ -99,10 +108,10 @@ async function loadProviderAccount(providerAccountKey: ZoomProviderAccountKey) {
 }
 
 export async function GET(request: Request) {
-  let stage: ImportStage = "main_admin_authorization";
+  let stage: ImportStage = "user_authorization";
   let context: { hostIndex?: number } = {};
   try {
-    await admin(request);
+    const user = await importUser(request);
     stage = "database_initialization";
     const db = getDb();
     stage = "zoom_oauth_token_acquisition";
@@ -112,7 +121,12 @@ export async function GET(request: Request) {
     stage = "query_zoom_class_mappings";
     const [mappings, classes, teachers] = await Promise.all([
       db.prepare(`SELECT m.*,c.name AS class_name,c.weekly_day,c.start_time,c.end_time FROM zoom_class_mappings m LEFT JOIN classes c ON c.id=m.class_id`).all<Row>(),
-      db.prepare("SELECT id,name,teacher_id,weekly_day,start_date,start_time,end_time,platform_type FROM classes WHERE status='ACTIVE' ORDER BY name").all<Row>(),
+      user.role === "MAIN_ADMIN"
+        ? db.prepare("SELECT id,name,teacher_id,weekly_day,start_date,start_time,end_time,platform_type FROM classes WHERE status='ACTIVE' ORDER BY name").all<Row>()
+        : db.prepare(`SELECT DISTINCT c.id,c.name,c.teacher_id,c.weekly_day,c.start_date,c.start_time,c.end_time,c.platform_type FROM classes c
+            LEFT JOIN class_teachers ct ON ct.class_id=c.id LEFT JOIN class_weekly_slots ws ON ws.class_id=c.id
+            LEFT JOIN class_slot_teachers st ON st.slot_id=ws.id
+            WHERE c.status='ACTIVE' AND (c.teacher_id=? OR ct.teacher_id=? OR st.teacher_id=?) ORDER BY c.name`).bind(user.teacherId,user.teacherId,user.teacherId).all<Row>(),
       db.prepare("SELECT id,english_name FROM teachers WHERE status='ACTIVE' ORDER BY english_name").all<Row>(),
     ]);
     stage = "meeting_normalization";
@@ -121,10 +135,11 @@ export async function GET(request: Request) {
     const meetings = groupZoomImportCandidates(normalizedRows.map((normalized) => {
       const mapping = mappingByMeeting.get(`${normalized.providerAccountKey}:${normalized.meetingId}`);
       const linkedClass = mapping?.class_id ? classes.results.find((row) => row.id === mapping.class_id) : null;
-      return { ...normalized, providerAccountLabel: zoomProviderAccountLabel(normalized.providerAccountKey), disposition: mapping?.disposition ?? "UNLINKED", classId: mapping?.class_id ?? null, className: mapping?.class_name ?? null, reconciliationState: linkedClass && !schedulesMatch(normalized, linkedClass) ? "SCHEDULE_MISMATCH" : mapping?.reconciliation_state ?? (normalized.supported ? "MATCHED" : "UNSUPPORTED_RECURRENCE") };
+      const maySeeLinkedClass = user.role === "MAIN_ADMIN" || Boolean(linkedClass);
+      return { ...normalized, providerAccountLabel: zoomProviderAccountLabel(normalized.providerAccountKey), disposition: mapping?.disposition ?? "UNLINKED", classId: maySeeLinkedClass ? mapping?.class_id ?? null : null, className: maySeeLinkedClass ? mapping?.class_name ?? null : mapping?.class_id ? "Linked BrightPath Class" : null, reconciliationState: linkedClass && !schedulesMatch(normalized, linkedClass) ? "SCHEDULE_MISMATCH" : mapping?.reconciliation_state ?? (normalized.supported ? "MATCHED" : "UNSUPPORTED_RECURRENCE") };
     }));
     const accounts = providerKeys.map((key, index) => ({ providerAccountKey: key, label: zoomProviderAccountLabel(key), status: providerResults[index].status === "fulfilled" ? "LOADED" : "ERROR", candidateCount: meetings.filter((meeting) => meeting.providerAccountKey === key && meeting.disposition !== "IGNORED" && meeting.supported).length, ...(providerResults[index].status === "rejected" ? { error: "Unable to load provider meetings." } : {}) }));
-    return Response.json({ meetings, accounts, classes: classes.results, teachers: teachers.results, partial: accounts.some((account) => account.status === "ERROR") }, { headers: { "Cache-Control": "private, no-store" } });
+    return Response.json({ meetings, accounts, classes: classes.results, teachers: teachers.results, permissions: { canIgnore: user.role === "MAIN_ADMIN", canLink: true, canCreate: true }, partial: accounts.some((account) => account.status === "ERROR") }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     logGetFailure(stage, error, context);
     if (error instanceof Response) return error;
@@ -134,20 +149,25 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const user = await admin(request);
+    const user = await importUser(request);
     const body = await request.json() as Row;
     const action = clean(body.action), meetingId = clean(body.meetingId), hostId = clean(body.hostId), topic = clean(body.topic);
     const providerAccountKey = providerAccount(body.providerAccountKey);
     if (!meetingId || !providerAccountKey) return Response.json({ error: "Zoom provider identity is required." }, { status: 400 });
     const db = getDb();
     const existing = await db.prepare("SELECT disposition,class_id FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? LIMIT 1").bind(providerAccountKey, meetingId).first<Row>();
-    if (existing) return Response.json({ ok: true, unchanged: true, disposition: existing.disposition, classId: existing.class_id ?? null, message: existing.disposition === "LINKED" ? "Already imported" : "Already ignored" });
+    if (existing) {
+      const maySeeLinkedClass = !existing.class_id || await canManageClass(db,user,String(existing.class_id));
+      return Response.json({ ok: true, unchanged: true, disposition: existing.disposition, classId: maySeeLinkedClass ? existing.class_id ?? null : null, message: existing.disposition === "LINKED" ? "Already imported" : "Already ignored" });
+    }
     if (action === "ignore") {
+      if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can ignore an organization Zoom meeting." }, { status: 403 });
       await db.prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,'IGNORED','MATCHED',?)").bind(providerAccountKey, meetingId, hostId || null, topic || null, user.id).run();
       return Response.json({ ok: true, disposition: "IGNORED" });
     }
     if (action === "link") {
       const classId = clean(body.classId);
+      if (!(await canManageClass(db, user, classId))) return Response.json({ error: "Class not found or access denied." }, { status: 403 });
       const classRow = await db.prepare("SELECT id,teacher_id,weekly_day,start_date,start_time,end_time,platform_type FROM classes WHERE id=? AND status='ACTIVE' LIMIT 1").bind(classId).first<Row>();
       if (!classRow) return Response.json({ error: "Select an active Class." }, { status: 400 });
       const classMapping = await db.prepare("SELECT provider_account_key,zoom_meeting_id FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' LIMIT 1").bind(classId).first<Row>();

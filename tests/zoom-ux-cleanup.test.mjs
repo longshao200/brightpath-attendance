@@ -22,8 +22,8 @@ test("single and multiple candidate creation stays in the bulk workflow", async 
   assert.match(ui, /for \(const meeting of candidates\)/);
   assert.match(importCandidate, /meeting\.weeklySchedules[\s\S]*\.map\(\(schedule\) =>/);
   assert.match(importCandidate, /weeklySlots,/);
-  const v2TeacherAssignments = importCandidate.match(/teacherIds: assignedTeacherId \? \[assignedTeacherId\] : \[\]/g) ?? [];
-  assert.equal(v2TeacherAssignments.length, 2, "the Class Teaching Team and every generated Weekly Schedule use the selected Teacher");
+  assert.match(importCandidate, /assignmentMode: "FIXED", teacherIds: \[assignedTeacherId\]/, "every generated Weekly Schedule uses the selected Teacher");
+  assert.match(importCandidate, /teacherIds: assignedTeacherId \? \[assignedTeacherId\] : \[\]/, "the Class Teaching Team uses the selected Teacher");
   assert.doesNotMatch(importCandidate, /teacherId: assignedTeacherId/);
   assert.match(importCandidate, /skipZoomProviderSetup: true/);
   assert.doesNotMatch(ui, /createZoomMeeting/);
@@ -41,12 +41,21 @@ test("Link and Ignore retain exact provider identity and do not create Classes",
   assert.match(route, /Already imported/);
 });
 
+test("Zoom import POST remains the caller-backed mapping mutation", async () => {
+  const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts")]);
+  const action = ui.slice(ui.indexOf("async function action"), ui.indexOf("function markMeeting"));
+  assert.match(action, /json\("\/api\/zoom-import", \{ method: "POST"/);
+  assert.match(route, /export async function POST\(request: Request\)/);
+  assert.match(route, /if \(action === "ignore"\)/);
+  assert.match(route, /if \(action === "link"\)/);
+});
+
 test("booking drawer uses clicked slot date without a duplicate editable Date", async () => {
   const ui = await read("components/zoom-schedule.tsx");
   const drawer = ui.slice(ui.indexOf("<Sheet open={drawer}"));
   assert.match(ui, /function openSlot\(date: string, minute: number, providerAccountKey: string\)/);
   assert.match(ui, /lessonDate: date/);
-  assert.match(ui, /JSON\.stringify\(\{ action: "submit", \.\.\.form, providerAccountKey: selectedAccountKey \}\)/);
+  assert.match(ui, /rescheduledFromBookingId: rescheduleDraft\?\.sourceBookingId/);
   assert.match(drawer, />Selected slot</);
   assert.match(drawer, /type="date"/);
   assert.match(drawer, /value=\{form\.startTime\}/);
@@ -56,8 +65,8 @@ test("booking drawer uses clicked slot date without a duplicate editable Date", 
 test("Replacement source and actor-specific semantics remain independent of selected slot", async () => {
   const [ui, route] = await Promise.all([read("components/zoom-schedule.tsx"), read("app/api/zoom-schedule/route.ts")]);
   assert.match(ui, />Replacement for<Select value=\{form\.originalLessonId\}/);
-  assert.match(ui, /data\?\.canApprove \? "Create Zoom Lesson" : "Request Zoom Slot"/);
-  assert.match(ui, /data\?\.canApprove \? "Create Zoom Lesson" : "Submit Request"/);
+  assert.match(ui, /canApprove \? "Create Zoom Lesson" : "Request Zoom Slot"/);
+  assert.match(ui, /canApprove \? "Create Zoom Lesson" : "Submit Request"/);
   assert.match(route, /const classId = clean\(body\.classId\), type = clean\(body\.type\), lessonDate = clean\(body\.lessonDate\)/);
   assert.match(route, /accountConflicts\(schedule\.items, \{ date: lessonDate, start: startTime, end: endTime \}, providerAccountKey\)/);
   assert.match(route, /user\.role === "MAIN_ADMIN"[\s\S]*status: "BOOKED"/);

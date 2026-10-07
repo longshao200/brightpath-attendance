@@ -136,6 +136,7 @@ export const classWeeklySlots = sqliteTable("class_weekly_slots", {
   startDate: text("start_date"),
   startTime: text("start_time").notNull(),
   endTime: text("end_time").notNull(),
+  assignmentMode: text("assignment_mode", { enum: ["LEGACY", "FIXED", "TEAM"] }).notNull().default("LEGACY"),
   platformType: text("platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }).notNull().default("OTHER"),
   platformOtherName: text("platform_other_name"),
   status: text("status", { enum: ["ACTIVE", "DISABLED"] }).notNull().default("ACTIVE"),
@@ -212,7 +213,8 @@ export const zoomClassMappings = sqliteTable("zoom_class_mappings", {
   ...timestamps,
 }, (table) => [
   uniqueIndex("zoom_class_mappings_provider_identity_unique").on(table.providerAccountKey, table.zoomMeetingId),
-  uniqueIndex("zoom_class_mappings_linked_class_unique").on(table.classId),
+  uniqueIndex("zoom_class_mappings_linked_legacy_class_unique").on(table.classId).where(sql`${table.disposition} = 'LINKED' and ${table.classSlotId} is null`),
+  uniqueIndex("zoom_class_mappings_linked_slot_unique").on(table.classSlotId).where(sql`${table.disposition} = 'LINKED' and ${table.classSlotId} is not null`),
   index("zoom_class_mappings_class_idx").on(table.classId),
 ]);
 

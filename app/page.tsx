@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, Filter, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
+import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, Filter, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, UsersRound, Video, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/password-input";
@@ -26,6 +26,7 @@ import { platformLabel } from "@/lib/platform.mjs";
 import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/class-students-view.mjs";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
+import { isRetiredScheduleOccurrence } from "@/lib/class-detail-lessons.mjs";
 
 function formatLastLogin(value: unknown, now = new Date()) {
   if (!value) return "Never";
@@ -71,11 +72,14 @@ type Data = {
   weeklySlots: Record<string, unknown>[];
   slotTeachers: Record<string, unknown>[];
   slotProviderMappings: Record<string, unknown>[];
+  substituteDuties: Record<string, unknown>[];
 };
 
-type WeeklySlotDraft = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; teacherIds: string[] };
+type WeeklySlotDraft = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; assignmentMode: "FIXED" | "TEAM"; teacherIds: string[] };
+type ZoomRescheduleDraft = { draftId: string; sourceOccurrenceId: string; sourceBookingId: string; classId: string; teacherId: string; type: "REPLACEMENT" | "EXTRA"; originalLessonId: string; lessonDate: string; startTime: string; endTime: string; providerAccountKey: string; notes: string; cancelled: true };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["MICROSOFT_TEAMS", "Microsoft Teams"], ["GOOGLE_MEET", "Google Meet"], ["OTHER", "Other"]] as const;
+const APP_MUTATION_SIGNAL = "brightpath:authoritative-mutation";
 
 function TeacherPicker({ label, selected, teachers, onChange, lockedTeacherId }: { label: string; selected: string[]; teachers: Record<string, unknown>[]; onChange: (ids: string[]) => void; lockedTeacherId?: string | null }) {
   const available = teachers.filter((teacher) => teacher.status === "ACTIVE" && !selected.includes(String(teacher.id)));
@@ -99,14 +103,14 @@ function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeache
         <label className="text-sm font-medium text-slate-700">Start Date *<Input type="date" required value={slot.startDate} onChange={(event) => update(index, { startDate: event.target.value, weekday: event.target.value ? weekdayFromCalendarDate(event.target.value) : slot.weekday })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">Start Time *<Input type="time" required value={slot.startTime} onChange={(event) => update(index, { startTime: event.target.value })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">End Time *<Input type="time" required value={slot.endTime} onChange={(event) => update(index, { endTime: event.target.value })} className="mt-2 h-11 bg-white" /></label>
-        <label className="text-sm font-medium text-slate-700">Teacher<Select value={slot.teacherIds[0] ?? "__unassigned"} onValueChange={(teacherId) => update(index, { teacherIds: teacherId === "__unassigned" ? [] : [teacherId] })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Unassigned" /></SelectTrigger><SelectContent><SelectItem value="__unassigned">Unassigned</SelectItem>{teachers.filter((teacher) => team.includes(String(teacher.id))).map((teacher) => <SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
+        <label className="text-sm font-medium text-slate-700">Teacher<Select value={slot.assignmentMode === "TEAM" ? "__team" : slot.teacherIds[0]} onValueChange={(teacherId) => update(index, teacherId === "__team" ? { assignmentMode: "TEAM", teacherIds: [] } : { assignmentMode: "FIXED", teacherIds: [teacherId] })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Teaching Team" /></SelectTrigger><SelectContent><SelectItem value="__team">Teaching Team</SelectItem>{teachers.filter((teacher) => team.includes(String(teacher.id))).map((teacher) => <SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
         <label className="text-sm font-medium text-slate-700">Platform<Select value={slot.platformType} onValueChange={(value) => update(index, { platformType: value, providerAccountKey: value === "ZOOM" ? slot.providerAccountKey : "" })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue /></SelectTrigger><SelectContent>{PLATFORM_OPTIONS.map(([value, name]) => <SelectItem key={value} value={value}>{name}</SelectItem>)}</SelectContent></Select></label>
         <Button type="button" size="icon" variant="ghost" disabled={slots.length === 1} aria-label="Delete weekly time" className="text-rose-700" onClick={() => setSlots(slots.filter((_, position) => position !== index))}><Trash2 /><span className="sr-only"> Remove</span></Button>
       </div>
       {slot.platformType === "ZOOM" && <label className="mt-3 block text-sm font-medium text-slate-700">Zoom Account *<Select value={slot.providerAccountKey} onValueChange={(providerAccountKey) => update(index, { providerAccountKey })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Select Zoom account" /></SelectTrigger><SelectContent>{ZOOM_PROVIDER_ACCOUNTS.map((account) => <SelectItem key={account.key} value={account.key}>{account.label}</SelectItem>)}</SelectContent></Select></label>}
       {slot.platformType === "OTHER" && <label className="mt-3 block text-sm font-medium text-slate-700">Platform name<Input required value={slot.platformOtherName} onChange={(event) => update(index, { platformOtherName: event.target.value })} className="mt-2 h-11 bg-white" /></label>}
     </article>)}</div>
-    <Button type="button" variant="outline" className="border-dashed" onClick={() => { const startDate = getMalaysiaDefaults().date; const teacherId = preferredTeacherId && team.includes(preferredTeacherId) ? preferredTeacherId : team[0]; setSlots([...slots, { id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: "09:00", endTime: "10:00", platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", teacherIds: teacherId ? [teacherId] : [] }]); }}><Plus /> Add another weekly time</Button>
+    <Button type="button" variant="outline" className="border-dashed" onClick={() => { const startDate = getMalaysiaDefaults().date; const teacherId = preferredTeacherId && team.includes(preferredTeacherId) ? preferredTeacherId : team[0]; setSlots([...slots, { id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: "09:00", endTime: "10:00", platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", assignmentMode: teacherId ? "FIXED" : "TEAM", teacherIds: teacherId ? [teacherId] : [] }]); }}><Plus /> Add another weekly time</Button>
   </section>;
 }
 type View = "dashboard" | "timetable" | "zoom" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports" | "recovery" | "settings";
@@ -205,10 +209,6 @@ async function api(path: string, init?: RequestInit) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new ApiError(body.error || `BrightPath request failed (${response.status}). Please retry; if it continues, contact the Main Admin.`, body, response.status);
   return body;
-}
-
-function classSaveSignal() {
-  return AbortSignal.timeout(15_000);
 }
 
 function StatusPill({ value }: { value: unknown }) {
@@ -429,7 +429,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
   const defaults = getMalaysiaDefaults();
   const defaultTeacherIds = data.user.role === "TEACHER" && data.user.teacherId ? [data.user.teacherId] : [];
   const [classTeacherIds, setClassTeacherIds] = useState<string[]>(defaultTeacherIds);
-  const [classSlots, setClassSlots] = useState<WeeklySlotDraft[]>([{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(defaults.date), startDate: defaults.date, startTime: defaults.start, endTime: defaults.end, platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", teacherIds: defaultTeacherIds }]);
+  const [classSlots, setClassSlots] = useState<WeeklySlotDraft[]>([{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(defaults.date), startDate: defaults.date, startTime: defaults.start, endTime: defaults.end, platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", assignmentMode: defaultTeacherIds.length ? "FIXED" : "TEAM", teacherIds: defaultTeacherIds }]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [duplicateClassPayload, setDuplicateClassPayload] = useState<Record<string, unknown> | null>(null);
@@ -532,7 +532,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
                 <div className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">1</span><h3 className="font-semibold text-slate-900">Basic Information</h3></div>
                 <div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required /><Field label="Subject *" name="subject" required /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" className="mt-2 min-h-16" /></label></div>
               </div>
-              <section className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><div><h3 className="font-semibold text-slate-900">Teachers</h3><p className="mt-0.5 text-sm text-slate-500">Add one or more teachers for this class. Each weekly time can be assigned to one teacher.</p></div></div><TeacherPicker label="Teaching Team" selected={classTeacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(teacherIds) => { setClassTeacherIds(teacherIds); setClassSlots(classSlots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => teacherIds.includes(id)) }))); }} /></section>
+              <section className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><div><h3 className="font-semibold text-slate-900">Teachers</h3><p className="mt-0.5 text-sm text-slate-500">Add one or more teachers for this class. Each weekly time can be assigned to one teacher.</p></div></div><TeacherPicker label="Teaching Team" selected={classTeacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(teacherIds) => { setClassTeacherIds(teacherIds); setClassSlots(classSlots.map((slot) => { const teacherIds = slot.teacherIds.filter((id) => teacherIds.includes(id)); return { ...slot, teacherIds, assignmentMode: teacherIds.length ? slot.assignmentMode : "TEAM" }; })); }} /></section>
               <WeeklyScheduleEditor slots={classSlots} setSlots={setClassSlots} teachers={data.teachers} team={classTeacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} />
               {Boolean(calendarConnection?.connected) && <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value)=>setCalendarSyncEnabled(value===true)} /> Sync to Google Calendar</label>}
             </>
@@ -606,7 +606,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
               Cancel
             </Button>
             <Button disabled={busy} className="bg-[#0e3a5a] hover:bg-[#0a304b]">
-              {busy ? "Saving…" : "Save"}
+              {busy && kind === "class" ? "Saving Class and schedules…" : busy ? "Saving…" : "Save"}
             </Button>
           </div>
         </form>
@@ -730,10 +730,8 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
     }}>
       <DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-5xl">
         <DialogHeader>
-          <DialogTitle>{String(session.class_name)} · Live Attendance</DialogTitle>
-          <DialogDescription>
-            {String(session.type)} · {formatMalaysiaDate(session.lesson_date)} · {String(session.start_time)}–{String(session.end_time)}
-          </DialogDescription>
+          <DialogTitle>{String(session.class_name || "Class")} · Live Attendance</DialogTitle>
+          <DialogDescription>{formatLessonDate(session.lesson_date)} · {String(session.start_time ?? "Time unavailable")}–{String(session.end_time ?? "Time unavailable")} · {String(session.type ?? "Lesson")}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
           <div className="rounded-2xl bg-[#f2f8fb] p-5 text-center">
@@ -830,7 +828,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
         </div>
         <Dialog open={enlargedQr} onOpenChange={setEnlargedQr}>
           <DialogContent className="max-h-[96vh] overflow-y-auto rounded-2xl sm:max-w-3xl">
-            <DialogHeader><DialogTitle className="text-center text-2xl">{String(session.class_name)}</DialogTitle><DialogDescription className="text-center">Scan to Check In</DialogDescription></DialogHeader>
+            <DialogHeader><DialogTitle className="text-center text-2xl">{String(session.class_name || "Class")}</DialogTitle><DialogDescription className="text-center">Scan to Check In</DialogDescription></DialogHeader>
             {qrAvailable ? <div className="text-center"><div className="mx-auto grid aspect-square w-full max-w-[min(68vh,620px)] place-items-center rounded-3xl bg-white p-5 shadow-[0_20px_70px_rgba(15,47,73,.15)]"><img alt="Enlarged QR attendance code" className="h-full w-full" src={`https://quickchart.io/qr?size=900&margin=1&text=${encodeURIComponent(qrUrl)}`}/></div><div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm text-slate-600"><span>{formatMalaysiaDate(session.lesson_date)}</span><span>{String(session.start_time)}–{String(session.end_time)}</span><StatusPill value="OPEN"/></div></div> : <div className="rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center text-amber-900"><AlertCircle className="mx-auto size-8"/><h3 className="mt-3 font-semibold">Student QR is no longer available</h3><p className="mt-2 text-sm">This Session was closed or the lesson check-in period has ended.</p></div>}
           </DialogContent>
         </Dialog>
@@ -1241,8 +1239,8 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
   const initialTeam = data.classTeachers.filter((row) => String(row.class_id) === classId).map((row) => String(row.teacher_id));
   const legacyTeacher = String(classRow.teacher_id ?? "");
   const [teacherIds, setTeacherIds] = useState<string[]>(initialTeam.length ? initialTeam : legacyTeacher ? [legacyTeacher] : []);
-  const initialSlots = data.weeklySlots.filter((row) => String(row.class_id) === classId && row.status === "ACTIVE").map((row): WeeklySlotDraft => { const startDate = String(row.start_date ?? classRow.start_date); const mapping = data.slotProviderMappings.find((item) => String(item.slot_id) === String(row.id) && item.provider === "ZOOM" && item.status === "ACTIVE"); return { id: String(row.id), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: String(row.start_time), endTime: String(row.end_time), platformType: String(row.platform_type), platformOtherName: String(row.platform_other_name ?? ""), providerAccountKey: String(mapping?.provider_account_key ?? ""), status: "ACTIVE", teacherIds: data.slotTeachers.filter((teacher) => String(teacher.slot_id) === String(row.id)).map((teacher) => String(teacher.teacher_id)) }; });
-  const [slots, setSlots] = useState<WeeklySlotDraft[]>(initialSlots.length ? initialSlots : [{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(String(classRow.start_date)), startDate: String(classRow.start_date), startTime: String(classRow.start_time), endTime: String(classRow.end_time), platformType: String(classRow.platform_type ?? "OTHER"), platformOtherName: String(classRow.platform_other_name ?? ""), providerAccountKey: "", status: "ACTIVE", teacherIds: legacyTeacher ? [legacyTeacher] : [] }]);
+  const initialSlots = data.weeklySlots.filter((row) => String(row.class_id) === classId && row.status === "ACTIVE").map((row): WeeklySlotDraft => { const startDate = String(row.start_date ?? classRow.start_date); const mapping = data.slotProviderMappings.find((item) => String(item.slot_id) === String(row.id) && item.provider === "ZOOM"); return { id: String(row.id), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: String(row.start_time), endTime: String(row.end_time), platformType: String(row.platform_type), platformOtherName: String(row.platform_other_name ?? ""), providerAccountKey: String(mapping?.provider_account_key ?? ""), status: "ACTIVE", assignmentMode: row.assignment_mode === "TEAM" ? "TEAM" : "FIXED", teacherIds: data.slotTeachers.filter((teacher) => String(teacher.slot_id) === String(row.id)).map((teacher) => String(teacher.teacher_id)) }; });
+  const [slots, setSlots] = useState<WeeklySlotDraft[]>(initialSlots.length ? initialSlots : [{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(String(classRow.start_date)), startDate: String(classRow.start_date), startTime: String(classRow.start_time), endTime: String(classRow.end_time), platformType: String(classRow.platform_type ?? "OTHER"), platformOtherName: String(classRow.platform_other_name ?? ""), providerAccountKey: "", status: "ACTIVE", assignmentMode: "FIXED", teacherIds: legacyTeacher ? [legacyTeacher] : [] }]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(Boolean(classRow.calendar_sync_enabled));
@@ -1260,18 +1258,21 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
   return <Dialog open onOpenChange={(value) => !value && close(false)}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle>Edit Class</DialogTitle><DialogDescription>Update the basic information, teachers and weekly schedule. Historical attendance stays unchanged.</DialogDescription></DialogHeader>
     <form onSubmit={save} className="grid gap-5 sm:grid-cols-2">
       <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">1</span><h3 className="font-semibold text-slate-900">Basic Information</h3></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required defaultValue={String(classRow.name)} /><Field label="Subject *" name="subject" required defaultValue={String(classRow.subject)} /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" defaultValue={String(classRow.notes ?? "")} className="mt-2 min-h-16" /></label></div></section>
-      <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><div><h3 className="font-semibold text-slate-900">Teachers</h3><p className="mt-0.5 text-sm text-slate-500">Add one or more teachers for this class. Each weekly time can be assigned to one teacher.</p></div></div><TeacherPicker label="Teaching Team" selected={teacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(ids) => { setTeacherIds(ids); setSlots(slots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => ids.includes(id)) }))); }} /></section>
+      <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><div><h3 className="font-semibold text-slate-900">Teachers</h3><p className="mt-0.5 text-sm text-slate-500">Add one or more teachers for this class. Each weekly time can be assigned to one teacher.</p></div></div><TeacherPicker label="Teaching Team" selected={teacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(ids) => { setTeacherIds(ids); setSlots(slots.map((slot) => { const teacherIds = slot.teacherIds.filter((id) => ids.includes(id)); return { ...slot, teacherIds, assignmentMode: teacherIds.length ? slot.assignmentMode : "TEAM" }; })); }} /></section>
       <WeeklyScheduleEditor slots={slots} setSlots={setSlots} teachers={data.teachers} team={teacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} />
       <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value) => setCalendarSyncEnabled(value === true)} /> Sync future lessons to Google Calendar</label>
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 sm:col-span-2">{error}</p>}
-      <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" onClick={() => close(false)}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save Class"}</Button></div>
+      <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" onClick={() => close(false)}>Cancel</Button><Button disabled={busy}>{busy ? "Saving Class and schedules…" : "Save Class"}</Button></div>
     </form></DialogContent></Dialog>;
 }
 function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: (removed?: boolean) => void }) {
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [voiding, setVoiding] = useState(false);
   const [error, setError] = useState("");
   async function remove() {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -1280,6 +1281,7 @@ function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<strin
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to remove this Class.");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -1298,7 +1300,7 @@ function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<strin
   const openSessions = Number(classRow.open_session_count ?? 0);
   const canVoid = openSessions > 0 && Number(classRow.student_count ?? 0) === 0 && Number(classRow.active_enrolment_count ?? 0) === 0;
   return (
-    <AlertDialog open onOpenChange={(open) => !open && close(false)}>
+    <AlertDialog open onOpenChange={(open) => !open && !busy && close(false)}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-amber-50 text-amber-700"><Archive className="size-6" /></div>
@@ -1318,8 +1320,11 @@ function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<strin
 
 function RestoreClassDialog({ classRow, submit, close }: { classRow: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState("");
   async function restore() {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -1328,6 +1333,7 @@ function RestoreClassDialog({ classRow, submit, close }: { classRow: Record<stri
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to restore this Class.");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -1980,13 +1986,30 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
   const [reason, setReason] = useState(String(lesson.substitute_reason ?? ""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const teachers = data.teachers.filter((teacher) => teacher.status === "ACTIVE" && String(teacher.id) !== String(classRow.teacher_id));
+  const responsibleTeacherId = String(lesson.teacher_id ?? classRow.teacher_id);
+  const responsibleTeacher = data.teachers.find((teacher) => String(teacher.id) === responsibleTeacherId);
+  const responsibleTeacherName = String(data.teachers.find((teacher) => String(teacher.id) === responsibleTeacherId)?.english_name ?? lesson.teacher_name ?? classRow.teacher_name ?? responsibleTeacher?.english_name ?? "Unknown Teacher");
+  const currentSubstituteId = String(lesson.substitute_teacher_id ?? "");
+  const currentSubstituteName = currentSubstituteId ? String(data.teachers.find((teacher) => String(teacher.id) === currentSubstituteId)?.english_name ?? lesson.substitute_teacher_name ?? "Unknown Teacher") : "";
+  const savedTeamIds = new Set(data.classTeachers.filter((row) => String(row.class_id) === String(classRow.id)).map((row) => String(row.teacher_id)));
+  const teachers = data.teachers.filter((teacher) => teacher.status === "ACTIVE" && savedTeamIds.has(String(teacher.id)) && String(teacher.id) !== responsibleTeacherId);
+  const candidates = teachers.map((teacher) => {
+    const candidateTeacherId = String(teacher.id);
+    const brightPathConflict = data.upcoming.some((row) =>
+      String(row.occurrence_id ?? row.id ?? "") !== String(lesson.occurrence_id ?? lesson.id ?? "") &&
+      String(row.lesson_date) === String(lesson.lesson_date) &&
+      String(row.occurrence_status ?? row.status) === "ACTIVE" &&
+      String(row.substitute_teacher_id ?? row.teacher_id ?? "") === candidateTeacherId &&
+      String(row.start_time) < String(lesson.end_time) &&
+      String(lesson.start_time) < String(row.end_time));
+    return { teacher, brightPathConflict };
+  });
   async function assign() {
     if (!teacherId) { setError("Select an Active Teacher."); return; }
     setBusy(true);
     setError("");
     try {
-      await post({ action: "assign_substitute", classId: classRow.id, occurrenceId: lesson.occurrence_id ?? "", lessonDate: lesson.lesson_date, startTime: lesson.start_time, endTime: lesson.end_time, substituteTeacherId: teacherId, reason });
+      await post({ action: "assign_substitute", classId: classRow.id, classSlotId: lesson.class_slot_id ?? "", occurrenceId: lesson.occurrence_id ?? "", lessonDate: lesson.lesson_date, startTime: lesson.start_time, endTime: lesson.end_time, substituteTeacherId: teacherId, reason });
       close();
     } catch (err) {
       setError(err instanceof ApiError && err.data.code === "SUBSTITUTE_CONFLICT" ? "Teacher has another lesson during this time." : err instanceof Error ? err.message : "Unable to assign the Substitute Teacher.");
@@ -1994,16 +2017,16 @@ function AssignSubstituteDialog({ classRow, lesson, data, post, close }: { class
       setBusy(false);
     }
   }
-  return <Dialog open onOpenChange={(open) => !open && !busy && close()}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>Assign Substitute Teacher</DialogTitle><DialogDescription>Choose an Active Teacher for this lesson only.</DialogDescription></DialogHeader>
-    <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm"><div><dt className="text-xs text-slate-500">Lesson</dt><dd className="font-semibold">{String(classRow.name)}</dd></div><div><dt className="text-xs text-slate-500">Subject</dt><dd>{String(classRow.subject)}</dd></div><div><dt className="text-xs text-slate-500">Date</dt><dd>{formatLessonDate(lesson.lesson_date)}</dd></div><div><dt className="text-xs text-slate-500">Time</dt><dd>{String(lesson.start_time)} – {String(lesson.end_time)}</dd></div></dl>
-    <label className="text-sm font-medium text-slate-700">Substitute Teacher *<Select value={teacherId} onValueChange={(value)=>{setTeacherId(value);setError("");}}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent>{teachers.map((teacher)=><SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
+  return <Dialog open onOpenChange={(open) => !open && !busy && close()}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>{lesson.substitute_teacher_id ? "Change Substitute Teacher" : "Assign Substitute Teacher"}</DialogTitle><DialogDescription>Choose an Active Teacher to replace the responsible Teacher for this lesson only.</DialogDescription></DialogHeader>
+    <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm"><div><dt className="text-xs text-slate-500">Lesson</dt><dd className="font-semibold">{String(classRow.name)}</dd></div><div><dt className="text-xs text-slate-500">Subject</dt><dd>{String(classRow.subject)}</dd></div><div><dt className="text-xs text-slate-500">Responsible Teacher</dt><dd className="font-semibold">{responsibleTeacherName}</dd></div>{currentSubstituteId && <div><dt className="text-xs text-slate-500">Current Substitute</dt><dd className="font-semibold">{currentSubstituteName}</dd></div>}<div><dt className="text-xs text-slate-500">Date</dt><dd>{formatLessonDate(lesson.lesson_date)}</dd></div><div><dt className="text-xs text-slate-500">Time</dt><dd>{String(lesson.start_time)} – {String(lesson.end_time)}</dd></div></dl>
+    <label className="text-sm font-medium text-slate-700">{currentSubstituteId ? "New Substitute Teacher *" : "Substitute Teacher *"}<Select value={teacherId} onValueChange={(value)=>{setTeacherId(value);setError("");}}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select Teaching Team member" /></SelectTrigger><SelectContent>{candidates.map(({teacher,brightPathConflict})=><SelectItem key={String(teacher.id)} value={String(teacher.id)} disabled={brightPathConflict}>{String(teacher.english_name)} · {brightPathConflict ? "Busy — another BrightPath lesson" : "Available in BrightPath"}</SelectItem>)}</SelectContent></Select><p className="mt-1 text-xs font-normal text-slate-500">Only active members of this Class&apos;s saved Teaching Team are eligible. Availability is checked for this exact interval.</p></label>
     <label className="text-sm font-medium text-slate-700">Reason <span className="font-normal text-slate-400">(optional)</span><Textarea value={reason} onChange={(event)=>setReason(event.target.value)} className="mt-2 min-h-20 rounded-xl" /></label>
     {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
     <div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy || !teacherId} onClick={()=>void assign()}>{busy ? "Assigning…" : "Assign"}</Button></div>
   </DialogContent></Dialog>;
 }
 
-function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacement, editScheduled, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; editScheduled: (lesson: Record<string, unknown>) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void }) {
+function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacement, editScheduled, rescheduleZoomLesson, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; editScheduled: (lesson: Record<string, unknown>) => void; rescheduleZoomLesson: (draft: ZoomRescheduleDraft) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void }) {
   const removed = classRow.status === "REMOVED" || classRow.status === "ARCHIVED";
   const [zoomMeetingId, setZoomMeetingId] = useState(String(classRow.zoom_meeting_id ?? ""));
   const initialZoomState = !classRow.zoom_meeting_id ? "FAILED" : classRow.zoom_reconciliation_state === "PROVIDER_MISSING" ? "MISSING" : classRow.zoom_reconciliation_state === "SCHEDULE_MISMATCH" ? "FAILED" : "HEALTHY";
@@ -2011,6 +2034,10 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
   const [retryZoomHostId, setRetryZoomHostId] = useState("");
   const [retryZoomHosts, setRetryZoomHosts] = useState<Record<string, unknown>[]>([]);
   const zoomSyncFailed = zoomProviderState !== "HEALTHY";
+  const slotProviderInfo = data.weeklySlots
+    .filter((slot) => String(slot.class_id) === String(classRow.id) && slot.platform_type === "ZOOM" && slot.status === "ACTIVE")
+    .map((slot) => ({ slot, mapping: data.slotProviderMappings.find((mapping) => String(mapping.slot_id) === String(slot.id) && mapping.provider === "ZOOM") }));
+  const failedSlotProviderSync = slotProviderInfo.some(({ mapping }) => mapping?.status !== "ACTIVE");
   useEffect(() => {
     if (!zoomSyncFailed || removed || data.user.role !== "MAIN_ADMIN") return;
     void api("/api/zoom-hosts").then((result) => setRetryZoomHosts((result.hosts as Record<string, unknown>[]) ?? [])).catch(() => setRetryZoomHosts([]));
@@ -2025,6 +2052,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
   });
   data.attendanceLessons.filter((row) => row.class_id === classRow.id).forEach((row) => rowsByOccurrence.set(String(row.occurrence_key), row));
   const priority: Record<string, number> = { OPEN: 0, NOT_RECORDED: 1, AVAILABLE: 2, UPCOMING: 3, CANCELLED: 4, REPLACED: 5, CLOSED: 6 };
+  const today = getMalaysiaDefaults().date;
   const lessons = [...rowsByOccurrence.values()]
     .sort((a, b) => {
       const stateA = String(a.attendance_state);
@@ -2034,11 +2062,15 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
       const direction = stateA === "UPCOMING" ? 1 : -1;
       return direction * `${a.lesson_date} ${a.start_time}`.localeCompare(`${b.lesson_date} ${b.start_time}`);
     })
-    .filter((row) => String(row.attendance_state) !== "CLOSED");
+    .filter((row) => String(row.attendance_state) !== "CLOSED" && !isRetiredScheduleOccurrence(row, today));
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [cancelLessonTarget, setCancelLessonTarget] = useState<Record<string, unknown> | null>(null);
+  const [showAllLessons, setShowAllLessons] = useState(data.user.role === "MAIN_ADMIN");
   const [substituteTarget, setSubstituteTarget] = useState<Record<string, unknown> | null>(null);
+  const [zoomRescheduleTarget, setZoomRescheduleTarget] = useState<Record<string, unknown> | null>(null);
+  const [zoomRescheduleBusy, setZoomRescheduleBusy] = useState(false);
+  const [zoomRescheduleError, setZoomRescheduleError] = useState("");
   const [replacedLessonTarget, setReplacedLessonTarget] = useState<{ original: Record<string, unknown>; replacement: Record<string, unknown> } | null>(null);
   const [removeStudentTarget, setRemoveStudentTarget] = useState<Record<string, unknown> | null>(null);
   const [studentsOpen, setStudentsOpen] = useState(false);
@@ -2087,6 +2119,12 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
       setBusy("");
     }
   }
+  async function claimShared(row: Record<string, unknown>) {
+    setBusy(`claim:${String(row.occurrence_key)}`); setError("");
+    try { await post({ action: "claim_shared_occurrence", classId: classRow.id, classSlotId: row.class_slot_id, lessonDate: row.lesson_date }); }
+    catch (err) { setError(err instanceof Error ? err.message : "Unable to take this Teaching Team lesson."); }
+    finally { setBusy(""); }
+  }
   async function restoreLesson(row: Record<string, unknown>) {
     setBusy(String(row.occurrence_key));
     setError("");
@@ -2106,10 +2144,14 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     return [...rowsByOccurrence.values()].find((candidate) => candidate.type === "REPLACEMENT" && String(candidate.original_occurrence_date) === String(row.lesson_date) && String(candidate.occurrence_status ?? candidate.status) !== "CANCELLED");
   }
   function lessonActions(row: Record<string, unknown>, state: string, session?: Record<string, unknown>) {
-    const cancelLabel = classRow.platform_type === "ZOOM" && ["EXTRA", "REPLACEMENT"].includes(String(row.type)) ? "Cancel Zoom Lesson" : "Cancel Lesson";
+    const slot=data.weeklySlots.find((candidate)=>String(candidate.id)===String(row.class_slot_id));
+    const shared=slot?.assignment_mode==="TEAM";
+    const canOperate=data.user.role==="MAIN_ADMIN"||String(row.substitute_teacher_id??row.teacher_id??"")===String(data.user.teacherId??"");
+    if(shared&&!row.teacher_id&&state==="UPCOMING") return <Button size="sm" disabled={busy===`claim:${String(row.occurrence_key)}`} onClick={()=>void claimShared(row)}><UsersRound/> {busy===`claim:${String(row.occurrence_key)}`?"Taking…":"Take Lesson"}</Button>;
+    if(!canOperate && !["CANCELLED","REPLACED"].includes(state)) return <span className="px-2 py-1 text-sm text-slate-500">Assigned teacher only</span>;
     if (state === "NOT_RECORDED") return <Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row,"MANUAL")}><ClipboardCheck/> Manual Attendance</Button>;
-    if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button><Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> {cancelLabel}</Button></>;
-    if (state === "UPCOMING") return <>{["EXTRA","REPLACEMENT"].includes(String(row.type))&&<Button size="sm" variant="outline" onClick={()=>editScheduled(row)}><Pencil/> Edit Lesson</Button>}<Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> {cancelLabel}</Button></>;
+    if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button><Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></>;
+    if (state === "UPCOMING") { const editable=["EXTRA","REPLACEMENT"].includes(String(row.type)); const zoom=Boolean(row.provider_meeting_id||row.provider_account_key||slot?.platform_type==="ZOOM"); return <>{editable&&<Button size="icon" variant="outline" title="Edit lesson" aria-label="Edit lesson" onClick={()=>zoom?setZoomRescheduleTarget(row):editScheduled(row)}><Pencil/></Button>}<Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></>; }
     if (state === "OPEN" && session) return <Button size="sm" onClick={()=>{close();openLive(session);}}><Eye/> Continue Attendance</Button>;
     if (state === "CANCELLED" && row.type === "REGULAR") return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
     if (state === "REPLACED") { const replacement=linkedReplacement(row); return replacement ? <Button size="sm" variant="outline" onClick={()=>setReplacedLessonTarget({original:row,replacement})}><Eye/> View Replacement</Button> : <span className="px-2 py-1 text-sm text-slate-500">Replacement unavailable</span>; }
@@ -2120,16 +2162,25 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     // Opening this full Class workspace already requires an owner, Teaching
     // Team or Weekly Schedule relationship.  The API repeats that check so
     // hiding these actions is presentation rather than authorization.
-    if (removed || ["CANCELLED", "REPLACED", "CLOSED"].includes(state)) return null;
-    if (row.substitute_teacher_id) return <><Button size="sm" variant="outline" onClick={()=>setSubstituteTarget(row)}>Change Substitute</Button><Button size="sm" variant="ghost" className="text-rose-700" disabled={busy===`substitute:${String(row.occurrence_key)}`} onClick={()=>void removeSubstitute(row)}>Remove Substitute</Button></>;
-    return <Button size="sm" variant="outline" onClick={()=>setSubstituteTarget(row)}>Assign Substitute</Button>;
+    if (removed || ["CANCELLED", "REPLACED", "CLOSED", "OPEN"].includes(state) || malaysiaLessonTiming(String(row.lesson_date),String(row.start_time),String(row.end_time)).ended) return null;
+    const responsibleTeacherId = String(row.teacher_id ?? classRow.teacher_id ?? "");
+    const eligibleTeam = data.classTeachers.some((member) => String(member.class_id) === String(classRow.id)
+      && String(member.teacher_id) !== responsibleTeacherId
+      && data.teachers.some((teacher) => String(teacher.id) === String(member.teacher_id) && teacher.status === "ACTIVE"));
+    if (!eligibleTeam && !row.substitute_teacher_id) return null;
+    return <>{eligibleTeam&&<Button size="icon" variant="outline" title="Assign substitute" aria-label="Assign substitute" onClick={()=>setSubstituteTarget(row)}><UsersRound /></Button>}{row.substitute_teacher_id&&<Button size="sm" variant="ghost" className="text-rose-700" disabled={busy===`substitute:${String(row.occurrence_key)}`} onClick={()=>void removeSubstitute(row)}>Remove Substitute</Button>}</>;
   }
-  return <><Dialog open onOpenChange={(value) => !value && close()}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="REMOVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_status} /></DialogHeader>
-    {classRow.platform_type === "ZOOM" && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500"><span className={`font-semibold ${zoomSyncFailed ? "text-rose-700" : "text-emerald-700"}`}>Zoom · {zoomProviderState === "MISSING" ? "Meeting missing" : zoomProviderState === "FAILED" ? "Select Zoom host to create meeting" : "Connected"}</span>{zoomMeetingId && <span>Meeting ••••{zoomMeetingId.slice(-4)}</span>}{!removed && zoomProviderState === "HEALTHY" && <Button size="sm" variant="ghost" disabled={busy === "zoom-check"} onClick={() => void checkZoomMeeting()}>{busy === "zoom-check" ? "Checking…" : "Check Zoom status"}</Button>}{!removed && zoomSyncFailed && <><select aria-label="Zoom Host" className="h-8 rounded-md border bg-white px-2 text-xs" value={retryZoomHostId} onChange={(event)=>setRetryZoomHostId(event.target.value)}><option value="">Select Zoom host</option>{retryZoomHosts.map((host)=><option key={String(host.id)} value={String(host.id)}>{String(host.name)}</option>)}</select><Button size="sm" variant="ghost" disabled={busy === "zoom-setup" || !retryZoomHostId} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Recreating…" : zoomProviderState === "MISSING" ? "Recreate Zoom Meeting" : "Retry Zoom setup"}</Button></>}</div>}
-    {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Removed Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
+  return (
+    <>
+      <Dialog open onOpenChange={(value) => !value && close()}>
+        <DialogContent data-class-lesson-details="true" className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl">
+          <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="ARCHIVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_status} /></DialogHeader>
+    {slotProviderInfo.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500">{slotProviderInfo.map(({ slot, mapping }) => <span key={String(slot.id)} className={mapping?.status === "ACTIVE" ? "text-emerald-700" : "text-amber-700"}>Zoom · {WEEKDAYS[Number(slot.weekday)]} · {String(mapping?.provider_account_key ?? "Account pending")}{mapping?.status === "ACTIVE" ? <>{" · Meeting ••••"}{String(mapping.external_resource_id).slice(-4)}</> : " · Sync failed"}</span>)}{!removed&&failedSlotProviderSync&&<Button size="sm" variant="outline" disabled={busy==="zoom-setup"} onClick={()=>void retryZoomSetup()}>{busy==="zoom-setup"?"Retrying…":"Retry Zoom setup"}</Button>}</div>}
+    {classRow.platform_type === "ZOOM" && slotProviderInfo.length === 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500"><span className={`font-semibold ${zoomSyncFailed ? "text-rose-700" : "text-emerald-700"}`}>Zoom · {zoomProviderState === "MISSING" ? "Meeting missing" : zoomProviderState === "FAILED" ? "Select Zoom host to create meeting" : "Connected"}</span>{zoomMeetingId && <span>Meeting ••••{zoomMeetingId.slice(-4)}</span>}{!removed && zoomProviderState === "HEALTHY" && <Button size="sm" variant="ghost" disabled={busy === "zoom-check"} onClick={() => void checkZoomMeeting()}>{busy === "zoom-check" ? "Checking…" : "Check Zoom status"}</Button>}{!removed && zoomSyncFailed && <><select aria-label="Zoom Host" className="h-8 rounded-md border bg-white px-2 text-xs" value={retryZoomHostId} onChange={(event)=>setRetryZoomHostId(event.target.value)}><option value="">Select Zoom host</option>{retryZoomHosts.map((host)=><option key={String(host.id)} value={String(host.id)}>{String(host.name)}</option>)}</select><Button size="sm" variant="ghost" disabled={busy === "zoom-setup" || !retryZoomHostId} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Recreating…" : zoomProviderState === "MISSING" ? "Recreate Zoom Meeting" : "Retry Zoom setup"}</Button></>}</div>}
+    {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Archived Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)]">
-      <section className="min-w-0"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-sky-700" /> Lessons & Attendance</h3>{!removed && <Button size="sm" variant="outline" onClick={schedule}><Plus /> Replacement / Extra</Button>}</div>
-        <div className="space-y-2">{lessons.length ? lessons.map((row) => { const state=String(row.attendance_state); const session=row.session as Record<string,unknown>|undefined; return <article id={`lesson-${String(row.occurrence_key)}`} key={String(row.occurrence_key)} className={`grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto] sm:items-center ${state==="NOT_RECORDED"?"border-rose-200 bg-rose-50/70":state==="OPEN"?"border-emerald-200 bg-emerald-50/60":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{lessonLabel(row.lesson_date)}</span><StatusPill value={row.type}/><StatusPill value={state}/></div><p className="mt-1 text-sm text-slate-600">{String(row.start_time)}–{String(row.end_time)}{Boolean(row.reason)?` · ${String(row.reason)}`:""}</p>{row.type==="REPLACEMENT"&&Boolean(row.original_occurrence_date)&&<p className="mt-1 text-xs text-slate-500">Replaces: {lessonLabel(row.original_occurrence_date)}</p>}{Boolean(row.substitute_teacher_id)&&<div className="mt-2 text-xs text-slate-600"><p><span className="font-semibold">Teacher:</span> {String(row.substitute_teacher_name ?? "Assigned Teacher")}</p><p><span className="font-semibold">Substitute:</span> {String(row.substitute_teacher_name ?? "Assigned Teacher")} · Substitute for {String(row.teacher_name ?? classRow.teacher_name ?? "Regular Teacher")}</p></div>}{state==="NOT_RECORDED"&&<p className="mt-2 text-sm font-medium text-rose-700">Attendance still needs to be completed.</p>}</div><div className="flex flex-wrap gap-2 sm:justify-end">{substituteActions(row,state)}{lessonActions(row,state,session)}</div></article>; }) : <EmptyState icon={CalendarDays} title="No lessons found" detail="Effective Regular, Replacement and Extra lessons will appear here."/>}</div>
+      <section className="min-w-0"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-sky-700" /> Lessons & Attendance</h3><div className="flex gap-2">{data.user.role==="TEACHER"&&<Button size="sm" variant="ghost" onClick={()=>setShowAllLessons(value=>!value)}>{showAllLessons?"My Lessons":"All Lessons"}</Button>}{!removed && <Button size="sm" variant="outline" onClick={schedule}><Plus /> Replacement / Extra</Button>}</div></div>
+        <div className="space-y-2">{lessons.filter((row)=>showAllLessons||data.user.role!=="TEACHER"||data.weeklySlots.find((slot)=>String(slot.id)===String(row.class_slot_id))?.assignment_mode==="TEAM"||String(row.teacher_id)===String(data.user.teacherId)||String(row.substitute_teacher_id)===String(data.user.teacherId)).length ? lessons.filter((row)=>showAllLessons||data.user.role!=="TEACHER"||data.weeklySlots.find((slot)=>String(slot.id)===String(row.class_slot_id))?.assignment_mode==="TEAM"||String(row.teacher_id)===String(data.user.teacherId)||String(row.substitute_teacher_id)===String(data.user.teacherId)).map((row) => { const state=String(row.attendance_state); const session=row.session as Record<string,unknown>|undefined; return <article id={`lesson-${String(row.occurrence_key)}`} key={String(row.occurrence_key)} className={`grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto] sm:items-center ${state==="NOT_RECORDED"?"border-rose-200 bg-rose-50/70":state==="OPEN"?"border-emerald-200 bg-emerald-50/60":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{lessonLabel(row.lesson_date)}</span><StatusPill value={row.type}/><StatusPill value={state}/></div><p className="mt-1 text-sm text-slate-600">{String(row.start_time)}–{String(row.end_time)}{Boolean(row.reason)?` · ${String(row.reason)}`:""}</p>{row.type==="REPLACEMENT"&&Boolean(row.original_occurrence_date)&&<p className="mt-1 text-xs text-slate-500">Replaces: {lessonLabel(row.original_occurrence_date)}</p>}{Boolean(row.substitute_teacher_id)&&<div className="mt-2 text-xs text-slate-600"><p><span className="font-semibold">Teacher:</span> {String(row.substitute_teacher_name ?? "Assigned Teacher")}</p><p><span className="font-semibold">Substitute:</span> {String(row.substitute_teacher_name ?? "Assigned Teacher")} · Substitute for {String(row.teacher_name ?? classRow.teacher_name ?? "Regular Teacher")}</p></div>}{state==="NOT_RECORDED"&&<p className="mt-2 text-sm font-medium text-rose-700">Attendance still needs to be completed.</p>}</div><div className="flex flex-wrap gap-2 sm:justify-end">{substituteActions(row,state)}{lessonActions(row,state,session)}</div></article>; }) : <EmptyState icon={CalendarDays} title="No lessons found" detail="Effective Regular, Replacement and Extra lessons will appear here."/>}</div>
       </section>
       <section className="min-w-0 rounded-2xl bg-slate-50/70 p-4"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><Users className="size-4 text-sky-700"/> {removed ? <>Student History ({students.length})</> : <>Current Students ({students.length})</>}</h3>{!removed && <Button size="sm" variant="outline" onClick={manage}><UserRoundPlus/> Enrol Student</Button>}</div>
         <div className="space-y-2">{studentPreview.isEmpty ? <p className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-sm text-slate-500">{removed?"No student history":EMPTY_CLASS_STUDENTS_MESSAGE}</p> : <>{studentPreview.preview.map((row)=>{const student=studentProfile(row.student_id);return <article key={String(row.student_id)} className="rounded-xl border border-slate-200 bg-white p-3"><p className="truncate font-medium">{String(row.english_full_name)}</p><div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500"><span>{String(row.level??"No level")}</span><StatusPill value={student?.status??"ACTIVE"}/></div></article>;})}<Button className="w-full" size="sm" variant="ghost" onClick={()=>setStudentsOpen(true)}>{studentPreview.actionLabel}</Button></>}</div>{error&&<p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
@@ -2138,18 +2189,29 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     <section><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><History className="size-4 text-sky-700"/> Attendance History</h3><Button size="sm" variant="ghost" onClick={viewAllHistory}><History/> View All</Button></div>
       {history.length ? <><div className="hidden overflow-x-auto rounded-xl border md:block"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Lesson Type</TableHead><TableHead>Teacher</TableHead><TableHead>Time</TableHead><TableHead>Lesson Note</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Leave</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Action</TableHead></TableRow></TableHeader><TableBody>{history.slice(0,8).map((row)=><TableRow key={String(row.id)}><TableCell className="font-medium">{String(row.lesson_date)}</TableCell><TableCell><StatusPill value={row.type}/></TableCell><TableCell>{String(row.teacher_name??"—")}</TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell className="max-w-48 truncate">{String(row.lesson_note??"—")}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell>{String(row.leave_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell className="text-right"><Button size="sm" variant="ghost" aria-label="View Attendance" title="View Attendance" onClick={()=>viewHistory(row)}><Eye/> View</Button></TableCell></TableRow>)}</TableBody></Table></div><div className="space-y-3 md:hidden">{history.slice(0,8).map((row)=><article key={String(row.id)} className="rounded-xl border border-slate-200 bg-white p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{lessonLabel(row.lesson_date)}</p><div className="mt-1 flex flex-wrap items-center gap-2"><StatusPill value={row.type}/><StatusPill value="COMPLETED"/></div></div><Button size="icon" variant="ghost" aria-label="View Attendance" title="View Attendance" onClick={()=>viewHistory(row)}><Eye/></Button></div><p className="mt-2 text-xs text-slate-500">{String(row.teacher_name??"—")} · {String(row.start_time)}–{String(row.end_time)}</p><p className="mt-3 text-sm">{String(row.present_count)} Present · {String(row.absent_count)} Absent · {String(row.leave_count)} Leave</p>{Boolean(row.lesson_note)&&<p className="mt-2 text-xs leading-5 text-slate-600"><span className="font-semibold">Lesson Note:</span> {String(row.lesson_note)}</p>}</article>)}</div></> : <EmptyState icon={History} title="No completed sessions" detail="Closed Attendance Sessions for this Class will appear here."/>}
     </section>
-  </DialogContent></Dialog>
-  {cancelLessonTarget && <CancelLessonDialog classRow={classRow} lessonRow={cancelLessonTarget} post={post} close={() => setCancelLessonTarget(null)} createReplacement={(lesson, reason) => { setCancelLessonTarget(null); scheduleReplacement(lesson, reason); }} />}
-  {substituteTarget && <AssignSubstituteDialog classRow={classRow} lesson={substituteTarget} data={data} post={post} close={()=>setSubstituteTarget(null)} />}
-  {studentsOpen && <ClassStudentsDialog students={students} studentProfiles={data.students} removed={removed} busy={busy} close={()=>setStudentsOpen(false)} viewStudent={(student)=>{setStudentsOpen(false);viewStudent(student);}} editStudent={(student)=>{setStudentsOpen(false);editStudent(student);}} removeStudent={(student)=>{setStudentsOpen(false);setRemoveStudentTarget(student);}} />}
-  {replacedLessonTarget && <ReplacedLessonDialog classRow={classRow} original={replacedLessonTarget.original} replacement={replacedLessonTarget.replacement} post={post} close={()=>setReplacedLessonTarget(null)} viewReplacement={()=>{const key=String(replacedLessonTarget.replacement.occurrence_key);setReplacedLessonTarget(null);window.setTimeout(()=>document.getElementById(`lesson-${key}`)?.scrollIntoView({behavior:"smooth",block:"center"}),0);}}/>}
-  {removeStudentTarget && <ConfirmationDialog title="Remove Student from Class?" description={<><strong>{String(removeStudentTarget.english_full_name)}</strong><br />From {String(classRow.name)}</>} confirmLabel="Remove" workingLabel="Removing…" icon={UserMinus} tone="warning" onConfirm={() => removeStudent(removeStudentTarget.student_id)} close={() => setRemoveStudentTarget(null)} />}
-  </>;
+        </DialogContent>
+      </Dialog>
+      {cancelLessonTarget && <CancelLessonDialog classRow={classRow} lessonRow={cancelLessonTarget} post={post} close={() => setCancelLessonTarget(null)} createReplacement={(lesson, reason) => { setCancelLessonTarget(null); scheduleReplacement(lesson, reason); }} />}
+      {substituteTarget && <AssignSubstituteDialog classRow={classRow} lesson={substituteTarget} data={data} post={post} close={()=>setSubstituteTarget(null)} />}
+      {zoomRescheduleTarget&&<AlertDialog open onOpenChange={(open)=>!open&&!zoomRescheduleBusy&&setZoomRescheduleTarget(null)}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Cancel this Zoom lesson and reschedule it?</AlertDialogTitle><AlertDialogDescription>The current booking will be cancelled. You will continue in Zoom Schedule with the lesson details already filled in.</AlertDialogDescription></AlertDialogHeader>{zoomRescheduleError&&<p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{zoomRescheduleError}</p>}<AlertDialogFooter><AlertDialogCancel disabled={zoomRescheduleBusy}>Keep current booking</AlertDialogCancel><Button disabled={zoomRescheduleBusy} onClick={()=>void (async()=>{setZoomRescheduleBusy(true);setZoomRescheduleError("");try{const occurrenceId=String(zoomRescheduleTarget.occurrence_id??zoomRescheduleTarget.id??"");await post({action:"cancel_lesson",classId:classRow.id,occurrenceId,lessonDate:zoomRescheduleTarget.lesson_date,reason:"Zoom lesson cancelled for rescheduling"});rescheduleZoomLesson({draftId:crypto.randomUUID(),sourceOccurrenceId:occurrenceId,sourceBookingId:String(zoomRescheduleTarget.booking_id??""),classId:String(classRow.id),teacherId:String(zoomRescheduleTarget.teacher_id??classRow.teacher_id??""),type:String(zoomRescheduleTarget.type) as "REPLACEMENT"|"EXTRA",originalLessonId:String(zoomRescheduleTarget.replaces_lesson_id??""),lessonDate:String(zoomRescheduleTarget.lesson_date),startTime:String(zoomRescheduleTarget.start_time).slice(0,5),endTime:String(zoomRescheduleTarget.end_time).slice(0,5),providerAccountKey:String(zoomRescheduleTarget.provider_account_key??""),notes:String(zoomRescheduleTarget.reason??""),cancelled:true});}catch(err){setZoomRescheduleError(err instanceof Error?err.message:"Unable to cancel this Zoom lesson. The booking remains unchanged.");}finally{setZoomRescheduleBusy(false);}})()}>{zoomRescheduleBusy?"Cancelling…":"Cancel and reschedule"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>}
+      {studentsOpen && <ClassStudentsDialog students={students} studentProfiles={data.students} removed={removed} busy={busy} close={()=>setStudentsOpen(false)} viewStudent={(student)=>{setStudentsOpen(false);viewStudent(student);}} editStudent={(student)=>{setStudentsOpen(false);editStudent(student);}} removeStudent={(student)=>{setStudentsOpen(false);setRemoveStudentTarget(student);}} />}
+      {replacedLessonTarget && <ReplacedLessonDialog classRow={classRow} original={replacedLessonTarget.original} replacement={replacedLessonTarget.replacement} post={post} close={()=>setReplacedLessonTarget(null)} viewReplacement={()=>{const key=String(replacedLessonTarget.replacement.occurrence_key);setReplacedLessonTarget(null);window.setTimeout(()=>document.getElementById(`lesson-${key}`)?.scrollIntoView({behavior:"smooth",block:"center"}),0);}}/>}
+      {removeStudentTarget && <ConfirmationDialog title="Remove Student from Class?" description={<><strong>{String(removeStudentTarget.english_full_name)}</strong><br />From {String(classRow.name)}</>} confirmLabel="Remove" workingLabel="Removing…" icon={UserMinus} tone="warning" onConfirm={() => removeStudent(removeStudentTarget.student_id)} close={() => setRemoveStudentTarget(null)} />}
+    </>
+  );
+}
+
+function SubstituteDutyDialog({ duty, post, openAttendance, close, notify }: { duty:Record<string,unknown>; post:(payload:Record<string,unknown>)=>Promise<unknown>; openAttendance:()=>void; close:()=>void; notify:(message:string,kind?:"success"|"error")=>void }) {
+  const [cancelOpen,setCancelOpen]=useState(false);const [busy,setBusy]=useState(false);const timing=malaysiaLessonTiming(String(duty.lesson_date),String(duty.start_time),String(duty.end_time));
+  const cancellable=duty.status==="ACTIVE"&&!timing.ended&&!duty.attendance_status;
+  async function downloadRoster(){setBusy(true);try{const response=await fetch(`/api/reports/pdf?type=substitute_roster&id=${encodeURIComponent(String(duty.occurrence_id))}`);if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(String(body.error??"Unable to export this roster."))}const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]??"substitute-roster.pdf";link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){notify(error instanceof Error?error.message:"Unable to export this roster.","error")}finally{setBusy(false)}}
+  async function cancel(){setBusy(true);try{await post({action:"cancel_lesson",classId:duty.class_id,occurrenceId:duty.occurrence_id,lessonDate:duty.lesson_date,reason:"Cancelled by assigned Substitute"});setCancelOpen(false);close();notify("The selected lesson was cancelled.");}catch(error){notify(error instanceof Error?error.message:"The lesson could not be cancelled.","error")}finally{setBusy(false)}}
+  return <><Dialog open onOpenChange={(open)=>!open&&!busy&&close()}><DialogContent className="sm:max-w-lg"><DialogHeader><DialogTitle>{String(duty.class_name)} · Substitute duty</DialogTitle><DialogDescription>Exact lesson occurrence</DialogDescription></DialogHeader><dl className="grid grid-cols-[130px_1fr] gap-2 rounded-xl bg-violet-50 p-4 text-sm"><dt>Subject</dt><dd>{String(duty.subject)}</dd><dt>Date / time</dt><dd>{formatMalaysiaDate(duty.lesson_date)} · {String(duty.start_time)}–{String(duty.end_time)}</dd><dt>Original Teacher</dt><dd>{String(duty.original_teacher_name??"Unassigned")}</dd><dt>Substitute Teacher</dt><dd>{String(duty.substitute_teacher_name)}</dd><dt>Platform</dt><dd>{String(duty.platform_type??"OTHER").replaceAll("_"," ")}</dd><dt>Status</dt><dd>{String(duty.attendance_status??duty.status)}</dd></dl><div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={busy} onClick={()=>void downloadRoster()}><Download/>Roster PDF</Button>{["ACTIVE","OPEN","CLOSED","COMPLETED"].includes(String(duty.status))&&<Button variant="outline" onClick={openAttendance}>Attendance / Lesson Note</Button>}{cancellable&&<Button variant="destructive" onClick={()=>setCancelOpen(true)}><CalendarX/>Cancel Lesson</Button>}</div></DialogContent></Dialog><AlertDialog open={cancelOpen} onOpenChange={(open)=>!busy&&setCancelOpen(open)}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Cancel this whole lesson?</AlertDialogTitle><AlertDialogDescription>This cancels only the selected occurrence, including its corresponding Zoom booking when applicable. The recurring series and sibling lessons remain unchanged.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={busy}>Keep lesson</AlertDialogCancel><Button variant="destructive" disabled={busy} onClick={()=>void cancel()}>{busy?"Cancelling…":"Cancel selected lesson"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog></>;
 }
 
 function ReportsPanel({ data, openHistory, openLesson, reportError }: { data: Data; openHistory: (filters: { classId?: string; teacherId?: string; studentId?: string; startDate?: string; endDate?: string }) => void; openLesson: (lesson: Record<string, unknown>) => Promise<void>; reportError: (message: string) => void }) {
   const today = getMalaysiaDefaults().date;
-  const [reportType, setReportType] = useState<"teacher" | "class" | "student">("class");
+  const [reportType, setReportType] = useState<"teacher" | "class" | "student" | "class_students">("class");
   const [period, setPeriod] = useState<"week" | "month" | "custom">("month");
   const [reportMonth, setReportMonth] = useState(today.slice(0, 7));
   const [customStart, setCustomStart] = useState(today);
@@ -2197,12 +2259,13 @@ function ReportsPanel({ data, openHistory, openLesson, reportError }: { data: Da
   const monthlyLessons = chosenClass ? data.attendanceLessons.filter((row)=>String(row.class_id)===chosenClass.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end&&!['CANCELLED','REPLACED'].includes(String(row.attendance_state))).sort((a,b)=>`${a.lesson_date} ${a.start_time}`.localeCompare(`${b.lesson_date} ${b.start_time}`)) : [];
   const monthlyStudents = chosenClass ? Array.from(new Map(chosenRecords.map((row)=>[String(row.student_id),String(row.student_name)])).entries()) : [];
   const marker = (studentId:string, lesson:Record<string,unknown>) => { const record=chosenRecords.find((row)=>String(row.student_id)===studentId&&String(row.session_id)===String(lesson.session_id)); return record ? record.status==="ABSENT"?"A":record.status==="LEAVE"?"L":"P" : "—"; };
-  async function downloadPdf(){setDownloading(true);try{const response=await fetch(`/api/reports/pdf?type=${reportType}&id=${encodeURIComponent(selectedId)}&start=${range.start}&end=${range.end}`);if(!response.ok){const problem=await response.json().catch(()=>({}));throw new Error(String(problem.error??`PDF request failed (${response.status}).`))}const blob=await response.blob();if(blob.type!=="application/pdf"||blob.size===0)throw new Error("The report service returned an invalid or empty PDF.");const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]??"brightpath-report.pdf";document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){reportError(error instanceof Error?error.message:"PDF could not be downloaded. Please retry.")}finally{setDownloading(false)}}
-  function chooseType(type: "teacher"|"class"|"student"){setReportType(type);setSelectedId(type==="teacher"&&data.user.role==="TEACHER"?String(data.user.teacherId):"all");}
-  return <section><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Reports</h2><p className="mt-1 text-sm text-slate-500">Choose a report, month and record to view.</p></div><div className="flex items-center gap-2"><Input aria-label="Report month" type="month" value={reportMonth} onChange={(event)=>{setReportMonth(event.target.value);setPeriod("month")}} className="w-44"/><Button variant="outline" onClick={()=>setDateOpen((value)=>!value)} aria-label="Custom report date"><CalendarDays/> Custom</Button></div></div>
-    <div className={`mb-6 grid gap-2 ${data.user.role==="MAIN_ADMIN"?"grid-cols-3":"grid-cols-2"}`} aria-label="Report type">{([['teacher','Teacher'],['class','Class'],['student','Student']] as const).filter(([type])=>data.user.role==="MAIN_ADMIN"||type!=="teacher").map(([type,label])=><Button key={type} variant={reportType===type?"default":"outline"} onClick={()=>chooseType(type)}>{label}</Button>)}</div>
-    {dateOpen&&<div className="mb-6 rounded-2xl border bg-white p-4"><p className="mb-3 font-semibold">Custom date options</p><div className="flex flex-wrap gap-2"><Button size="sm" variant={period==="week"?"default":"outline"} onClick={()=>setPeriod("week")}>This Week</Button><Button size="sm" variant={period==="custom"?"default":"outline"} onClick={()=>setPeriod("custom")}>Custom Date Range</Button></div>{period==="custom"&&<div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">From<Input type="date" value={customStart} onChange={(e)=>setCustomStart(e.target.value)}/></label><label className="text-sm">To<Input type="date" value={customEnd} onChange={(e)=>setCustomEnd(e.target.value)}/></label></div>}</div>}
-    <div className="mb-5 flex flex-col gap-3 rounded-2xl border bg-white p-4 sm:flex-row sm:items-end sm:justify-between"><label className="text-sm font-medium">{reportType==="teacher"?"Teacher":reportType==="class"?"Class":"Student"}{reportType==="student"?<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-w-64"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">{data.user.role==="TEACHER"?"All My Students":"All Students"}</SelectItem>{studentRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>:<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-w-64"><SelectValue/></SelectTrigger><SelectContent>{reportType==="class"&&<SelectItem value="all">{data.user.role==="TEACHER"?"All My Classes":"All Classes"}</SelectItem>}{reportType==="teacher"&&data.user.role==="MAIN_ADMIN"&&<SelectItem value="all">All Teachers</SelectItem>}{reportType==="teacher"?teacherRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>):classRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>}</label><div className="flex items-center gap-3"><span className="text-sm text-slate-600">{periodLabel}</span><Button disabled={downloading} onClick={downloadPdf}><Download/>{downloading?"Preparing…":reportType==="teacher"&&data.user.role==="TEACHER"?"My Attendance Summary PDF":selectedId==="all"?"Export All PDF":"PDF"}</Button></div></div>
+  async function downloadPdf(){setDownloading(true);try{const response=await fetch(reportType==="class_students"?`/api/reports/pdf?type=class_students&id=${encodeURIComponent(selectedId)}&month=${encodeURIComponent(reportMonth)}`:`/api/reports/pdf?type=${reportType}&id=${encodeURIComponent(selectedId)}&start=${range.start}&end=${range.end}`);if(!response.ok){const problem=await response.json().catch(()=>({}));throw new Error(String(problem.error??`PDF request failed (${response.status}).`))}const blob=await response.blob();if(blob.type!=="application/pdf"||blob.size===0)throw new Error("The report service returned an invalid or empty PDF.");const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]??"brightpath-report.pdf";document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){reportError(error instanceof Error?error.message:"PDF could not be downloaded. Please retry.")}finally{setDownloading(false)}}
+  function chooseType(type: "teacher"|"class"|"student"|"class_students"){setReportType(type);setSelectedId(type==="teacher"&&data.user.role==="TEACHER"?String(data.user.teacherId):"all");}
+  return <section><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Reports</h2><p className="mt-1 text-sm text-slate-500">Choose a report, month and record to view.</p></div>{reportType!=="class_students"&&<div className="flex items-center gap-2"><Input aria-label="Report month" type="month" value={reportMonth} onChange={(event)=>{setReportMonth(event.target.value);setPeriod("month")}} className="w-44"/><Button variant="outline" onClick={()=>setDateOpen((value)=>!value)} aria-label="Custom report date"><CalendarDays/> Custom</Button></div>}</div>
+    <div className={`mb-6 grid gap-2 ${data.user.role==="MAIN_ADMIN"?"grid-cols-4":"grid-cols-3"}`} aria-label="Report type">{([['teacher','Teacher'],['class','Class'],['student','Student'],['class_students','Class Student List']] as const).filter(([type])=>data.user.role==="MAIN_ADMIN"||type!=="teacher").map(([type,label])=><Button key={type} variant={reportType===type?"default":"outline"} onClick={()=>chooseType(type)}>{label}</Button>)}</div>
+    {reportType!=="class_students"&&dateOpen&&<div className="mb-6 rounded-2xl border bg-white p-4"><p className="mb-3 font-semibold">Custom date options</p><div className="flex flex-wrap gap-2"><Button size="sm" variant={period==="week"?"default":"outline"} onClick={()=>setPeriod("week")}>This Week</Button><Button size="sm" variant={period==="custom"?"default":"outline"} onClick={()=>setPeriod("custom")}>Custom Date Range</Button></div>{period==="custom"&&<div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">From<Input type="date" value={customStart} onChange={(e)=>setCustomStart(e.target.value)}/></label><label className="text-sm">To<Input type="date" value={customEnd} onChange={(e)=>setCustomEnd(e.target.value)}/></label></div>}</div>}
+    <div className="mb-5 flex flex-col gap-3 rounded-2xl border bg-white p-4 sm:flex-row sm:items-end sm:justify-between"><label className="text-sm font-medium">{reportType==="teacher"?"Teacher":reportType==="class"||reportType==="class_students"?"Class":"Student"}{reportType==="student"?<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-w-64"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">{data.user.role==="TEACHER"?"All My Students":"All Students"}</SelectItem>{studentRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>:<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-w-64"><SelectValue/></SelectTrigger><SelectContent>{(reportType==="class"||reportType==="class_students")&&<SelectItem value="all">{data.user.role==="TEACHER"?"All My Classes":"All Classes"}</SelectItem>}{reportType==="teacher"&&data.user.role==="MAIN_ADMIN"&&<SelectItem value="all">All Teachers</SelectItem>}{reportType==="teacher"?teacherRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>):classRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>}{reportType==="class_students"&&<span className="mt-2 flex items-center gap-2"><CalendarDays className="size-4 text-slate-500"/><Input aria-label="Class Student List month" type="month" value={reportMonth} onChange={(event)=>setReportMonth(event.target.value)} className="w-44"/><span className="text-xs text-slate-500">{new Date(`${reportMonth}-01T00:00:00Z`).toLocaleDateString("en-MY",{month:"short",year:"numeric",timeZone:"UTC"})}</span></span>}</label><div className="flex items-center gap-3">{reportType!=="class_students"&&<span className="text-sm text-slate-600">{periodLabel}</span>}<Button disabled={downloading} onClick={downloadPdf}><Download/>{downloading?"Preparing…":reportType==="class_students"?"Export Student List PDF":reportType==="teacher"&&data.user.role==="TEACHER"?"My Attendance Summary PDF":selectedId==="all"?"Export All PDF":"PDF"}</Button></div></div>
+    {reportType==="class_students"&&<div className="rounded-2xl border border-sky-100 bg-sky-50 p-5"><h3 className="font-semibold text-sky-950">Current Class Student List</h3><p className="mt-1 text-sm text-sky-800">Exports the current roster for Classes and Weekly Schedules applicable in the selected month. This is not a historical enrolment snapshot.</p></div>}
     {reportType==="teacher"&&(selectedId==="all"?<ReportTable headers={["Teacher","Classes","Lessons","Attendance Completed","Not Completed"]} rows={teacherRows.map((row)=>[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.classes,row.lessons,row.completed,row.notCompleted])}/>:chosenTeacher&&<><h3 className="mb-3 text-lg font-semibold">{chosenTeacher.name}</h3><ReportTable headers={["Class","Lessons","Completed","Not Completed"]} rows={teacherReportRows.filter((row)=>row.teacherId===chosenTeacher.id).map((row)=>[row.className,row.lessons,row.completed,row.notCompleted])}/><h3 className="mb-3 mt-6 font-semibold">Lesson completion</h3><ReportTable headers={["Date","Class","Status","Action"]} rows={data.attendanceLessons.filter((row)=>String(row.teacher_id)===chosenTeacher.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end).map((row)=>{const state=String(row.attendance_state);const actionable=state==="CLOSED"||state==="OPEN"||state==="NOT_RECORDED";const label=state==="CLOSED"?"View Attendance":state==="OPEN"?"Continue Attendance":state==="NOT_RECORDED"?"Complete Attendance":"";return [String(row.lesson_date),String(row.class_name),state==="CLOSED"?"Completed":state==="OPEN"?"Still Open":state==="NOT_RECORDED"?"Not Completed":state.replaceAll("_"," "),actionable?<Button key="action" size="sm" variant="outline" onClick={()=>void openLesson(row)}>{label}</Button>:<span key="action" className="text-slate-400">—</span>]})}/></>)}
     {reportType==="class"&&(selectedId==="all"?<ReportTable headers={data.user.role==="MAIN_ADMIN"?["Class","Teacher","Lessons","Present","Absent","Leave"]:["Class","Lessons","Present","Absent","Leave"]} rows={classRows.map((row)=>data.user.role==="MAIN_ADMIN"?[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.teacher,row.sessions.size,row.present,row.absent,row.leave]:[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.sessions.size,row.present,row.absent,row.leave])}/>:chosenClass&&<><h3 className="text-lg font-semibold">{chosenClass.name}</h3><p className="mb-4 text-sm text-slate-600">Teacher: {chosenClass.teacher} · Period: {periodLabel}</p><div className="mb-4 flex gap-2" aria-label="Class report view"><Button size="sm" variant={classReportView==="summary"?"default":"outline"} onClick={()=>setClassReportView("summary")}>Summary</Button><Button size="sm" variant={classReportView==="monthly"?"default":"outline"} onClick={()=>setClassReportView("monthly")}>Monthly</Button></div>{classReportView==="summary"?<><ReportTable headers={["Student","Present","Absent","Leave"]} rows={studentSummary.map((row)=>[row.name,row.present,row.absent,row.leave])}/><h3 className="mb-3 mt-6 font-semibold">Recent Lessons</h3><ReportTable headers={["Date","Time","Present","Absent","Leave","View"]} rows={data.history.filter((row)=>String(row.class_id)===chosenClass.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end).map((row)=>[String(row.lesson_date),`${row.start_time}–${row.end_time}`,String(row.present_count),String(row.absent_count),String(row.leave_count),<Button key="action" size="sm" variant="outline" onClick={()=>openHistory({classId:chosenClass.id,startDate:String(row.lesson_date),endDate:String(row.lesson_date)})}>View</Button>])}/></>:<><p className="mb-3 text-sm text-slate-500">P = Present · A = Absent · L = Leave. Only effective lesson occurrences are shown.</p><ReportTable headers={["Student",...monthlyLessons.map((lesson)=>`${String(lesson.lesson_date).slice(8)} ${String(lesson.start_time)}`)]} rows={monthlyStudents.map(([studentId,name])=>[name,...monthlyLessons.map((lesson)=>marker(studentId,lesson))])}/></>}</>)}
     {reportType==="student"&&(selectedId==="all"?<><h3 className="mb-3 text-lg font-semibold">Attendance summary</h3><ReportTable headers={["Student","Total Lessons","Present","Absent","Leave","Attendance Rate"]} rows={attendanceSummary.map((row)=>[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.totalLessons,row.present,row.absent,row.leave,formatAttendanceRate(row.attendanceRate)])}/><h3 className="mb-3 mt-6 text-lg font-semibold">Detailed attendance</h3><ReportTable headers={["Student","Date","Class","Status"]} rows={chosenRecords.map((row)=>[String(row.student_name),String(row.lesson_date),String(row.class_name),<StatusPill key="status" value={row.status}/>])}/></>:chosenStudent&&<><h3 className="text-lg font-semibold">{chosenStudent.name}</h3>{attendanceSummary[0]&&<div className="mb-6 mt-3 grid grid-cols-2 gap-3 rounded-2xl bg-slate-50 p-4 sm:grid-cols-5" aria-label="Attendance summary">{[["Total Lessons",attendanceSummary[0].totalLessons],["Present",attendanceSummary[0].present],["Absent",attendanceSummary[0].absent],["Leave",attendanceSummary[0].leave],["Attendance Rate",formatAttendanceRate(attendanceSummary[0].attendanceRate)]].map(([label,value])=><div key={String(label)}><div className="text-xs font-medium text-slate-500">{label}</div><div className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{value}</div></div>)}</div>}<h3 className="mb-3 font-semibold">Detailed attendance</h3><ReportTable headers={["Date","Class","Status"]} rows={chosenRecords.map((row)=>[String(row.lesson_date),String(row.class_name),<StatusPill key="status" value={row.status}/>])}/></>)}
@@ -2276,7 +2339,9 @@ export default function Home() {
   const [deleteClassTarget, setDeleteClassTarget] = useState<Record<string, unknown> | null>(null);
   const [manageClass, setManageClass] = useState<Record<string, unknown> | null>(null);
   const [scheduleLessonTarget, setScheduleLessonTarget] = useState<{ classRow: Record<string, unknown>; originalLesson?: Record<string, unknown>; editLesson?: Record<string, unknown>; replacementOnly?: boolean; reason?: string } | null>(null);
-  const [zoomContext, setZoomContext] = useState<{ classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string } | null>(null);
+  const [selectedSubstituteDuty,setSelectedSubstituteDuty]=useState<Record<string,unknown>|null>(null);
+  const [substituteHistoryOpen,setSubstituteHistoryOpen]=useState(false);
+  const [zoomContext, setZoomContext] = useState<({ classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string } & Partial<ZoomRescheduleDraft>) | null>(null);
   const [historyClassFilter, setHistoryClassFilter] = useState<string | null>(null);
   const [historyTeacherFilter, setHistoryTeacherFilter] = useState("all");
   const [historyStudentFilter, setHistoryStudentFilter] = useState("all");
@@ -2303,14 +2368,26 @@ export default function Home() {
   const [calendarBusy, setCalendarBusy] = useState(false);
   const [search, setSearch] = useState("");
   const dataVersion = useRef(0);
+  const loadSequence = useRef(0);
   const load = useCallback(async (version = dataVersion.current) => {
+    const sequence = ++loadSequence.current;
     try {
       const result = await api(`/api/app?weekStart=${encodeURIComponent(dashboardWeekStart)}`);
       if (version !== dataVersion.current) return;
+      if (sequence !== loadSequence.current) return;
       setData(result);
       setUser(result.user);
+      setSelectedClass((current) => current
+        ? [...result.classes, ...result.removedClasses].find((row: Record<string, unknown>) => String(row.id) === String(current.id)) ?? null
+        : null);
+      setSelectedStudent((current) => current
+        ? result.students.find((row: Record<string, unknown>) => String(row.id) === String(current.id)) ?? null
+        : null);
+      setSelectedTeacher((current) => current
+        ? result.teachers.find((row: Record<string, unknown>) => String(row.id) === String(current.id)) ?? null
+        : null);
       setBootstrapUnavailable(false);
-      return true;
+      return result as Data;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setUser(null);
@@ -2327,6 +2404,13 @@ export default function Home() {
   useEffect(() => {
     const kickoff = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(kickoff);
+  }, [load]);
+  useEffect(() => {
+    const reconcileOtherTab = (event: StorageEvent) => {
+      if (event.key === APP_MUTATION_SIGNAL && event.newValue) void load();
+    };
+    window.addEventListener("storage", reconcileOtherTab);
+    return () => window.removeEventListener("storage", reconcileOtherTab);
   }, [load]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -2399,6 +2483,26 @@ export default function Home() {
     openClassDetail(classRow);
     window.setTimeout(() => document.getElementById(`lesson-${lesson.key}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
   }
+  function openZoomClassDetail(classId: string) {
+    const classRow = findClass(classId);
+    if (!classRow || classRow.status !== "ACTIVE") { showNotice("This Class is no longer available or you no longer have access.", "error"); return; }
+    setView("classes");
+    openClassDetail(classRow);
+  }
+  function openZoomAttendance(lesson: Record<string, unknown>) {
+    const occurrenceId = String(lesson.occurrence_id ?? lesson.id ?? "");
+    const openSession = data?.sessions.find((session) => String(session.lesson_instance_id) === occurrenceId);
+    if (openSession) { setView("dashboard"); setActiveSession(openSession); return; }
+    const closedSession = data?.history.find((session) => String(session.lesson_instance_id) === occurrenceId);
+    if (closedSession) { setHistorySession(closedSession); return; }
+    showNotice("Attendance state changed. Refreshing the latest lesson data.", "error");
+    void load();
+  }
+  function createZoomReplacement(lesson: Record<string, unknown>) {
+    const classRow = findClass(String(lesson.class_id));
+    if (!classRow || !lesson.occurrence_id) { showNotice("The exact source lesson is no longer available.", "error"); return; }
+    setScheduleLessonTarget({ classRow, originalLesson: lesson, replacementOnly: true });
+  }
   function applyAuthoritativeRoster(classId: string, roster: Record<string, unknown>[]) {
     setData((current) => current ? {
       ...current,
@@ -2411,12 +2515,13 @@ export default function Home() {
   }
   async function post(payload: Record<string, unknown>, refresh = true) {
     const version = ++dataVersion.current;
-    const isClassMutation = payload.action === "add_class" || payload.action === "edit_class";
     const result = await api("/api/app", {
       method: "POST",
       body: JSON.stringify(payload),
-      signal: isClassMutation ? classSaveSignal() : undefined,
+      // Class writes are mutation-idempotent. Do not abort a request after the
+      // database may have committed and falsely present the save as uncommitted.
     });
+    localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`);
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
     if (result.zoomCleanupWarning) showNotice(String(result.zoomCleanupWarning), "error");
@@ -2440,7 +2545,7 @@ export default function Home() {
       if (result.passwordResetUrl) showNotice("Teacher password reset link copied.");
       else
       showNotice(result.restored ? "Teacher restored. New activation link copied." : result.activationRecovered ? "New activation link copied." : "Teacher created. Activation link copied.");
-    } else if (result.removed) showNotice("Class removed. Attendance History and Reports were preserved.");
+    } else if (result.removed) showNotice("Class archived. Attendance History and Reports were preserved.");
     else if (result.teacherRemoved) showNotice("Teacher removed. Historical Attendance was preserved.");
     else if (result.permanentlyDeleted) showNotice("Class was permanently deleted.");
     else if (result.studentPermanentlyDeleted) showNotice("Student was permanently deleted.");
@@ -2470,7 +2575,7 @@ export default function Home() {
       const session = result.session as Record<string, unknown>;
       return { ...current,
         sessions: [session, ...current.sessions.filter((row) => row.id !== session.id)],
-        attendanceLessons: current.attendanceLessons.map((row) => (String(row.occurrence_id ?? "") === String(session.lesson_instance_id ?? "") || (String(row.class_id) === String(session.class_id) && String(row.lesson_date) === String(session.lesson_date))) ? { ...row, attendance_state: session.status === "CLOSED" ? "CLOSED" : "OPEN", session_id: session.id, session } : row),
+        attendanceLessons: current.attendanceLessons.map((row) => String(row.occurrence_id ?? "") === String(session.lesson_instance_id ?? "") ? { ...row, attendance_state: session.status === "CLOSED" ? "CLOSED" : "OPEN", session_id: session.id, session } : row),
       };
     });
     if ((payload.action === "archive_student" || payload.action === "bulk_students") && result.status === "ARCHIVED") {
@@ -2490,10 +2595,11 @@ export default function Home() {
     if (payload.action === "archive_student" && result.status === "ACTIVE") setData((current) => current ? { ...current, students: current.students.map((row) => String(row.id) === String(result.studentId) ? { ...row, status: "ACTIVE" } : row), summary: { ...current.summary, students: current.summary.students + 1 } } : current);
     if (payload.action === "edit_student") setData((current) => current ? { ...current, students: current.students.map((row) => String(row.id) === String(payload.studentId) ? { ...row, english_full_name: payload.englishFullName, preferred_name: payload.preferredName, phone: payload.phone, guardian_name: payload.guardianName, guardian_contact: payload.guardianContact, school: payload.school, level: payload.level, notes: payload.notes, status: payload.status ?? row.status } : row) } : current);
     const targetedActions = new Set(["add_student", "edit_student", "archive_student", "bulk_students", "bulk_permanent_remove_students", "add_class", "edit_class", "enrol_student", "remove_enrolment", "start_session", "set_attendance", "save_lesson_note"]);
+    const schedulingActions = new Set(["add_class", "edit_class", "schedule_lesson", "edit_scheduled_lesson", "cancel_lesson", "restore_lesson", "assign_substitute", "remove_substitute", "remove_class", "restore_class", "permanent_delete_class", "retry_zoom_class_setup", "reconcile_zoom_class_provider"]);
     if (payload.action === "close_session" && result.session) {
       setData((current) => current ? { ...current, sessions: current.sessions.filter((row) => row.id !== (result.session as Record<string, unknown>).id) } : current);
       if (refresh) void load(version);
-    } else if (refresh && !targetedActions.has(String(payload.action))) {
+    } else if (refresh && (schedulingActions.has(String(payload.action)) || !targetedActions.has(String(payload.action)))) {
       const refreshed = await load(version);
       if (!refreshed) showNotice("Saved. Latest data could not be refreshed yet. Retry Refresh when convenient.", "error");
     }
@@ -2652,6 +2758,15 @@ export default function Home() {
         </section>
       </main>
     );
+  // `user` is the authenticated bootstrap identity.  A partially hydrated data
+  // payload must never be allowed into role-aware children (RecordDialog is
+  // mounted from the same page as Zoom Schedule and reads data.user.role).
+  if (user && data && !data.user)
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#f4f8fb]">
+        <p className="text-sm text-slate-500">Loading your access…</p>
+      </main>
+    );
   if (!user || !data)
     return (
       <Login
@@ -2720,6 +2835,8 @@ export default function Home() {
   data.attendanceLessons.forEach((row) => dashboardOccurrenceMap.set(String(row.occurrence_key), row));
   const dashboardLessons = [...dashboardOccurrenceMap.values()]
     .filter((row) => String(row.lesson_date) >= dashboardWeek.start && String(row.lesson_date) <= dashboardWeek.end)
+    .filter((row) => user.role === "MAIN_ADMIN" || String(row.teacher_id) === String(user.teacherId) || String(row.substitute_teacher_id) === String(user.teacherId)
+      || data.weeklySlots.some((slot) => String(slot.id) === String(row.class_slot_id) && slot.assignment_mode === "TEAM"))
     .filter((row) => dashboardTeacherId === "all" || String(row.teacher_id) === dashboardTeacherId)
     .map((row): Record<string, unknown> => {
       const classRow = data.classes.find((item) => item.id === row.class_id);
@@ -2884,7 +3001,7 @@ export default function Home() {
             </section>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
-          {view === "zoom" && <ZoomSchedule initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} />}
+          {view === "zoom" && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} />}
           {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>
@@ -3042,6 +3159,7 @@ export default function Home() {
                   <Button onClick={() => setDialog("class")}><BookPlus /> Add Class</Button>
                 </div>
               </div>
+              {data.substituteDuties.length>0&&<section className="mb-7 rounded-2xl border border-violet-200 bg-violet-50/60 p-4"><div className="mb-3 flex items-center justify-between"><div><h3 className="font-semibold text-violet-950">SUBSTITUTE</h3><p className="text-sm text-violet-700">Exact lesson duties — not additional Classes.</p></div><UsersRound className="text-violet-700"/></div><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{data.substituteDuties.filter((duty)=>duty.status==="ACTIVE").map((duty)=><article key={String(duty.occurrence_id)} className="rounded-xl border border-violet-200 bg-white p-4"><strong>{String(duty.class_name)}</strong><p className="text-sm text-slate-600">{String(duty.subject)}</p><p className="mt-2 text-sm">{formatMalaysiaDate(duty.lesson_date)} · {String(duty.start_time)}–{String(duty.end_time)}</p><p className="mt-1 text-xs text-violet-800">Original: {String(duty.original_teacher_name??"Unassigned")} · Substitute: {String(duty.substitute_teacher_name)}</p><p className="mt-1 text-xs text-slate-500">{String(duty.platform_type??"OTHER").replaceAll("_"," ")} · {String(duty.attendance_status??duty.status)}</p><Button className="mt-3" size="sm" variant="outline" onClick={()=>setSelectedSubstituteDuty(duty)}><Eye/>Open Lesson Detail</Button></article>)}</div>{data.substituteDuties.some((duty)=>duty.status!=="ACTIVE")&&<div className="mt-4"><button className="flex w-full items-center justify-between border-t border-violet-200 pt-3 text-sm font-semibold text-violet-900" onClick={()=>setSubstituteHistoryOpen((open)=>!open)}>Completed substitute history<ChevronDown className={`size-4 transition ${substituteHistoryOpen?"rotate-180":""}`}/></button>{substituteHistoryOpen&&<div className="mt-3 grid gap-2 md:grid-cols-2">{data.substituteDuties.filter((duty)=>duty.status!=="ACTIVE").map((duty)=><button key={String(duty.occurrence_id)} className="rounded-lg border border-violet-100 bg-white p-3 text-left text-sm" onClick={()=>setSelectedSubstituteDuty(duty)}><strong>{String(duty.class_name)}</strong><span className="mt-1 block text-slate-500">{formatMalaysiaDate(duty.lesson_date)} · {String(duty.status)}</span></button>)}</div>}</div>}</section>}
               {data.classes.length ? (
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {data.classes.map((c) => {
@@ -3050,7 +3168,7 @@ export default function Home() {
                       <div className="flex items-start justify-between gap-3">
                         <div className={`rounded-xl p-2 ${removed?"bg-slate-200 text-slate-600":"bg-sky-50 text-sky-700"}`}><BookOpen className="size-5" /></div>
                         <div className="flex items-center gap-1">
-                          <StatusPill value={removed?"REMOVED":"ACTIVE"} />
+                          <StatusPill value={removed?"ARCHIVED":"ACTIVE"} />
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More Actions for ${String(c.name)}`} title="More Actions"><MoreVertical /></Button></DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-48">
@@ -3160,6 +3278,7 @@ export default function Home() {
       )}
       {editSession && <EditSessionDialog session={editSession} data={data} post={post} close={() => { setEditSession(null); restoreClassContext(); }} />} {historySession && <HistoryDetail session={historySession} records={data.historyRecords} edit={()=>{setClosedAttendanceEdit(historySession);setHistorySession(null);}} close={() => { setHistorySession(null); restoreClassContext(); }} />}
       {closedAttendanceEdit && <EditClosedAttendanceDialog session={closedAttendanceEdit} records={data.historyRecords} save={post} close={()=>{setClosedAttendanceEdit(null);}}/>}
+      {selectedSubstituteDuty&&<SubstituteDutyDialog duty={selectedSubstituteDuty} post={post} notify={showNotice} close={()=>setSelectedSubstituteDuty(null)} openAttendance={()=>{const row=data.attendanceLessons.find((item)=>String(item.occurrence_id??item.id)===String(selectedSubstituteDuty.occurrence_id));if(row){setSelectedSubstituteDuty(null);void openReportLesson(row)}else showNotice("This exact lesson is no longer available.","error")}}/>}
       {editTeacher && (
         <TeacherEditDialog
           teacher={editTeacher}
@@ -3286,6 +3405,12 @@ export default function Home() {
             setScheduleLessonTarget({ classRow: selectedClass, editLesson: lesson });
             setSelectedClass(null);
           }}
+          rescheduleZoomLesson={(draft) => {
+            sessionStorage.setItem(`brightpath:zoom-reschedule:${data.user.id}`, JSON.stringify(draft));
+            setZoomContext(draft);
+            setSelectedClass(null);
+            setView("zoom");
+          }}
           edit={() => {
             setReturnClassId(String(selectedClass.id));
             setEditClass(selectedClass);
@@ -3344,25 +3469,8 @@ export default function Home() {
           classRow={editClass}
           data={data}
           submit={async (payload) => {
-            await post(payload);
-            const teacherId = payload.teacherId === "__unassigned" ? null : payload.teacherId || null;
-            if (returnClassId) setSelectedClass({
-                ...editClass,
-                name: payload.name,
-                subject: payload.subject,
-                teacher_id: teacherId,
-                teacher_name: data.teachers.find((t) => t.id === teacherId)?.english_name ?? editClass.teacher_name ?? null,
-                teacher_calendar_connected: data.teachers.find((t) => t.id === teacherId)?.calendar_connected ?? editClass.teacher_calendar_connected ?? false,
-                teacher_calendar_sync_default_enabled: data.teachers.find((t) => t.id === teacherId)?.calendar_sync_default_enabled ?? editClass.teacher_calendar_sync_default_enabled ?? false,
-                weekly_day: payload.weeklyDay,
-                start_date: payload.startDate ?? editClass.start_date,
-                start_time: payload.startTime,
-                end_time: payload.endTime,
-                location: payload.location,
-                calendar_sync_enabled: payload.calendarSyncEnabled === true || payload.calendarSyncEnabled === "true" ? 1 : 0,
-                notes: payload.notes,
-                status: editClass.status,
-              });
+            const result = await post(payload);
+            if (returnClassId && result.class) setSelectedClass(result.class as Record<string, unknown>);
           }}
           close={(saved) => {
             if (returnClassId) {

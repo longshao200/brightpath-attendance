@@ -36,6 +36,6 @@ test("substitute responsibility and attendance access are lesson scoped", () => 
 
 test("finalized substitute history cannot be reassigned or removed", () => {
   assert.match(api, /status='CLOSED'/);
-  assert.match(api, /finalized lesson's actual Teacher cannot be changed/);
+  assert.match(api, /OPEN or CLOSED Attendance cannot (?:change|remove) Substitute/);
   assert.match(api, /case "remove_substitute"/);
 });

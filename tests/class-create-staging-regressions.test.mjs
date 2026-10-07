@@ -21,12 +21,14 @@ test("active Teacher roster supports an immediate multi-Teacher team without dup
   assert.doesNotMatch(api, /Teachers cannot assign other Teachers to a Class/);
 });
 
-test("each schedule selects at most one current Teaching Team member and local rows use a sensible default", () => {
+test("each schedule selects one fixed team member or the explicit Teaching Team mode", () => {
   assert.match(page, /team\.includes\(String\(teacher\.id\)\)/);
-  assert.match(page, /teacherId === "__unassigned" \? \[\] : \[teacherId\]/);
+  assert.match(page, /teacherId === "__team" \? \{ assignmentMode: "TEAM", teacherIds: \[\] \}/);
+  assert.match(page, /<SelectItem value="__team">Teaching Team<\/SelectItem>/);
   assert.match(page, /preferredTeacherId && team\.includes\(preferredTeacherId\) \? preferredTeacherId : team\[0\]/);
   assert.match(page, /setSlots\(\[\.\.\.slots,/);
   assert.match(api, /supports one Teacher/);
+  assert.match(api, /must select a Teacher or Teaching Team/);
   assert.match(api, /Every Weekly Schedule Teacher must belong to the Teaching Team/);
 });
 
@@ -41,7 +43,8 @@ test("Zoom account is schedule-local, static, required, persisted, and hydrated 
   assert.doesNotMatch(page, />Zoom Host \*</);
   assert.match(api, /Weekly Schedule \$\{index \+ 1\} Zoom Account/);
   assert.match(api, /INSERT INTO class_slot_provider_mappings/);
-  assert.match(api, /DELETE FROM class_slot_provider_mappings WHERE slot_id=\? AND provider='ZOOM'/);
+  assert.match(api, /UPDATE class_slot_provider_mappings SET status='DISABLED'/);
+  assert.match(api, /ON CONFLICT\(slot_id,provider\) DO UPDATE/);
   assert.match(page, /data\.slotProviderMappings\.find/);
 });
 

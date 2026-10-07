@@ -6,7 +6,7 @@ const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), 
 const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
 
 test("Teacher Student discovery uses the shared database while enrolment stays Class-scoped", () => {
-  const search = api.match(/case "search_students"[\s\S]*?case "schedule_lesson"/)?.[0] ?? "";
+  const search = api.match(/case "search_students"[\s\S]*?case "assign_substitute"/)?.[0] ?? "";
   assert.match(search, /s\.normalized_english_name LIKE \? OR s\.phone=\?/);
   assert.match(search, /await ensureClassAccess\(user, classId\)/);
   assert.doesNotMatch(search, /created_by_account_id|c\.teacher_id/);

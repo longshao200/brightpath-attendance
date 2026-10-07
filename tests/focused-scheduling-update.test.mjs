@@ -16,12 +16,13 @@ test("Weekly Schedules have additive per-schedule start dates with legacy fallba
   assert.match(route, /UPDATE class_weekly_slots SET status='DISABLED'/);
 });
 
-test("Class editor uses natural scheduling terminology and permits one optional Teacher", async () => {
+test("Class editor uses natural scheduling terminology and an explicit shared Teaching Team choice", async () => {
   const page = await read("app/page.tsx");
   assert.match(page, /Weekly Schedule/);
   assert.match(page, /Start Date \*/);
   assert.match(page, /Add another weekly time/);
-  assert.match(page, /__unassigned/);
+  assert.match(page, /__team/);
+  assert.match(page, />Teaching Team<\/SelectItem>/);
   assert.doesNotMatch(page, />Slot \{index \+ 1\}</);
   assert.doesNotMatch(page, /Provider automation is not configured/);
 });
@@ -69,7 +70,8 @@ test("Zoom linking reuses matching Weekly Schedules and atomically adds missing 
   assert.match(route, /currentSlots\.results\.find/);
   assert.match(route, /INSERT INTO class_weekly_slots/);
   assert.match(route, /await db\.batch\(statements\)/);
-  assert.match(route, /existing\) return Response\.json\(\{ ok: true, unchanged: true/);
+  assert.match(route, /if \(existing\) \{/);
+  assert.match(route, /unchanged: true, disposition: existing\.disposition/);
 });
 
 test("single occurrence cancellation, Replacement context, and Extra Date remain focused", async () => {

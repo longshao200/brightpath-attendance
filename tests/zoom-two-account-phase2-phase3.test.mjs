@@ -22,9 +22,12 @@ test("booked Extra and Replacement occupy only their explicit account", () => {
   assert.equal(availability.states[1].conflicts.length, 1);
 });
 
-test("cancelled, replaced, pending and unassigned rows never create definite account occupancy", () => {
+test("pending requests reserve their selected account while terminal and unassigned rows do not", () => {
   const rows = [item("ZOOM_ACCOUNT_1", { status: "CANCELLED" }), item("ZOOM_ACCOUNT_2", { status: "REPLACED" }), item("ZOOM_ACCOUNT_1", { status: "PENDING" }), item(null, { status: "BOOKED" })];
-  assert.equal(zoomAccountAvailability(rows, interval).occupied, 0);
+  const availability = zoomAccountAvailability(rows, interval);
+  assert.equal(availability.occupied, 1);
+  assert.equal(availability.states[0].busy, true);
+  assert.equal(availability.states[1].busy, false);
   assert.equal(withZoomAccountLabel(rows[3]).provider_account_label, "Account not assigned");
 });
 
@@ -78,11 +81,21 @@ test("import fetches both accounts independently and returns partial status", as
 });
 
 test("one import workspace groups by account and retains bulk, Link and Ignore behavior", async () => {
-  const ui = await read("components/zoom-import.tsx");
+  const [ui, appRoute, importRoute] = await Promise.all([
+    read("components/zoom-import.tsx"),
+    read("app/api/app/route.ts"),
+    read("app/api/zoom-import/route.ts"),
+  ]);
   assert.match(ui, /accountSections\.map/);
   assert.match(ui, /Zoom Account 1/); assert.match(ui, /Zoom Account 2/);
   assert.match(ui, /Assign selected to Teacher/); assert.match(ui, /Subject \*/);
-  assert.match(ui, /skipZoomProviderSetup: true/);
+  const createCandidate = ui.slice(ui.indexOf("async function importCandidate"), ui.indexOf("async function bulkImport"));
+  assert.match(createCandidate, /mutationId: zoomImportMutationId\(meeting\.providerAccountKey, meeting\.meetingId\)/);
+  assert.match(createCandidate, /skipZoomProviderSetup: true/);
+  assert.match(createCandidate, /await action\("link", meeting, String\(created\.id\)\)/);
+  assert.match(appRoute, /const retried = await db\.prepare\("SELECT id FROM classes WHERE id=\? LIMIT 1"\)/);
+  assert.match(appRoute, /hasV2ZoomSlots && !importingExistingZoomMeeting/);
+  assert.match(importRoute, /WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
   assert.match(ui, />Link existing Class<\/Button>/); assert.match(ui, />Ignore<\/Button>/);
   assert.doesNotMatch(ui, />Create Class<\/Button>|createZoomMeeting/);
 });
