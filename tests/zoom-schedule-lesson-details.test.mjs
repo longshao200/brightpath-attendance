@@ -25,7 +25,14 @@ test("meeting action accepts only real HTTPS Zoom join URLs", () => {
   assert.equal(zoomMeetingJoinUrl("https://zoom.us/j/987654321"), "https://zoom.us/j/987654321");
   assert.equal(zoomMeetingJoinUrl("http://zoom.us/j/123"), null);
   assert.equal(zoomMeetingJoinUrl("https://attacker.example/j/123"), null);
+  assert.equal(zoomMeetingJoinUrl("https://user:password@zoom.us/j/123"), null);
   assert.equal(zoomMeetingJoinUrl(undefined), null);
+});
+
+test("overnight Attendance status uses the next Malaysia calendar date", () => {
+  const occurrence = { id: "overnight", occurrence_id: "overnight", status: "ACTIVE", lesson_date: "2026-10-01", start_time: "23:00", end_time: "01:00" };
+  assert.equal(zoomAttendanceState(occurrence, [], Date.parse("2026-10-02T00:30:00+08:00")), "AVAILABLE");
+  assert.equal(zoomAttendanceState(occurrence, [], Date.parse("2026-10-02T01:30:00+08:00")), "NOT_RECORDED");
 });
 
 test("Zoom Schedule resolves the stored resource URL without exposing host credentials", async () => {

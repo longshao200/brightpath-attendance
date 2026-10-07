@@ -220,8 +220,9 @@ export async function POST(request: Request) {
         const weekday = /^\d{4}-\d{2}-\d{2}$/.test(lessonDate) ? new Date(`${lessonDate}T00:00:00Z`).getUTCDay() : -1;
         if (!resource || lessonDate < String(resource.start_date) || weekday !== Number(resource.weekday)) resource = null;
         if (resource && occurrenceId) {
-          const occurrence = await db.prepare(`SELECT id FROM lesson_instances WHERE id=? AND class_id=? AND class_slot_id IS ?
-            AND type='REGULAR' AND status='ACTIVE' AND lesson_date=? LIMIT 1`).bind(occurrenceId,classId,classSlotId || null,lessonDate).first<Row>();
+          const occurrence = await db.prepare(`SELECT id FROM lesson_instances WHERE id=? AND class_id=?
+            AND (class_slot_id=? OR (class_slot_id IS NULL AND ? IS NULL))
+            AND type='REGULAR' AND status='ACTIVE' AND lesson_date=? LIMIT 1`).bind(occurrenceId,classId,classSlotId || null,classSlotId || null,lessonDate).first<Row>();
           if (!occurrence) resource = null;
         }
       } else if (["EXTRA", "REPLACEMENT"].includes(type)) {

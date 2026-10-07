@@ -30,7 +30,8 @@ test("Regular cancellation resolves and submits the exact occurrence identity", 
 
 test("attendance and cancelled-Regular actions remain available", async () => {
   const [component, route] = await Promise.all([read("components/zoom-schedule.tsx"), read("app/api/zoom-schedule/route.ts")]);
-  assert.match(route, /attendance_state: regular\?\.attendance_state, session_id: regular\?\.session_id/);
+  assert.match(route, /attendance_state: zoomAttendanceState\(/);
+  assert.match(route, /attendanceSessionForOccurrence\(regular, attendanceSessions\)/);
   assert.match(component, /Continue Attendance/);
   assert.match(component, /View Attendance/);
   assert.match(component, /openAttendance\?\.\(selected\)/);

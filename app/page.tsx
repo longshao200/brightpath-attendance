@@ -3359,7 +3359,9 @@ export default function Home() {
             setReturnClassId(null);
           }}
           schedule={() => {
-            if (selectedClass.platform_type === "ZOOM") {
+            const activeSlots = data.weeklySlots.filter((slot) => String(slot.class_id) === String(selectedClass.id) && slot.status === "ACTIVE");
+            const usesZoom = activeSlots.length ? activeSlots.some((slot) => slot.platform_type === "ZOOM") : selectedClass.platform_type === "ZOOM";
+            if (usesZoom) {
               setZoomContext({ classId: String(selectedClass.id), teacherId: String(selectedClass.teacher_id ?? ""), type: "EXTRA" });
               setSelectedClass(null);
               setView("zoom");
@@ -3370,7 +3372,9 @@ export default function Home() {
             setSelectedClass(null);
           }}
           scheduleReplacement={(lesson, reason) => {
-            if (selectedClass.platform_type === "ZOOM") {
+            const occurrenceSlot = data.weeklySlots.find((slot) => String(slot.id) === String(lesson.class_slot_id ?? ""));
+            const occurrencePlatform = String(lesson.platform_type ?? occurrenceSlot?.platform_type ?? selectedClass.platform_type);
+            if (occurrencePlatform === "ZOOM") {
               setZoomContext({ classId: String(selectedClass.id), teacherId: String(selectedClass.teacher_id ?? ""), type: "REPLACEMENT", originalLessonId: String(lesson.occurrence_id ?? "") });
               setSelectedClass(null);
               setView("zoom");
