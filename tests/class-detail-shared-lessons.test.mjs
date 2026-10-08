@@ -63,48 +63,53 @@ function compile(source, dependencies, exported) {
 }
 function actions(ended = false) {
   const source = page.slice(page.indexOf('  function lessonActions('), page.indexOf('  function substituteActions('));
-  let claimed;
+  let started;
   const icon = () => null;
   const render = compile(source, {
     lessonAccess: access, malaysiaLessonTiming: () => ({ ended }), busy: '',
-    claimShared: row => { claimed = row; }, Button: 'button', UsersRound: icon,
+    Button: 'button', UsersRound: icon,
     ClipboardCheck: icon, QrCode: icon, CalendarX: icon, Eye: icon, Pencil: icon, RotateCcw: icon,
-    data: { weeklySlots: [slot] }, start: () => {}, setCancelLessonTarget: () => {},
+    data: { weeklySlots: [slot] }, start: row => { started = row; }, setCancelLessonTarget: () => {},
   }, 'lessonActions');
-  return { render, claimed: () => claimed };
+  return { render, started: () => started };
 }
 
-test('Class Detail renders Take Lesson and forwards the exact occurrence to the claim handler', () => {
+test('Class Detail shows direct cancellation and QR actions for the exact unclaimed occurrence', () => {
   const h = actions();
-  const button = h.render(lesson, 'UPCOMING');
-  assert.match(renderToStaticMarkup(button), /Take Lesson/);
-  button.props.onClick();
-  assert.equal(h.claimed(), lesson);
+  const upcoming = h.render(lesson, 'UPCOMING');
+  assert.match(renderToStaticMarkup(upcoming), /Cancel Lesson/);
+  assert.doesNotMatch(renderToStaticMarkup(upcoming), /Take Lesson/);
+  const available = h.render({ ...lesson, attendance_state: 'AVAILABLE' }, 'AVAILABLE');
+  assert.match(renderToStaticMarkup(available), /Start QR/);
+  available.props.children[0].props.onClick();
+  assert.equal(h.started().occurrence_key, lesson.occurrence_key);
   assert.match(renderToStaticMarkup(h.render({ ...lesson, teacher_id: 'bob' }, 'UPCOMING')), /Assigned teacher only/);
-  assert.doesNotMatch(renderToStaticMarkup(actions(true).render(lesson, 'UPCOMING')), /Take Lesson/);
+  assert.doesNotMatch(renderToStaticMarkup(actions(true).render(lesson, 'AVAILABLE')), /Start QR/);
 });
 
-test('claim handler uses the existing API and authoritative post refresh; errors retain context', async () => {
-  const source = page.slice(page.indexOf('  async function claimShared('), page.indexOf('  async function restoreLesson('));
-  const payloads = [], busy = [], errors = [];
-  const claim = compile(source, { busy: '', lessonAccess: access, setBusy: value => busy.push(value), setError: value => errors.push(value), classRow, post: async payload => payloads.push(payload) }, 'claimShared');
-  await claim(lesson);
-  assert.deepEqual(payloads, [{ action: 'claim_shared_occurrence', classId: 'class', classSlotId: 'slot', lessonDate: '2026-10-08' }]);
-  assert.deepEqual(busy, ['claim:key', '']);
-  await claim({ ...lesson, teacher_id: 'bob' });
-  assert.equal(payloads.length, 1);
-  const failure = compile(source, { busy: '', lessonAccess: access, setBusy: () => {}, setError: value => errors.push(value), classRow, post: async () => { throw new Error('Another member has taken this lesson.'); } }, 'claimShared');
-  await failure(lesson);
-  assert.equal(errors.at(-1), 'Another member has taken this lesson.');
+test('Class Detail resolves a synthetic slot before starting Attendance and never claims on the client', async () => {
+  const detail = page.slice(page.indexOf('function ClassDetail('), page.indexOf('function SubstituteDutyDialog('));
+  const source = detail.slice(detail.indexOf('  async function start('), detail.indexOf('  async function restoreLesson('));
+  const payloads = [], busy = [], errors = [], opened = [];
+  const start = compile(source, { setBusy: value => busy.push(value), setError: value => errors.push(value), classRow,
+    post: async payload => { payloads.push(payload); return payload.action === 'ensure_regular_occurrence' ? { occurrence: { id: 'resolved' } } : { session: { id: 'session' } }; },
+    close: () => {}, openLive: row => opened.push(row), history: [], viewHistory: () => {},
+  }, 'start');
+  await start(lesson);
+  assert.deepEqual(payloads.map(row => row.action), ['ensure_regular_occurrence', 'start_session']);
+  assert.equal(payloads[0].classSlotId, 'slot');
+  assert.equal(payloads[1].occurrenceId, 'resolved');
+  assert.equal(opened[0].id, 'session'); assert.deepEqual(busy, ['key', '']);
+  assert.doesNotMatch(detail, /claim_shared_occurrence|Take Lesson/);
 });
 
-test('Class Detail wires Teacher view toggle and suppresses substitute selection until a shared lesson is claimed', () => {
+test('Class Detail wires Teacher view toggle and restricts unclaimed substitute selection to eligible team members', () => {
   const detail = page.slice(page.indexOf('function ClassDetail('), page.indexOf('function SubstituteDutyDialog('));
   assert.match(detail, /visibleLessons = lessons\.filter\(\(row\) => showAllLessons \|\| lessonAccess\(row\)\.inMyLessons\)/);
   assert.match(detail, /aria-pressed=\{showAllLessons\}/);
   assert.match(detail, /showAllLessons \? "My Lessons" : "All Lessons"/);
   assert.match(detail, /visibleLessons\.length \? visibleLessons\.map/);
-  assert.match(detail, /slot\?\.assignment_mode === "TEAM" && !row\.teacher_id\) return null/);
+  assert.match(detail, /slot\?\.assignment_mode === "TEAM" && !row\.teacher_id && !row\.substitute_teacher_id && !lessonAccess\(row\)\.canClaim/);
 });
 
 test('dashboard My Lessons and weekly count share the Class Detail policy, including substitutes and unclaimed team lessons', () => {
@@ -116,4 +121,17 @@ test('dashboard My Lessons and weekly count share the Class Detail policy, inclu
   const dashboard = page.slice(page.indexOf('  const dashboardLessons ='), page.indexOf('  const dashboardSummary ='));
   assert.match(dashboard, /\.filter\(\(row\) => dashboardLessonAccess\(row\)\.inMyLessons\)/);
   assert.match(dashboard, /currentWeekLessonCount[\s\S]*dashboardLessonAccess\(row\)\.inMyLessons/);
+});
+
+test('authorized unclaimed team lessons directly expose Assign substitute, with terminal/ended limits', () => {
+  const detail = page.slice(page.indexOf('  function substituteActions('), page.indexOf('  return (', page.indexOf('  function substituteActions(')));
+  const icon = () => null;
+  const render = compile(detail, { data: { weeklySlots: [slot], classTeachers: members, teachers, user: teacher }, lessonAccess: access,
+    malaysiaLessonTiming: () => ({ ended: false }), removed: false, classRow, Button: 'button', UsersRound: icon, busy: '', setSubstituteTarget: () => {}, removeSubstitute: () => {},
+  }, 'substituteActions');
+  assert.match(renderToStaticMarkup(render(lesson, 'UPCOMING')), /Assign substitute/);
+  assert.match(renderToStaticMarkup(render({ ...lesson, substitute_teacher_id: 'bob' }, 'UPCOMING')), /Change substitute/);
+  assert.match(renderToStaticMarkup(render({ ...lesson, substitute_teacher_id: 'bob' }, 'UPCOMING')), /Remove Substitute/);
+  for (const state of ['OPEN', 'CLOSED', 'CANCELLED', 'REPLACED']) assert.equal(render(lesson, state), null);
+  assert.equal(render({ ...lesson, attendance_state: 'NOT_RECORDED' }, 'NOT_RECORDED'), null);
 });
