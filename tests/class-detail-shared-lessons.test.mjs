@@ -107,7 +107,7 @@ test('direct substitute selection permits eligible unclaimed TEAM but retains li
 test('Class Detail start sends exact occurrence, opens Attendance and displays claim conflicts', async () => {
   const source = page.slice(page.indexOf('  async function start(row:'), page.indexOf('  async function restoreLesson('));
   const requests=[], opened=[], errors=[], busy=[];
-  const deps = { classRow, setBusy: value => busy.push(value), setError: value => errors.push(value), close: () => {}, history: [], viewHistory: () => {}, openLive: session => opened.push(session),
+  const deps = { classRow, classAttendanceLock: {current:false}, setBusy: value => busy.push(value), setError: value => errors.push(value), close: () => {}, history: [], viewHistory: () => {}, openLive: session => opened.push(session),
     post: async payload => { requests.push(payload); return { session: { id:'session', status:'OPEN' } }; } };
   const start = compile(source,deps,'start');
   await start({ ...lesson, occurrence_id:'exact' });

@@ -229,8 +229,8 @@ function StatusPill({ value }: { value: unknown }) {
   return <span className={`inline-flex min-h-7 items-center rounded-lg border px-3 py-1 text-xs font-bold tracking-wide shadow-sm ring-1 ring-inset ${tone}`}>{label.replaceAll("_", " ")}</span>;
 }
 
-function CalendarStatusBadge({ enabled, status }: { enabled: boolean; status: unknown }) {
-  const operationalStatus = String(status ?? "NOT_CONNECTED");
+function CalendarStatusBadge({ enabled, status, connected }: { enabled: boolean; status: unknown; connected: boolean }) {
+  const operationalStatus = connected ? String(status ?? "CALENDAR_ON") : "NOT_CONNECTED";
   return <div className="mt-2 flex flex-wrap items-center gap-2">
     <span className={`inline-flex items-center rounded-lg px-2 py-1 text-[11px] font-semibold ring-1 ring-inset ${enabled ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-slate-50 text-slate-600 ring-slate-200"}`}><CalendarDays className="mr-1 size-3" />{enabled ? "Auto Sync On" : "Auto Sync Off"}</span>
     {enabled && operationalStatus === "SYNC_FAILED" && <span className="inline-flex items-center rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">Sync Failed</span>}
@@ -444,6 +444,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saveStage, setSaveStage] = useState("");
+  const mutationLock = useRef(false);
   const [duplicateClassPayload, setDuplicateClassPayload] = useState<Record<string, unknown> | null>(null);
   const [studentClassId, setStudentClassId] = useState(initialClassId);
   const [classMutationId] = useState(() => classPrefill?.mutationId ?? crypto.randomUUID());
@@ -457,6 +458,8 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
   };
   async function handle(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (mutationLock.current) return;
+    mutationLock.current = true;
     setBusy(true);
     setError("");
     setDuplicateClassPayload(null);
@@ -476,10 +479,12 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
     } finally {
       setBusy(false);
       setSaveStage("");
+      mutationLock.current = false;
     }
   }
   async function createDuplicateClass() {
-    if (!duplicateClassPayload) return;
+    if (!duplicateClassPayload || mutationLock.current) return;
+    mutationLock.current = true;
     setBusy(true);
     try {
       await submit({ ...duplicateClassPayload, allowDuplicate: true }, setSaveStage);
@@ -489,10 +494,11 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
     } finally {
       setBusy(false);
       setSaveStage("");
+      mutationLock.current = false;
     }
   }
   return (
-    <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
+    <Dialog open={open} onOpenChange={(value) => !value && !busy && onClose()}>
       <DialogContent className={`max-h-[94vh] overflow-y-auto rounded-2xl ${kind === "class" ? "sm:max-w-6xl" : "sm:max-w-4xl"}`}>
         <DialogHeader>
           <DialogTitle>{titles[kind]}</DialogTitle>
@@ -618,7 +624,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
             </div>
           )}
           <div className="mt-2 flex justify-end gap-3 sm:col-span-2">
-            <Button type="button" variant="outline" onClick={() => onClose(false)}>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => onClose(false)}>
               Cancel
             </Button>
             <Button disabled={busy} className="bg-[#0e3a5a] hover:bg-[#0a304b]">
@@ -643,6 +649,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
   const [enlargedQr, setEnlargedQr] = useState(false);
   const [sessionLive, setSessionLive] = useState(true);
   const [qrTimeValid, setQrTimeValid] = useState(true);
+  const attendanceMutationLock = useRef(false);
   const requestVersion = useRef(0);
   const appliedVersion = useRef(0);
   const noteDirty = useRef(false);
@@ -700,7 +707,8 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
   const pendingCount = roster.filter((row) => (row.status === "PENDING" || row.status === "PENDING_ACTIVATION")).length;
   const qrCheckedInCount = roster.filter((row) => row.method === "QR" && row.check_in_time).length;
   async function mark(status: string, ids = selected) {
-    if (!ids.length) return;
+    if (!ids.length || attendanceMutationLock.current) return;
+    attendanceMutationLock.current = true;
     setBusy(true);
     try {
       const version = ++requestVersion.current;
@@ -719,9 +727,12 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
       setError(err instanceof Error ? err.message : "Unable to update attendance.");
     } finally {
       setBusy(false);
+      attendanceMutationLock.current = false;
     }
   }
   async function finish() {
+    if (attendanceMutationLock.current) return;
+    attendanceMutationLock.current = true;
     setBusy(true);
     setError("");
     try {
@@ -735,6 +746,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
       setError(err instanceof Error ? err.message : "Unable to close session.");
     } finally {
       setBusy(false);
+      attendanceMutationLock.current = false;
     }
   }
   return (
@@ -2126,7 +2138,10 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     catch (err) { setError(err instanceof Error ? err.message : "Unable to remove Student."); }
     finally { setBusy(""); }
   }
+  const classAttendanceLock = useRef(false);
   async function start(row: Record<string, unknown>, mode: "QR" | "MANUAL" = "QR") {
+    if (classAttendanceLock.current) return;
+    classAttendanceLock.current = true;
     setBusy(String(row.occurrence_key));
     setError("");
     try {
@@ -2150,6 +2165,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
       setError(err instanceof Error ? err.message : "Unable to start Attendance.");
     } finally {
       setBusy("");
+      classAttendanceLock.current = false;
     }
   }
   async function restoreLesson(row: Record<string, unknown>) {
@@ -2173,7 +2189,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
   function lessonActions(row: Record<string, unknown>, state: string, session?: Record<string, unknown>) {
     const access = lessonAccess(row);
     if (!access.canOperate && !access.canClaim && !["CANCELLED", "REPLACED"].includes(state)) return <span className="px-2 py-1 text-sm text-slate-500">Assigned teacher only</span>;
-    if (state === "NOT_RECORDED") return <Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row,"MANUAL")}><ClipboardCheck/> Manual Attendance</Button>;
+    if (state === "NOT_RECORDED") return <Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row,"MANUAL")}><ClipboardCheck/> {busy===String(row.occurrence_key)?"Opening…":"Manual Attendance"}</Button>;
     if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button><Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></>;
     if (state === "UPCOMING") { const editable=["EXTRA","REPLACEMENT"].includes(String(row.type)); const slot=data.weeklySlots.find((candidate)=>String(candidate.id)===String(row.class_slot_id)); const zoom=Boolean(row.provider_meeting_id||row.provider_account_key||slot?.platform_type==="ZOOM"); return <>{editable&&<Button size="icon" variant="outline" title="Edit lesson" aria-label="Edit lesson" onClick={()=>zoom?setZoomRescheduleTarget(row):editScheduled(row)}><Pencil/></Button>}<Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></>; }
     if (state === "OPEN" && session) return <Button size="sm" onClick={()=>{close();openLive(session);}}><Eye/> Continue Attendance</Button>;
@@ -2201,7 +2217,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     <>
       <Dialog open onOpenChange={(value) => !value && close()}>
         <DialogContent data-class-lesson-details="true" className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl">
-          <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="ARCHIVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_status} /></DialogHeader>
+          <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="ARCHIVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_status} connected={Boolean(classRow.teacher_calendar_connected)} /></DialogHeader>
     {slotProviderInfo.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500">{slotProviderInfo.map(({ slot, mapping }) => <span key={String(slot.id)} className={mapping?.status === "ACTIVE" ? "text-emerald-700" : "text-amber-700"}>Zoom · {WEEKDAYS[Number(slot.weekday)]} · {String(mapping?.provider_account_key ?? "Account pending")}{mapping?.status === "ACTIVE" ? <>{" · Meeting ••••"}{String(mapping.external_resource_id).slice(-4)}</> : " · Sync failed"}</span>)}{!removed&&failedSlotProviderSync&&<Button size="sm" variant="outline" disabled={busy==="zoom-setup"} onClick={()=>void retryZoomSetup()}>{busy==="zoom-setup"?"Retrying…":"Retry Zoom setup"}</Button>}</div>}
     {classRow.platform_type === "ZOOM" && slotProviderInfo.length === 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500"><span className={`font-semibold ${zoomSyncFailed ? "text-rose-700" : "text-emerald-700"}`}>Zoom · {zoomProviderState === "MISSING" ? "Meeting missing" : zoomProviderState === "FAILED" ? "Select Zoom host to create meeting" : "Connected"}</span>{zoomMeetingId && <span>Meeting ••••{zoomMeetingId.slice(-4)}</span>}{!removed && zoomProviderState === "HEALTHY" && <Button size="sm" variant="ghost" disabled={busy === "zoom-check"} onClick={() => void checkZoomMeeting()}>{busy === "zoom-check" ? "Checking…" : "Check Zoom status"}</Button>}{!removed && zoomSyncFailed && <><select aria-label="Zoom Host" className="h-8 rounded-md border bg-white px-2 text-xs" value={retryZoomHostId} onChange={(event)=>setRetryZoomHostId(event.target.value)}><option value="">Select Zoom host</option>{retryZoomHosts.map((host)=><option key={String(host.id)} value={String(host.id)}>{String(host.name)}</option>)}</select><Button size="sm" variant="ghost" disabled={busy === "zoom-setup" || !retryZoomHostId} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Recreating…" : zoomProviderState === "MISSING" ? "Recreate Zoom Meeting" : "Retry Zoom setup"}</Button></>}</div>}
     {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Archived Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
@@ -2323,10 +2339,10 @@ function ReportsPanel({ data, openHistory, openLesson, reportError }: { data: Da
   async function downloadPdf(){setDownloading(true);try{const response=await fetch(reportType==="class_students"?`/api/reports/pdf?type=class_students&id=${encodeURIComponent(selectedId)}&month=${encodeURIComponent(reportMonth)}`:`/api/reports/pdf?type=${reportType}&id=${encodeURIComponent(selectedId)}&start=${range.start}&end=${range.end}`);if(!response.ok){const problem=await response.json().catch(()=>({}));throw new Error(String(problem.error??`PDF request failed (${response.status}).`))}const blob=await response.blob();if(blob.type!=="application/pdf"||blob.size===0)throw new Error("The report service returned an invalid or empty PDF.");const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]??"brightpath-report.pdf";document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){reportError(error instanceof Error?error.message:"PDF could not be downloaded. Please retry.")}finally{setDownloading(false)}}
   function chooseType(type: "teacher"|"class"|"student"|"class_students"){setReportType(type);setSelectedId(type==="teacher"&&data.user.role==="TEACHER"?String(data.user.teacherId):"all");}
   return <section><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Reports</h2></div>{reportType==="class_students"?<div className="flex items-center gap-2"><Button size="icon" variant="outline" aria-label="Choose schedule month" title="Choose schedule month" onClick={()=>setScheduleMonthOpen((open)=>!open)}><CalendarDays/></Button><span className="min-w-20 text-sm font-medium tabular-nums">{reportMonthLabel}</span>{scheduleMonthOpen&&<Input aria-label="Schedule month" type="month" value={reportMonth} onChange={(event)=>setReportMonth(event.target.value)} className="w-40"/>}</div>:<div className="flex items-center gap-2"><Input aria-label="Report month" type="month" value={reportMonth} onChange={(event)=>{setReportMonth(event.target.value);setPeriod("month")}} className="w-44"/><Button variant="outline" onClick={()=>setDateOpen((value)=>!value)} aria-label="Custom report date"><CalendarDays/> Custom</Button></div>}</div>
-    <div className={`mb-6 grid gap-2 ${data.user.role==="MAIN_ADMIN"?"grid-cols-4":"grid-cols-3"}`} aria-label="Report type">{([['teacher','Teacher'],['class','Class'],['student','Student'],['class_students','Class Student List']] as const).filter(([type])=>data.user.role==="MAIN_ADMIN"||type!=="teacher").map(([type,label])=><Button key={type} variant={reportType===type?"default":"outline"} onClick={()=>chooseType(type)}>{label}</Button>)}</div>
-    {reportType!=="class_students"&&dateOpen&&<div className="mb-6 rounded-2xl border bg-white p-4"><p className="mb-3 font-semibold">Custom date options</p><div className="flex flex-wrap gap-2"><Button size="sm" variant={period==="week"?"default":"outline"} onClick={()=>setPeriod("week")}>This Week</Button><Button size="sm" variant={period==="custom"?"default":"outline"} onClick={()=>setPeriod("custom")}>Custom Date Range</Button></div>{period==="custom"&&<div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">From<Input type="date" value={customStart} onChange={(e)=>setCustomStart(e.target.value)}/></label><label className="text-sm">To<Input type="date" value={customEnd} onChange={(e)=>setCustomEnd(e.target.value)}/></label></div>}</div>}
-    <div className="mb-5 flex flex-col gap-3 rounded-2xl border bg-white p-4 sm:flex-row sm:items-end sm:justify-between"><label className="text-sm font-medium">{reportType==="teacher"?"Teacher":reportType==="class"||reportType==="class_students"?"Class":"Student"}{reportType==="student"?<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-w-64"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">{data.user.role==="TEACHER"?"All My Students":"All Students"}</SelectItem>{studentRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>:<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-w-64"><SelectValue/></SelectTrigger><SelectContent>{(reportType==="class"||reportType==="class_students")&&<SelectItem value="all">{data.user.role==="TEACHER"?"All My Classes":"All Classes"}</SelectItem>}{reportType==="teacher"&&data.user.role==="MAIN_ADMIN"&&<SelectItem value="all">All Teachers</SelectItem>}{reportType==="teacher"?teacherRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>):classRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>}</label><div className="flex items-center gap-3">{reportType!=="class_students"&&<span className="text-sm text-slate-600">{periodLabel}</span>}<Button disabled={downloading} onClick={downloadPdf}><Download/>{downloading?"Preparing…":"Export PDF"}</Button></div></div>
-    {reportType==="class_students"&&<p className="mb-4 text-sm text-slate-600">Current roster · {reportMonthLabel}</p>}
+    <div className="mb-3 flex flex-wrap gap-1.5" aria-label="Report type">{([['teacher','Teacher'],['class','Class'],['student','Student'],['class_students','Class Student List']] as const).filter(([type])=>data.user.role==="MAIN_ADMIN"||type!=="teacher").map(([type,label])=><Button size="sm" key={type} variant={reportType===type?"default":"outline"} onClick={()=>chooseType(type)}>{label}</Button>)}</div>
+    {reportType!=="class_students"&&dateOpen&&<div className="mb-3 rounded-lg border bg-white p-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant={period==="week"?"default":"outline"} onClick={()=>setPeriod("week")}>This Week</Button><Button size="sm" variant={period==="custom"?"default":"outline"} onClick={()=>setPeriod("custom")}>Custom Date Range</Button></div>{period==="custom"&&<div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">From<Input type="date" value={customStart} onChange={(e)=>setCustomStart(e.target.value)}/></label><label className="text-sm">To<Input type="date" value={customEnd} onChange={(e)=>setCustomEnd(e.target.value)}/></label></div>}</div>}
+    <div className="mb-3 flex flex-wrap items-end justify-between gap-2 rounded-lg border bg-white p-3"><label className="text-sm font-medium">{reportType==="teacher"?"Teacher":reportType==="class"||reportType==="class_students"?"Class":"Student"}{reportType==="student"?<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-w-64"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">{data.user.role==="TEACHER"?"All My Students":"All Students"}</SelectItem>{studentRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>:<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-w-64"><SelectValue/></SelectTrigger><SelectContent>{(reportType==="class"||reportType==="class_students")&&<SelectItem value="all">{data.user.role==="TEACHER"?"All My Classes":"All Classes"}</SelectItem>}{reportType==="teacher"&&data.user.role==="MAIN_ADMIN"&&<SelectItem value="all">All Teachers</SelectItem>}{reportType==="teacher"?teacherRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>):classRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>}</label><div className="flex items-center gap-3">{reportType!=="class_students"&&<span className="text-sm text-slate-600">{periodLabel}</span>}<Button disabled={downloading} onClick={downloadPdf}><Download/>{downloading?"Preparing…":"Export PDF"}</Button></div></div>
+    {reportType==="class_students"&&<><p className="mb-4 text-sm text-slate-600">Current roster · {reportMonthLabel}</p>{chosenClass&&<div aria-label="Current active Class roster"><h3 className="mb-2 text-sm font-semibold">{chosenClass.name} · Current active students</h3><ReportTable headers={["Student", "Level"]} rows={data.classStudents.filter((row)=>String(row.class_id)===chosenClass.id&&row.enrolment_status==="ACTIVE"&&row.student_status==="ACTIVE").map((row)=>[String(row.english_full_name),String(row.level??"—")])}/></div>}</>}
     {reportType==="teacher"&&(selectedId==="all"?<ReportTable headers={["Teacher","Classes","Lessons","Attendance Completed","Not Completed"]} rows={teacherRows.map((row)=>[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.classes,row.lessons,row.completed,row.notCompleted])}/>:chosenTeacher&&<><h3 className="mb-3 text-lg font-semibold">{chosenTeacher.name}</h3><ReportTable headers={["Class","Lessons","Completed","Not Completed"]} rows={teacherReportRows.filter((row)=>row.teacherId===chosenTeacher.id).map((row)=>[row.className,row.lessons,row.completed,row.notCompleted])}/><h3 className="mb-3 mt-6 font-semibold">Lesson completion</h3><ReportTable headers={["Date","Class","Status","Action"]} rows={data.attendanceLessons.filter((row)=>String(row.teacher_id)===chosenTeacher.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end).map((row)=>{const state=String(row.attendance_state);const actionable=state==="CLOSED"||state==="OPEN"||state==="NOT_RECORDED";const label=state==="CLOSED"?"View Attendance":state==="OPEN"?"Continue Attendance":state==="NOT_RECORDED"?"Complete Attendance":"";return [String(row.lesson_date),String(row.class_name),state==="CLOSED"?"Completed":state==="OPEN"?"Still Open":state==="NOT_RECORDED"?"Not Completed":state.replaceAll("_"," "),actionable?<Button key="action" size="sm" variant="outline" onClick={()=>void openLesson(row)}>{label}</Button>:<span key="action" className="text-slate-400">—</span>]})}/></>)}
     {reportType==="class"&&(selectedId==="all"?<ReportTable headers={data.user.role==="MAIN_ADMIN"?["Class","Teacher","Lessons","Present","Absent","Leave"]:["Class","Lessons","Present","Absent","Leave"]} rows={classRows.map((row)=>data.user.role==="MAIN_ADMIN"?[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.teacher,row.sessions.size,row.present,row.absent,row.leave]:[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.sessions.size,row.present,row.absent,row.leave])}/>:chosenClass&&<><h3 className="text-lg font-semibold">{chosenClass.name}</h3><p className="mb-4 text-sm text-slate-600">Teacher: {chosenClass.teacher} · Period: {periodLabel}</p><div className="mb-4 flex gap-2" aria-label="Class report view"><Button size="sm" variant={classReportView==="summary"?"default":"outline"} onClick={()=>setClassReportView("summary")}>Summary</Button><Button size="sm" variant={classReportView==="monthly"?"default":"outline"} onClick={()=>setClassReportView("monthly")}>Monthly</Button></div>{classReportView==="summary"?<><ReportTable headers={["Student","Present","Absent","Leave"]} rows={studentSummary.map((row)=>[row.name,row.present,row.absent,row.leave])}/><h3 className="mb-3 mt-6 font-semibold">Recent Lessons</h3><ReportTable headers={["Date","Time","Present","Absent","Leave","View"]} rows={data.history.filter((row)=>String(row.class_id)===chosenClass.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end).map((row)=>[String(row.lesson_date),`${row.start_time}–${row.end_time}`,String(row.present_count),String(row.absent_count),String(row.leave_count),<Button key="action" size="sm" variant="outline" onClick={()=>openHistory({classId:chosenClass.id,startDate:String(row.lesson_date),endDate:String(row.lesson_date)})}>View</Button>])}/></>:<><p className="mb-3 text-sm text-slate-500">P = Present · A = Absent · L = Leave. Only effective lesson occurrences are shown.</p><ReportTable headers={["Student",...monthlyLessons.map((lesson)=>`${String(lesson.lesson_date).slice(8)} ${String(lesson.start_time)}`)]} rows={monthlyStudents.map(([studentId,name])=>[name,...monthlyLessons.map((lesson)=>marker(studentId,lesson))])}/></>}</>)}
     {reportType==="student"&&(selectedId==="all"?<><h3 className="mb-3 text-lg font-semibold">Attendance summary</h3><ReportTable headers={["Student","Total Lessons","Present","Absent","Leave","Attendance Rate"]} rows={attendanceSummary.map((row)=>[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.totalLessons,row.present,row.absent,row.leave,formatAttendanceRate(row.attendanceRate)])}/><h3 className="mb-3 mt-6 text-lg font-semibold">Detailed attendance</h3><ReportTable headers={["Student","Date","Class","Status"]} rows={chosenRecords.map((row)=>[String(row.student_name),String(row.lesson_date),String(row.class_name),<StatusPill key="status" value={row.status}/>])}/></>:chosenStudent&&<><h3 className="text-lg font-semibold">{chosenStudent.name}</h3>{attendanceSummary[0]&&<div className="mb-6 mt-3 grid grid-cols-2 gap-3 rounded-2xl bg-slate-50 p-4 sm:grid-cols-5" aria-label="Attendance summary">{[["Total Lessons",attendanceSummary[0].totalLessons],["Present",attendanceSummary[0].present],["Absent",attendanceSummary[0].absent],["Leave",attendanceSummary[0].leave],["Attendance Rate",formatAttendanceRate(attendanceSummary[0].attendanceRate)]].map(([label,value])=><div key={String(label)}><div className="text-xs font-medium text-slate-500">{label}</div><div className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{value}</div></div>)}</div>}<h3 className="mb-3 font-semibold">Detailed attendance</h3><ReportTable headers={["Date","Class","Status"]} rows={chosenRecords.map((row)=>[String(row.lesson_date),String(row.class_name),<StatusPill key="status" value={row.status}/>])}/></>)}
@@ -2417,6 +2433,7 @@ export default function Home() {
   const [historyFilterOpen, setHistoryFilterOpen] = useState(false);
   const [historyDateOpen, setHistoryDateOpen] = useState(false);
   const [historySearch, setHistorySearch] = useState("");
+  const dashboardMutationLock = useRef(false);
   const [dashboardWeekStart, setDashboardWeekStart] = useState(() => malaysiaWeek(0).start);
   const [weekPickerOpen, setWeekPickerOpen] = useState(false);
   const [dashboardTeacherId, setDashboardTeacherId] = useState("all");
@@ -2668,7 +2685,10 @@ export default function Home() {
         attendanceLessons: current.attendanceLessons.map((row) => String(row.occurrence_id ?? "") === String(session.lesson_instance_id ?? "") ? { ...row, ...(claimed ? { teacher_id: claimed.teacher_id } : {}), attendance_state: session.status === "CLOSED" ? "CLOSED" : "OPEN", session_id: session.id, session } : row),
       };
     });
-    if (result.claimedOccurrence) void load(version);
+    if (result.claimedOccurrence) {
+      const refreshStartedAt = performance.now();
+      void load(version).then((refreshed) => console.info("brightpath_mutation_refresh_timing", { operation: payload.action, refresh_ms: Math.round(performance.now() - refreshStartedAt), refresh_succeeded: Boolean(refreshed) }));
+    }
     if ((payload.action === "archive_student" || payload.action === "bulk_students") && result.status === "ARCHIVED") {
       const ids = new Set(((result.studentIds as string[] | undefined) ?? [String(result.studentId)]));
       setData((current) => current ? { ...current, students: current.students.map((row) => ids.has(String(row.id)) ? { ...row, status: "ARCHIVED", classes: null, active_enrolment_count: 0 } : row), summary: { ...current.summary, students: Math.max(0, current.summary.students - ids.size) } } : current);
@@ -2706,6 +2726,7 @@ export default function Home() {
       if (["add_class", "edit_class"].includes(String(payload.action))) console.info("brightpath_class_mutation_client_stages", { operation: payload.action, server_request_ms: Math.round(serverResponseAt - requestStartedAt), client_processing_ms: Math.round(refreshStartedAt - serverResponseAt), authoritative_refresh_ms: Math.round(refreshCompletedAt - refreshStartedAt), total_ms: Math.round(refreshCompletedAt - clientStartedAt), refresh_succeeded: Boolean(refreshed) });
       if (!refreshed) showNotice("Saved. Latest data could not be refreshed yet. Retry Refresh when convenient.", "error");
     }
+    if (["enrol_student", "start_session", "set_attendance"].includes(String(payload.action))) console.info("brightpath_mutation_client_stages", { operation: payload.action, attendance_mode: payload.attendanceMode ?? null, server_request_ms: Math.round(serverResponseAt - requestStartedAt), client_processing_ms: Math.round(performance.now() - serverResponseAt), authoritative_refresh_ms: null, refresh_mode: result.claimedOccurrence ? "background_claim_refresh" : "mutation_response", total_ms: Math.round(performance.now() - clientStartedAt) });
     return result as Record<string, unknown>;
   }
   async function openReportLesson(lesson: Record<string, unknown>) {
@@ -2974,6 +2995,8 @@ export default function Home() {
         { label: "My Attendance Rate", value: data.summary.attendanceRate === null ? "—" : `${data.summary.attendanceRate}%`, icon: ClipboardCheck },
       ];
   async function startDashboardLesson(row: Record<string, unknown>, mode: "QR" | "MANUAL" = "QR") {
+    if (dashboardMutationLock.current) return;
+    dashboardMutationLock.current = true;
     setDashboardBusy(String(row.occurrence_key));
     try {
       const result = await post({ action: "start_session", attendanceMode: mode, classId: row.class_id, lessonDate: row.lesson_date, occurrenceId: row.occurrence_id ?? "" });
@@ -2986,6 +3009,7 @@ export default function Home() {
       showNotice(err instanceof Error ? err.message : "Unable to start Attendance.", "error");
     } finally {
       setDashboardBusy("");
+      dashboardMutationLock.current = false;
     }
   }
   async function applyBulkStudents(mode: "enrol" | "remove" | "archive", classId?: string) {
@@ -3068,7 +3092,7 @@ export default function Home() {
               <h1 className="font-semibold">{user.role === "TEACHER" && view === "timetable" ? "My Timetable" : user.role === "MAIN_ADMIN" && view === "timetable" ? "Centre Timetable" : user.role === "TEACHER" && view === "classes" ? "My Classes" : user.role === "TEACHER" && view === "attendance" ? "My Attendance" : labels[view]}</h1>
             </div>
           </div>
-          {(view === "dashboard" || view === "attendance") && actions}
+          {(view === "dashboard" || (view === "attendance" && user.role === "MAIN_ADMIN")) && actions}
         </header>
         <div className={`mx-auto p-5 md:p-8 ${view === "dashboard" && user.role === "TEACHER" ? "max-w-[1440px]" : "max-w-7xl"}`}>
           {notice && (
@@ -3138,7 +3162,7 @@ export default function Home() {
                   <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                     <div><h2 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-sky-700"/> {user.role==="MAIN_ADMIN"?"All Lessons":"My Lessons"}</h2><p className="mt-1 text-sm text-slate-500">Malaysia time</p></div>
                     <div className="flex flex-wrap items-center gap-2">
-                      {user.role==="MAIN_ADMIN"&&<Select value={dashboardTeacherId} onValueChange={setDashboardTeacherId}><SelectTrigger className="h-9 w-44 rounded-xl bg-white"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Teachers</SelectItem>{data.teachers.filter((teacher)=>teacher.status!=="DISABLED").map((teacher)=><SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select>}
+                      <Button size="sm" variant="ghost" onClick={()=>{setDashboardWeekStart(weekForDate(getMalaysiaDefaults().date).start);setDashboardTeacherId("all");setWeekPickerOpen(false)}}>Reset</Button>{user.role==="MAIN_ADMIN"&&<Select value={dashboardTeacherId} onValueChange={setDashboardTeacherId}><SelectTrigger className="h-9 w-44 rounded-xl bg-white"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Teachers</SelectItem>{data.teachers.filter((teacher)=>teacher.status!=="DISABLED").map((teacher)=><SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select>}
                       <Button size="icon" variant="outline" aria-label="Previous Week" title="Previous Week" onClick={()=>setDashboardWeekStart((value)=>addIsoDays(value,-7))}><ChevronLeft/></Button>
                       <button type="button" onClick={()=>setWeekPickerOpen(true)} className="min-w-52 rounded-xl border border-slate-200 bg-white px-3 py-2 text-center text-sm font-medium text-slate-700 transition hover:border-sky-300 hover:text-sky-800" aria-label="Select Week"><CalendarDays className="mr-2 inline size-4"/>{formatWeekRange(dashboardWeek.start,dashboardWeek.end)}</button>
                       <Button size="icon" variant="outline" aria-label="Next Week" title="Next Week" onClick={()=>setDashboardWeekStart((value)=>addIsoDays(value,7))}><ChevronRight/></Button>
@@ -3364,8 +3388,8 @@ export default function Home() {
             <section>
               {historyContextClassId&&<Button className="mb-4" variant="outline" onClick={()=>{const row=findClass(historyContextClassId);setHistoryContextClassId(null);if(row)setSelectedClass(row)}}><ChevronLeft/> Back to Class Detail</Button>}
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Attendance History</h2><p className="mt-1 text-sm text-slate-500">Completed Attendance records. Detailed Attendance Sessions remain available through View.</p></div><div className="flex flex-wrap gap-2"><div className="relative"><Search className="absolute left-3 top-3 size-4 text-slate-400"/><Input className="w-52 pl-9" value={historySearch} onChange={(event)=>setHistorySearch(event.target.value)} placeholder="Search"/></div><Button variant="outline" onClick={()=>setHistoryFilterOpen((open)=>!open)}><Filter/> Filter</Button><Input aria-label="History month" type="month" value={historyMonth} onChange={(event)=>{const month=event.target.value;const start=`${month}-01`;setHistoryMonth(month);setHistoryStartDate(start);setHistoryEndDate(addIsoDays(start,new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate()-1))}} className="w-44"/><Button variant="outline" onClick={()=>setHistoryDateOpen((open)=>!open)}><CalendarDays/> Custom</Button></div></div>
-              {historyDateOpen&&<div className="mb-4 rounded-2xl border bg-white p-4"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>{const range=weekForDate(getMalaysiaDefaults().date);setHistoryStartDate(range.start);setHistoryEndDate(range.end)}}>This Week</Button><Button size="sm" variant="outline">Custom Date Range</Button></div><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="text-sm">From<Input type="date" value={historyStartDate} onChange={(event)=>setHistoryStartDate(event.target.value)}/></label><label className="text-sm">To<Input type="date" value={historyEndDate} onChange={(event)=>setHistoryEndDate(event.target.value)}/></label></div><Button className="mt-3" size="sm" onClick={()=>setHistoryDateOpen(false)}>Apply</Button></div>}
-              {historyFilterOpen&&<div className="mb-4 rounded-2xl border bg-white p-4"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><label className="text-sm">Class<Select value={historyClassFilter??"all"} onValueChange={(value)=>setHistoryClassFilter(value==="all"?null:value)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Classes</SelectItem>{allClassesForHistory.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.name)}</SelectItem>)}</SelectContent></Select></label><label className="text-sm">Student<Select value={historyStudentFilter} onValueChange={setHistoryStudentFilter}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Students</SelectItem>{data.students.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_full_name)}</SelectItem>)}</SelectContent></Select></label><label className="text-sm">Status<Select value={historyStatusFilter} onValueChange={setHistoryStatusFilter}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Statuses</SelectItem>{["PRESENT","ABSENT","LEAVE","LATE"].map((value)=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></label><label className="text-sm">Lesson Type<Select value={historyTypeFilter} onValueChange={setHistoryTypeFilter}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Lesson Types</SelectItem>{["REGULAR","REPLACEMENT","EXTRA"].map((value)=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></label></div><div className="mt-4 flex justify-end gap-2"><Button variant="outline" onClick={clearHistoryFilters}>Clear</Button><Button onClick={()=>setHistoryFilterOpen(false)}>Apply</Button></div></div>}
+              {historyDateOpen&&<div className="mb-3 rounded-lg border bg-white p-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>{const range=weekForDate(getMalaysiaDefaults().date);setHistoryStartDate(range.start);setHistoryEndDate(range.end)}}>This Week</Button></div><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="text-sm">From<Input type="date" value={historyStartDate} onChange={(event)=>setHistoryStartDate(event.target.value)}/></label><label className="text-sm">To<Input type="date" value={historyEndDate} onChange={(event)=>setHistoryEndDate(event.target.value)}/></label></div><Button className="mt-2" size="sm" variant="ghost" onClick={()=>setHistoryDateOpen(false)}>Done</Button></div>}
+              {historyFilterOpen&&<div className="mb-3 rounded-lg border bg-white p-3"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><label className="text-sm">Class<Select value={historyClassFilter??"all"} onValueChange={(value)=>setHistoryClassFilter(value==="all"?null:value)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Classes</SelectItem>{allClassesForHistory.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.name)}</SelectItem>)}</SelectContent></Select></label><label className="text-sm">Student<Select value={historyStudentFilter} onValueChange={setHistoryStudentFilter}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Students</SelectItem>{data.students.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_full_name)}</SelectItem>)}</SelectContent></Select></label><label className="text-sm">Status<Select value={historyStatusFilter} onValueChange={setHistoryStatusFilter}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Statuses</SelectItem>{["PRESENT","ABSENT","LEAVE","LATE"].map((value)=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></label><label className="text-sm">Lesson Type<Select value={historyTypeFilter} onValueChange={setHistoryTypeFilter}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Lesson Types</SelectItem>{["REGULAR","REPLACEMENT","EXTRA"].map((value)=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></label></div><div className="mt-4 flex justify-end gap-2"><Button variant="outline" onClick={clearHistoryFilters}>Clear</Button><Button onClick={()=>setHistoryFilterOpen(false)}>Apply</Button></div></div>}
               {visibleHistory.length?<div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Leave</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{visibleHistory.map((row)=><TableRow key={String(row.id)}><TableCell>{String(row.lesson_date)}</TableCell><TableCell className="font-medium">{String(row.class_name)}</TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell>{String(row.leave_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setHistorySession(row)}><Eye/> View</Button><Button size="sm" variant="ghost" onClick={()=>setClosedAttendanceEdit(row)}><Pencil/> Edit</Button></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here."/>}
             </section>
           )}

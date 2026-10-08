@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -67,6 +67,8 @@ function LessonContent({ lesson }: { lesson: TimetableLesson }) {
 }
 
 export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teachers, classes, upcoming, attendanceLessons, weekStart, setWeekStart, openLesson }: { role: "MAIN_ADMIN" | "TEACHER"; effectiveTeacherId: string | null; setTeacherId: (value: string) => void; teachers: Record<string, unknown>[]; classes: Record<string, unknown>[]; upcoming: Record<string, unknown>[]; attendanceLessons: Record<string, unknown>[]; weekStart: string; setWeekStart: (value: string) => void; openLesson?: (lesson: TimetableLesson) => void }) {
+  const [today, setToday] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" }));
+  useEffect(() => { const timer = window.setInterval(() => setToday(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" })), 60000); return () => window.clearInterval(timer); }, []);
   const [exporting, setExporting] = useState(false); const [exportError, setExportError] = useState("");
   const [datePickerOpen, setDatePickerOpen] = useState(false); const [focusDate, setFocusDate] = useState<string | null>(null);
   const [platformFilter, setPlatformFilter] = useState("ALL"); const [toolbarHeight, setToolbarHeight] = useState(0);
@@ -129,10 +131,10 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
               const dayLessons = positionTimetableOverlaps(lessons.filter((lesson) => lesson.date === date));
               const lanes = Math.max(1, ...dayLessons.map((lesson) => lesson.laneCount));
               const rowHeight = Math.max(86, lanes * LANE_HEIGHT);
-              return <div key={date} className="grid border-b border-slate-200 last:border-b-0" style={{ gridTemplateColumns }}>
-                <div data-timetable-day-axis data-browser-date-focus={date === focusDate || undefined} data-selected-day-header={date === focusDate || undefined} aria-current={date === focusDate ? "date" : undefined} className={`sticky left-0 z-20 flex items-center justify-center border-r border-slate-200 px-2 text-center ${date === focusDate ? "browser-selected-date bg-sky-100 ring-1 ring-inset ring-sky-200" : "bg-slate-50"}`} style={{ height: rowHeight }}><div><strong className="block text-sm text-slate-700">{day}</strong><span className="text-[10px] tabular-nums text-slate-400">{date.slice(8)}</span></div></div>
-                <div data-browser-date-focus={date === focusDate || undefined} data-selected-day-body={date === focusDate || undefined} className={`relative ${date === focusDate ? "browser-selected-date bg-sky-50/40" : ""}`} style={{ height: rowHeight, backgroundImage: "repeating-linear-gradient(to right, rgb(226 232 240 / .8) 0, rgb(226 232 240 / .8) 1px, transparent 1px, transparent 44px)", backgroundSize: "44px 100%" }}>
-                  {dayLessons.map((lesson) => { const geometry = timetableIntervalPixels(lesson.startTime, lesson.endTime, start, end, timeGridWidth); return <button key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`absolute z-10 overflow-hidden rounded-[3px] border px-1.5 py-1 text-left shadow-[0_1px_2px_rgba(15,23,42,0.08)] focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-sky-600 ${tone(lesson)}`} style={{ left: geometry.offset + 1, width: Math.max(22, geometry.span - 2), top: lesson.lane * LANE_HEIGHT + 1, height: LANE_HEIGHT - 2 }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} /></button>; })}
+              return <div key={date} data-timetable-day-row data-date={date} data-lanes={lanes} className="grid border-b border-slate-200 last:border-b-0" style={{ gridTemplateColumns }}>
+                <div data-timetable-day-axis data-browser-date-focus={date === focusDate || date === today || undefined} data-selected-day-header={date === focusDate || undefined} data-today={date === today || undefined} aria-current={date === today ? "date" : undefined} className={`sticky left-0 z-20 flex items-center justify-center border-r border-slate-200 px-2 text-center ${date === focusDate || date === today ? "browser-selected-date bg-sky-100 ring-1 ring-inset ring-sky-200" : "bg-slate-50"}`} style={{ height: rowHeight }}><div><strong className="block text-sm text-slate-700">{day}{date === today && <span data-timetable-today-label className="block text-[9px] text-sky-700">Today</span>}</strong><span className="text-[10px] tabular-nums text-slate-400">{date.slice(8)}</span></div></div>
+                <div data-browser-date-focus={date === focusDate || date === today || undefined} data-selected-day-body={date === focusDate || undefined} className={`relative ${date === focusDate || date === today ? "browser-selected-date bg-sky-50/40" : ""}`} style={{ height: rowHeight, backgroundImage: "repeating-linear-gradient(to right, rgb(226 232 240 / .8) 0, rgb(226 232 240 / .8) 1px, transparent 1px, transparent 44px)", backgroundSize: "44px 100%" }}>
+                  {dayLessons.map((lesson) => { const geometry = timetableIntervalPixels(lesson.startTime, lesson.endTime, start, end, timeGridWidth); return <button data-timetable-lesson data-lane={lesson.lane} key={lesson.key} type="button" onClick={() => openLesson?.(lesson)} className={`absolute z-10 overflow-hidden rounded-[3px] border px-1.5 py-1 text-left shadow-[0_1px_2px_rgba(15,23,42,0.08)] focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-sky-600 ${tone(lesson)}`} style={{ left: geometry.offset + 1, width: Math.max(22, geometry.span - 2), top: lesson.lane * LANE_HEIGHT + 1, height: LANE_HEIGHT - 2 }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} /></button>; })}
                 </div>
               </div>;
             })}
