@@ -57,11 +57,10 @@ test("both roles may permanently remove a shared Student and all dependencies", 
   assert.match(page, /Permanently Remove Student\?/);
 });
 
-test("Class permanent removal cleans history safely without deleting Student identities", () => {
+test("Class permanent removal retains original history and Student identities", () => {
   const action = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
-  assert.match(action, /DELETE FROM attendance_records/);
-  assert.match(action, /DELETE FROM attendance_sessions/);
-  assert.match(action, /DELETE FROM lesson_instances/);
+  assert.doesNotMatch(action, /DELETE FROM (attendance_records|attendance_sessions|lesson_instances|classes)\b/);
+  assert.match(action, /UPDATE classes SET status='ARCHIVED'.*WHERE id=\?/);
   assert.match(action, /DELETE FROM enrolments WHERE class_id=\?/);
   assert.doesNotMatch(action, /DELETE FROM students/);
 });

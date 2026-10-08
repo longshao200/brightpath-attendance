@@ -66,8 +66,9 @@ test("safe Class cleanup is owner-scoped, removes enrolments, and preserves Stud
   assert.match(deletion, /ensureClassLifecycleAccess\(user, classId\)/);
   assert.match(deletion, /DELETE FROM enrolments WHERE class_id=\?/);
   assert.doesNotMatch(deletion, /DELETE FROM students/);
-  assert.match(deletion, /DELETE FROM attendance_records WHERE class_id=\?/);
-  assert.match(deletion, /DELETE FROM attendance_sessions WHERE class_id=\?/);
+  assert.doesNotMatch(deletion, /DELETE FROM (attendance_records|attendance_sessions|lesson_instances|classes)\b/);
+  assert.match(deletion, /UPDATE classes SET status='ARCHIVED'.*WHERE id=\?/);
+  assert.match(deletion, /UPDATE recovery_snapshots SET restore_status='AVAILABLE'/);
   assert.doesNotMatch(deletion, /OPEN Attendance Session[\s\S]*Close or discard/);
 });
 
@@ -83,7 +84,7 @@ test("fast mutations reconcile local projections before version-guarded backgrou
   assert.match(postFlow, /targetedActions = new Set/);
   assert.match(postFlow, /applyAuthoritativeRoster/);
   assert.match(postFlow, /result\.student[\s\S]*result\.class[\s\S]*result\.session/);
-  assert.match(postFlow, /payload\.action === "close_session"[\s\S]*void load\(version\)/);
+  assert.match(postFlow, /\["close_session", "edit_closed_attendance"\]\.includes\(String\(payload\.action\)\) && result\.session[\s\S]*applyAttendanceFinalization\(current, result\)[\s\S]*void load\(version\)/);
   assert.match(page, /if \(version !== dataVersion\.current\) return/);
   assert.match(api, /case "enrol_student"[\s\S]*roster: results\[1\]\.results/);
   assert.match(api, /case "remove_enrolment"[\s\S]*roster: results\[2\]\.results/);

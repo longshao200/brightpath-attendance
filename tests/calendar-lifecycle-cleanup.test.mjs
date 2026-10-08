@@ -60,10 +60,13 @@ test("class restore honors Auto Sync and safely reconciles repeated restores", (
   assert.match(restoreClass, /alreadyActive[\s\S]*unchanged: true/);
 });
 
-test("permanent delete snapshots, captures owned mappings, deletes BrightPath data, then cleans provider events", () => {
+test("permanent removal snapshots, captures owned mappings, hides the retained graph, then cleans provider events", () => {
   assert.ok(permanentDelete.indexOf("createClassRecoverySnapshot") < permanentDelete.indexOf("ownedMappings"));
-  assert.ok(permanentDelete.indexOf("ownedMappings") < permanentDelete.indexOf("DELETE FROM classes"));
-  assert.ok(permanentDelete.indexOf("DELETE FROM classes") < permanentDelete.indexOf("deleteOwnedGoogleEventMapping"));
+  const removal = permanentDelete.indexOf("UPDATE classes SET status='ARCHIVED'");
+  assert.ok(removal > -1);
+  assert.ok(permanentDelete.indexOf("ownedMappings") < removal);
+  assert.ok(removal < permanentDelete.indexOf("deleteOwnedGoogleEventMapping"));
+  assert.doesNotMatch(permanentDelete, /DELETE FROM (attendance_records|attendance_sessions|lesson_instances|classes)\b/);
   assert.match(permanentDelete, /calendar_cleanup_status/);
   assert.match(permanentDelete, /calendarCleanupWarning/);
   assert.match(permanentDelete, /calendarCleanupResults/);

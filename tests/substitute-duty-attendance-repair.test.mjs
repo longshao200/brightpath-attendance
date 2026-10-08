@@ -62,11 +62,11 @@ test('Substitute duty callback resolves exact occurrence from attendanceLessons 
 test('Substitute duty displays loading until attendance callback settles and reports thrown errors', async () => {
   const source=page.slice(page.indexOf('  async function attend()'),page.indexOf('  async function downloadRoster()'));
   let finish;const pending=new Promise(resolve=>{finish=resolve;});const states=[],notices=[];
-  const attend=compile(source,{attendanceBusy:false,busy:false,setAttendanceBusy:value=>states.push(value),openAttendance:()=>pending,notify:message=>notices.push(message)},'attend');
+  const attend=compile(source,{attendanceLock:{current:false},attendanceBusy:false,busy:false,setAttendanceBusy:value=>states.push(value),openAttendance:()=>pending,notify:message=>notices.push(message)},'attend');
   const opening=attend();assert.deepEqual(states,[true]);finish();await opening;assert.deepEqual(states,[true,false]);
-  const failure=compile(source,{attendanceBusy:false,busy:false,setAttendanceBusy:value=>states.push(value),openAttendance:async()=>{throw new Error('Exact occurrence denied.');},notify:message=>notices.push(message)},'attend');
+  const failure=compile(source,{attendanceLock:{current:false},attendanceBusy:false,busy:false,setAttendanceBusy:value=>states.push(value),openAttendance:async()=>{throw new Error('Exact occurrence denied.');},notify:message=>notices.push(message)},'attend');
   await failure();assert.deepEqual(notices,['Exact occurrence denied.']);assert.equal(states.at(-1),false);
-  const locked=compile(source,{attendanceBusy:true,busy:false,setAttendanceBusy:()=>assert.fail('Already loading'),openAttendance:()=>assert.fail('Duplicate request')},'attend');await locked();
+  const locked=compile(source,{attendanceLock:{current:false},attendanceBusy:true,busy:false,setAttendanceBusy:()=>assert.fail('Already loading'),openAttendance:()=>assert.fail('Duplicate request')},'attend');await locked();
 });
 
 test('opening occurrence Attendance keeps roster inside session and updates no sibling or historical teacher',async()=>{
@@ -88,10 +88,18 @@ test('Substitute duty loading renders a disabled Attendance / Lesson Note button
   const source=page.slice(page.indexOf('function SubstituteDutyDialog('),page.indexOf('function ReportsPanel('));
   let stateIndex=0;
   const wrapper=({children})=>children,icon=()=>null;
-  const Dialog=compile(source,{useState:initial=>[stateIndex++===2?true:initial,()=>{}],malaysiaLessonTiming:()=>({ended:false}),formatMalaysiaDate:()=> '8 Oct',
+  const Dialog=compile(source,{useRef:initial=>({current:initial}),useState:initial=>[stateIndex++===2?true:initial,()=>{}],malaysiaLessonTiming:()=>({ended:false}),formatMalaysiaDate:()=> '8 Oct',
     ...Object.fromEntries(['Dialog','DialogContent','DialogHeader','DialogTitle','DialogDescription','AlertDialog','AlertDialogContent','AlertDialogHeader','AlertDialogTitle','AlertDialogDescription','AlertDialogFooter'].map(name=>[name,wrapper])),
     Button:'button',AlertDialogCancel:'button',Download:icon,CalendarX:icon,
   },'SubstituteDutyDialog');
   const html=renderToStaticMarkup(Dialog({duty:{...lesson,status:'ACTIVE'},post:async()=>{},openAttendance:async()=>{},close(){},notify(){}}));
   assert.match(html,/<button[^>]*disabled=""[^>]*aria-busy="true"[^>]*>Opening Attendance…<\/button>/);
+});
+
+test('Substitute duty rejects duplicate clicks before React renders the busy state, then allows retry',async()=>{
+  const source=page.slice(page.indexOf('  async function attend()'),page.indexOf('  async function downloadRoster()'));
+  let finish;const pending=new Promise(resolve=>{finish=resolve;});let requests=0;
+  const attend=compile(source,{attendanceBusy:false,busy:false,attendanceLock:{current:false},setAttendanceBusy(){},openAttendance:()=>{requests++;return pending;},notify(){}},'attend');
+  const first=attend(),second=attend();assert.equal(requests,1);finish();await Promise.all([first,second]);
+  await attend();assert.equal(requests,2);
 });

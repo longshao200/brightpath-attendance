@@ -206,6 +206,8 @@ async function canManageUnclaimedTeamOccurrence(user: Awaited<ReturnType<typeof 
 
 async function ensureClassLifecycleAccess(user: Awaited<ReturnType<typeof requireUser>>, classId: string) {
   const row = await getDb().prepare(`SELECT * FROM classes c WHERE c.id=? AND c.status IN ('ACTIVE','REMOVED','ARCHIVED')
+    AND NOT EXISTS (SELECT 1 FROM recovery_snapshots r WHERE r.entity_type='CLASS' AND r.entity_id=c.id
+      AND r.snapshot_version=3 AND r.restore_status IN ('AVAILABLE','RESTORING') AND c.status='ARCHIVED')
     AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)) LIMIT 1`)
     .bind(classId,user.role,user.teacherId,user.teacherId).first<Record<string, unknown>>();
   if (!row) {
@@ -257,7 +259,9 @@ function loadAuthorizedOccurrenceRoster(db: ReturnType<typeof getDb>, classId: s
 
 const sessionRosterSql = `SELECT s.id AS session_id, s.class_id, s.lesson_note,
   st.id AS student_id, st.english_full_name,
-  ar.status AS attendance_status, ar.method, ar.check_in_time
+  ar.status AS attendance_status, ar.method, ar.check_in_time,
+  EXISTS(SELECT 1 FROM audit_logs correction WHERE correction.entity_id=ar.id
+    AND correction.entity_type='ATTENDANCE_RECORD' AND correction.action='ATTENDANCE_MANUAL_CORRECTION') AS manually_corrected
   FROM attendance_sessions s
   JOIN classes c ON c.id=s.class_id AND c.status='ACTIVE'
   LEFT JOIN enrolments e ON e.class_id=s.class_id AND e.status='ACTIVE'
@@ -278,7 +282,49 @@ function projectSessionRoster(rows: Record<string, unknown>[]) {
     status: row.attendance_status ?? "PENDING",
     method: row.method ?? null,
     check_in_time: row.check_in_time ?? null,
+    manually_corrected: row.manually_corrected ?? 0,
   }));
+}
+
+function attendanceCorrectionAudit(db: ReturnType<typeof getDb>, user: Awaited<ReturnType<typeof requireUser>>, sessionId: string, studentId: string, status: string) {
+  // Keep QR method/time immutable for provenance and the existing QR counters.
+  // The audit row records the later correction in the same transaction as the status write.
+  return db.prepare(`INSERT INTO audit_logs (id,account_id,action,entity_type,entity_id,metadata)
+    SELECT ?,?,'ATTENDANCE_MANUAL_CORRECTION','ATTENDANCE_RECORD',ar.id,?
+    FROM attendance_records ar JOIN attendance_sessions ats ON ats.id=ar.attendance_session_id
+    JOIN classes c ON c.id=ats.class_id
+    WHERE ats.id=? AND ar.student_id=? AND ar.method='QR' AND ar.status!=?
+      AND (ats.status='CLOSED' OR (ats.status='OPEN' AND c.status='ACTIVE'
+        AND EXISTS(SELECT 1 FROM enrolments e JOIN students st ON st.id=e.student_id
+          WHERE e.class_id=ats.class_id AND e.student_id=ar.student_id AND e.status='ACTIVE' AND st.status='ACTIVE')))
+      AND (?='MAIN_ADMIN' OR c.teacher_id=? OR ats.teacher_id=?
+        OR (ats.status='CLOSED' AND EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)))`)
+    .bind(id(), user.id, JSON.stringify({ sessionId, studentId, status }), sessionId, studentId, status, user.role, user.teacherId, user.teacherId, user.teacherId);
+}
+
+function closedAttendanceProjection(db: ReturnType<typeof getDb>, sessionId: string) {
+  return [
+    db.prepare(`SELECT s.id, s.class_id, s.lesson_instance_id, s.teacher_id, s.status, s.lesson_note, s.closed_at,
+      li.class_slot_id, li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name, t.english_name AS teacher_name,
+      SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
+      SUM(CASE WHEN ar.status='ABSENT' THEN 1 ELSE 0 END) AS absent_count,
+      SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,
+      SUM(CASE WHEN ar.status='LATE' THEN 1 ELSE 0 END) AS late_count,
+      COUNT(ar.id) AS total_count
+      FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id
+      JOIN classes c ON c.id=s.class_id LEFT JOIN teachers t ON t.id=s.teacher_id
+      LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id
+      WHERE s.id=? GROUP BY s.id,li.id,c.id,t.id`).bind(sessionId),
+    db.prepare(`SELECT ar.id,ar.attendance_session_id AS session_id,ar.student_id,ar.student_name_snapshot AS student_name,
+      ar.status,ar.method,ar.check_in_time,ar.updated_at,s.class_id,s.teacher_id,s.lesson_note,
+      li.lesson_date,li.start_time,li.end_time,li.type,li.status AS lesson_status,c.name AS class_name,t.english_name AS teacher_name,
+      EXISTS(SELECT 1 FROM audit_logs correction WHERE correction.entity_id=ar.id
+        AND correction.entity_type='ATTENDANCE_RECORD' AND correction.action='ATTENDANCE_MANUAL_CORRECTION') AS manually_corrected
+      FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id
+      JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id
+      LEFT JOIN teachers t ON t.id=s.teacher_id
+      WHERE ar.attendance_session_id=? ORDER BY ar.student_name_snapshot`).bind(sessionId),
+  ];
 }
 
 async function lessonCancellationConflict(lessonInstanceId: string) {
@@ -544,6 +590,8 @@ export async function GET(request: Request) {
             LEFT JOIN enrolments e ON e.class_id=c.id
             LEFT JOIN students st ON st.id=e.student_id
             WHERE c.status IN ('REMOVED','ARCHIVED')${teacherFilter}
+              AND NOT EXISTS (SELECT 1 FROM recovery_snapshots r WHERE r.entity_type='CLASS' AND r.entity_id=c.id
+                AND r.snapshot_version=3 AND r.restore_status IN ('AVAILABLE','RESTORING'))
             GROUP BY c.id, t.english_name ORDER BY c.updated_at DESC, c.name`,
         )
         .bind(...accessBind)
@@ -582,6 +630,8 @@ export async function GET(request: Request) {
         .prepare(
           `SELECT ar.id, ar.attendance_session_id AS session_id, ar.student_id, ar.student_name_snapshot AS student_name,
         ar.status, ar.method, ar.check_in_time, ar.updated_at, s.class_id, s.teacher_id, s.lesson_note,
+        EXISTS(SELECT 1 FROM audit_logs correction WHERE correction.entity_id=ar.id
+          AND correction.entity_type='ATTENDANCE_RECORD' AND correction.action='ATTENDANCE_MANUAL_CORRECTION') AS manually_corrected,
         li.lesson_date, li.start_time, li.end_time, li.type, li.status AS lesson_status, c.name AS class_name, t.english_name AS teacher_name
         FROM attendance_records ar
         JOIN attendance_sessions s ON s.id=ar.attendance_session_id
@@ -1304,12 +1354,14 @@ export async function POST(request: Request) {
         try { await db.batch([
           db.prepare("DELETE FROM zoom_booking_requests WHERE class_id=?").bind(classId),
           db.prepare("DELETE FROM zoom_class_mappings WHERE class_id=?").bind(classId),
+          // Match the old Class cascade for provider metadata while retaining Slots.
+          db.prepare("DELETE FROM class_slot_provider_mappings WHERE slot_id IN (SELECT id FROM class_weekly_slots WHERE class_id=?)").bind(classId),
           db.prepare("DELETE FROM lesson_calendar_links WHERE lesson_instance_id IN (SELECT id FROM lesson_instances WHERE class_id=?)").bind(classId),
-          db.prepare("DELETE FROM attendance_records WHERE class_id=?").bind(classId),
-          db.prepare("DELETE FROM attendance_sessions WHERE class_id=?").bind(classId),
-          db.prepare("DELETE FROM lesson_instances WHERE class_id=?").bind(classId),
+          // Attendance stays attached to its original Class/slot/occurrence/session.
+          // Retain the FK parents as an inaccessible archived recovery anchor.
           db.prepare("DELETE FROM enrolments WHERE class_id=?").bind(classId),
-          db.prepare("DELETE FROM classes WHERE id=? AND status IN ('ACTIVE','REMOVED','ARCHIVED')").bind(classId),
+          db.prepare("UPDATE classes SET status='ARCHIVED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(classId),
+          db.prepare("UPDATE recovery_snapshots SET restore_status='AVAILABLE' WHERE id=? AND restore_status='DELETE_FAILED'").bind(recovery.snapshotId),
         ]); } catch (error) { await markDeleteFailed(recovery.snapshotId); throw error; }
         const cleanup = await runBoundedCalendarCleanup(ownedMappings, deleteOwnedGoogleEventMapping);
         const diagnosticSnapshot = {
@@ -1978,7 +2030,7 @@ export async function POST(request: Request) {
         const sessionId = required(body.sessionId, "Session");
         const status = ["PRESENT", "ABSENT", "LEAVE", "LATE", "PENDING"].includes(String(body.status)) ? String(body.status) : "PENDING";
         const studentIds = Array.isArray(body.studentIds) ? body.studentIds.map(String) : [required(body.studentId, "Student")];
-        const statements = studentIds.map((studentId) => db.prepare(
+        const statements = studentIds.flatMap((studentId) => [attendanceCorrectionAudit(db, user, sessionId, studentId, status), db.prepare(
           `INSERT INTO attendance_records (id, attendance_session_id, student_id, class_id, student_name_snapshot, status, method, check_in_time)
           SELECT ?, ats.id, st.id, ats.class_id, st.english_full_name, ?, 'MANUAL_CORRECTION',
             CASE WHEN ? IN ('PRESENT','LATE') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END
@@ -1992,7 +2044,7 @@ export async function POST(request: Request) {
             method=CASE WHEN attendance_records.method='QR' THEN attendance_records.method ELSE 'MANUAL_CORRECTION' END,
             check_in_time=CASE WHEN attendance_records.method='QR' THEN attendance_records.check_in_time ELSE excluded.check_in_time END,
             updated_at=CURRENT_TIMESTAMP`,
-        ).bind(id(), status, status, studentId, sessionId, user.role, user.teacherId, user.teacherId));
+        ).bind(id(), status, status, studentId, sessionId, user.role, user.teacherId, user.teacherId)]);
         statements.push(sessionRosterStatement(db, user, sessionId));
         const results = await db.batch(statements);
         const rosterRows = results.at(-1)?.results as Record<string, unknown>[];
@@ -2018,16 +2070,15 @@ export async function POST(request: Request) {
         if (!updates.length) return Response.json({ error: "At least one Student attendance status is required." }, { status: 400 });
         const validStatuses = new Set(["PRESENT", "ABSENT", "LEAVE", "LATE"]);
         if (updates.some((row) => !text(row.studentId) || !validStatuses.has(String(row.status)))) return Response.json({ error: "A Student attendance status is invalid." }, { status: 400 });
-        const statements = updates.map((row) => db.prepare(`UPDATE attendance_records SET status=?, updated_at=CURRENT_TIMESTAMP
-          WHERE attendance_session_id=? AND student_id=?`).bind(String(row.status), sessionId, String(row.studentId)));
+        const statements = updates.flatMap((row) => [
+          attendanceCorrectionAudit(db, user, sessionId, String(row.studentId), String(row.status)),
+          db.prepare(`UPDATE attendance_records SET status=?, method=CASE WHEN method='QR' THEN method ELSE 'MANUAL_CORRECTION' END, updated_at=CURRENT_TIMESTAMP
+            WHERE attendance_session_id=? AND student_id=? AND status!=?`).bind(String(row.status), sessionId, String(row.studentId), String(row.status)),
+        ]);
         statements.push(db.prepare("UPDATE attendance_sessions SET lesson_note=? WHERE id=? AND status='CLOSED'").bind(text(body.lessonNote) || null, sessionId));
-        statements.push(db.prepare(`SELECT s.id, s.status, s.lesson_note,
-          SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
-          SUM(CASE WHEN ar.status='ABSENT' THEN 1 ELSE 0 END) AS absent_count,
-          SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count, COUNT(ar.id) AS total_count
-          FROM attendance_sessions s LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id WHERE s.id=? GROUP BY s.id`).bind(sessionId));
+        statements.push(...closedAttendanceProjection(db, sessionId));
         const results = await db.batch(statements);
-        return Response.json({ ok: true, session: results.at(-1)?.results[0] });
+        return Response.json({ ok: true, session: results.at(-2)?.results[0], records: results.at(-1)?.results });
       }
       case "close_session": {
         const sessionId = required(body.sessionId, "Session");
@@ -2045,15 +2096,9 @@ export async function POST(request: Request) {
           db.prepare("UPDATE attendance_records SET status='ABSENT', method=COALESCE(method, 'FINALIZED'), updated_at=CURRENT_TIMESTAMP WHERE attendance_session_id=? AND status='PENDING'").bind(sessionId),
           db.prepare("UPDATE attendance_sessions SET lesson_note=?, status='CLOSED', closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='OPEN'").bind(note, sessionId),
           db.prepare("UPDATE lesson_instances SET status='COMPLETED', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(session.lesson_instance_id),
-          db.prepare(`SELECT s.id, s.class_id, s.lesson_instance_id, s.status, s.lesson_note, s.closed_at,
-            SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
-            SUM(CASE WHEN ar.status='ABSENT' THEN 1 ELSE 0 END) AS absent_count,
-            SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,
-            COUNT(ar.id) AS total_count
-            FROM attendance_sessions s LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id
-            WHERE s.id=? GROUP BY s.id`).bind(sessionId),
+          ...closedAttendanceProjection(db, sessionId),
         ]);
-        return Response.json({ ok: true, session: results[4].results[0], lessonNote: note });
+        return Response.json({ ok: true, session: results[4].results[0], records: results[5].results, lessonNote: note });
       }
       default:
         return Response.json({ error: "Unknown action." }, { status: 400 });

@@ -21,14 +21,15 @@ test("Dashboard Open Class fails safely for an unresolved class", () => {
   assert.match(page, /This Class is no longer available/);
 });
 
-test("permanent removal uses short copy without changing deletion or recovery", () => {
+test("permanent removal uses short copy with authorized removal and retained recovery identity", () => {
   const dialog = page.match(/function PermanentDeleteClassDialog[\s\S]*?function PermanentDeleteStudentDialog/)?.[0] ?? "";
   const action = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
   assert.match(dialog, /Permanently Remove Class\?/);
   assert.match(dialog, /A recovery copy will remain available to Main Admin for 90 days/);
   assert.doesNotMatch(dialog, /normal Class Restore|BrightPath-mapped Google events|future Calendar behavior|system architecture/);
   assert.match(action, /ensureClassLifecycleAccess\(user, classId\)/);
-  assert.match(action, /DELETE FROM classes/);
+  assert.match(action, /UPDATE classes SET status='ARCHIVED'.*WHERE id=\?/);
+  assert.doesNotMatch(action, /DELETE FROM (classes|attendance_sessions|attendance_records|lesson_instances)\b/);
   assert.match(action + recovery, /recovery|snapshot/i);
 });
 

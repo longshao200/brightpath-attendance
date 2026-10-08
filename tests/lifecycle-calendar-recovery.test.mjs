@@ -25,9 +25,11 @@ test("Class Calendar badge is derived by the server from intent, connection and 
   assert.doesNotMatch(page, /Sync Issue/);
 });
 
-test("Permanent deletion snapshots first and Calendar mappings no longer block deletion", () => {
+test("Permanent removal snapshots first, retains Attendance identity parents, and cleans owned Calendar mappings", () => {
   const action = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
-  assert.ok(action.indexOf("createClassRecoverySnapshot") < action.indexOf('DELETE FROM classes'));
+  assert.ok(action.indexOf("createClassRecoverySnapshot") < action.indexOf("UPDATE classes SET status='ARCHIVED'"));
+  assert.doesNotMatch(action, /DELETE FROM (?:attendance_records|attendance_sessions|lesson_instances|classes)\b/);
+  assert.match(action, /UPDATE recovery_snapshots SET restore_status='AVAILABLE'/);
   assert.doesNotMatch(action, /Permanent deletion is deferred/);
   assert.match(action, /deleteOwnedGoogleEventMapping/);
   assert.match(action, /calendarCleanupStatus/);

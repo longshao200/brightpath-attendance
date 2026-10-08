@@ -60,13 +60,12 @@ test("Classes page owns lifecycle filters and the compact More Actions menu", ()
   assert.match(page, /Open Class Detail/);
 });
 
-test("Permanently Remove cleans every Class dependency, including historical and OPEN Attendance", () => {
+test("Permanently Remove retains historical and OPEN Attendance while removing enrolments and operational Class access", () => {
   const action = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
-  assert.match(action, /DELETE FROM attendance_records WHERE class_id=\?/);
-  assert.match(action, /DELETE FROM attendance_sessions WHERE class_id=\?/);
-  assert.match(action, /DELETE FROM lesson_instances WHERE class_id=\?/);
+  assert.doesNotMatch(action, /DELETE FROM (attendance_records|attendance_sessions|lesson_instances|classes)\b/);
   assert.match(action, /DELETE FROM enrolments WHERE class_id=\?/);
-  assert.match(action, /DELETE FROM classes/);
+  assert.match(action, /UPDATE classes SET status='ARCHIVED'.*WHERE id=\?/);
+  assert.match(action, /UPDATE recovery_snapshots SET restore_status='AVAILABLE'.*WHERE id=\?/);
   assert.doesNotMatch(action, /Cannot permanently delete this Class/);
 });
 
