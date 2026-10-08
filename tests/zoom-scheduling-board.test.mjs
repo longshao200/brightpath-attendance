@@ -52,7 +52,8 @@ test("server route enforces access, ownership, shared schedule, approval, reject
   assert.match(route, /Only the Main Admin can reject/);
   assert.match(route, /status='BOOKED'/);
   assert.match(route, /status='REJECTED'/);
-  assert.match(route, /teacherId !== classRow\.teacher_id/);
+  assert.match(route, /bookingTeacherAuthorized\(classId, String\(teacherId/);
+  assert.match(route, /zoomBookingTeacherScope/);
   const scheduleRead = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
   assert.doesNotMatch(scheduleRead, /getZoomMeeting|listZoomMeetings|getZoomAccessToken|createZoomMeeting|api\.zoom\.us/i);
 });

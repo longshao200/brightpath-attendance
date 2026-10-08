@@ -28,7 +28,7 @@ test("shared Teacher and Admin schedule prioritizes class details and exposes a 
 test("Teacher request persists one available account without creating a provider meeting", async () => {
   const route = await read("app/api/zoom-schedule/route.ts");
   const submit = route.slice(route.indexOf('if (body.action === "submit")'), route.indexOf('if (body.action === "approve")'));
-  const teacher = submit.slice(submit.lastIndexOf("await db.prepare(`INSERT INTO zoom_booking_requests"));
+  const teacher = submit.slice(submit.lastIndexOf("await db.batch([db.prepare(`INSERT INTO zoom_booking_requests"));
   assert.match(submit, /requestedAccount\(body\.providerAccountKey\)/);
   assert.match(submit, /accountConflicts[\s\S]*providerAccountKey/);
   assert.match(teacher, /provider_account_key/);

@@ -50,7 +50,9 @@ test("Regular occurrence cancellation and restore are slot-qualified and provide
   assert.match(route, /ZOOM_OCCURRENCE_CANCEL_FAILED/);
   assert.match(route, /restoreZoomClassOccurrence[\s\S]*ZOOM_OCCURRENCE_RESTORE_FAILED/);
   assert.match(sync, /deleteZoomMeetingOccurrence/);
-  assert.match(sync, /if \(occurrenceAt\(meeting, lessonDate, startTime\)\) return \{ status: "MATCHED"/);
+  assert.match(sync, /restoreExactZoomOccurrence/);
+  const singleRestore = sync.slice(sync.indexOf("export async function restoreZoomClassOccurrence"));
+  assert.doesNotMatch(singleRestore, /updateZoomMeeting|createZoomMeeting|providerInput/);
 });
 
 test("Zoom Schedule polls only its targeted endpoint while visible and refreshes on focus", () => {
