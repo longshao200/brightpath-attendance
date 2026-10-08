@@ -44,9 +44,11 @@ test('claim availability is scoped to active class, exact TEAM slot, active save
 });
 
 test('attendance and lifecycle states never expose Take Lesson', () => {
-  for (const state of ['OPEN', 'CLOSED', 'CANCELLED', 'REPLACED', 'NOT_RECORDED']) assert.equal(access({ ...lesson, attendance_state: state }).canClaim, false);
+  for (const state of ['OPEN', 'CLOSED', 'CANCELLED', 'REPLACED']) assert.equal(access({ ...lesson, attendance_state: state }).canClaim, false);
   for (const status of ['CANCELLED', 'REPLACED', 'COMPLETED']) assert.equal(access({ ...lesson, status }).canClaim, false);
   assert.equal(access({ ...lesson, attendance_state: 'AVAILABLE' }).canClaim, true);
+  assert.equal(access({ ...lesson, attendance_state: 'NOT_RECORDED' }).canClaim, true);
+  assert.equal(access({ ...lesson, attendance_state: 'NOT_RECORDED', session_id: 'open' }).canClaim, false);
   assert.equal(access({ ...lesson, occurrence_status: 'CANCELLED' }).canClaim, false);
 });
 
@@ -61,50 +63,65 @@ function compile(source, dependencies, exported) {
   const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   return new Function('require', ...Object.keys(dependencies), `const exports = {};\n${output}\nreturn ${exported};`)(require, ...Object.values(dependencies));
 }
-function actions(ended = false) {
+function actions() {
   const source = page.slice(page.indexOf('  function lessonActions('), page.indexOf('  function substituteActions('));
-  let claimed;
+  let started, cancelled;
   const icon = () => null;
   const render = compile(source, {
-    lessonAccess: access, malaysiaLessonTiming: () => ({ ended }), busy: '',
-    claimShared: row => { claimed = row; }, Button: 'button', UsersRound: icon,
+    lessonAccess: access, busy: '', Button: 'button', UsersRound: icon,
     ClipboardCheck: icon, QrCode: icon, CalendarX: icon, Eye: icon, Pencil: icon, RotateCcw: icon,
-    data: { weeklySlots: [slot] }, start: () => {}, setCancelLessonTarget: () => {},
+    data: { weeklySlots: [slot] }, start: (row, mode = 'QR') => { started = { row, mode }; }, setCancelLessonTarget: row => { cancelled = row; },
   }, 'lessonActions');
-  return { render, claimed: () => claimed };
+  return { render, started: () => started, cancelled: () => cancelled };
 }
 
-test('Class Detail renders Take Lesson and forwards the exact occurrence to the claim handler', () => {
+test('Class Detail shows direct Cancel, QR and Manual actions without Take Lesson and passes exact identity', () => {
   const h = actions();
-  const button = h.render(lesson, 'UPCOMING');
-  assert.match(renderToStaticMarkup(button), /Take Lesson/);
-  button.props.onClick();
-  assert.equal(h.claimed(), lesson);
+  const upcoming = h.render(lesson, 'UPCOMING');
+  assert.match(renderToStaticMarkup(upcoming), /Cancel Lesson/);
+  assert.doesNotMatch(renderToStaticMarkup(upcoming), /Take Lesson/);
+  upcoming.props.children[1].props.onClick(); assert.equal(h.cancelled(), lesson);
+  const available = { ...lesson, attendance_state: 'AVAILABLE' };
+  const qr = h.render(available, 'AVAILABLE'); qr.props.children[0].props.onClick();
+  assert.deepEqual(h.started(), { row: available, mode: 'QR' });
+  const ended = { ...lesson, attendance_state: 'NOT_RECORDED' };
+  h.render(ended, 'NOT_RECORDED').props.onClick(); assert.deepEqual(h.started(), { row: ended, mode: 'MANUAL' });
   assert.match(renderToStaticMarkup(h.render({ ...lesson, teacher_id: 'bob' }, 'UPCOMING')), /Assigned teacher only/);
-  assert.doesNotMatch(renderToStaticMarkup(actions(true).render(lesson, 'UPCOMING')), /Take Lesson/);
 });
 
-test('claim handler uses the existing API and authoritative post refresh; errors retain context', async () => {
-  const source = page.slice(page.indexOf('  async function claimShared('), page.indexOf('  async function restoreLesson('));
-  const payloads = [], busy = [], errors = [];
-  const claim = compile(source, { busy: '', lessonAccess: access, setBusy: value => busy.push(value), setError: value => errors.push(value), classRow, post: async payload => payloads.push(payload) }, 'claimShared');
-  await claim(lesson);
-  assert.deepEqual(payloads, [{ action: 'claim_shared_occurrence', classId: 'class', classSlotId: 'slot', lessonDate: '2026-10-08' }]);
-  assert.deepEqual(busy, ['claim:key', '']);
-  await claim({ ...lesson, teacher_id: 'bob' });
-  assert.equal(payloads.length, 1);
-  const failure = compile(source, { busy: '', lessonAccess: access, setBusy: () => {}, setError: value => errors.push(value), classRow, post: async () => { throw new Error('Another member has taken this lesson.'); } }, 'claimShared');
-  await failure(lesson);
-  assert.equal(errors.at(-1), 'Another member has taken this lesson.');
+test('direct substitute selection permits eligible unclaimed TEAM but retains lifecycle locks', () => {
+  const source = page.slice(page.indexOf('  function substituteActions('), page.indexOf('  return (', page.indexOf('  function substituteActions(')));
+  const icon = () => null;
+  let selected;
+  const render = compile(source, { data: { user: teacher, weeklySlots: [slot], classTeachers: members, teachers }, classRow,
+    lessonAccess: access, removed: false, malaysiaLessonTiming: () => ({ ended: false }), busy: '',
+    Button: 'button', UsersRound: icon, setSubstituteTarget: row => { selected = row; }, removeSubstitute: () => {},
+  }, 'substituteActions');
+  const result = render(lesson, 'UPCOMING'); assert.match(renderToStaticMarkup(result), /Assign substitute/);
+  result.props.children[0].props.onClick(); assert.equal(selected,lesson);
+  assert.match(renderToStaticMarkup(render({ ...lesson, substitute_teacher_id: 'bob' }, 'UPCOMING')), /Change substitute/);
+  for (const state of ['OPEN','CLOSED','CANCELLED','REPLACED']) assert.equal(render(lesson,state),null);
+  assert.equal(render({ ...lesson, class_slot_id: 'wrong' },'UPCOMING'),null);
 });
 
-test('Class Detail wires Teacher view toggle and suppresses substitute selection until a shared lesson is claimed', () => {
+test('Class Detail start sends exact occurrence, opens Attendance and displays claim conflicts', async () => {
+  const source = page.slice(page.indexOf('  async function start(row:'), page.indexOf('  async function restoreLesson('));
+  const requests=[], opened=[], errors=[], busy=[];
+  const deps = { classRow, setBusy: value => busy.push(value), setError: value => errors.push(value), close: () => {}, history: [], viewHistory: () => {}, openLive: session => opened.push(session),
+    post: async payload => { requests.push(payload); return { session: { id:'session', status:'OPEN' } }; } };
+  const start = compile(source,deps,'start');
+  await start({ ...lesson, occurrence_id:'exact' });
+  assert.equal(requests[0].action,'start_session'); assert.equal(requests[0].occurrenceId,'exact'); assert.equal(opened.length,1); assert.deepEqual(busy,['key','']);
+  const failure=compile(source,{ ...deps, post:async()=>{throw new Error('Another member has taken this lesson.');} },'start');await failure({ ...lesson, occurrence_id:'exact' });assert.equal(errors.at(-1),'Another member has taken this lesson.');
+});
+
+test('Class Detail retains My Lessons/All Lessons toggle with no intermediate claim button', () => {
   const detail = page.slice(page.indexOf('function ClassDetail('), page.indexOf('function SubstituteDutyDialog('));
   assert.match(detail, /visibleLessons = lessons\.filter\(\(row\) => showAllLessons \|\| lessonAccess\(row\)\.inMyLessons\)/);
   assert.match(detail, /aria-pressed=\{showAllLessons\}/);
   assert.match(detail, /showAllLessons \? "My Lessons" : "All Lessons"/);
   assert.match(detail, /visibleLessons\.length \? visibleLessons\.map/);
-  assert.match(detail, /slot\?\.assignment_mode === "TEAM" && !row\.teacher_id\) return null/);
+  assert.doesNotMatch(page, /Take Lesson|claimShared\(|takeSharedLesson\(/);
 });
 
 test('dashboard My Lessons and weekly count share the Class Detail policy, including substitutes and unclaimed team lessons', () => {

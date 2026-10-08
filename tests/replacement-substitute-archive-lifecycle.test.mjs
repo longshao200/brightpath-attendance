@@ -12,7 +12,7 @@ const archive = api.slice(api.indexOf('case "remove_class"'), api.indexOf('case 
 const restore = api.slice(api.indexOf('case "restore_class"'), api.indexOf('case "permanent_delete_class"'));
 
 test("Replacement uses the occurrence's responsible Teacher for substitute selection", () => {
-  assert.match(page, /responsibleTeacherId = String\(lesson\.teacher_id \?\? classRow\.teacher_id\)/);
+  assert.match(page, /responsibleTeacherId = String\(teamSlot \? lesson\.teacher_id \?\? "" : lesson\.teacher_id \?\? classRow\.teacher_id\)/);
   assert.match(page, /String\(teacher\.id\) !== responsibleTeacherId/);
   assert.match(substitute, /substituteTeacherId === String\(lesson\.teacher_id\)/);
   assert.match(substitute, /SUBSTITUTE_SELF_ASSIGNMENT/);

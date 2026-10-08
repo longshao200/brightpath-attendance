@@ -191,6 +191,19 @@ async function ensureLessonAttendanceAccess(user: Awaited<ReturnType<typeof requ
   return row;
 }
 
+// Permission for an unclaimed TEAM occurrence never grants Class or roster access.
+async function canManageUnclaimedTeamOccurrence(user: Awaited<ReturnType<typeof requireUser>>, occurrence: Record<string, unknown>) {
+  if (occurrence.type !== "REGULAR" || occurrence.status !== "ACTIVE" || occurrence.teacher_id || occurrence.substitute_teacher_id) return false;
+  const slot = await getDb().prepare(`SELECT ws.id,ws.weekday,ws.start_date FROM class_weekly_slots ws
+    JOIN classes c ON c.id=ws.class_id AND c.status='ACTIVE'
+    WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.assignment_mode='TEAM'
+      AND (?='MAIN_ADMIN' OR EXISTS (SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id
+        WHERE ct.class_id=c.id AND ct.teacher_id=? AND t.status='ACTIVE')) LIMIT 1`)
+    .bind(occurrence.class_slot_id, occurrence.class_id, user.role, user.teacherId).first<Record<string, unknown>>();
+  const date = String(occurrence.lesson_date);
+  return Boolean(slot && date >= String(slot.start_date) && new Date(`${date}T00:00:00Z`).getUTCDay() === Number(slot.weekday));
+}
+
 async function ensureClassLifecycleAccess(user: Awaited<ReturnType<typeof requireUser>>, classId: string) {
   const row = await getDb().prepare(`SELECT * FROM classes c WHERE c.id=? AND c.status IN ('ACTIVE','REMOVED','ARCHIVED')
     AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)) LIMIT 1`)
@@ -1378,7 +1391,6 @@ export async function POST(request: Request) {
           WHERE ct.class_id=? AND ct.teacher_id=? AND t.status='ACTIVE' LIMIT 1`).bind(classId, substituteTeacherId).first<Record<string, unknown>>();
         if (!substitute) return Response.json({ error: "Select an eligible active Teacher from this Class's Teaching Team.", code: "SUBSTITUTE_NOT_IN_TEACHING_TEAM" }, { status: 400 });
         if (!occurrenceId) {
-          if (substituteTeacherId === String(classRow.teacher_id)) return Response.json({ error: "The Substitute Teacher must be different from the responsible Teacher." }, { status: 400 });
           const lessonDate = required(body.lessonDate, "Lesson Date"), startTime = required(body.startTime, "Start Time"), endTime = required(body.endTime, "End Time");
           const hasV2Schedule = Boolean(await db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' LIMIT 1").bind(classId).first());
           if (hasV2Schedule) {
@@ -1389,7 +1401,6 @@ export async function POST(request: Request) {
               WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' LIMIT 1`).bind(classSlotId,classId).first<Record<string,unknown>>();
             if (!slot || lessonDate<String(slot.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay()!==Number(slot.weekday) || String(slot.start_time).slice(0,5)!==startTime.slice(0,5) || String(slot.end_time).slice(0,5)!==endTime.slice(0,5)) return Response.json({ error: "The exact Weekly Slot occurrence is no longer valid.", code: "SUBSTITUTE_OCCURRENCE_INVALID" }, { status: 409 });
             const existing = await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND class_slot_id=? AND type='REGULAR' AND lesson_date=? LIMIT 1").bind(classId,classSlotId,lessonDate).first<Record<string,unknown>>();
-            if (!existing && !slot.teacher_id) return Response.json({ error: "Take this shared Lesson before assigning a Substitute.", code: "SHARED_OCCURRENCE_UNCLAIMED" }, { status: 409 });
             occurrenceId=String(existing?.id??deterministicRegularLessonId(classId,lessonDate,classSlotId));
             if(!existing) await db.prepare("INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES (?,?,?,?,'REGULAR','ACTIVE',?,?,?) ON CONFLICT(id) DO NOTHING").bind(occurrenceId,classId,classSlotId,slot.teacher_id??null,lessonDate,slot.start_time,slot.end_time).run();
           } else {
@@ -1400,7 +1411,8 @@ export async function POST(request: Request) {
         }
         const lesson = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=? LIMIT 1").bind(occurrenceId, classId).first<Record<string, unknown>>();
         if (!lesson || lesson.status !== "ACTIVE") return Response.json({ error: "Only an active lesson can have a Substitute." }, { status: 409 });
-        if (!lesson.teacher_id) return Response.json({ error: "Take this shared Lesson before assigning a Substitute.", code: "SHARED_OCCURRENCE_UNCLAIMED" }, { status: 409 });
+        const unclaimedTeam = !lesson.teacher_id && !lesson.substitute_teacher_id;
+        if (unclaimedTeam && !await canManageUnclaimedTeamOccurrence(user, lesson)) return Response.json({ error: "This unclaimed Teaching Team lesson is not available to you.", code: "SHARED_OCCURRENCE_INVALID" }, { status: 403 });
         if (substituteTeacherId === String(lesson.teacher_id)) return Response.json({ error: "The Substitute Teacher must be different from the responsible Teacher.", code: "SUBSTITUTE_SELF_ASSIGNMENT" }, { status: 400 });
         if (malaysiaLessonTiming(String(lesson.lesson_date),String(lesson.start_time),String(lesson.end_time)).ended) return Response.json({ error: "An ended lesson's Substitute cannot be changed.", code: "SUBSTITUTE_LESSON_ENDED" }, { status: 409 });
         const attendance = await db.prepare("SELECT id,status FROM attendance_sessions WHERE lesson_instance_id=? AND status IN ('OPEN','CLOSED') LIMIT 1").bind(occurrenceId).first<Record<string,unknown>>();
@@ -1408,7 +1420,18 @@ export async function POST(request: Request) {
         const conflict = await db.prepare(`SELECT li.id, c.name AS class_name FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.status='ACTIVE' AND li.lesson_date=? AND li.id!=? AND (li.teacher_id=? OR li.substitute_teacher_id=?) AND li.start_time < ? AND li.end_time > ? LIMIT 1`).bind(lesson.lesson_date, occurrenceId, substituteTeacherId, substituteTeacherId, lesson.end_time, lesson.start_time).first<Record<string, unknown>>();
         if (conflict) return Response.json({ error: "Teacher has another lesson during this time.", code: "SUBSTITUTE_CONFLICT" }, { status: 409 });
         const previousMapping = await db.prepare("SELECT id,lesson_instance_id,teacher_id,google_calendar_id,google_event_id FROM lesson_calendar_links WHERE lesson_instance_id=? AND provider='GOOGLE' LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
-        await db.prepare("UPDATE lesson_instances SET substitute_teacher_id=?, substitute_reason=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(substituteTeacherId, text(body.reason) || null, occurrenceId).run();
+        const assigned = await db.prepare(`UPDATE lesson_instances SET substitute_teacher_id=?, substitute_reason=?, updated_at=CURRENT_TIMESTAMP
+          WHERE id=? AND status='ACTIVE' AND COALESCE(teacher_id,'')=? AND COALESCE(substitute_teacher_id,'')=?
+            AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))
+            AND EXISTS (SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id
+              WHERE ct.class_id=lesson_instances.class_id AND ct.teacher_id=? AND t.status='ACTIVE')
+            AND (?=0 OR EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
+              WHERE ws.id=lesson_instances.class_slot_id AND ws.class_id=lesson_instances.class_id AND ws.status='ACTIVE'
+                AND ws.assignment_mode='TEAM' AND c.status='ACTIVE'
+                AND (?='MAIN_ADMIN' OR EXISTS (SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id
+                  WHERE ct.class_id=c.id AND ct.teacher_id=? AND t.status='ACTIVE'))))`)
+          .bind(substituteTeacherId, text(body.reason) || null, occurrenceId, lesson.teacher_id ?? "", lesson.substitute_teacher_id ?? "", substituteTeacherId, unclaimedTeam ? 1 : 0, user.role, user.teacherId).run();
+        if (Number(assigned.meta.changes) !== 1) return Response.json({ error: "This lesson assignment or Attendance changed. Refresh and try again.", code: "SUBSTITUTE_OCCURRENCE_CHANGED" }, { status: 409 });
         let cleanup: SyncResult = { status: "SKIPPED" };
         if (previousMapping && String(previousMapping.teacher_id) !== substituteTeacherId) {
           cleanup = await deleteOwnedGoogleEventMapping(previousMapping);
@@ -1577,7 +1600,8 @@ export async function POST(request: Request) {
         const classRow = substituteCancelling ? await db.prepare("SELECT * FROM classes WHERE id=? AND status='ACTIVE' LIMIT 1").bind(classId).first<Record<string,unknown>>() : await ensureClassAccess(user,classId);
         if(!classRow)return Response.json({error:"Class not found or access denied."},{status:403});
         if (occurrenceId) {
-          if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user,occurrenceId);
+          const unclaimedTeamCancellation = Boolean(requestedOccurrence && await canManageUnclaimedTeamOccurrence(user, requestedOccurrence));
+          if (user.role === "TEACHER" && !unclaimedTeamCancellation) await ensureLessonAttendanceAccess(user,occurrenceId);
           const occurrence = requestedOccurrence;
           if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
           if(substituteCancelling){
@@ -1598,7 +1622,18 @@ export async function POST(request: Request) {
           if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Lesson has ended and can no longer be cancelled. Record or finalize Attendance instead.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
           const attendanceConflict = await lessonCancellationConflict(occurrenceId);
           if (attendanceConflict && "error" in attendanceConflict) return Response.json(attendanceConflict, { status: 409 });
-          const statements = [db.prepare("UPDATE lesson_instances SET status='CANCELLED', reason=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(reason, occurrenceId)];
+          const cancellationStatement = unclaimedTeamCancellation
+            ? db.prepare(`UPDATE lesson_instances SET status='CANCELLED', reason=?, updated_at=CURRENT_TIMESTAMP
+                WHERE id=? AND status='ACTIVE' AND teacher_id IS NULL AND substitute_teacher_id IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))
+                  AND EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
+                    WHERE ws.id=lesson_instances.class_slot_id AND ws.class_id=lesson_instances.class_id AND ws.status='ACTIVE'
+                      AND ws.assignment_mode='TEAM' AND c.status='ACTIVE'
+                      AND (?='MAIN_ADMIN' OR EXISTS (SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id
+                        WHERE ct.class_id=c.id AND ct.teacher_id=? AND t.status='ACTIVE')))`)
+              .bind(reason, occurrenceId, user.role, user.teacherId)
+            : db.prepare("UPDATE lesson_instances SET status='CANCELLED', reason=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(reason, occurrenceId);
+          const statements = [cancellationStatement];
           if (attendanceConflict && "safeEmptySessionId" in attendanceConflict) {
             statements.unshift(db.prepare("DELETE FROM attendance_records WHERE attendance_session_id=? AND status='PENDING' AND method IS NULL AND check_in_time IS NULL").bind(attendanceConflict.safeEmptySessionId));
             statements.unshift(db.prepare("UPDATE attendance_sessions SET status='VOID', lesson_note=COALESCE(lesson_note, 'Cancelled before Attendance'), closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='OPEN'").bind(attendanceConflict.safeEmptySessionId));
@@ -1630,7 +1665,8 @@ export async function POST(request: Request) {
           if (zoomOccurrenceCleanup.status === "FAILED") return Response.json({ error: "The exact Zoom occurrence could not be removed. The lesson remains active; retry safely.", code: "ZOOM_OCCURRENCE_CANCEL_FAILED" }, { status: 502 });
           if (reactivateOriginal) statements.push(db.prepare("UPDATE lesson_instances SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='REPLACED'").bind(occurrence.replaces_lesson_id));
           if (["EXTRA", "REPLACEMENT"].includes(String(occurrence.type))) statements.push(db.prepare("UPDATE zoom_booking_requests SET status='CANCELLED',provider_status=CASE WHEN provider_meeting_id IS NULL THEN 'CANCELLED' ELSE provider_status END,updated_at=CURRENT_TIMESTAMP WHERE approved_lesson_id=? AND status='BOOKED'").bind(occurrenceId));
-          await db.batch(statements);
+          const cancelledWrites = await db.batch(statements);
+          if (unclaimedTeamCancellation && Number(cancelledWrites[statements.indexOf(cancellationStatement)].meta.changes) !== 1) return Response.json({ error: "This Teaching Team lesson was claimed or changed during cancellation. Refresh and check the exact lesson.", code: "SHARED_OCCURRENCE_CHANGED" }, { status: 409 });
           console.info("brightpath_cancel_lesson_provider_timing", { occurrence_id: occurrenceId, provider_ms: Math.round(providerRequestMs), status: zoomOccurrenceCleanup.status });
           const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
           if (reactivateOriginal) deferLifecycleCalendarSync([String(occurrence.replaces_lesson_id)], "restore_lesson");
@@ -1700,12 +1736,17 @@ export async function POST(request: Request) {
         let endTime = "";
         let lessonType = "REGULAR";
         let createLesson = true;
+        let claimOnStart = false;
         let classRow: Record<string, unknown>;
         if (occurrenceId) {
-          const occurrence = await db.prepare("SELECT id, class_id, teacher_id, type, lesson_date, start_time, end_time FROM lesson_instances WHERE id=? AND status='ACTIVE' LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
+          const occurrence = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND status='ACTIVE' LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
           if (!occurrence) return Response.json({ error: "This lesson occurrence is no longer available." }, { status: 404 });
+          if (String(occurrence.class_id) !== classId || String(occurrence.lesson_date) !== lessonDate) return Response.json({ error: "Select the exact lesson occurrence for Attendance.", code: "OCCURRENCE_IDENTITY_INVALID" }, { status: 409 });
           classId = String(occurrence.class_id);
-          classRow = user.role === "TEACHER" ? await ensureLessonAttendanceAccess(user, occurrenceId) : await ensureClassAccess(user, classId);
+          const unclaimedTeamAccess = await canManageUnclaimedTeamOccurrence(user, occurrence);
+          if (unclaimedTeamAccess && user.role !== "TEACHER") return Response.json({ error: "Assign an active Teaching Team Teacher to this lesson before opening Attendance.", code: "SHARED_OCCURRENCE_TEACHER_REQUIRED" }, { status: 409 });
+          claimOnStart = user.role === "TEACHER" && unclaimedTeamAccess;
+          classRow = claimOnStart ? occurrence : user.role === "TEACHER" ? await ensureLessonAttendanceAccess(user, occurrenceId) : { ...await ensureClassAccess(user, classId), ...occurrence };
           lessonId = occurrenceId;
           lessonDate = String(occurrence.lesson_date);
           startTime = String(occurrence.start_time);
@@ -1746,22 +1787,32 @@ export async function POST(request: Request) {
             { status: 400 },
           );
         }
-        const duplicateSession = await db
-          .prepare(
-            `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.lesson_note, s.qr_access_code, s.expires_at, s.closed_at,
+        if (claimOnStart) {
+          const claimed = await db.prepare(`UPDATE lesson_instances SET teacher_id=?,updated_at=CURRENT_TIMESTAMP
+            WHERE id=? AND class_id=? AND status='ACTIVE' AND type='REGULAR' AND teacher_id IS NULL AND substitute_teacher_id IS NULL
+              AND EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
+                JOIN class_teachers ct ON ct.class_id=c.id JOIN teachers t ON t.id=ct.teacher_id
+                WHERE ws.id=lesson_instances.class_slot_id AND ws.class_id=lesson_instances.class_id
+                  AND ws.status='ACTIVE' AND ws.assignment_mode='TEAM' AND c.status='ACTIVE' AND ct.teacher_id=? AND t.status='ACTIVE')
+              AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`)
+            .bind(user.teacherId, lessonId, classId, user.teacherId).run();
+          const current = await db.prepare("SELECT teacher_id,substitute_teacher_id,status FROM lesson_instances WHERE id=? LIMIT 1").bind(lessonId).first<Record<string, unknown>>();
+          if (Number(claimed.meta.changes) !== 1 && (!current || current.status !== "ACTIVE" || current.teacher_id !== user.teacherId || current.substitute_teacher_id)) return Response.json({ error: "Another Teaching Team member has already taken this lesson. Refresh and try again.", code: "SHARED_OCCURRENCE_ALREADY_CLAIMED" }, { status: 409 });
+          classRow = await ensureLessonAttendanceAccess(user, lessonId);
+        }
+        const duplicateSessionSql = `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.lesson_note, s.qr_access_code, s.expires_at, s.closed_at,
           li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name,
           (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id AND ar.status IN ('PRESENT','LATE')) AS present_count,
           (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id) AS total_count,
           (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=s.class_id AND e.status='ACTIVE' AND st.status='ACTIVE') AS roster_count
           FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id
-          WHERE s.lesson_instance_id=? LIMIT 1`,
-          )
-          .bind(lessonId)
-          .first<Record<string, unknown>>();
+          WHERE s.lesson_instance_id=? LIMIT 1`;
+        const duplicateSession = await db.prepare(duplicateSessionSql).bind(lessonId).first<Record<string, unknown>>();
         if (duplicateSession)
           return Response.json({
             ok: true,
             existing: true,
+            claimedOccurrence: claimOnStart ? classRow : undefined,
             session: {
               ...duplicateSession,
               display_status: duplicateSession.status,
@@ -1771,15 +1822,31 @@ export async function POST(request: Request) {
         const sessionId = id();
         const qrToken = randomToken();
         const expiry = malaysiaLessonWindow(lessonDate, startTime, endTime).end.toISOString();
-        const roster = await loadActiveClassRoster(db, user, classId);
+        const roster = occurrenceId ? await loadAuthorizedOccurrenceRoster(db,classId) : await loadActiveClassRoster(db, user, classId);
         const actualTeacherId = classRow.substitute_teacher_id ?? classRow.teacher_id;
-        const statements = [db.prepare("INSERT INTO attendance_sessions (id, lesson_instance_id, class_id, teacher_id, qr_token_hash, qr_access_code, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?)").bind(sessionId, lessonId, classId, actualTeacherId, await sha256(qrToken), qrToken, expiry)];
+        // The responsible Teacher may change while roster/token work is awaited.
+        // Keep exact Attendance creation conditional on the authorized snapshot.
+        const sessionInsert = occurrenceId
+          ? db.prepare(`INSERT INTO attendance_sessions (id, lesson_instance_id, class_id, teacher_id, qr_token_hash, qr_access_code, status, expires_at)
+              SELECT ?,?,?,?,?,?,'OPEN',? FROM lesson_instances li JOIN classes c ON c.id=li.class_id
+              WHERE li.id=? AND li.class_id=? AND li.status='ACTIVE' AND c.status='ACTIVE'
+                AND COALESCE(li.teacher_id,'')=? AND COALESCE(li.substitute_teacher_id,'')=?
+              ON CONFLICT(lesson_instance_id) DO NOTHING`)
+            .bind(sessionId, lessonId, classId, actualTeacherId, await sha256(qrToken), qrToken, expiry, lessonId, classId, classRow.teacher_id ?? "", classRow.substitute_teacher_id ?? "")
+          : db.prepare("INSERT INTO attendance_sessions (id, lesson_instance_id, class_id, teacher_id, qr_token_hash, qr_access_code, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?)").bind(sessionId, lessonId, classId, actualTeacherId, await sha256(qrToken), qrToken, expiry);
+        const statements = [sessionInsert];
         if (createLesson) statements.unshift(db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, lesson_date, start_time, end_time) VALUES (?, ?, ?, 'REGULAR', ?, ?, ?)").bind(lessonId, classId, classRow.teacher_id, lessonDate, startTime, endTime));
-        await db.batch(statements);
+        const writes = await db.batch(statements);
+        if (occurrenceId && Number(writes[0].meta.changes) !== 1) {
+          if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, lessonId);
+          const existing = await db.prepare(duplicateSessionSql).bind(lessonId).first<Record<string, unknown>>();
+          if (existing) return Response.json({ ok: true, existing: true, claimedOccurrence: claimOnStart ? classRow : undefined, session: { ...existing, display_status: existing.status, qr_available: existing.status === "OPEN" && timing.active ? 1 : 0 } });
+          return Response.json({ error: "This lesson assignment or state changed before Attendance opened. Refresh and try again.", code: "ATTENDANCE_OCCURRENCE_CHANGED" }, { status: 409 });
+        }
         const sync = await syncLessonToGoogle(lessonId);
         const url = new URL(request.url);
         const projectedRoster = roster.results.map((student) => ({ id: student.student_id, english_full_name: student.english_full_name, status: "PENDING", method: null, check_in_time: null }));
-        return Response.json({ ok: true, ...calendarSyncFeedback(sync), sessionId, qrUrl: `${url.origin}/qr?token=${qrToken}`, roster: projectedRoster, session: { id: sessionId, lesson_instance_id: lessonId, class_id: classId, teacher_id: actualTeacherId, status: "OPEN", display_status: "OPEN", lesson_note: null, qr_access_code: qrToken, qr_available: attendanceMode === "QR" ? 1 : 0, class_name: classRow.class_name ?? classRow.name ?? "Class", type: lessonType, lesson_date: lessonDate, start_time: startTime, end_time: endTime, present_count: 0, roster_count: Number(roster.results.length), roster: projectedRoster } }, { status: 201 });
+        return Response.json({ ok: true, claimedOccurrence: claimOnStart ? classRow : undefined, ...calendarSyncFeedback(sync), sessionId, qrUrl: `${url.origin}/qr?token=${qrToken}`, roster: projectedRoster, session: { id: sessionId, lesson_instance_id: lessonId, class_id: classId, teacher_id: actualTeacherId, status: "OPEN", display_status: "OPEN", lesson_note: null, qr_access_code: qrToken, qr_available: attendanceMode === "QR" ? 1 : 0, class_name: classRow.class_name ?? classRow.name ?? "Class", type: lessonType, lesson_date: lessonDate, start_time: startTime, end_time: endTime, present_count: 0, roster_count: Number(roster.results.length), roster: projectedRoster } }, { status: 201 });
       }
       case "edit_session": {
         const sessionId = required(body.sessionId, "Session");
