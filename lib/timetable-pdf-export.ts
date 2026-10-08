@@ -1,5 +1,6 @@
 import { toCanvas } from "html-to-image";
 import { jsPDF } from "jspdf";
+import { timetablePdfBands } from "./timetable-pdf-pages.mjs";
 
 export const TIMETABLE_EXPORT_WIDTH = 1800;
 export const TIMETABLE_EXPORT_SCALE = 2;
@@ -80,6 +81,8 @@ export async function exportTimetablePdf({ source, teacherName, platformLabel, w
     zIndex: "-1",
   });
 
+  const captureWidth = Math.max(TIMETABLE_EXPORT_WIDTH, source.scrollWidth);
+  host.style.width = `${captureWidth}px`;
   const exportNode = source.cloneNode(true) as HTMLElement;
   exportNode.dataset.timetableExportClone = "true";
   exportNode.classList.remove("hidden", "overflow-x-auto", "md:block");
@@ -95,12 +98,13 @@ export async function exportTimetablePdf({ source, teacherName, platformLabel, w
   Object.assign(exportNode.style, {
     display: "block",
     height: "auto",
-    width: `${TIMETABLE_EXPORT_WIDTH}px`,
+    width: `${captureWidth}px`,
     maxWidth: "none",
     overflow: "visible",
     background: "white",
     visibility: "visible",
   });
+  exportNode.querySelectorAll("[data-timetable-today-label]").forEach((element) => element.remove());
   exportNode.scrollTop = 0;
   exportNode.scrollLeft = 0;
   exportNode.querySelectorAll<HTMLElement>("button, [tabindex]").forEach((element) => {
@@ -128,12 +132,29 @@ export async function exportTimetablePdf({ source, teacherName, platformLabel, w
       top: auto !important;
     }
     [data-timetable-export-clone] [title] { pointer-events: none !important; }
+    [data-timetable-export-clone] [data-timetable-lesson] { overflow: visible !important; }
+    [data-timetable-export-clone] [data-timetable-lesson] strong,
+    [data-timetable-export-clone] [data-timetable-lesson] span {
+      max-width: 100% !important;
+      white-space: normal !important; overflow: visible !important;
+      text-overflow: clip !important; overflow-wrap: anywhere !important;
+    }
   `;
   host.append(printStyles, exportNode);
   document.body.appendChild(host);
 
   try {
     await document.fonts?.ready;
+    await nextPaint();
+    // Expand lanes for wrapped text in the clone only; keep occurrence geometry.
+    for (const row of exportNode.querySelectorAll<HTMLElement>("[data-timetable-day-row]")) {
+      const cards = [...row.querySelectorAll<HTMLElement>("[data-timetable-lesson]")];
+      cards.forEach((card) => { card.style.height = "auto"; });
+      const laneHeight = Math.max(84, ...cards.map((card) => Math.ceil(Math.max(card.scrollHeight, card.getBoundingClientRect().height)) + 12));
+      cards.forEach((card) => { card.style.top = `${Number(card.dataset.lane) * laneHeight + 1}px`; card.style.height = `${laneHeight - 2}px`; });
+      [...row.children].forEach((child) => { (child as HTMLElement).style.height = `${Math.max(86, Number(row.dataset.lanes) * laneHeight)}px`; });
+      row.dataset.exportLaneHeight = String(laneHeight);
+    }
     await nextPaint();
     const cloneRect = exportNode.getBoundingClientRect();
     const clone = { width: Math.ceil(cloneRect.width), height: Math.ceil(Math.max(cloneRect.height, exportNode.scrollHeight)) };
@@ -145,7 +166,7 @@ export async function exportTimetablePdf({ source, teacherName, platformLabel, w
       cacheBust: true,
       height: clone.height,
       pixelRatio: TIMETABLE_EXPORT_SCALE,
-      width: TIMETABLE_EXPORT_WIDTH,
+      width: captureWidth,
     }), { clone });
     const canvasDiagnostic = { width: canvas.width, height: canvas.height };
     if (canvas.width <= 0 || canvas.height <= 0) {
@@ -158,25 +179,55 @@ export async function exportTimetablePdf({ source, teacherName, platformLabel, w
     const pageWidth = pdf.internal.pageSize.getWidth();
     const pageHeight = pdf.internal.pageSize.getHeight();
     const margin = 10;
-    const imageTop = 35;
+    const imageTop = 43;
     const availableWidth = pageWidth - margin * 2;
     const availableHeight = pageHeight - imageTop - margin;
-    const scale = Math.min(availableWidth / canvas.width, availableHeight / canvas.height);
-    const imageWidth = canvas.width * scale;
-    const imageHeight = canvas.height * scale;
-
-    pdf.setTextColor(15, 23, 42);
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(11);
-    pdf.text("BrightPath Tuition Centre", margin, 10);
-    pdf.setFontSize(16);
-    pdf.text("Weekly Timetable", margin, 18);
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(9);
-    pdf.text(`Teacher: ${teacherName}  |  Platform: ${platformLabel}`, margin, 26);
-    pdf.text(`Week: ${weekLabel}`, pageWidth / 2, 26, { align: "center" });
-    const image = await runStage("toDataURL", () => canvas.toDataURL("image/jpeg", 0.96), { clone, canvas: canvasDiagnostic });
-    await runStage("addImage", () => pdf.addImage(image, "JPEG", margin + (availableWidth - imageWidth) / 2, imageTop, imageWidth, imageHeight, undefined, "FAST"), { clone, canvas: canvasDiagnostic });
+    const widthScale = availableWidth / canvas.width;
+    const ratio = canvas.width / clone.width;
+    const header = exportNode.querySelector<HTMLElement>("[data-timetable-time-header]");
+    const headerHeight = Math.round((header?.getBoundingClientRect().height ?? 0) * ratio);
+    const boundaries = [headerHeight];
+    const dayRanges: { start: number; end: number; date: string }[] = [];
+    for (const row of exportNode.querySelectorAll<HTMLElement>("[data-timetable-day-row]")) {
+      const rect = row.getBoundingClientRect();
+      const top = (rect.top - cloneRect.top) * ratio;
+      dayRanges.push({ start: Math.round(top), end: Math.round((rect.bottom - cloneRect.top) * ratio), date: row.dataset.date ?? "" });
+      const laneHeight = Number(row.dataset.exportLaneHeight) * ratio;
+      for (let lane = 1; lane < Number(row.dataset.lanes); lane++) boundaries.push(Math.round(top + lane * laneHeight));
+      boundaries.push(Math.round((rect.bottom - cloneRect.top) * ratio));
+    }
+    if (boundaries.length === 1) boundaries.push(canvas.height);
+    const bands = timetablePdfBands(boundaries, availableHeight / widthScale - headerHeight);
+    for (const [index, band] of bands.entries()) {
+      if (index) pdf.addPage();
+      pdf.setTextColor(15, 23, 42);
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(11);
+      pdf.text("BrightPath Tuition Centre", margin, 10);
+      pdf.setFontSize(16);
+      pdf.text("Weekly Timetable", margin, 18);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9);
+      pdf.text(`Teacher: ${teacherName}  |  Platform: ${platformLabel}`, margin, 26);
+      pdf.text(`Week: ${weekLabel}`, pageWidth / 2, 32, { align: "center" });
+      const pageDates = dayRanges.filter(day => day.end > band.start && day.start < band.end).map(day => day.date);
+      pdf.text(`Dates: ${pageDates.join(", ")}`, margin, 39);
+      pdf.text(`${index + 1} / ${bands.length}`, pageWidth - margin, 10, { align: "right" });
+      const pageCanvas = document.createElement("canvas");
+      pageCanvas.width = canvas.width;
+      pageCanvas.height = headerHeight + band.end - band.start;
+      const context = pageCanvas.getContext("2d");
+      if (!context) throw new TimetablePdfExportError("toCanvas", new Error("PDF page canvas unavailable."));
+      context.drawImage(canvas, 0, 0, canvas.width, headerHeight, 0, 0, canvas.width, headerHeight);
+      context.drawImage(canvas, 0, band.start, canvas.width, band.end - band.start, 0, headerHeight, canvas.width, band.end - band.start);
+      // A single unusually tall card stays intact and fits on its own page.
+      const scale = Math.min(widthScale, availableHeight / pageCanvas.height);
+      const imageWidth = pageCanvas.width * scale;
+      const imageHeight = pageCanvas.height * scale;
+      const image = await runStage("toDataURL", () => pageCanvas.toDataURL("image/jpeg", 0.96), { clone, canvas: canvasDiagnostic });
+      await runStage("addImage", () => pdf.addImage(image, "JPEG", margin, imageTop, imageWidth, imageHeight, undefined, "FAST"), { clone, canvas: canvasDiagnostic });
+      pageCanvas.width = 0; pageCanvas.height = 0;
+    }
     await runStage("save", () => pdf.save(`brightpath-timetable-${weekStart}.pdf`), { clone, canvas: canvasDiagnostic });
   } finally {
     host.remove();

@@ -80,7 +80,7 @@ test('Finalize failure preserves retryable OPEN state, dialog note and error; su
   });
   const original=h.data(),errors=[],busy=[];let closes=0;
   const source=page.slice(page.indexOf('  async function finish()'),page.indexOf('\n  return (',page.indexOf('  async function finish()')));
-  const finish=compile(source,{post:h.post,session:{id:'qa-session'},note:'QA retryable note',setBusy:v=>busy.push(v),setError:v=>errors.push(v),close:()=>closes++},'return finish;');
+  const finish=compile(source,{attendanceMutationLock:{current:false},post:h.post,session:{id:'qa-session'},note:'QA retryable note',setBusy:v=>busy.push(v),setError:v=>errors.push(v),close:()=>closes++},'return finish;');
   await finish();assert.equal(h.data(),original);assert.equal(closes,0);assert.match(errors.at(-1),/QA server rejected Finalize/);assert.deepEqual(busy,[true,false]);
   failing=false;await finish();assert.equal(closes,1);assert.equal(h.data().history[0].status,'CLOSED');
   assert.deepEqual(requests.map(r=>r.lessonNote),['QA retryable note','QA retryable note']);

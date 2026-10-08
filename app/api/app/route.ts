@@ -552,7 +552,7 @@ export async function GET(request: Request) {
         (SELECT m.zoom_meeting_id FROM zoom_class_mappings m WHERE m.class_id=c.id AND m.disposition='LINKED' LIMIT 1) AS zoom_meeting_id,
         (SELECT m.reconciliation_state FROM zoom_class_mappings m WHERE m.class_id=c.id AND m.disposition='LINKED' LIMIT 1) AS zoom_reconciliation_state,
         CASE WHEN c.calendar_sync_enabled=0 THEN 'CALENDAR_OFF'
-          WHEN c.teacher_id IS NULL OR NOT EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id) THEN 'NOT_CONNECTED'
+          WHEN c.teacher_id IS NULL OR NOT EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE') THEN 'NOT_CONNECTED'
           WHEN EXISTS(SELECT 1 FROM lesson_instances li JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND l.sync_status='FAILED') THEN 'SYNC_FAILED'
           WHEN EXISTS(SELECT 1 FROM lesson_instances li LEFT JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND li.calendar_sync_enabled=1 AND (l.id IS NULL OR l.sync_status='PENDING')) THEN 'SYNCING'
           ELSE 'CALENDAR_ON' END AS calendar_status,
@@ -575,7 +575,7 @@ export async function GET(request: Request) {
             (SELECT m.zoom_meeting_id FROM zoom_class_mappings m WHERE m.class_id=c.id AND m.disposition='LINKED' LIMIT 1) AS zoom_meeting_id,
             (SELECT m.reconciliation_state FROM zoom_class_mappings m WHERE m.class_id=c.id AND m.disposition='LINKED' LIMIT 1) AS zoom_reconciliation_state,
             CASE WHEN c.calendar_sync_enabled=0 THEN 'CALENDAR_OFF'
-              WHEN c.teacher_id IS NULL OR NOT EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id) THEN 'NOT_CONNECTED'
+              WHEN c.teacher_id IS NULL OR NOT EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE') THEN 'NOT_CONNECTED'
               WHEN EXISTS(SELECT 1 FROM lesson_instances li JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND l.sync_status='FAILED') THEN 'SYNC_FAILED'
               WHEN EXISTS(SELECT 1 FROM lesson_instances li LEFT JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND li.calendar_sync_enabled=1 AND (l.id IS NULL OR l.sync_status='PENDING')) THEN 'SYNCING'
               ELSE 'CALENDAR_ON' END AS calendar_status,
@@ -1378,11 +1378,27 @@ export async function POST(request: Request) {
           ...(cleanup.failed ? { calendarCleanupWarning: "Class permanently removed. Some Google Calendar cleanup could not be completed." } : {}) });
       }
       case "enrol_student": {
+        const stageStartedAt = performance.now();
+        const calendarMs = 0;
+        let writeMs = 0;
+        let lookupMs = 0;
+        const measureLookup = async <T,>(lookup: () => Promise<T>) => {
+          const lookupStartedAt = performance.now();
+          try { return await lookup(); }
+          finally { lookupMs += performance.now() - lookupStartedAt; }
+        };
+        const respond = (value: unknown, init?: ResponseInit) => {
+          const responseStartedAt = performance.now();
+          const response = Response.json(value, init);
+          console.info("brightpath_mutation_stages", { operation: "enrol_student", attendance_mode: body.attendanceMode ?? null, pre_response_ms: Math.round(responseStartedAt - stageStartedAt), db_write_ms: Math.round(writeMs), db_lookup_ms: Math.round(lookupMs), calendar_ms: Math.round(calendarMs), response_ms: Math.round(performance.now() - responseStartedAt), status: response.status });
+          return response;
+        };
         const classId = required(body.classId, "Class");
         const studentId = required(body.studentId, "Student");
-        const permitted = await db.prepare(`SELECT c.id FROM classes c JOIN students s ON s.id=? AND s.status='ACTIVE'
-          WHERE c.id=? AND c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=?) LIMIT 1`).bind(studentId, classId, user.role, user.teacherId).first();
-        if (!permitted) return Response.json({ error: "Class or active Student not found, or access denied." }, { status: 404 });
+        const permitted = await measureLookup(() => db.prepare(`SELECT c.id FROM classes c JOIN students s ON s.id=? AND s.status='ACTIVE'
+          WHERE c.id=? AND c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=?) LIMIT 1`).bind(studentId, classId, user.role, user.teacherId).first());
+        if (!permitted) return respond({ error: "Class or active Student not found, or access denied." }, { status: 404 });
+        const writeStartedAt = performance.now();
         const results = await db.batch([
           db.prepare("INSERT INTO enrolments (id, class_id, student_id, status) VALUES (?, ?, ?, 'ACTIVE') ON CONFLICT(class_id, student_id) DO UPDATE SET status='ACTIVE', ended_at=NULL").bind(id(), classId, studentId),
           db.prepare(`SELECT e.class_id, e.student_id, e.status AS enrolment_status, e.enrolled_at, e.ended_at,
@@ -1390,7 +1406,8 @@ export async function POST(request: Request) {
             FROM enrolments e JOIN students st ON st.id=e.student_id
             WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' ORDER BY st.english_full_name`).bind(classId),
         ]);
-        return Response.json({ ok: true, roster: results[1].results, rosterCount: results[1].results.length });
+        writeMs = performance.now() - writeStartedAt;
+        return respond({ ok: true, roster: results[1].results, rosterCount: results[1].results.length });
       }
       case "remove_enrolment": {
         const classId = required(body.classId, "Class");
@@ -1781,6 +1798,21 @@ export async function POST(request: Request) {
         return Response.json({ ok: true, restored: true, ...(alreadyActive ? { unchanged: true } : {}), calendarSync: calendarEligible ? "PENDING" : "SKIPPED" });
       }
       case "start_session": {
+        const stageStartedAt = performance.now();
+        let calendarMs = 0;
+        let writeMs = 0;
+        let lookupMs = 0;
+        const measureLookup = async <T,>(lookup: () => Promise<T>) => {
+          const lookupStartedAt = performance.now();
+          try { return await lookup(); }
+          finally { lookupMs += performance.now() - lookupStartedAt; }
+        };
+        const respond = (value: unknown, init?: ResponseInit) => {
+          const responseStartedAt = performance.now();
+          const response = Response.json(value, init);
+          console.info("brightpath_mutation_stages", { operation: "start_session", attendance_mode: body.attendanceMode ?? null, pre_response_ms: Math.round(responseStartedAt - stageStartedAt), db_write_ms: Math.round(writeMs), db_lookup_ms: Math.round(lookupMs), calendar_ms: Math.round(calendarMs), response_ms: Math.round(performance.now() - responseStartedAt), status: response.status });
+          return response;
+        };
         const attendanceMode = body.attendanceMode === "MANUAL" ? "MANUAL" : "QR";
         const occurrenceId = text(body.occurrenceId);
         let classId = required(body.classId, "Class");
@@ -1793,12 +1825,12 @@ export async function POST(request: Request) {
         let claimOnStart = false;
         let classRow: Record<string, unknown>;
         if (occurrenceId) {
-          const occurrence = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND status='ACTIVE' LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
-          if (!occurrence) return Response.json({ error: "This lesson occurrence is no longer available." }, { status: 404 });
-          if (String(occurrence.class_id) !== classId || String(occurrence.lesson_date) !== lessonDate) return Response.json({ error: "Select the exact lesson occurrence for Attendance.", code: "OCCURRENCE_IDENTITY_INVALID" }, { status: 409 });
+          const occurrence = await measureLookup(() => db.prepare("SELECT * FROM lesson_instances WHERE id=? AND status='ACTIVE' LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>());
+          if (!occurrence) return respond({ error: "This lesson occurrence is no longer available." }, { status: 404 });
+          if (String(occurrence.class_id) !== classId || String(occurrence.lesson_date) !== lessonDate) return respond({ error: "Select the exact lesson occurrence for Attendance.", code: "OCCURRENCE_IDENTITY_INVALID" }, { status: 409 });
           classId = String(occurrence.class_id);
           const unclaimedTeamAccess = await canManageUnclaimedTeamOccurrence(user, occurrence);
-          if (unclaimedTeamAccess && user.role !== "TEACHER") return Response.json({ error: "Assign an active Teaching Team Teacher to this lesson before opening Attendance.", code: "SHARED_OCCURRENCE_TEACHER_REQUIRED" }, { status: 409 });
+          if (unclaimedTeamAccess && user.role !== "TEACHER") return respond({ error: "Assign an active Teaching Team Teacher to this lesson before opening Attendance.", code: "SHARED_OCCURRENCE_TEACHER_REQUIRED" }, { status: 409 });
           claimOnStart = user.role === "TEACHER" && unclaimedTeamAccess;
           classRow = claimOnStart ? occurrence : user.role === "TEACHER" ? await ensureLessonAttendanceAccess(user, occurrenceId) : { ...await ensureClassAccess(user, classId), ...occurrence };
           lessonId = occurrenceId;
@@ -1810,11 +1842,11 @@ export async function POST(request: Request) {
         } else {
           classRow = await ensureClassAccess(user, classId);
           const schedule = classRow;
-          if (await db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' LIMIT 1").bind(classId).first()) return Response.json({ error: "Select the exact Weekly Slot occurrence for Attendance." }, { status: 400 });
-          if (lessonDate < String(schedule.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(schedule.weekly_day)) return Response.json({ error: "This date is not a valid Regular lesson occurrence." }, { status: 400 });
-          const replacement = await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND type='REPLACEMENT' AND original_occurrence_date=? AND status='ACTIVE' LIMIT 1").bind(classId, lessonDate).first();
+          if (await measureLookup(() => db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' LIMIT 1").bind(classId).first())) return respond({ error: "Select the exact Weekly Slot occurrence for Attendance." }, { status: 400 });
+          if (lessonDate < String(schedule.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(schedule.weekly_day)) return respond({ error: "This date is not a valid Regular lesson occurrence." }, { status: 400 });
+          const replacement = await measureLookup(() => db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND type='REPLACEMENT' AND original_occurrence_date=? AND status='ACTIVE' LIMIT 1").bind(classId, lessonDate).first());
           if (replacement)
-            return Response.json(
+            return respond(
               {
                 error: "This Regular lesson has been replaced. Open the Replacement occurrence instead.",
               },
@@ -1826,7 +1858,7 @@ export async function POST(request: Request) {
         }
         const timing = malaysiaLessonTiming(lessonDate, startTime, endTime);
         if (attendanceMode === "QR" && !timing.active) {
-          return Response.json(
+          return respond(
             {
               error: timing.ended ? "This lesson has ended. Start Manual Attendance to complete the records." : "QR Attendance can be started during the effective lesson time (Malaysia time).",
             },
@@ -1834,7 +1866,7 @@ export async function POST(request: Request) {
           );
         }
         if (attendanceMode === "MANUAL" && !timing.ended) {
-          return Response.json(
+          return respond(
             {
               error: "Manual Attendance fallback is available after the effective lesson has ended.",
             },
@@ -1842,6 +1874,7 @@ export async function POST(request: Request) {
           );
         }
         if (claimOnStart) {
+          const claimWriteStartedAt = performance.now();
           const claimed = await db.prepare(`UPDATE lesson_instances SET teacher_id=?,updated_at=CURRENT_TIMESTAMP
             WHERE id=? AND class_id=? AND status='ACTIVE' AND type='REGULAR' AND teacher_id IS NULL AND substitute_teacher_id IS NULL
               AND EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
@@ -1850,8 +1883,9 @@ export async function POST(request: Request) {
                   AND ws.status='ACTIVE' AND ws.assignment_mode='TEAM' AND c.status='ACTIVE' AND ct.teacher_id=? AND t.status='ACTIVE')
               AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`)
             .bind(user.teacherId, lessonId, classId, user.teacherId).run();
-          const current = await db.prepare("SELECT teacher_id,substitute_teacher_id,status FROM lesson_instances WHERE id=? LIMIT 1").bind(lessonId).first<Record<string, unknown>>();
-          if (Number(claimed.meta.changes) !== 1 && (!current || current.status !== "ACTIVE" || current.teacher_id !== user.teacherId || current.substitute_teacher_id)) return Response.json({ error: "Another Teaching Team member has already taken this lesson. Refresh and try again.", code: "SHARED_OCCURRENCE_ALREADY_CLAIMED" }, { status: 409 });
+          writeMs += performance.now() - claimWriteStartedAt;
+          const current = await measureLookup(() => db.prepare("SELECT teacher_id,substitute_teacher_id,status FROM lesson_instances WHERE id=? LIMIT 1").bind(lessonId).first<Record<string, unknown>>());
+          if (Number(claimed.meta.changes) !== 1 && (!current || current.status !== "ACTIVE" || current.teacher_id !== user.teacherId || current.substitute_teacher_id)) return respond({ error: "Another Teaching Team member has already taken this lesson. Refresh and try again.", code: "SHARED_OCCURRENCE_ALREADY_CLAIMED" }, { status: 409 });
           classRow = await ensureLessonAttendanceAccess(user, lessonId);
         }
         const duplicateSessionSql = `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.lesson_note, s.qr_access_code, s.expires_at, s.closed_at,
@@ -1861,9 +1895,9 @@ export async function POST(request: Request) {
           (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=s.class_id AND e.status='ACTIVE' AND st.status='ACTIVE') AS roster_count
           FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id
           WHERE s.lesson_instance_id=? LIMIT 1`;
-        const duplicateSession = await db.prepare(duplicateSessionSql).bind(lessonId).first<Record<string, unknown>>();
+        const duplicateSession = await measureLookup(() => db.prepare(duplicateSessionSql).bind(lessonId).first<Record<string, unknown>>());
         if (duplicateSession)
-          return Response.json({
+          return respond({
             ok: true,
             existing: true,
             claimedOccurrence: claimOnStart ? classRow : undefined,
@@ -1876,7 +1910,7 @@ export async function POST(request: Request) {
         const sessionId = id();
         const qrToken = randomToken();
         const expiry = malaysiaLessonWindow(lessonDate, startTime, endTime).end.toISOString();
-        const roster = occurrenceId ? await loadAuthorizedOccurrenceRoster(db,classId) : await loadActiveClassRoster(db, user, classId);
+        const roster = occurrenceId ? await measureLookup(() => loadAuthorizedOccurrenceRoster(db,classId)) : await measureLookup(() => loadActiveClassRoster(db, user, classId));
         const actualTeacherId = classRow.substitute_teacher_id ?? classRow.teacher_id;
         // The responsible Teacher may change while roster/token work is awaited.
         // Keep exact Attendance creation conditional on the authorized snapshot.
@@ -1890,17 +1924,21 @@ export async function POST(request: Request) {
           : db.prepare("INSERT INTO attendance_sessions (id, lesson_instance_id, class_id, teacher_id, qr_token_hash, qr_access_code, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?)").bind(sessionId, lessonId, classId, actualTeacherId, await sha256(qrToken), qrToken, expiry);
         const statements = [sessionInsert];
         if (createLesson) statements.unshift(db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, lesson_date, start_time, end_time) VALUES (?, ?, ?, 'REGULAR', ?, ?, ?)").bind(lessonId, classId, classRow.teacher_id, lessonDate, startTime, endTime));
+        const writeStartedAt = performance.now();
         const writes = await db.batch(statements);
+        writeMs += performance.now() - writeStartedAt;
         if (occurrenceId && Number(writes[0].meta.changes) !== 1) {
           if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, lessonId);
-          const existing = await db.prepare(duplicateSessionSql).bind(lessonId).first<Record<string, unknown>>();
-          if (existing) return Response.json({ ok: true, existing: true, claimedOccurrence: claimOnStart ? classRow : undefined, session: { ...existing, display_status: existing.status, qr_available: existing.status === "OPEN" && timing.active ? 1 : 0 } });
-          return Response.json({ error: "This lesson assignment or state changed before Attendance opened. Refresh and try again.", code: "ATTENDANCE_OCCURRENCE_CHANGED" }, { status: 409 });
+          const existing = await measureLookup(() => db.prepare(duplicateSessionSql).bind(lessonId).first<Record<string, unknown>>());
+          if (existing) return respond({ ok: true, existing: true, claimedOccurrence: claimOnStart ? classRow : undefined, session: { ...existing, display_status: existing.status, qr_available: existing.status === "OPEN" && timing.active ? 1 : 0 } });
+          return respond({ error: "This lesson assignment or state changed before Attendance opened. Refresh and try again.", code: "ATTENDANCE_OCCURRENCE_CHANGED" }, { status: 409 });
         }
+        const calendarStartedAt = performance.now();
         const sync = await syncLessonToGoogle(lessonId);
+        calendarMs = performance.now() - calendarStartedAt;
         const url = new URL(request.url);
         const projectedRoster = roster.results.map((student) => ({ id: student.student_id, english_full_name: student.english_full_name, status: "PENDING", method: null, check_in_time: null }));
-        return Response.json({ ok: true, claimedOccurrence: claimOnStart ? classRow : undefined, ...calendarSyncFeedback(sync), sessionId, qrUrl: `${url.origin}/qr?token=${qrToken}`, roster: projectedRoster, session: { id: sessionId, lesson_instance_id: lessonId, class_id: classId, teacher_id: actualTeacherId, status: "OPEN", display_status: "OPEN", lesson_note: null, qr_access_code: qrToken, qr_available: attendanceMode === "QR" ? 1 : 0, class_name: classRow.class_name ?? classRow.name ?? "Class", type: lessonType, lesson_date: lessonDate, start_time: startTime, end_time: endTime, present_count: 0, roster_count: Number(roster.results.length), roster: projectedRoster } }, { status: 201 });
+        return respond({ ok: true, claimedOccurrence: claimOnStart ? classRow : undefined, ...calendarSyncFeedback(sync), sessionId, qrUrl: `${url.origin}/qr?token=${qrToken}`, roster: projectedRoster, session: { id: sessionId, lesson_instance_id: lessonId, class_id: classId, teacher_id: actualTeacherId, status: "OPEN", display_status: "OPEN", lesson_note: null, qr_access_code: qrToken, qr_available: attendanceMode === "QR" ? 1 : 0, class_name: classRow.class_name ?? classRow.name ?? "Class", type: lessonType, lesson_date: lessonDate, start_time: startTime, end_time: endTime, present_count: 0, roster_count: Number(roster.results.length), roster: projectedRoster } }, { status: 201 });
       }
       case "edit_session": {
         const sessionId = required(body.sessionId, "Session");
@@ -2029,6 +2067,16 @@ export async function POST(request: Request) {
         return Response.json({ roster: projectSessionRoster(result.results), lessonNote: result.results[0].lesson_note ?? "" });
       }
       case "set_attendance": {
+        const stageStartedAt = performance.now();
+        const calendarMs = 0;
+        let writeMs = 0;
+        const lookupMs = 0;
+        const respond = (value: unknown, init?: ResponseInit) => {
+          const responseStartedAt = performance.now();
+          const response = Response.json(value, init);
+          console.info("brightpath_mutation_stages", { operation: "set_attendance", attendance_mode: body.attendanceMode ?? null, pre_response_ms: Math.round(responseStartedAt - stageStartedAt), db_write_ms: Math.round(writeMs), db_lookup_ms: Math.round(lookupMs), calendar_ms: Math.round(calendarMs), response_ms: Math.round(performance.now() - responseStartedAt), status: response.status });
+          return response;
+        };
         const sessionId = required(body.sessionId, "Session");
         const status = ["PRESENT", "ABSENT", "LEAVE", "LATE", "PENDING"].includes(String(body.status)) ? String(body.status) : "PENDING";
         const studentIds = Array.isArray(body.studentIds) ? body.studentIds.map(String) : [required(body.studentId, "Student")];
@@ -2048,10 +2096,12 @@ export async function POST(request: Request) {
             updated_at=CURRENT_TIMESTAMP`,
         ).bind(id(), status, status, studentId, sessionId, user.role, user.teacherId, user.teacherId)]);
         statements.push(sessionRosterStatement(db, user, sessionId));
+        const writeStartedAt = performance.now();
         const results = await db.batch(statements);
+        writeMs = performance.now() - writeStartedAt;
         const rosterRows = results.at(-1)?.results as Record<string, unknown>[];
-        if (!rosterRows.length) return Response.json({ error: "Open session not found or access denied." }, { status: 404 });
-        return Response.json({ ok: true, roster: projectSessionRoster(rosterRows) });
+        if (!rosterRows.length) return respond({ error: "Open session not found or access denied." }, { status: 404 });
+        return respond({ ok: true, roster: projectSessionRoster(rosterRows) });
       }
       case "save_lesson_note": {
         const sessionId = required(body.sessionId, "Session");

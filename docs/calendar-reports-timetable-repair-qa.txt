@@ -1,0 +1,141 @@
+Calendar / Reports / History / Timetable PDF / Dashboard repair
+
+Base and scope
+Fresh git fetch origin main succeeded before any source edits. Base SHA:
+b6f839fa4b3f19def624978c71bc3dcee4cf7c0a (merged PR #182).
+Branch: repair/calendar-reports-timetable-dashboard.
+No Zoom Schedule, Zoom Import or provider lifecycle changes; no migrations.
+No real Calendar operations, pressure testing, deployment or merge.
+
+Root causes and actual changes
+1. Calendar display: the two Class status CASE expressions used any connection
+   provider, while teacher_calendar_connected specifically required GOOGLE.
+   The badge independently trusted calendar_status and could render Syncing with
+   connected=false. Both SQL paths now require GOOGLE; the badge prioritizes the
+   connection flag. Account defaults still initialize new Classes; explicit
+   Class overrides and saved checkbox values retain their existing semantics.
+   Important evidence limit: an entirely absent connection row already yielded
+   NOT_CONNECTED on main. PENDING alone did not reproduce that SQL bug. Fixtures
+   reproduce an OTHER-provider-only connection and disconnected + stale SYNCING
+   payload. The exact user's staging payload is still unavailable.
+   Syncing text is rendered in Class Detail's CalendarStatusBadge. Future active
+   opted-in lesson links/missing links feed that Class aggregate CASE expression.
+   Lesson projections retain occurrence identities and lifecycle states; provider
+   synchronization code and persisted links were not changed.
+
+2. Save response paths: Create already logs DB write/materialization/lookup/
+   provider/response stages, operation auth/total, deferred Calendar work and
+   client authoritative refresh. These logs are reused without duplicate timers.
+   Enrol, start_session (both QR and Manual) and set_attendance now record direct
+   DB lookup, batch write, Calendar call, response serialization and pre-response
+   stages. Direct timing excludes authorization helpers that acquire their own
+   DB connection; existing operation auth/total and pre_response retain broader
+   elapsed time. Batch timers include joined roster SELECTs in the same batch.
+   Client logs separate request and processing, mutation-response reconciliation,
+   and background claim refresh completion. No full-app refresh was introduced.
+   Start Attendance awaits syncLessonToGoogle on main. It still does: returning
+   its success/failure feedback is preserved. This source-proven await does NOT
+   establish the cause or size of the user's observed wait. No speculative
+   latency reduction or provider reordering is claimed.
+   Forms, Class Detail start, Admin Dashboard start and Live Attendance mutation/
+   finalization now have synchronous locks as well as busy UI. A pending Record
+   dialog cannot be dismissed to lose its eventual error/result. Existing Teacher
+   Dashboard exact-occurrence start lock remains intact. Failure releases locks
+   for retry; saved results, QR evidence and error feedback remain intact.
+
+3. Reports/History: report modes use compact wrapping buttons and smaller filter/
+   range panels; the inert repeated Custom Date Range button in History is
+   removed. Existing month, week and custom range selection remains available.
+   Roles, accessible Classes and reporting queries are unchanged. Class Student
+   List retains its month selector, API month parameter, title and filename.
+   Selecting a specific Class previews only ACTIVE enrolments with ACTIVE
+   students from the already-scoped dataset. It is labeled CURRENT roster, not a
+   historical snapshot. My Attendance for Teachers omits the repeated header
+   creation/QR actions; Dashboard, Students, Classes and exact lesson actions
+   retain the existing appropriate entry points.
+
+4. Dashboard/Today: no Dashboard Clear/Reset existed. Added compact Reset controls
+   to Teacher board navigation and Admin schedule controls. Teacher Reset clears
+   board filters and selects the current Malaysia date/week; Admin Reset selects
+   the current Malaysia week and resets the Teacher filter. Timetable Today is
+   independent of selected date, recomputed every minute in Asia/Kuala_Lumpur,
+   restored when navigating back into the current week, and absent in other
+   weeks. Selecting another date cannot label that date Today.
+
+5. Timetable PDF: actual pre-repair export through TeacherTimetable ->
+   lib/timetable-pdf-export reproduced missing 23:00 lessons when a 01:00 course
+   expanded the grid past the fixed 1800px capture width. Dense overlaps were
+   shrunk to one unreadable page. Existing truncate/overflow-hidden also hid
+   subject/badge content. The same authoritative DOM is still cloned; capture
+   width now covers source.scrollWidth. Export-only text wraps, measured lane
+   heights contain its content, and raster bands paginate at day/lane boundaries.
+   Each page repeats time headers, week/platform metadata, date coverage and page
+   numbers. No new occurrence model or second lesson dataset was introduced.
+
+Timing evidence (one isolated local fixture run; milliseconds)
+Operation                   Handler elapsed   Logged stages (rounded)
+Create/account default      1.89              DB 0; materialization 0; lookup 0;
+                                              provider 0; response 0; stage total 1
+Create/override false       1.70              same rounded stages; stage total 1
+Create/override true        0.93              same rounded stages; stage total 1
+Start QR                    6.46              pre-response 2; DB lookup 1;
+                                              DB write 0; mock Calendar 0; response 2
+Start Manual                1.99              pre-response 1; DB lookup 1;
+                                              DB write 0; mock Calendar 0; response 0
+Enrol                       0.99              pre-response 0; lookup 0; batch 0;
+                                              Calendar not invoked; response 0
+Manual set_attendance       1.58              pre-response 1; batch 1; lookup 0;
+                                              Calendar not invoked; response 0
+
+These are handler/SQLite fixture observations, excluding harness compilation,
+network transport and authentication. Create uses real Class SQL but mocked
+materialization and projection; provider work is skipped. Attendance uses actual
+route SQL and mock Calendar failure. Rounded 0 means below timer resolution or
+no work, NOT real-provider latency. These figures are not before/after production
+benchmarks and do not prove an end-user speedup.
+
+Main already had class-save stages, operation auth/total and deferred Calendar
+logs, but no accessible actual staging log samples or authenticated session was
+supplied. For EACH of Create Class, Start QR, Enrol and Manual Attendance:
+- Real staging DB/authorization/API response measurements: MISSING.
+- Real client request/processing/refresh measurements: MISSING.
+- Real Calendar durations for applicable Create/start paths: MISSING.
+  Enrol/set_attendance do not invoke Calendar in the inspected route.
+- Create's real deferred Calendar/materialization counts/durations: MISSING.
+The new/reused log fields make a future authorized staging trace attributable;
+visible browser wait alone was not used to assign cost to API or Calendar.
+
+Validation
+- Focused tests: 56 passed. Additional final locks/route/Class Detail tests:
+  30 passed. New repair test file: 14 runtime/contract regressions.
+- Complete npm test: 796 passed, 0 failures, 0 skipped, including its build.
+  Environment-provided sqlite3 CLI was placed on PATH for the existing migration
+  tests; no repository migration was changed or applied to a real database.
+- Independent final npm run build: passed.
+- npm run lint: 0 errors, 6 inherited warnings.
+- git diff --check: passed. Tracked-source conflict marker scan: passed.
+- Chromium real component QA: passed on mobile viewport; Malaysia midnight,
+  previous/next restoration, selected date vs Today, Dashboard Reset and filters.
+- Real PDF downloads + native /usr/bin/pdftoppm rendering at 150dpi:
+  normal 1 page/7 courses; wide 1 page/7 courses (01:00 and 23:00 both visible);
+  dense 11 pages/84 fixture courses; short 4 pages/7 half-hour long-name courses.
+  Page images/contact sheets and individual boundary/last-page images inspected.
+  Cards, wrapped text/badges and page boundaries are present; browser-only Today
+  selection is removed from export. Long names in narrow duration columns wrap
+  heavily; the export retains horizontal time geometry rather than widening
+  cards to imply a different duration. Exceptionally tall individual cards may
+  still be scaled to fit a page. No arbitrary-volume capture limit was tested.
+- Reproducible optional browser runner:
+  PLAYWRIGHT_MODULE_PATH=/path/to/playwright-core/index.mjs
+  QA_OUTPUT_DIR=/path/to/work/output
+  node tests/support/timetable-browser-qa.mjs
+  Requires local Chromium and transient playwright-core; no dependency manifest
+  change. Render/inspect its PDFs separately; a download alone is not a visual
+  pass. The committed runner does not call real application/provider APIs.
+
+BLOCKED staging verification
+No authenticated QA/staging session, production timing trace or user's failing
+Timetable dataset is available. Therefore the exact real user's Calendar display
+payload, actual latency attribution and actual staging PDF incident round trip
+remain BLOCKED. Local fixture PDF visual verification is completed, not BLOCKED.
+No real Google Calendar operations were attempted.
