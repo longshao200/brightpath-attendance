@@ -21,20 +21,25 @@ export async function createClassRecoverySnapshot(classId: string, actor: Actor)
     db.prepare(`SELECT l.id, l.lesson_instance_id, l.teacher_id, l.provider, l.google_calendar_id, l.google_event_id, l.sync_status, l.last_error_code, li.type, li.lesson_date, li.status AS lesson_status
       FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id
       WHERE li.class_id=? AND li.lesson_date>=CURRENT_DATE AND li.status!='COMPLETED'`).bind(classId).all<Record<string, unknown>>(),
-    db.prepare("SELECT id, lesson_instance_id, status FROM attendance_sessions WHERE class_id=? AND status='CLOSED'").bind(classId).all<Record<string, unknown>>(),
+    db.prepare("SELECT id, lesson_instance_id, status FROM attendance_sessions WHERE class_id=?").bind(classId).all<Record<string, unknown>>(),
     db.prepare("SELECT * FROM class_teachers WHERE class_id=? ORDER BY created_at,teacher_id").bind(classId).all<Record<string, unknown>>(),
     db.prepare("SELECT * FROM class_weekly_slots WHERE class_id=? ORDER BY created_at,id").bind(classId).all<Record<string, unknown>>(),
     db.prepare("SELECT st.* FROM class_slot_teachers st JOIN class_weekly_slots ws ON ws.id=st.slot_id WHERE ws.class_id=? ORDER BY st.created_at,st.teacher_id").bind(classId).all<Record<string, unknown>>(),
     db.prepare("SELECT pm.* FROM class_slot_provider_mappings pm JOIN class_weekly_slots ws ON ws.id=pm.slot_id WHERE ws.class_id=? ORDER BY pm.slot_id,pm.provider").bind(classId).all<Record<string, unknown>>(),
   ]);
   const snapshot = { entity: classRow, enrolments: enrolments.results, futureLessons: lessons.results, calendarMappings: calendarLinks.results, historicalAttendanceReferences: attendanceReferences.results, classTeachers: classTeachers.results, weeklySlots: weeklySlots.results, slotTeachers: slotTeachers.results, slotProviderMappings: slotProviderMappings.results };
+  // V3 retains the original attendance graph in place, including its FK parents.
+  // The recovery row marks the archived Class as permanently removed until restore.
+  // Retain even an initially empty graph: Attendance can start/finalize while
+  // provider cleanup is awaited, after this snapshot has already been read.
+  const snapshotVersion = 3;
   const snapshotId = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + RECOVERY_RETENTION_DAYS * 86400000).toISOString();
   const cleanupStatus = calendarLinks.results.some((row) => row.google_event_id) ? "PENDING" : "NOT_REQUIRED";
   await db.prepare(`INSERT INTO recovery_snapshots
     (id,entity_type,entity_id,snapshot_version,snapshot_json,deleted_by_account_id,deleted_by_role,expires_at,restore_status,calendar_cleanup_status)
-    VALUES (?,'CLASS',?,2,?,?,?,?,'AVAILABLE',?)`)
-    .bind(snapshotId, classId, JSON.stringify(snapshot), actor.id, actor.role, expiresAt, cleanupStatus).run();
+    VALUES (?,'CLASS',?,?,?,?,?,?,?,?)`)
+    .bind(snapshotId, classId, snapshotVersion, JSON.stringify(snapshot), actor.id, actor.role, expiresAt, "DELETE_FAILED", cleanupStatus).run();
   return { snapshotId, snapshot, calendarMappings: calendarLinks.results };
 }
 
@@ -69,14 +74,19 @@ export async function restoreSnapshot(snapshotId: string, accountId: string) {
   if (row.restore_status !== "AVAILABLE") return { status: 409, body: { error: "This recovery snapshot is not available for restore." } };
   if (Date.parse(String(row.expires_at)) <= Date.now()) return { status: 410, body: { error: "This recovery snapshot has expired." } };
   const collisionTable = row.entity_type === "CLASS" ? "classes" : "students";
-  if (await db.prepare(`SELECT id FROM ${collisionTable} WHERE id=? LIMIT 1`).bind(row.entity_id).first()) {
+  const existing = await db.prepare(`SELECT id,status FROM ${collisionTable} WHERE id=? LIMIT 1`).bind(row.entity_id).first<Record<string, unknown>>();
+  const retainedClass = row.entity_type === "CLASS" && Number(row.snapshot_version) === 3 && existing?.status === "ARCHIVED";
+  if (row.entity_type === "CLASS" && Number(row.snapshot_version) === 3 && !retainedClass) {
+    return { status: 409, body: { error: "The retained Class history anchor is missing or changed. Nothing was recreated or overwritten." } };
+  }
+  if (existing && !retainedClass) {
     return { status: 409, body: { error: `The original ${String(row.entity_type).toLowerCase()} ID is already in use. Nothing was overwritten.` } };
   }
   const claimed = await db.prepare("UPDATE recovery_snapshots SET restore_status='RESTORING' WHERE id=? AND restore_status='AVAILABLE'").bind(snapshotId).run();
   if (claimed.meta.changes !== 1) return { status: 409, body: { error: "Restore is already in progress." } };
   const snapshot = parseSnapshot(row.snapshot_json);
   try {
-    const result = row.entity_type === "CLASS" ? await restoreClass(snapshot) : await restoreStudent(snapshot);
+    const result = row.entity_type === "CLASS" ? await restoreClass(snapshot, retainedClass) : await restoreStudent(snapshot);
     await db.prepare("UPDATE recovery_snapshots SET restore_status='RESTORED',restored_at=CURRENT_TIMESTAMP,restored_by_account_id=? WHERE id=? AND restore_status='RESTORING'").bind(accountId, snapshotId).run();
     return { status: 200, body: { ok: true, restored: true, entityType: row.entity_type, entityId: row.entity_id, ...result } };
   } catch (error) {
@@ -85,10 +95,17 @@ export async function restoreSnapshot(snapshotId: string, accountId: string) {
   }
 }
 
-async function restoreClass(snapshot: Snapshot) {
+async function restoreClass(snapshot: Snapshot, retained = false) {
   const db = getDb();
   const entity = snapshot.entity as Record<string, unknown>;
   const warnings: string[] = [];
+  if (retained) {
+    for (const reference of (snapshot.historicalAttendanceReferences as Record<string, unknown>[] | undefined) ?? []) {
+      if (!(await db.prepare("SELECT id FROM attendance_sessions WHERE id=? AND class_id=? AND lesson_instance_id=?").bind(reference.id, entity.id, reference.lesson_instance_id).first())) {
+        throw new Error("The retained Attendance graph is incomplete. Restore the original data from a verified system recovery point.");
+      }
+    }
+  }
   let teacherId = entity.teacher_id ? String(entity.teacher_id) : null;
   if (teacherId && !(await db.prepare("SELECT id FROM teachers WHERE id=? LIMIT 1").bind(teacherId).first())) {
     teacherId = null;
@@ -99,7 +116,7 @@ async function restoreClass(snapshot: Snapshot) {
   let platform: { platformType: string; platformOtherName: string | null };
   try { platform = normalizePlatform(entity.platform_type, entity.platform_other_name ?? entity.location); }
   catch { platform = { platformType: "OTHER", platformOtherName: String(entity.location || "Legacy platform") }; warnings.push("Legacy platform data was restored as Other and should be reviewed."); }
-  await db.prepare(`INSERT INTO classes (id,name,subject,teacher_id,previous_teacher_id,weekly_day,start_date,start_time,end_time,location,platform_type,platform_other_name,calendar_sync_enabled,notes,status,created_at,updated_at)
+  if (!retained) await db.prepare(`INSERT INTO classes (id,name,subject,teacher_id,previous_teacher_id,weekly_day,start_date,start_time,end_time,location,platform_type,platform_other_name,calendar_sync_enabled,notes,status,created_at,updated_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(entity.id, entity.name, entity.subject, teacherId, previousTeacherId, entity.weekly_day, entity.start_date, entity.start_time, entity.end_time, entity.location ?? null, platform.platformType, platform.platformOtherName, entity.calendar_sync_enabled ? 1 : 0, entity.notes ?? null, entity.status ?? "ACTIVE", entity.created_at, entity.updated_at).run();
   const availableTeachers = new Set<string>();
   for (const relation of (snapshot.classTeachers as Record<string, unknown>[] | undefined) ?? []) {
@@ -108,7 +125,7 @@ async function restoreClass(snapshot: Snapshot) {
     availableTeachers.add(relationTeacherId);
     await db.prepare("INSERT INTO class_teachers (class_id,teacher_id,created_at) VALUES (?,?,?) ON CONFLICT(class_id,teacher_id) DO NOTHING").bind(entity.id, relationTeacherId, relation.created_at).run();
   }
-  for (const slot of (snapshot.weeklySlots as Record<string, unknown>[] | undefined) ?? []) {
+  for (const slot of retained ? [] : (snapshot.weeklySlots as Record<string, unknown>[] | undefined) ?? []) {
     await db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,assignment_mode,platform_type,platform_other_name,status,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).bind(slot.id, entity.id, slot.weekday, slot.start_date, slot.start_time, slot.end_time, slot.assignment_mode ?? "LEGACY", slot.platform_type, slot.platform_other_name ?? null, slot.status, slot.created_at, slot.updated_at).run();
   }
@@ -130,7 +147,12 @@ async function restoreClass(snapshot: Snapshot) {
   let skippedLessons = 0;
   const reconciliationLessonIds: string[] = [];
   for (const lesson of (snapshot.futureLessons as Record<string, unknown>[] | undefined) ?? []) {
-    const conflict = await db.prepare("SELECT id FROM lesson_instances WHERE id=? OR (class_id=? AND type=? AND lesson_date=? AND status='ACTIVE') LIMIT 1").bind(lesson.id, entity.id, lesson.type, lesson.lesson_date).first();
+    const keptLesson = retained ? await db.prepare("SELECT id,teacher_id,status,calendar_sync_enabled FROM lesson_instances WHERE id=? AND class_id=?").bind(lesson.id, entity.id).first<Record<string, unknown>>() : null;
+    if (keptLesson) {
+      if (entity.calendar_sync_enabled && keptLesson.calendar_sync_enabled && keptLesson.teacher_id && keptLesson.status === "ACTIVE") reconciliationLessonIds.push(String(keptLesson.id));
+      continue;
+    }
+    const conflict = await db.prepare("SELECT id FROM lesson_instances WHERE id=? OR (class_id=? AND COALESCE(class_slot_id,'')=? AND type=? AND lesson_date=? AND status='ACTIVE') LIMIT 1").bind(lesson.id, entity.id, lesson.class_slot_id ?? "", lesson.type, lesson.lesson_date).first();
     if (conflict) { skippedLessons += 1; continue; }
     const lessonTeacherId = lesson.teacher_id && await db.prepare("SELECT id FROM teachers WHERE id=? LIMIT 1").bind(lesson.teacher_id).first() ? lesson.teacher_id : lesson.class_slot_id ? null : teacherId;
     await db.prepare(`INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,substitute_teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,created_at,updated_at)
@@ -138,6 +160,13 @@ async function restoreClass(snapshot: Snapshot) {
     if (entity.calendar_sync_enabled && lesson.calendar_sync_enabled && lessonTeacherId && lesson.status === "ACTIVE") reconciliationLessonIds.push(String(lesson.id));
   }
   if (skippedLessons) warnings.push(`${skippedLessons} future lesson${skippedLessons === 1 ? " was" : "s were"} skipped because an active occurrence conflicts.`);
+  if (retained) {
+    // Never insert sessions/records or alter their Teacher, roster, note or timestamps.
+    await db.prepare(`UPDATE classes SET status=?,teacher_id=?,previous_teacher_id=?,updated_at=CURRENT_TIMESTAMP
+      WHERE id=? AND status='ARCHIVED'`).bind(entity.status ?? "ACTIVE",teacherId,previousTeacherId,entity.id).run();
+  } else if (((snapshot.historicalAttendanceReferences as unknown[] | undefined) ?? []).length) {
+    warnings.push("This older snapshot contains only Attendance references. Deleted sessions and records cannot be recovered from it; restore the original data from a verified system recovery point.");
+  }
   if (entity.calendar_sync_enabled && teacherId) warnings.push("Google Calendar reconciliation is pending; old provider event IDs were not reused.");
   return { warnings, calendarReconciliationPending: Boolean(entity.calendar_sync_enabled && teacherId), reconciliationLessonIds };
 }

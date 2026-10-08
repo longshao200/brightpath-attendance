@@ -30,6 +30,7 @@ import { classDetailLessonAccess, isRetiredScheduleOccurrence } from "@/lib/clas
 import { persistThenCancelZoomReschedule, ZoomRescheduleDraftStorageError } from "@/lib/zoom-reschedule-draft.mjs";
 import { applyLessonCancellation } from "@/lib/lesson-cancellation-state.mjs";
 import { persistedClassZoomAccount } from "@/lib/class-zoom-account.mjs";
+import { applyAttendanceFinalization, attendanceMethodLabel } from "@/lib/attendance-occurrence.mjs";
 import type { ZoomClassPrefill } from "@/components/zoom-import";
 import { queueZoomClassReview } from "@/lib/zoom-import-prefill.mjs";
 
@@ -128,7 +129,10 @@ function activeRosterForClass(data: Data, classId: unknown) {
     new Map(
       classStudents
         .filter((row) => String(row.class_id) === String(classId))
-        .map((row) => [String(row.student_id), row]),
+        .map((row): [string, Record<string, unknown>] => {
+          const student = data.students.find((profile) => String(profile.id) === String(row.student_id));
+          return [String(row.student_id), student ? { ...row, level: student.level } : row];
+        }),
     ).values(),
   );
 }
@@ -806,7 +810,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
                       <TableCell>
                         <StatusPill value={row.status} />
                       </TableCell>
-                      <TableCell className="text-slate-500">{String(row.method ?? "—").replaceAll("_", " ")}</TableCell>
+                      <TableCell className="text-slate-500">{attendanceMethodLabel(row)}</TableCell>
                       <TableCell>
                         <div className="flex justify-end gap-1">
                           <Button size="xs" variant="ghost" onClick={() => mark("PRESENT", [String(row.id)])}>
@@ -900,7 +904,7 @@ function HistoryDetail({ session, records, close, edit }: { session: Record<stri
                   <TableCell>
                     <StatusPill value={row.status} />
                   </TableCell>
-                  <TableCell>{row.method === "MANUAL_CORRECTION" ? "Teacher Update" : String(row.method ?? "—").replaceAll("_", " ")}</TableCell>
+                  <TableCell>{attendanceMethodLabel(row)}</TableCell>
                   <TableCell>{formatMalaysiaDateTime(row.check_in_time)}</TableCell>
                 </TableRow>
               ))}
@@ -1114,7 +1118,7 @@ function StudentDetail({ student, data, close, edit }: { student: Record<string,
                     <TableCell>
                       <StatusPill value={row.status} />
                     </TableCell>
-                    <TableCell>{String(row.method ?? "—").replaceAll("_", " ")}</TableCell>
+                    <TableCell>{attendanceMethodLabel(row)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -2250,12 +2254,14 @@ function SubstituteDutyDialog({ duty, post, openAttendance, close, notify }: { d
   const [cancelOpen,setCancelOpen]=useState(false);const [busy,setBusy]=useState(false);const timing=malaysiaLessonTiming(String(duty.lesson_date),String(duty.start_time),String(duty.end_time));
   const cancellable=duty.status==="ACTIVE"&&!timing.ended&&!duty.attendance_status;
   const [attendanceBusy, setAttendanceBusy] = useState(false);
+  const attendanceLock = useRef(false);
   async function attend() {
-    if (attendanceBusy || busy) return;
+    if (attendanceLock.current || attendanceBusy || busy) return;
+    attendanceLock.current = true;
     setAttendanceBusy(true);
     try { await openAttendance(); }
     catch (error) { notify(error instanceof Error ? error.message : "Attendance could not be opened. Refresh and try again.", "error"); }
-    finally { setAttendanceBusy(false); }
+    finally { attendanceLock.current = false; setAttendanceBusy(false); }
   }
   async function downloadRoster(){setBusy(true);try{const response=await fetch(`/api/reports/pdf?type=substitute_roster&id=${encodeURIComponent(String(duty.occurrence_id))}`);if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(String(body.error??"Unable to export this roster."))}const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]??"substitute-roster.pdf";link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){notify(error instanceof Error?error.message:"Unable to export this roster.","error")}finally{setBusy(false)}}
   async function cancel(){setBusy(true);try{await post({action:"cancel_lesson",classId:duty.class_id,occurrenceId:duty.occurrence_id,lessonDate:duty.lesson_date,reason:"Cancelled by assigned Substitute"});setCancelOpen(false);close();notify("The selected lesson was cancelled.");}catch(error){notify(error instanceof Error?error.message:"The lesson could not be cancelled.","error")}finally{setBusy(false)}}
@@ -2446,6 +2452,7 @@ export default function Home() {
       setBootstrapUnavailable(false);
       return result as Data;
     } catch (err) {
+      if (version !== dataVersion.current || sequence !== loadSequence.current) return;
       if (err instanceof ApiError && err.status === 401) {
         setUser(null);
         setData(null);
@@ -2589,7 +2596,7 @@ export default function Home() {
     void load().then((refreshed) => console.info("brightpath_cancel_lesson_refresh_timing", { refresh_ms: Math.round(performance.now() - refreshStartedAt), refresh_succeeded: Boolean(refreshed) }));
   }
   async function post(payload: Record<string, unknown>, refresh = true, onStage?: (stage: string) => void) {
-    const version = ++dataVersion.current;
+    ++dataVersion.current;
     const clientStartedAt = performance.now();
     const requestStartedAt = performance.now();
     if (["add_class", "edit_class"].includes(String(payload.action))) onStage?.("Saving Class and reconciling required Zoom changes…");
@@ -2600,6 +2607,8 @@ export default function Home() {
       // database may have committed and falsely present the save as uncommitted.
     });
     const serverResponseAt = performance.now();
+    // A GET started while this write was in flight may still contain OPEN.
+    const version = ++dataVersion.current;
     localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`);
     if (payload.action === "cancel_lesson") setData((current) => current ? applyLessonCancellation(current, result) : current);
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
@@ -2650,7 +2659,7 @@ export default function Home() {
     if (result.class && payload.action === "add_class") setData((current) => current ? { ...current, classes: current.classes.some((row) => row.id === (result.class as Record<string, unknown>).id) ? current.classes : [...current.classes, result.class as Record<string, unknown>], upcoming: [...current.upcoming, ...((result.occurrences as Record<string, unknown>[] | undefined) ?? [])], attendanceLessons: [...current.attendanceLessons, ...((result.attendanceLessons as Record<string, unknown>[] | undefined) ?? [])], summary: { ...current.summary, classes: current.classes.some((row) => row.id === (result.class as Record<string, unknown>).id) ? current.summary.classes : current.summary.classes + 1 } } : current);
     if (result.class && payload.action === "edit_class") setData((current) => current ? { ...current, classes: current.classes.map((row) => row.id === (result.class as Record<string, unknown>).id ? result.class as Record<string, unknown> : row) } : current);
     if (result.retried && payload.action === "add_class") void load(version);
-    if (result.session) setData((current) => {
+    if (result.session && !["close_session", "edit_closed_attendance"].includes(String(payload.action))) setData((current) => {
       if (!current) return current;
       const session = result.session as Record<string, unknown>;
       const claimed = result.claimedOccurrence as Record<string, unknown> | undefined;
@@ -2678,9 +2687,11 @@ export default function Home() {
     if (payload.action === "edit_student") setData((current) => current ? { ...current, students: current.students.map((row) => String(row.id) === String(payload.studentId) ? { ...row, english_full_name: payload.englishFullName, preferred_name: payload.preferredName, phone: payload.phone, guardian_name: payload.guardianName, guardian_contact: payload.guardianContact, school: payload.school, level: payload.level, notes: payload.notes, status: payload.status ?? row.status } : row) } : current);
     const targetedActions = new Set(["add_student", "edit_student", "archive_student", "bulk_students", "bulk_permanent_remove_students", "add_class", "edit_class", "enrol_student", "remove_enrolment", "start_session", "set_attendance", "save_lesson_note"]);
     const schedulingActions = new Set(["add_class", "edit_class", "schedule_lesson", "edit_scheduled_lesson", "cancel_lesson", "restore_lesson", "assign_substitute", "remove_substitute", "remove_class", "restore_class", "permanent_delete_class", "retry_zoom_class_setup", "reconcile_zoom_class_provider"]);
-    if (payload.action === "close_session" && result.session) {
-      setData((current) => current ? { ...current, sessions: current.sessions.filter((row) => row.id !== (result.session as Record<string, unknown>).id) } : current);
-      if (refresh) void load(version);
+    if (["close_session", "edit_closed_attendance"].includes(String(payload.action)) && result.session) {
+      setData((current) => current ? applyAttendanceFinalization(current, result) : current);
+      if (refresh) void load(version).then((refreshed) => {
+        if (refreshed === false) showNotice("Attendance saved. Latest data could not be refreshed yet. Retry Refresh when convenient.", "error");
+      });
     } else if (refresh && payload.action === "cancel_lesson") {
       const refreshStartedAt = performance.now();
       void load(version).then((refreshed) => {
