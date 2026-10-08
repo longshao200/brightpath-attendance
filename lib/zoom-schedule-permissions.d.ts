@@ -6,3 +6,6 @@ export type ZoomSchedulePermissions = {
   canCancelRequest(requesterTeacherId: unknown): boolean;
 };
 export function zoomSchedulePermissions(user?: ZoomScheduleUser | null): ZoomSchedulePermissions;
+
+export const zoomBookingTeacherScope: string;
+export const zoomBookableClassScope: string;

@@ -60,7 +60,7 @@ test("Permanent Delete iterates every owned account-qualified meeting", () => {
 test("provider deletion is truthful, retryable, and mapping-safe", () => {
   assert.ok(lifecycle.indexOf("await deleteMeeting(resource)") < lifecycle.indexOf("await persistResult()"));
   assert.match(zoomSync, /isZoomResourceAbsent\(error\)/);
-  assert.match(lifecycle, /if \(!isAbsent\(error, resource\)\) throw error/);
+  assert.match(lifecycle, /if \(!\(await isAbsent\(error, resource\)\)\) throw error/);
   assert.match(lifecycle, /ok: false/);
   assert.match(lifecycle, /status: failed \? "FAILED"/);
   assert.match(zoomSync, /provider_account_key=\? AND zoom_meeting_id=\? AND class_id=\?/);

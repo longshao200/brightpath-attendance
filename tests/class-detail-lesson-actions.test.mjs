@@ -66,7 +66,8 @@ test("reschedule submission is retry-safe and traceable without reusing meeting 
   assert.match(schedule, /setActiveRescheduleDraft\(null\)/);
   assert.doesNotMatch(schedule, /providerMeetingId: rescheduleDraft/);
   assert.match(route, /ZOOM_RESCHEDULE_SOURCE_INVALID/);
-  assert.match(route, /Rescheduled from booking/);
+  assert.match(route, /bookingSourceAudit[\s\S]*rescheduledFromBookingId, rescheduledFromOccurrenceId/);
+  assert.doesNotMatch(route, /Rescheduled from booking \$\{/);
   assert.match(route, /if \(retriedRequest\)/);
   assert.match(schedule, />Continue</);
   assert.match(schedule, /Rescheduled Zoom lesson saved\./);
