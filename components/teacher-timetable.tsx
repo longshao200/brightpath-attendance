@@ -59,7 +59,7 @@ function LessonContent({ lesson }: { lesson: TimetableLesson }) {
   return <>
     <strong className="block truncate text-xs leading-tight">{lesson.className}</strong>
     <span className="mt-0.5 block truncate text-[10px] leading-tight text-slate-600">{lesson.subject}</span>
-    <span title={lesson.teacherName} className="mt-0.5 block truncate text-[10px] font-medium text-slate-700">{lesson.teacherName}</span>
+    <span title={lesson.teacherName} className="mt-1 inline-block max-w-full truncate rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">{lesson.teacherName}</span>
     <span className={`mt-1 inline-block rounded px-1 py-0.5 text-[8px] font-bold tracking-wide ${typeBadge(lesson)}`}>{lesson.type}</span>
     <span className="ml-1 inline-block rounded bg-white/75 px-1 py-0.5 text-[8px] font-bold tracking-wide">{compactPlatformLabel(lesson.platformType)}</span>
   </>;

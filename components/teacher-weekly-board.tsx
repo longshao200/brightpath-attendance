@@ -76,7 +76,7 @@ function LessonCard({ lesson, today, minutes, open }: { lesson: TimetableLesson;
   const status = primaryStatus(lesson, today, minutes); const badge = secondaryBadge(lesson);
   return <button type="button" data-primary-status={status} onClick={() => open(lesson)} className={`w-full rounded-lg border p-2.5 text-left transition hover:shadow-sm focus-visible:outline-2 focus-visible:outline-sky-700 ${cardTone(lesson, status)}`}>
     <div className="flex items-start justify-between gap-1"><strong className={`text-xs ${status === "CANCELLED" ? "line-through" : ""}`}>{lesson.className}</strong>{badge && <span data-secondary-badge className="rounded border border-current/15 bg-white/60 px-1 py-0.5 text-[8px] font-bold tracking-wide opacity-80">{badge}</span>}</div>
-    <p className="mt-0.5 truncate text-[11px] opacity-75">{lesson.subject}</p><p className="mt-1.5 text-[10px] font-semibold">{timeRange(lesson)}</p><p className="mt-1 text-[9px] font-bold tracking-wide">{status}</p>
+    <p className="mt-0.5 truncate text-[11px] opacity-75">{lesson.subject}</p><p className="mt-1.5 text-[10px] font-semibold">{timeRange(lesson)}</p><div className="mt-2 flex flex-wrap items-center gap-1.5"><span className="max-w-full truncate rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">{lesson.teacherName}</span><span className="text-[9px] text-slate-500">{lesson.platformType?.replaceAll("_", " ")}</span></div><p className="mt-2 text-[9px] font-bold tracking-wide">{status}</p>
   </button>;
 }
 
