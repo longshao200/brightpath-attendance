@@ -9,6 +9,8 @@ const reminders = await readFile(new URL("../lib/email-notifications.ts", import
 const pdf = await readFile(new URL("../app/api/reports/pdf/route.ts", import.meta.url), "utf8");
 const renderer = await readFile(new URL("../lib/report-pdf-renderer.mjs", import.meta.url), "utf8");
 
+const reportDates=await readFile(new URL("../components/report-date-filter.tsx",import.meta.url),"utf8");
+
 test("Student insert binds all eleven columns and create-plus-enrol is atomic", () => {
   const creation = api.match(/case "add_student"[\s\S]*?case "archive_student"/)?.[0] ?? "";
   const insert = creation.match(/INSERT INTO students[\s\S]*?user\.id\)/)?.[0] ?? "";
@@ -32,9 +34,10 @@ test("Class dates derive a readonly weekday in create and edit UI and API", () =
 
 test("Reports are role-aware, compact and table first", () => {
   assert.match(page, /\['class_students','Class Student List'\]/);
-  assert.match(page, /aria-label="Report month" type="month"/);
-  assert.match(page, /This Week/);
-  assert.match(page, /Custom Date Range/);
+  assert.match(reportDates, /"Report month"/);
+  assert.match(reportDates, /type="month"/);
+  assert.match(reportDates, /This Week/);
+  assert.match(reportDates, /\['custom', 'Custom'\]/);
   assert.match(page, /All Teachers/);
   assert.match(page, /All Classes/);
   assert.match(page, /All My Students|All Students/);

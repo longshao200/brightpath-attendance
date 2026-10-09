@@ -23,3 +23,21 @@ test('PDF month rejects malformed input and unauthorized Class access',async()=>
   const h=harness();assert.equal((await h.get(new Request('https://example.test?type=class_students&id=class&month=2026-13'))).status,400);h.sqlite.close();
   const outsider=harness(teacher('outsider'));assert.equal((await outsider.get(new Request('https://example.test?type=class_students&id=class&month=2026-10'))).status,403);outsider.sqlite.close();
 });
+
+test('changing the schedule month updates PDF title and filename while keeping the same current roster', async () => {
+  const h = harness();
+  try {
+    const october = await h.get(new Request('https://example.test/api/reports/pdf?type=class_students&id=class&month=2026-10'));
+    const octoberReport = h.rendered();
+    const november = await h.get(new Request('https://example.test/api/reports/pdf?type=class_students&id=class&month=2026-11'));
+    const novemberReport = h.rendered();
+    assert.equal(octoberReport.title, 'Class Student List · Oct 2026');
+    assert.equal(novemberReport.title, 'Class Student List · Nov 2026');
+    assert.equal(october.headers.get('Content-Disposition'), 'attachment; filename="brightpath-class-student-list-class-2026-10.pdf"');
+    assert.equal(november.headers.get('Content-Disposition'), 'attachment; filename="brightpath-class-student-list-class-2026-11.pdf"');
+    assert.deepEqual(novemberReport.sections[0].rows, octoberReport.sections[0].rows);
+    assert.match(novemberReport.meta.join(' '), /Schedule month: Nov 2026 · Current roster/);
+    assert.match(novemberReport.sections[0].meta.join(' '), /12:00-13:00/);
+    assert.doesNotMatch(octoberReport.sections[0].meta.join(' '), /12:00-13:00/);
+  } finally { h.sqlite.close(); }
+});

@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import test from 'node:test';
+import ts from 'typescript';
+
+const require = createRequire(import.meta.url);
+const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+const dateSource = readFileSync(new URL('../components/report-date-filter.tsx', import.meta.url), 'utf8');
+function compile(source, dependencies, result = 'exports') {
+  const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  return new Function('require', ...Object.keys(dependencies), `const exports = {};\n${output}\nreturn ${result};`)(require, ...Object.values(dependencies));
+}
+function hooks() {
+  const values = []; let index = 0;
+  return {
+    reset() { index = 0; },
+    useState(initial) {
+      const key = index++;
+      if (!(key in values)) values[key] = typeof initial === 'function' ? initial() : initial;
+      return [values[key], value => { values[key] = typeof value === 'function' ? value(values[key]) : value; }];
+    },
+  };
+}
+function nodes(tree) {
+  if (Array.isArray(tree)) return tree.flatMap(nodes);
+  if (!tree || typeof tree !== 'object' || !tree.props) return [];
+  return [tree, ...nodes(tree.props.children)];
+}
+function text(tree) {
+  if (Array.isArray(tree)) return tree.map(text).join('');
+  if (typeof tree === 'string' || typeof tree === 'number') return String(tree);
+  return tree?.props ? text(tree.props.children) : '';
+}
+function find(tree, predicate) {
+  const found = nodes(tree).find(predicate);
+  assert.ok(found, 'Expected control is rendered'); return found;
+}
+function button(tree, label) { return find(tree, node => node.type === 'button' && (node.props['aria-label'] === label || text(node) === label)); }
+const helpers = compile(page.slice(page.indexOf('function addIsoDays('), page.indexOf('class ApiError ')), {
+  getMalaysiaDefaults: () => ({ date: '2026-10-11' }),
+}, '({addIsoDays, weekForDate, formatWeekRange})');
+const teacherModel = compile(readFileSync(new URL('../lib/teacher-report-model.ts', import.meta.url), 'utf8'), {});
+const attendanceModel = compile(readFileSync(new URL('../lib/attendance-report-summary.ts', import.meta.url), 'utf8'), {});
+const dateModel = compile(readFileSync(new URL('../lib/malaysia-date-time.ts', import.meta.url), 'utf8'), {});
+
+function harness(role = 'MAIN_ADMIN', today = '2026-10-11') {
+  const panelState = hooks(), dateState = hooks();
+  const dateRequire = name => name === 'react' ? { useState: dateState.useState } : name.startsWith('@/components/ui/') ?
+    { Button: 'button', Input: 'input', Popover: 'popover', PopoverTrigger: 'trigger', PopoverContent: 'content' } : require(name);
+  const output = ts.transpileModule(dateSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  const dateExports = {};
+  new Function('require', 'exports', output)(dateRequire, dateExports);
+  const { ReportDateFilter } = dateExports;
+  const requests = [], downloads = [], errors = [];
+  const panel = compile(page.slice(page.indexOf('function ReportsPanel('), page.indexOf('function ReportTable(')), {
+    useState: panelState.useState, ...helpers, ...teacherModel, ...attendanceModel, ...dateModel,
+    getMalaysiaDefaults: () => ({ date: today }), ReportDateFilter,
+    Button: 'button', Input: 'input', Select: 'select', SelectTrigger: 'trigger', SelectValue: 'value', SelectContent: 'content', SelectItem: 'option',
+    ReportTable: 'report-table', StatusPill: 'status', EmptyState: 'empty', Download: () => null, BarChart3: () => null,
+    fetch: async url => { requests.push(new URL(url, 'https://example.test')); return new Response(new Blob(['%PDF-fixture'], { type: 'application/pdf' }), { headers: { 'content-disposition': 'attachment; filename="selected-report.pdf"' } }); },
+    URL: { createObjectURL: () => 'blob:fixture', revokeObjectURL() {} },
+    document: { createElement: () => ({ click() { downloads.push(this.download); }, remove() {} }), body: { appendChild() {} } },
+    window: { setTimeout() {} },
+  }, 'ReportsPanel');
+  const row = (date, status = 'PRESENT', lessonStatus = 'ACTIVE') => ({ lesson_date: date, lesson_status: lessonStatus, class_id: 'math', class_name: 'Math', teacher_id: 'alice', teacher_name: 'Alice', student_id: 'student', student_name: 'Student', session_id: date + lessonStatus, status });
+  const data = {
+    user: { role, teacherId: 'alice' }, teachers: [{ id: 'alice', english_name: 'Alice', status: 'ACTIVE' }],
+    classes: [{ id: 'math', name: 'Math', subject: 'Math', teacher_id: 'alice', teacher_name: 'Alice', start_date: '2026-01-01', weekly_day: 0, start_time: '10:00', end_time: '11:00' }],
+    historyRecords: [row('2026-09-30'), row('2026-10-04'), row('2026-10-11', 'LATE'), row('2026-10-12'), row('2026-10-11', 'ABSENT', 'CANCELLED'), row('2026-10-11', 'ABSENT', 'REPLACED')],
+    upcoming: [], attendanceLessons: [], sessions: [], history: [],
+    classStudents: [{ class_id: 'math', english_full_name: 'Current Student', level: 'S3', enrolment_status: 'ACTIVE', student_status: 'ACTIVE' }],
+  };
+  function render() { panelState.reset(); return panel({ data, openHistory() {}, openLesson: async () => {}, reportError: message => errors.push(message) }); }
+  function dates() { dateState.reset(); return ReportDateFilter(find(render(), node => node.type === ReportDateFilter).props); }
+  return {
+    render, dates, requests, downloads, errors,
+    choose(label) { button(render(), label).props.onClick(); },
+    click(label) { button(dates(), label).props.onClick(); },
+    month(value) { find(dates(), node => node.type === 'input' && node.props.type === 'month').props.onChange({ target: { value } }); },
+    period() { return find(render(), node => node.type === ReportDateFilter).props; },
+    async pdf() { await button(render(), 'Export PDF').props.onClick(); assert.deepEqual(errors, []); return requests.at(-1).searchParams; },
+  };
+}
+
+for (const mode of ['Class', 'Teacher', 'Student']) {
+  test(`${mode}: current-month default, quick selections and existing custom ranges reach the PDF unchanged`, async () => {
+    const h = harness(); h.choose(mode);
+    assert.equal(h.period().label, 'Oct 2026'); assert.equal(h.period().period, 'month');
+    let p = await h.pdf(); assert.equal(p.get('type'), mode.toLowerCase()); assert.equal(p.get('id'), 'all'); assert.equal(p.get('start'), '2026-10-01'); assert.equal(p.get('end'), '2026-10-31');
+    h.click('Today'); p = await h.pdf(); assert.equal(p.get('start'), '2026-10-11'); assert.equal(p.get('end'), '2026-10-11');
+    h.click('This Week'); p = await h.pdf(); assert.equal(p.get('start'), '2026-10-05'); assert.equal(p.get('end'), '2026-10-11');
+    h.click('Custom');
+    const inputs = nodes(h.dates()).filter(node => node.type === 'input' && node.props.type === 'date');
+    inputs[0].props.onChange({ target: { value: '2026-09-28' } }); inputs[1].props.onChange({ target: { value: '2026-10-04' } });
+    p = await h.pdf(); assert.equal(p.get('start'), '2026-09-28'); assert.equal(p.get('end'), '2026-10-04');
+    h.click('This Month'); p = await h.pdf(); assert.equal(p.get('start'), '2026-10-01'); assert.equal(p.get('end'), '2026-10-31');
+    assert.equal(p.has('month'), false); assert.equal(h.downloads.at(-1), 'selected-report.pdf');
+  });
+}
+
+test('Week/Month changes retain the selected month; calendar navigation handles leap months and year boundaries', async () => {
+  const h = harness(); h.month('2024-02');
+  let p = await h.pdf(); assert.equal(p.get('end'), '2024-02-29');
+  h.click('Week'); p = await h.pdf(); assert.equal(p.get('start'), '2026-10-05');
+  assert.equal(nodes(h.dates()).filter(node => node.props['aria-label']?.includes('report month')).length, 0);
+  h.click('Month'); assert.equal(h.period().label, 'Feb 2024');
+  h.month('2026-12'); h.click('Next report month'); assert.equal(h.period().label, 'Jan 2027');
+  p = await h.pdf(); assert.equal(p.get('start'), '2027-01-01'); assert.equal(p.get('end'), '2027-01-31');
+  h.click('Previous report month'); assert.equal(h.period().label, 'Dec 2026');
+  h.month(''); assert.equal(h.period().label, 'Dec 2026');
+});
+
+test('Class Student List exposes only months, exports only month query, and preserves the current roster and other reports period', async () => {
+  const h = harness(); h.click('This Week'); h.choose('Class Student List');
+  assert.equal(h.period().monthOnly, true); assert.equal(h.period().label, 'Oct 2026');
+  const visible = nodes(h.dates()).filter(node => node.type === 'button').map(text);
+  assert.ok(visible.includes('This Month')); for (const label of ['Today', 'This Week', 'Week', 'Month', 'Custom']) assert.ok(!visible.includes(label));
+  h.month('2026-11'); const p = await h.pdf();
+  assert.deepEqual(Object.fromEntries(p), { type: 'class_students', id: 'all', month: '2026-11' });
+  const select = find(h.render(), node => node.type === 'select'); select.props.onValueChange('math');
+  const table = find(h.render(), node => node.type === 'report-table'); assert.deepEqual(table.props.rows, [['Current Student', 'S3']]);
+  assert.equal((await h.pdf()).get('id'), 'math');
+  h.choose('Class'); assert.equal(h.period().period, 'week');
+  h.choose('Class Student List'); h.click('This Month'); assert.equal(h.period().label, 'Oct 2026');
+});
+
+test('Teacher report permissions and entity scopes are unchanged, including effective Teacher View', async () => {
+  const h = harness('TEACHER');
+  assert.ok(!nodes(h.render()).some(node => node.type === 'button' && text(node) === 'Teacher'));
+  for (const [mode, scopeLabel] of [['Class', 'All My Classes'], ['Student', 'All My Students'], ['Class Student List', 'All My Classes']]) {
+    h.choose(mode); assert.ok(nodes(h.render()).some(node => node.type === 'option' && text(node) === scopeLabel));
+    find(h.render(), node => node.type === 'select').props.onValueChange('id with space/&');
+    assert.equal((await h.pdf()).get('id'), 'id with space/&');
+  }
+});
+
+test('date choices preserve report results: exclude future, cancelled and replaced attendance and keep Late counted as Present', () => {
+  const h = harness();
+  const summary = () => find(h.render(), node => node.type === 'report-table').props.rows[0];
+  assert.equal(summary()[2], 2); assert.equal(summary()[3], 2); assert.equal(summary()[4], 0);
+  h.click('This Week'); assert.equal(summary()[2], 1); assert.equal(summary()[3], 1);
+  h.click('Today'); assert.equal(summary()[2], 1); assert.equal(summary()[3], 1);
+  h.click('Month'); h.month('2026-09'); assert.equal(summary()[2], 1); assert.equal(summary()[3], 1);
+});
+
+test('all report defaults follow the supplied Malaysia date across a month/year boundary', async () => {
+  const h = harness('MAIN_ADMIN', '2027-01-01');
+  assert.equal(h.period().label, 'Jan 2027');
+  assert.equal((await h.pdf()).get('end'), '2027-01-31');
+  h.click('This Week'); const p = await h.pdf(); assert.equal(p.get('start'), '2026-12-28'); assert.equal(p.get('end'), '2027-01-03');
+  h.choose('Class Student List'); assert.equal((await h.pdf()).get('month'), '2027-01');
+});

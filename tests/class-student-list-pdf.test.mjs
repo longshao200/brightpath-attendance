@@ -5,10 +5,13 @@ import { reportMonthWindow, slotOccursInReportMonth } from "../lib/report-month.
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
+const reportDates=await readFile(new URL("../components/report-date-filter.tsx",import.meta.url),"utf8");
+
 test("Reports exposes current Class Student List with a selected schedule month", async () => {
   const page = await read("app/page.tsx");
   assert.match(page, /\['class_students','Class Student List'\]/);
-  assert.match(page, /Choose schedule month/);
+  assert.match(reportDates, /Choose schedule month/);
+  assert.match(page, /monthOnly=\{reportType === "class_students"\}/);
   assert.match(page, /reportMonthLabel/);
   assert.match(page, /reportMonth, setReportMonth\] = useState\(today\.slice\(0, 7\)\)/);
   assert.match(page, /type=class_students&id=\$\{encodeURIComponent\(selectedId\)\}&month=\$\{encodeURIComponent\(reportMonth\)\}/);
