@@ -76,9 +76,9 @@ export async function getUser(request: Request): Promise<AppUser | null> {
     `SELECT a.id, a.username, a.role, a.teacher_id, a.status, a.session_version, t.status AS teacher_status
      FROM auth_sessions s JOIN accounts a ON a.id = s.account_id
      LEFT JOIN teachers t ON t.id=a.teacher_id
-     WHERE s.token_hash = ? AND s.expires_at > CURRENT_TIMESTAMP
+     WHERE s.token_hash = ? AND s.expires_at > ?
        AND s.session_version = a.session_version LIMIT 1`,
-  ).bind(tokenHash).first<Record<string, unknown>>();
+  ).bind(tokenHash, new Date().toISOString()).first<Record<string, unknown>>();
   if (!row || row.status !== "ACTIVE") return null;
   if (row.role === "TEACHER" && (!row.teacher_id || row.teacher_status !== "ACTIVE")) return null;
   const actorRole = row.role as AppUser["role"];
