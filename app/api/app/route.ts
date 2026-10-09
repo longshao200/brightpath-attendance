@@ -7,7 +7,7 @@ import { normalizePlatform } from "@/lib/platform.mjs";
 import { deterministicRegularLessonId } from "@/lib/regular-lesson-dates.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
-import { inspectZoomClassMeeting, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting } from "@/lib/zoom-class-sync";
+import { inspectZoomClassMeeting, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
@@ -1348,13 +1348,15 @@ export async function POST(request: Request) {
         const classRow = await ensureClassLifecycleAccess(user, classId);
         const alreadyActive = classRow.status === "ACTIVE";
         const hasZoomSlots = await db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' AND platform_type='ZOOM' LIMIT 1").bind(classId).first();
-        const slotZoomSync = hasZoomSlots ? await reconcileZoomClassSlots(classId, user.id) : { status: "SKIPPED" as const };
-        if (slotZoomSync.status === "FAILED") {
-          const failedAccounts = [...new Set(slotZoomSync.failures.map((failure) => failure.providerAccountKey === "ZOOM_ACCOUNT_1" ? "Zoom Account 1" : failure.providerAccountKey === "ZOOM_ACCOUNT_2" ? "Zoom Account 2" : "a Zoom account"))].join(" and ");
-          return Response.json({ error: `Could not restore ${failedAccounts} ${slotZoomSync.failures.length === 1 ? "meeting" : "meetings"}. The Class remains archived; please retry Restore.`, code: "ZOOM_RESTORE_INCOMPLETE", zoomSync: slotZoomSync.status }, { status: 502 });
+        const zoomSync = hasZoomSlots || classRow.platform_type === "ZOOM" ? await verifyZoomClassRestore(classId, user.id) : { status: "SKIPPED" as const, failures: [] };
+        if (zoomSync.status === "FAILED" || zoomSync.status === "BLOCKED") {
+          const state = alreadyActive ? "active" : "archived";
+          return Response.json({ error: zoomSync.status === "BLOCKED"
+            ? `Restore blocked: future occurrences on the original Zoom series are not verified. The Class remains ${state}. Recover the original occurrences in Zoom or contact Zoom Support, then retry Restore. No new series was created.`
+            : `Could not verify the original Zoom series. The Class remains ${state}; please retry Restore.`,
+            code: zoomSync.status === "BLOCKED" ? "ZOOM_RESTORE_BLOCKED" : "ZOOM_RESTORE_INCOMPLETE", zoomSync: zoomSync.status, zoomFailures: zoomSync.failures }, { status: zoomSync.status === "BLOCKED" ? 409 : 502 });
         }
         if (!alreadyActive) await db.prepare("UPDATE classes SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('REMOVED','ARCHIVED')").bind(classId).run();
-        const zoomSync = hasZoomSlots ? slotZoomSync : classRow.platform_type === "ZOOM" ? await safeReconcileZoomClassMeeting(classId, user.id) : { status: "SKIPPED" as const };
         // Archived Classes are excluded from the rolling materializer. Rebuild
         // their current window before selecting lessons for provider restore.
         await materializeFutureRegularLessons(db, classId, malaysiaNow().date, 8);

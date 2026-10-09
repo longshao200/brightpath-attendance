@@ -39,8 +39,8 @@ test("Archive processes every mapping concurrently, preserves evidence and repor
   assert.match(archive, /ZOOM_ARCHIVE_INCOMPLETE/);
 });
 
-test("Restore reconciles all V2 slots and preserves per-slot provider identity", () => {
-  assert.match(restore, /hasZoomSlots[\s\S]*reconcileZoomClassSlots/);
+test("Restore verifies all V2 slots and preserves per-slot provider identity", () => {
+  assert.match(restore, /hasZoomSlots[\s\S]*verifyZoomClassRestore/);
   assert.match(sync, /Promise\.all\(desired\.results\.map/);
   assert.match(sync, /class_slot_id=\?/);
   assert.match(sync, /reconciliation_state === "PROVIDER_MISSING"/);

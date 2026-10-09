@@ -3,6 +3,7 @@ import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZ
 import { validateZoomWeeklyMeeting, zoomWeeklyRecurrence } from "@/lib/zoom-recurrence.mjs";
 import { isZoomResourceAbsent, restoreExactZoomOccurrence, removeExactZoomOccurrence, removeOwnedZoomMappings, removeFutureZoomOccurrences, zoomCleanupErrorCode, selectOccurrenceMapping } from "@/lib/zoom-class-lifecycle.mjs";
 import { shouldReconcileZoomSlot } from "@/lib/zoom-slot-reconciliation.mjs";
+import { currentMalaysiaDate, futureRegularDates } from "@/lib/regular-lesson-dates.mjs";
 
 type Row = Record<string, unknown>;
 const MALAYSIA_TIMEZONE = "Asia/Kuala_Lumpur";
@@ -182,6 +183,63 @@ async function verifiedMeeting(providerAccountKey: ZoomProviderAccountKey, token
   console.info("zoom_class_provider_verified", { operation: "verify", classId: String(classRow.id), zoomMeetingId: String(meetingId), providerStatus: result.status, recurrenceType: result.data.recurrence?.type ?? null, occurrenceCount: verification.occurrenceCount, reconciliationResult: verification.valid ? "MATCHED" : "INVALID" });
   if (!verification.valid) throw new Error(`zoom_recurring_meeting_invalid:${verification.errors.join(",")}`);
   return verification;
+}
+
+/** Restore must not use the general reconciler's series rewrite/recreation.
+ * Deleted occurrences have no documented individual recovery API. Accept only
+ * an already-recovered original projection, otherwise expose a blocked state. */
+export async function verifyZoomClassRestore(classId: string, actedByAccountId: string) {
+  const db = getDb();
+  const classRow = await activeClass(classId);
+  if (!classRow) throw new Error("zoom_restore_class_missing");
+  const slots = await db.prepare(`SELECT ws.id AS class_slot_id,ws.weekday AS weekly_day,ws.start_date,ws.start_time,ws.end_time,
+    pm.provider_account_key AS expected_account,pm.external_resource_id AS expected_meeting
+    FROM class_weekly_slots ws LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
+    WHERE ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' ORDER BY ws.id`).bind(classId).all<Row>();
+  const desired = slots.results.length ? slots.results : classRow.platform_type === "ZOOM" ? [{ ...classRow, class_slot_id: null }] : [];
+  const owned = (await mappings(classId)).results;
+  const results = await Promise.all(desired.map(async (rule) => {
+    const candidates = owned.filter((row) => (row.class_slot_id ?? null) === (rule.class_slot_id ?? null));
+    const existing = candidates.length === 1 ? candidates[0] : null;
+    const identity = { classSlotId: String(rule.class_slot_id ?? "legacy"), providerAccountKey: String(existing?.provider_account_key ?? rule.expected_account ?? "UNKNOWN"), zoomMeetingId: existing ? String(existing.zoom_meeting_id) : null };
+    const blocked = (reason: string) => ({ ...identity, status: "BLOCKED" as const, reason });
+    if (!existing) return blocked("ORIGINAL_MAPPING_MISSING_OR_AMBIGUOUS");
+    if (!["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"].includes(identity.providerAccountKey)
+      || !/^\d+$/.test(String(existing.zoom_meeting_id)) || !Number.isSafeInteger(Number(existing.zoom_meeting_id)) || Number(existing.zoom_meeting_id) <= 0)
+      return blocked("ORIGINAL_MAPPING_INVALID");
+    if ((rule.expected_account && rule.expected_account !== existing.provider_account_key)
+      || (rule.expected_meeting && String(rule.expected_meeting) !== String(existing.zoom_meeting_id))) return blocked("ORIGINAL_MAPPING_CHANGED");
+    try {
+      const account = identity.providerAccountKey as ZoomProviderAccountKey;
+      const token = await getZoomAccessToken(account);
+      console.info("zoom_class_provider_request", { operation: "verify_restore", classId, ...identity });
+      const response = await getZoomMeeting(account, token, Number(existing.zoom_meeting_id));
+      const meeting = response.data;
+      if (Number(meeting.id) !== Number(existing.zoom_meeting_id) || !existing.zoom_host_id || meeting.host_id !== existing.zoom_host_id) return blocked("ORIGINAL_PROVIDER_IDENTITY_MISMATCH");
+      const today = currentMalaysiaDate();
+      const expectedDates = futureRegularDates(rule, today, 8).filter((date) => Date.parse(`${date}T${String(rule.start_time).slice(0,5)}:00+08:00`) >= Date.now());
+      const verification = validateZoomWeeklyMeeting(meeting, { startDate: expectedDates[0] ?? String(rule.start_date), weeklyDays: String(Number(rule.weekly_day) + 1), currentDate: today }, expectedDates.length);
+      const occurrences = meeting.occurrences ?? [];
+      const duration = (minutes(rule.end_time) - minutes(rule.start_time) + 1440) % 1440 || 1440;
+      const matches = expectedDates.every((date) => occurrences.some((row) => row.status === "available" && row.occurrence_id
+        && Date.parse(String(row.start_time)) === Date.parse(`${date}T${String(rule.start_time).slice(0,5)}:00+08:00`) && row.duration === duration));
+      const deletedFuture = occurrences.some((row) => row.status === "deleted" && Date.parse(String(row.start_time)) >= Date.now());
+      if (!verification.valid || !matches || deletedFuture) return blocked("FUTURE_OCCURRENCES_NOT_RECOVERED");
+      // A confirmed recovered mapping no longer has a valid Archive receipt.
+      // Retire only this receipt, including after partial Restore verification.
+      await db.prepare("UPDATE audit_logs SET action='ZOOM_ARCHIVE_CLEANED_INVALIDATED' WHERE action='ZOOM_ARCHIVE_CLEANED' AND entity_type='CLASS' AND entity_id=? AND metadata=?").bind(classId, archiveReceiptKey(classId, existing)).run();
+      await db.prepare("UPDATE zoom_class_mappings SET reconciliation_state='MATCHED',acted_by_account_id=?,updated_at=CURRENT_TIMESTAMP WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=?").bind(actedByAccountId, classId, existing.provider_account_key, existing.zoom_meeting_id).run();
+      if (rule.class_slot_id) await db.prepare("UPDATE class_slot_provider_mappings SET status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?").bind(rule.class_slot_id, existing.provider_account_key).run();
+      console.info("zoom_class_provider_response", { operation: "verify_restore", classId, ...identity, providerStatus: response.status, reconciliationResult: "MATCHED" });
+      return { ...identity, status: "MATCHED" as const };
+    } catch (error) {
+      if (error instanceof ZoomApiError && error.zoomCode === 3001) return blocked("ORIGINAL_MEETING_MISSING");
+      safeLog("verify_restore", classId, error);
+      return { ...identity, status: "FAILED" as const, reason: "RESTORE_VERIFICATION_FAILED", ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : {}) };
+    }
+  }));
+  const failures = results.filter((result) => result.status !== "MATCHED");
+  return { status: failures.some((result) => result.status === "BLOCKED") ? "BLOCKED" as const : failures.length ? "FAILED" as const : desired.length ? "MATCHED" as const : "SKIPPED" as const, failures };
 }
 
 /** Explicit provider read. This is intentionally never called by schedule/page rendering. */
