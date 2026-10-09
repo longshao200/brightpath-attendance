@@ -65,3 +65,9 @@ test('History month navigation crosses years and Week/Month switches keep the sa
  const h=harness();h.month('2026-12');h.click('Next history month');assert.equal(h.values.start,'2027-01-01');assert.equal(h.values.end,'2027-01-31');
  h.click('Week');assert.equal(h.values.start,'2026-10-05');h.click('Month');assert.equal(h.values.start,'2027-01-01');h.click('Previous history month');assert.equal(h.values.month,'2026-12');
 });
+
+test('History inline week navigation/picker keep week mode and inclusive bounds; unbounded navigation is disabled',()=>{
+ const h=harness();h.click('Week');h.click('Previous history week');assert.equal(h.values.start,'2026-09-28');assert.equal(h.values.end,'2026-10-04');assert.equal(button(h.dates(),'Week').props['aria-pressed'],true);
+ h.click('Next history week');assert.equal(h.values.start,'2026-10-05');find(h.dates(),node=>node.type==='input'&&node.props['aria-label']==='Choose history week').props.onChange({target:{value:'2026-12-31'}});assert.equal(h.values.start,'2026-12-28');assert.equal(h.values.end,'2027-01-03');assert.equal(button(h.dates(),'Week').props['aria-pressed'],true);
+ h.click('Today');h.click('Previous history period');assert.equal(h.values.start,'2026-10-08');assert.equal(h.values.end,'2026-10-08');h.click('All Dates');assert.equal(button(h.dates(),'Previous history period').props.disabled,true);assert.equal(button(h.dates(),'Next history period').props.disabled,true);
+});

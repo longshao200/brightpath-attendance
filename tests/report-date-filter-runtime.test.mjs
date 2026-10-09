@@ -151,3 +151,11 @@ test('all report defaults follow the supplied Malaysia date across a month/year 
   h.click('This Week'); const p = await h.pdf(); assert.equal(p.get('start'), '2026-12-28'); assert.equal(p.get('end'), '2027-01-03');
   h.choose('Class Student List'); assert.equal((await h.pdf()).get('month'), '2027-01');
 });
+
+for(const role of ['MAIN_ADMIN','TEACHER'])test(`${role}: inline week navigation/picker exports the selected inclusive week and Today resets correctly`,async()=>{
+ const h=harness(role);h.click('Week');h.click('Previous report week');let p=await h.pdf();assert.equal(p.get('start'),'2026-09-28');assert.equal(p.get('end'),'2026-10-04');
+ h.click('Next report week');p=await h.pdf();assert.equal(p.get('start'),'2026-10-05');assert.equal(p.get('end'),'2026-10-11');
+ find(h.dates(),node=>node.type==='input'&&node.props['aria-label']==='Choose report week').props.onChange({target:{value:'2026-12-31'}});p=await h.pdf();assert.equal(p.get('start'),'2026-12-28');assert.equal(p.get('end'),'2027-01-03');
+ h.click('Today');p=await h.pdf();assert.equal(p.get('start'),'2026-10-11');assert.equal(p.get('end'),'2026-10-11');h.click('Previous report period');p=await h.pdf();assert.equal(p.get('start'),'2026-10-10');assert.equal(p.get('end'),'2026-10-10');
+ h.click('This Week');p=await h.pdf();assert.equal(p.get('start'),'2026-10-05');assert.equal(p.get('end'),'2026-10-11');
+});
