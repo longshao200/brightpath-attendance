@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import {component,hooks,elements,text,primitives} from './support/component-runtime.mjs';
+import {compile} from './support/route-runtime.mjs';
+const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return{promise,resolve,reject};};
+const apiSource=page.slice(page.indexOf('class ApiError'),page.indexOf('function StatusPill'));
+const user={id:'bob',username:'BOB',role:'TEACHER',teacherId:'bob',actorRole:'TEACHER',viewingAsTeacher:null};
+function loginHarness(fetch){const state=hooks(),success=[];const source=page.slice(page.indexOf('function Login('),page.indexOf('function Field('));const {api,ApiError}=compile(apiSource,{fetch},'return {api,ApiError};');class Form{get(name){return name==='username'?'BOB':'correct';}}
+ const render=component(source,{...primitives(source),...state,api,ApiError,FormData:Form},'Login');return{state,success,draw(){state.reset();return render({onLogin:value=>success.push(value)});},submit(){return elements(this.draw()).find(node=>node.type==='form').props.onSubmit({preventDefault(){},currentTarget:{}});}};}
+test('actual Login confirms session before entering Home and blocks simultaneous duplicate submissions',async()=>{
+ const pending=deferred(),calls=[];const h=loginHarness(async(path,init)=>{calls.push({path,init});return path==='/api/auth/login'?pending.promise:Response.json({user});});
+ const first=h.submit(),second=h.submit();assert.equal(calls.length,1);assert.equal(h.success.length,0);assert.ok(elements(h.draw()).find(node=>node.type==='Button'&&node.props.type==='submit').props.disabled);
+ pending.resolve(Response.json({user:{username:'BOB',role:'TEACHER'}}));await Promise.all([first,second]);assert.deepEqual(calls.map(row=>row.path),['/api/auth/login','/api/auth/me']);assert.ok(calls.every(row=>row.init.credentials==='same-origin'&&row.init.cache==='no-store'));assert.deepEqual(h.success,[user]);
+});
+for(const failure of ['credentials','cookie','session-network'])test(`actual Login ${failure}: clear error, no silent redirect, and retry unlocks`,async()=>{
+ const h=loginHarness(async path=>failure==='credentials'?Response.json({error:'Incorrect username or password.'},{status:401}):path==='/api/auth/login'?Response.json({user}):failure==='cookie'?Response.json({user:null},{status:401}):Promise.reject(new Error('mock network')));
+ await h.submit();assert.equal(h.success.length,0);assert.match(text(h.draw()),failure==='credentials'?/Incorrect username or password/:failure==='cookie'?/Allow cookies for this site/:/Unable to confirm the sign-in session/);assert.equal(elements(h.draw()).find(node=>node.type==='Button'&&node.props.type==='submit').props.disabled,false);assert.ok(elements(h.draw()).some(node=>node.props.role==='alert'));
+});
+const loadSource=page.slice(page.indexOf('  const load = useCallback(async (version = dataVersion.current)'),page.indexOf('  useEffect(',page.indexOf('  const load = useCallback(async (version = dataVersion.current)')));
+const loginBegin=page.indexOf('        onLogin={(value) => {');const loginBody=page.slice(loginBegin+'        onLogin={(value) => {'.length,page.indexOf('\n        }}',loginBegin));
+function homeHarness(api){const dataVersion={current:0},loadSequence={current:0},hasAuthenticated={current:false};const state={data:null,user:null,loading:true,error:'',unavailable:false};
+ const callbacks={setData:value=>{state.data=value;},setUser:value=>{state.user=value;},setLoading:value=>{state.loading=value;},setSignInError:value=>{state.error=value;},setBootstrapUnavailable:value=>{state.unavailable=value;},setSelectedClass(){},setSelectedStudent(){},setSelectedTeacher(){}};
+ const {ApiError}=compile(apiSource,{fetch(){}},'return {ApiError};');const routes=compile(loadSource+`\nfunction onLogin(value){${loginBody}}`,{...callbacks,api,dataVersion,loadSequence,hasAuthenticated,dashboardWeekStart:'2026-10-05',useCallback:fn=>fn,ApiError},'return {load,onLogin};');return{...routes,state,ApiError};
+}
+test('actual Home ignores pre-login 401 and its finally while newer authenticated bootstrap is loading',async()=>{
+ const old=deferred(),fresh=deferred();let n=0;const h=homeHarness(()=>++n===1?old.promise:fresh.promise);const initial=h.load();h.onLogin(user);old.reject(new h.ApiError('Please sign in.',{},401));await initial;assert.equal(h.state.user,user);assert.equal(h.state.loading,true);assert.equal(h.state.error,'');
+ const data={user,classes:[],removedClasses:[],students:[],teachers:[]};fresh.resolve(data);await new Promise(resolve=>setImmediate(resolve));assert.equal(h.state.data,data);assert.equal(h.state.user,user);assert.equal(h.state.loading,false);
+});
+test('actual Home reports genuine session loss after authentication; network failure keeps identity and shows retry view',async()=>{
+ const h=homeHarness(()=>Promise.reject(new h.ApiError('Please sign in.',{},401)));h.onLogin(user);await new Promise(resolve=>setImmediate(resolve));assert.equal(h.state.user,null);assert.match(h.state.error,/session is unavailable or expired/);
+ const network=homeHarness(()=>Promise.reject(new Error('mock timeout')));network.onLogin(user);await new Promise(resolve=>setImmediate(resolve));assert.equal(network.state.user,user);assert.equal(network.state.unavailable,true);
+});
+const managerSource=page.slice(page.indexOf('function ManageEnrolmentDialog('),page.indexOf('function EditSessionDialog('));
+const rosterSource=page.slice(page.indexOf('function activeRosterForClass('),page.indexOf('const labels:'));
+function manager(post,api=async()=>({roster:[]})){const state=hooks(),effects=[],timers=[];const {activeRosterForClass}=compile(rosterSource,{},'return {activeRosterForClass};');const render=component(managerSource,{...primitives(managerSource),...state,useEffect:effect=>effects.push(effect),window:{setTimeout:fn=>{timers.push(fn);return 1;},clearTimeout(){}},activeRosterForClass,api},'ManageEnrolmentDialog');const props={classRow:{id:'class',name:'Shared Class'},data:{students:[{id:'student',english_full_name:'Student One',status:'ACTIVE'}],classStudents:[]},post,close(){},addStudent(){}};return{state,startInitialRead(){effects[0]();timers.shift()();},draw(){state.reset();return render(props);},enrol(){return elements(this.draw()).find(node=>node.type==='Button'&&text(node).includes('Enrol')&&text(node)!=='Enrolled').props.onClick();}};}
+test('actual Enrol dialog blocks duplicate clicks and updates only from confirmed roster',async()=>{
+ const pending=deferred(),calls=[];const h=manager(async(...args)=>{calls.push(args);return pending.promise;});const first=h.enrol(),duplicate=h.enrol();assert.equal(calls.length,1);assert.deepEqual(calls[0],[{action:'enrol_student',classId:'class',studentId:'student'},false]);assert.equal(h.state.values[0].length,0);
+ pending.resolve({ok:true,roster:[{class_id:'class',student_id:'student',english_full_name:'Student One'}]});await Promise.all([first,duplicate]);assert.equal(h.state.values[0].length,1);assert.ok(elements(h.draw()).find(node=>node.type==='h3').props.children.includes(1));assert.match(text(h.draw()),/Enrolled/);
+});
+for(const failure of ['permission','network','unconfirmed'])test(`actual Enrol dialog ${failure} is visible and never fabricates roster success`,async()=>{
+ const h=manager(async()=>{if(failure==='unconfirmed')return{ok:false,roster:[{student_id:'student'}]};throw new Error(failure==='permission'?'Class not found or access denied.':'Mock network failed.');});await h.enrol();assert.equal(h.state.values[0].length,0);assert.ok(elements(h.draw()).some(node=>node.props.role==='alert'));assert.match(text(h.draw()),failure==='unconfirmed'?/server did not confirm/:failure==='permission'?/access denied/:/network failed/);assert.equal(elements(h.draw()).find(node=>node.type==='Button'&&text(node).includes('Enrol')).props.disabled,false);
+});
+test('older roster refresh cannot erase a server-confirmed Enrol result or its error state',async()=>{
+ const old=deferred();const h=manager(async()=>({ok:true,roster:[{student_id:'student',english_full_name:'Student One'}]}),()=>old.promise);h.draw();h.startInitialRead();await h.enrol();old.resolve({roster:[]});await new Promise(resolve=>setImmediate(resolve));assert.equal(h.state.values[0].length,1);assert.equal(h.state.values[4],'');
+});
+test('confirmed roster projection updates Class Detail and shared roster counts without a full GET',()=>{
+ const begin=page.indexOf('  function applyAuthoritativeRoster('),end=page.indexOf('  function applyZoomCancellation(',begin);let data={classStudents:[{class_id:'other',student_id:'unrelated'}],classes:[{id:'class',student_count:0}],removedClasses:[],sessions:[{class_id:'class',roster_count:0}]},selected={id:'class',student_count:0};const apply=compile(page.slice(begin,end),{setData:fn=>{data=fn(data);},setSelectedClass:fn=>{selected=fn(selected);}},'return applyAuthoritativeRoster;');apply('class',[{student_id:'student'}]);assert.equal(data.classes[0].student_count,1);assert.equal(selected.student_count,1);assert.equal(data.sessions[0].roster_count,1);assert.equal(data.classStudents.length,2);
+});

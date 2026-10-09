@@ -1469,18 +1469,22 @@ export async function POST(request: Request) {
         };
         const classId = required(body.classId, "Class");
         const studentId = required(body.studentId, "Student");
-        const permitted = await measureLookup(() => db.prepare(`SELECT c.id FROM classes c JOIN students s ON s.id=? AND s.status='ACTIVE'
-          WHERE c.id=? AND c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=?) LIMIT 1`).bind(studentId, classId, user.role, user.teacherId).first());
-        if (!permitted) return respond({ error: "Class or active Student not found, or access denied." }, { status: 404 });
+        await measureLookup(() => ensureClassAccess(user, classId));
+        const student = await measureLookup(() => db.prepare("SELECT id FROM students WHERE id=? AND status='ACTIVE'").bind(studentId).first());
+        if (!student) return respond({ error: "Active Student not found. Refresh the Student list and retry." }, { status: 404 });
         const writeStartedAt = performance.now();
         const results = await db.batch([
-          db.prepare("INSERT INTO enrolments (id, class_id, student_id, status) VALUES (?, ?, ?, 'ACTIVE') ON CONFLICT(class_id, student_id) DO UPDATE SET status='ACTIVE', ended_at=NULL").bind(id(), classId, studentId),
+          db.prepare(`INSERT INTO enrolments (id, class_id, student_id, status)
+            SELECT ?, c.id, st.id, 'ACTIVE' FROM classes c JOIN students st ON st.id=? AND st.status='ACTIVE'
+            WHERE c.id=? AND c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))
+            ON CONFLICT(class_id, student_id) DO UPDATE SET status='ACTIVE', ended_at=NULL`).bind(id(), studentId, classId, user.role, user.teacherId, user.teacherId),
           db.prepare(`SELECT e.class_id, e.student_id, e.status AS enrolment_status, e.enrolled_at, e.ended_at,
             st.status AS student_status, st.english_full_name, st.preferred_name, st.level
             FROM enrolments e JOIN students st ON st.id=e.student_id
             WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' ORDER BY st.english_full_name`).bind(classId),
         ]);
         writeMs = performance.now() - writeStartedAt;
+        if (results[0].meta.changes !== 1) return respond({error:"Class access or Student status changed. Refresh and retry."}, {status:409});
         return respond({ ok: true, roster: results[1].results, rosterCount: results[1].results.length });
       }
       case "remove_enrolment": {

@@ -222,6 +222,7 @@ async function api(path: string, init?: RequestInit) {
   const response = await fetch(path, {
     ...init,
     cache: init?.cache ?? "no-store",
+    credentials: "same-origin",
     headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
   });
   const body = await response.json().catch(() => ({}));
@@ -299,26 +300,37 @@ function RecoveryCenter({ refreshApp }: { refreshApp: () => Promise<boolean | un
   return <><div className="space-y-6"><div><h2 className="text-xl font-semibold">Recovery Center</h2><p className="mt-1 text-sm text-slate-500">Recover an individual deletion or prepare for a wider operational incident.</p></div><div className="inline-flex rounded-xl border bg-white p-1" role="tablist"><Button role="tab" size="sm" variant={recoveryTab==="deleted"?"default":"ghost"} onClick={()=>setRecoveryTab("deleted")}>Deleted Data</Button><Button role="tab" size="sm" variant={recoveryTab==="system"?"default":"ghost"} onClick={()=>setRecoveryTab("system")}>System Recovery</Button></div>{recoveryTab==="deleted"?<div className="space-y-8" data-deleted-data-recovery><p className="text-sm text-slate-500">Individual permanent-delete snapshots retained for 90 days. Archive and Restore remain separate.</p>{error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}{section("CLASS","Deleted Classes")}{section("STUDENT","Deleted Students")}</div>:<SystemRecovery/>}</div>{selected&&(() => { const summary=selected.summary as Record<string,unknown>; return <Dialog open onOpenChange={(open)=>!open&&setSelected(null)}><DialogContent><DialogHeader><DialogTitle>{String(summary.name??selected.entityId)}</DialogTitle><DialogDescription>{String(selected.entityType)} recovery summary</DialogDescription></DialogHeader><dl className="grid grid-cols-2 gap-3 text-sm">{Object.entries(summary).map(([key,value])=><div key={key} className="rounded-lg bg-slate-50 p-3"><dt className="text-xs font-medium uppercase text-slate-500">{key.replaceAll(/([A-Z])/g," $1")}</dt><dd className="mt-1 font-medium">{typeof value==="boolean"?(value?"On":"Off"):String(value??"—")}</dd></div>)}</dl>{Array.isArray(selected.warnings)&&selected.warnings.length>0&&<div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><strong>Warnings</strong><ul className="mt-1 list-disc pl-5">{selected.warnings.map((warning)=><li key={String(warning)}>{String(warning)}</li>)}</ul></div>}</DialogContent></Dialog>; })()}</>;
 }
 
-function Login({ onLogin }: { onLogin: (user: User) => void }) {
+function Login({ onLogin, initialError = "" }: { onLogin: (user: User) => void; initialError?: string }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
+  const submitting = useRef(false);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     const fd = new FormData(event.currentTarget);
     try {
-      const result = await api("/api/auth/login", {
+      await api("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({
           username: fd.get("username"),
           password: fd.get("password"),
         }),
       });
-      onLogin(result.user);
+      let confirmed;
+      try { confirmed = await api("/api/auth/me"); }
+      catch (error) {
+        if (error instanceof ApiError && error.status === 401) throw new Error("Sign-in succeeded, but the session could not be confirmed. Allow cookies for this site and retry.");
+        throw new Error("Unable to confirm the sign-in session. Please retry.");
+      }
+      if (!confirmed.user) throw new Error("Sign-in session could not be confirmed. Please retry.");
+      onLogin(confirmed.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to sign in.");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -1718,19 +1730,24 @@ function ManageEnrolmentDialog({ classRow, data, post, close, addStudent }: { cl
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [removeTarget, setRemoveTarget] = useState<Record<string, unknown> | null>(null);
+  const mutationInFlight = useRef(false);
+  const rosterVersion = useRef(0);
   const refreshRoster = useCallback(async () => {
+    const version = ++rosterVersion.current;
     setRosterLoading(true);
     try {
       const result = await api("/api/app", {
         method: "POST",
         body: JSON.stringify({ action: "class_roster", classId: classRow.id }),
       });
-      setCurrent(result.roster ?? []);
+      if (version !== rosterVersion.current) return;
+      if (!Array.isArray(result.roster)) throw new Error("Unable to confirm the current roster. Please refresh it.");
+      setCurrent(result.roster);
       setError("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load the current Class roster.");
+      if (version === rosterVersion.current) setError(err instanceof Error ? err.message : "Unable to load the current Class roster.");
     } finally {
-      setRosterLoading(false);
+      if (version === rosterVersion.current) setRosterLoading(false);
     }
   }, [classRow.id]);
   useEffect(() => {
@@ -1744,29 +1761,43 @@ function ManageEnrolmentDialog({ classRow, data, post, close, addStudent }: { cl
     .filter((student) => !normalizedQuery || `${String(student.english_full_name)} ${String(student.preferred_name ?? "")} ${String(student.phone ?? "")}`.toLocaleLowerCase().includes(normalizedQuery))
     .sort((a, b) => String(a.english_full_name).localeCompare(String(b.english_full_name)));
   async function enrol(studentId: unknown) {
+    if (mutationInFlight.current) return;
+    mutationInFlight.current = true;
+    ++rosterVersion.current;
+    setRosterLoading(false);
     setBusy(String(studentId));
+    setError("");
     try {
       // One mutation returns the authoritative roster; never serialize this behind a full /api/app refresh.
       const result = await post({ action: "enrol_student", classId: classRow.id, studentId }, false);
-      if (Array.isArray(result.roster)) setCurrent(result.roster as Record<string, unknown>[]);
+      if (result.ok !== true || !Array.isArray(result.roster)) throw new Error("The server did not confirm the updated roster. Refresh the roster before retrying.");
+      setCurrent(result.roster as Record<string, unknown>[]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to enrol Student.");
     } finally {
+      mutationInFlight.current = false;
       setBusy("");
     }
   }
   async function remove(studentId: unknown) {
+    if (mutationInFlight.current) return;
+    mutationInFlight.current = true;
+    ++rosterVersion.current;
+    setRosterLoading(false);
     setBusy(String(studentId));
+    setError("");
     try {
       const result = await post({
         action: "remove_enrolment",
         classId: classRow.id,
         studentId,
       }, false);
-      if (Array.isArray(result.roster)) setCurrent(result.roster as Record<string, unknown>[]);
+      if (result.ok !== true || !Array.isArray(result.roster)) throw new Error("The server did not confirm the updated roster. Refresh the roster before retrying.");
+      setCurrent(result.roster as Record<string, unknown>[]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to remove Student.");
     } finally {
+      mutationInFlight.current = false;
       setBusy("");
     }
   }
@@ -1805,7 +1836,7 @@ function ManageEnrolmentDialog({ classRow, data, post, close, addStudent }: { cl
                     <TableCell className="font-medium">{String(row.english_full_name)}</TableCell>
                     <TableCell>{String(row.level ?? "—")}</TableCell>
                     <TableCell className="text-right">
-                      <Button size="sm" disabled={enrolledIds.has(String(row.id)) || busy === String(row.id)} onClick={() => enrol(row.id)}>
+                      <Button size="sm" disabled={enrolledIds.has(String(row.id)) || Boolean(busy)} onClick={() => enrol(row.id)}>
                         {enrolledIds.has(String(row.id)) ? "Enrolled" : <><UserRoundPlus /> Enrol</>}
                       </Button>
                     </TableCell>
@@ -1835,7 +1866,7 @@ function ManageEnrolmentDialog({ classRow, data, post, close, addStudent }: { cl
                     <TableCell className="font-medium">{String(row.english_full_name)}</TableCell>
                     <TableCell>{String(row.level ?? "—")}</TableCell>
                     <TableCell className="text-right">
-                      <Button size="sm" variant="ghost" className="text-rose-700" disabled={busy === String(row.student_id)} onClick={() => setRemoveTarget(row)}>
+                      <Button size="sm" variant="ghost" className="text-rose-700" disabled={Boolean(busy)} onClick={() => setRemoveTarget(row)}>
                         <XCircle /> Remove
                       </Button>
                     </TableCell>
@@ -1852,7 +1883,7 @@ function ManageEnrolmentDialog({ classRow, data, post, close, addStudent }: { cl
             </Table>
           </div>
         </section>
-        {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+        {error && <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700"><p>{error}</p><Button type="button" variant="ghost" disabled={Boolean(busy) || rosterLoading} onClick={()=>void refreshRoster()}>Refresh roster</Button></div>}
       </DialogContent>
     </Dialog>
     {removeTarget && <ConfirmationDialog title="Remove Student from Class?" description={<><strong>{String(removeTarget.english_full_name)}</strong><br />From {String(classRow.name)}</>} confirmLabel="Remove" workingLabel="Removing…" icon={UserMinus} tone="warning" onConfirm={() => remove(removeTarget.student_id)} close={() => setRemoveTarget(null)} />}
@@ -2357,6 +2388,8 @@ export default function Home() {
   const [calendarConnection, setCalendarConnection] = useState<Record<string, unknown> | null>(null);
   const [calendarBusy, setCalendarBusy] = useState(false);
   const [search, setSearch] = useState("");
+  const [signInError, setSignInError] = useState("");
+  const hasAuthenticated = useRef(false);
   const dataVersion = useRef(0);
   const loadSequence = useRef(0);
   const load = useCallback(async (version = dataVersion.current) => {
@@ -2365,6 +2398,8 @@ export default function Home() {
       const result = await api(`/api/app?weekStart=${encodeURIComponent(dashboardWeekStart)}`);
       if (version !== dataVersion.current) return;
       if (sequence !== loadSequence.current) return;
+      hasAuthenticated.current = true;
+      setSignInError("");
       setData(result);
       setUser(result.user);
       setSelectedClass((current) => current
@@ -2381,6 +2416,7 @@ export default function Home() {
     } catch (err) {
       if (version !== dataVersion.current || sequence !== loadSequence.current) return;
       if (err instanceof ApiError && err.status === 401) {
+        setSignInError(hasAuthenticated.current ? "Your sign-in session is unavailable or expired. Please sign in again." : "");
         setUser(null);
         setData(null);
         setBootstrapUnavailable(false);
@@ -2389,7 +2425,7 @@ export default function Home() {
       }
       return false;
     } finally {
-      setLoading(false);
+      if (version === dataVersion.current && sequence === loadSequence.current) setLoading(false);
     }
   }, [dashboardWeekStart]);
   useEffect(() => {
@@ -2819,10 +2855,13 @@ export default function Home() {
   if (!user || !data)
     return (
       <Login
+        initialError={signInError}
         onLogin={(value) => {
+          hasAuthenticated.current = true;
+          setSignInError("");
           setUser(value);
           setLoading(true);
-          load();
+          void load(++dataVersion.current);
         }}
       />
     );
