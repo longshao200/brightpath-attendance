@@ -57,12 +57,12 @@ test("multi-account Archive is concurrent, retryable and reports account-specifi
   assert.ok(archive.indexOf("removeZoomClassMeeting") < archive.indexOf("status='ARCHIVED'"));
 });
 
-test("multi-account Restore reports exact failures and activates only after reconciliation", () => {
-  assert.match(restore, /reconcileZoomClassSlots/);
-  assert.match(restore, /Zoom Account 1/);
-  assert.match(restore, /Zoom Account 2/);
+test("multi-account Restore reports exact failures and activates only after original-series verification", () => {
+  assert.match(restore, /verifyZoomClassRestore/);
+  assert.match(restore, /zoomFailures: zoomSync\.failures/);
+  assert.match(restore, /ZOOM_RESTORE_BLOCKED/);
   assert.match(restore, /ZOOM_RESTORE_INCOMPLETE/);
-  assert.ok(restore.indexOf("slotZoomSync.status === \"FAILED\"") < restore.indexOf("UPDATE classes SET status='ACTIVE'"));
+  assert.ok(restore.indexOf("zoomSync.status === \"FAILED\"") < restore.indexOf("UPDATE classes SET status='ACTIVE'"));
   assert.match(sync, /reconciliation_state !== "PROVIDER_MISSING"/);
   assert.match(sync, /UPDATE zoom_class_mappings SET zoom_meeting_id=\?/);
 });
