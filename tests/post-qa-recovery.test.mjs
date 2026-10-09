@@ -29,8 +29,8 @@ test("Students expose contextual bulk actions and safe archival", () => {
 
 test("Classes, History and monthly reports use the compact pilot UX", () => {
   assert.match(page, /Archived Classes \(\{data\.removedClasses\.length\}\)/);
-  assert.match(page, /historyFilterOpen/);
-  assert.match(page, /historyDateOpen/);
+  assert.match(page, /AttendanceHistoryControls/);
+  assert.doesNotMatch(page, /historyFilterOpen|historyDateOpen/);
   assert.match(page, /classReportView/);
   assert.match(page, /P = Present · A = Absent · L = Leave/);
   assert.match(page, /!\['CANCELLED','REPLACED'\]\.includes/);

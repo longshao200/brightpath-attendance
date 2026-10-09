@@ -6,7 +6,7 @@ import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, Filter, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, UsersRound, Video, XCircle } from "lucide-react";
+import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, UsersRound, Video, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/password-input";
@@ -22,6 +22,7 @@ import { formatMalaysiaDate, formatMalaysiaDateTime } from "@/lib/malaysia-date-
 import { buildTeacherReport } from "@/lib/teacher-report-model";
 import { buildStudentAttendanceSummary, formatAttendanceRate } from "@/lib/attendance-report-summary";
 import { initialLessonCalendarSync } from "@/lib/lesson-calendar-preference.mjs";
+import { AttendanceHistoryControls } from "@/components/attendance-history-controls";
 import { ReportDateFilter } from "@/components/report-date-filter";
 import { TeacherTimetable } from "@/components/teacher-timetable";
 import { TeacherWeeklyBoard } from "@/components/teacher-weekly-board";
@@ -2433,15 +2434,10 @@ export default function Home() {
   const [zoomContext, setZoomContext] = useState<(ZoomRescheduleDraft & { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string }) | { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string } | null>(null);
   const [historyClassFilter, setHistoryClassFilter] = useState<string | null>(null);
   const [historyTeacherFilter, setHistoryTeacherFilter] = useState("all");
-  const [historyStudentFilter, setHistoryStudentFilter] = useState("all");
-  const [historyStatusFilter, setHistoryStatusFilter] = useState("all");
-  const [historyTypeFilter, setHistoryTypeFilter] = useState("all");
   const initialHistoryMonth = getMalaysiaDefaults().date.slice(0, 7);
   const [historyMonth, setHistoryMonth] = useState(initialHistoryMonth);
   const [historyStartDate, setHistoryStartDate] = useState(`${initialHistoryMonth}-01`);
   const [historyEndDate, setHistoryEndDate] = useState(addIsoDays(`${initialHistoryMonth}-01`, new Date(Date.UTC(Number(initialHistoryMonth.slice(0,4)), Number(initialHistoryMonth.slice(5,7)), 0)).getUTCDate()-1));
-  const [historyFilterOpen, setHistoryFilterOpen] = useState(false);
-  const [historyDateOpen, setHistoryDateOpen] = useState(false);
   const [historySearch, setHistorySearch] = useState("");
   const dashboardMutationLock = useRef(false);
   const [dashboardWeekStart, setDashboardWeekStart] = useState(() => malaysiaWeek(0).start);
@@ -2972,13 +2968,10 @@ export default function Home() {
       display_status: "CLOSED",
     })),
   ];
-  const historyRecordSessionIds = new Set(data.historyRecords.filter((row) => (historyStudentFilter === "all" || String(row.student_id) === historyStudentFilter) && (historyStatusFilter === "all" || String(row.status) === historyStatusFilter)).map((row) => String(row.session_id)));
   const visibleHistory = data.history.filter((row) => (!historyClassFilter || String(row.class_id) === historyClassFilter)
     && (historyTeacherFilter === "all" || String(row.teacher_id) === historyTeacherFilter)
-    && (historyTypeFilter === "all" || String(row.type) === historyTypeFilter)
     && (!historyStartDate || String(row.lesson_date) >= historyStartDate)
     && (!historyEndDate || String(row.lesson_date) <= historyEndDate)
-    && ((historyStudentFilter === "all" && historyStatusFilter === "all") || historyRecordSessionIds.has(String(row.id)))
     && (!historySearch || `${String(row.class_name)} ${String(row.lesson_note ?? "")}`.toLowerCase().includes(historySearch.toLowerCase())));
   const allClassesForHistory = [...data.classes, ...data.removedClasses];
   const dashboardWeek = { start: dashboardWeekStart, end: addIsoDays(dashboardWeekStart, 6) };
@@ -3059,9 +3052,6 @@ export default function Home() {
   function clearHistoryFilters() {
     setHistoryClassFilter(null);
     setHistoryTeacherFilter("all");
-    setHistoryStudentFilter("all");
-    setHistoryStatusFilter("all");
-    setHistoryTypeFilter("all");
     setHistoryStartDate("");
     setHistoryEndDate("");
   }
@@ -3411,13 +3401,11 @@ export default function Home() {
           {view === "history" && (
             <section>
               {historyContextClassId&&<Button className="mb-4" variant="outline" onClick={()=>{const row=findClass(historyContextClassId);setHistoryContextClassId(null);if(row)setSelectedClass(row)}}><ChevronLeft/> Back to Class Detail</Button>}
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Attendance History</h2><p className="mt-1 text-sm text-slate-500">Completed Attendance records. Detailed Attendance Sessions remain available through View.</p></div><div className="flex flex-wrap gap-2"><div className="relative"><Search className="absolute left-3 top-3 size-4 text-slate-400"/><Input className="w-52 pl-9" value={historySearch} onChange={(event)=>setHistorySearch(event.target.value)} placeholder="Search"/></div><Button variant="outline" onClick={()=>setHistoryFilterOpen((open)=>!open)}><Filter/> Filter</Button><Input aria-label="History month" type="month" value={historyMonth} onChange={(event)=>{const month=event.target.value;const start=`${month}-01`;setHistoryMonth(month);setHistoryStartDate(start);setHistoryEndDate(addIsoDays(start,new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate()-1))}} className="w-44"/><Button variant="outline" onClick={()=>setHistoryDateOpen((open)=>!open)}><CalendarDays/> Custom</Button></div></div>
-              {historyDateOpen&&<div className="mb-3 rounded-lg border bg-white p-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>{const range=weekForDate(getMalaysiaDefaults().date);setHistoryStartDate(range.start);setHistoryEndDate(range.end)}}>This Week</Button></div><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="text-sm">From<Input type="date" value={historyStartDate} onChange={(event)=>setHistoryStartDate(event.target.value)}/></label><label className="text-sm">To<Input type="date" value={historyEndDate} onChange={(event)=>setHistoryEndDate(event.target.value)}/></label></div><Button className="mt-2" size="sm" variant="ghost" onClick={()=>setHistoryDateOpen(false)}>Done</Button></div>}
-              {historyFilterOpen&&<div className="mb-3 rounded-lg border bg-white p-3"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><label className="text-sm">Class<Select value={historyClassFilter??"all"} onValueChange={(value)=>setHistoryClassFilter(value==="all"?null:value)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Classes</SelectItem>{allClassesForHistory.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.name)}</SelectItem>)}</SelectContent></Select></label><label className="text-sm">Student<Select value={historyStudentFilter} onValueChange={setHistoryStudentFilter}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Students</SelectItem>{data.students.map((row)=><SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_full_name)}</SelectItem>)}</SelectContent></Select></label><label className="text-sm">Status<Select value={historyStatusFilter} onValueChange={setHistoryStatusFilter}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Statuses</SelectItem>{["PRESENT","ABSENT","LEAVE","LATE"].map((value)=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></label><label className="text-sm">Lesson Type<Select value={historyTypeFilter} onValueChange={setHistoryTypeFilter}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Lesson Types</SelectItem>{["REGULAR","REPLACEMENT","EXTRA"].map((value)=><SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></label></div><div className="mt-4 flex justify-end gap-2"><Button variant="outline" onClick={clearHistoryFilters}>Clear</Button><Button onClick={()=>setHistoryFilterOpen(false)}>Apply</Button></div></div>}
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Attendance History</h2><p className="mt-1 text-sm text-slate-500">Completed Attendance records. Detailed Attendance Sessions remain available through View.</p></div><AttendanceHistoryControls search={historySearch} classId={historyClassFilter} classes={allClassesForHistory} today={getMalaysiaDefaults().date} week={weekForDate(getMalaysiaDefaults().date)} month={historyMonth} start={historyStartDate} end={historyEndDate} formatRange={formatWeekRange} onSearchChange={setHistorySearch} onClassChange={setHistoryClassFilter} onMonthChange={setHistoryMonth} onRangeChange={(start, end) => { setHistoryStartDate(start); setHistoryEndDate(end); }}/></div>
               {visibleHistory.length?<div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Leave</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{visibleHistory.map((row)=><TableRow key={String(row.id)}><TableCell>{String(row.lesson_date)}</TableCell><TableCell className="font-medium">{String(row.class_name)}</TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell>{String(row.leave_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setHistorySession(row)}><Eye/> View</Button><Button size="sm" variant="ghost" onClick={()=>setClosedAttendanceEdit(row)}><Pencil/> Edit</Button></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here."/>}
             </section>
           )}
-          {view === "reports" && <ReportsPanel data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.studentId)setHistoryStudentFilter(filters.studentId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
+          {view === "reports" && <ReportsPanel data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
           {view === "recovery" && user.role === "MAIN_ADMIN" && <RecoveryCenter refreshApp={load} />}
         </div>
       </main>

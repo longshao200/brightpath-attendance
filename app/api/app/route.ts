@@ -9,6 +9,7 @@ import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regul
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
 import { inspectZoomClassMeeting, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
+import { removeFutureZoomClassBookings } from "@/lib/zoom-booking-archive";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
@@ -1331,6 +1332,11 @@ export async function POST(request: Request) {
           const failedAccounts = [...new Set(zoomCleanup.failures.map((failure) => failure.providerAccountKey === "ZOOM_ACCOUNT_1" ? "Zoom Account 1" : failure.providerAccountKey === "ZOOM_ACCOUNT_2" ? "Zoom Account 2" : "a Zoom account"))].join(" and ");
           return Response.json({ error: `Could not archive this Class because ${failedAccounts} did not finish removing ${zoomCleanup.failed === 1 ? "its meeting" : "their meetings"}. Zoom cleanup is incomplete; please retry Archive.`, code: "ZOOM_ARCHIVE_INCOMPLETE", zoomCleanup }, { status: 502 });
         }
+        const zoomBookingCleanup = await removeFutureZoomClassBookings(classId);
+        if (zoomBookingCleanup.status === "FAILED") {
+          return Response.json({ error: `Could not archive this Class because ${zoomBookingCleanup.failed} future Zoom booking${zoomBookingCleanup.failed === 1 ? "" : "s"} could not be removed. Zoom cleanup is incomplete; please retry Archive.`,
+            code: "ZOOM_ARCHIVE_INCOMPLETE", zoomCleanup: zoomCleanup.status, zoomBookingCleanup }, { status: 502 });
+        }
         const newlyRemoved = classRow.status === "ACTIVE";
         if (newlyRemoved) await db.prepare("UPDATE classes SET status='ARCHIVED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId).run();
         const mappedLessons = await db.prepare(`SELECT li.id FROM lesson_instances li
@@ -1339,7 +1345,7 @@ export async function POST(request: Request) {
           .bind(classId, malaysiaNow().date).all<Record<string, unknown>>();
         const cleanup = await runBoundedCalendarCleanup(mappedLessons.results.map((row) => String(row.id)),
           (lessonId) => deleteOwnedFutureGoogleEvent(lessonId, malaysiaNow().date));
-        return Response.json({ ok: true, removed: true, ...(newlyRemoved ? {} : { unchanged: true }), calendarCleanupStatus: cleanup.status, zoomCleanup: zoomCleanup.status,
+        return Response.json({ ok: true, removed: true, ...(newlyRemoved ? {} : { unchanged: true }), calendarCleanupStatus: cleanup.status, zoomCleanup: zoomCleanup.status, zoomBookingCleanup,
           ...(zoomCleanup.status === "FAILED" ? { zoomCleanupWarning: "Class archived, but its Zoom meeting could not be removed. Retry Archive or contact the Main Admin." } : {}),
           ...(cleanup.failed ? { calendarCleanupWarning: "Class archived. Some future Google Calendar events could not be removed." } : {}) });
       }
