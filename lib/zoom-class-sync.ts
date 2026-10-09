@@ -1,7 +1,7 @@
 import { getDb } from "@/lib/server-auth";
 import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZoomAccessToken, getZoomMeeting, listZoomUsers, updateZoomMeeting, ZOOM_ACCOUNT_1, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
 import { validateZoomWeeklyMeeting, zoomWeeklyRecurrence } from "@/lib/zoom-recurrence.mjs";
-import { isZoomResourceAbsent, restoreExactZoomOccurrence, removeExactZoomOccurrence, removeOwnedZoomMappings, selectOccurrenceMapping } from "@/lib/zoom-class-lifecycle.mjs";
+import { isZoomResourceAbsent, restoreExactZoomOccurrence, removeExactZoomOccurrence, removeOwnedZoomMappings, removeFutureZoomOccurrences, zoomCleanupErrorCode, selectOccurrenceMapping } from "@/lib/zoom-class-lifecycle.mjs";
 import { shouldReconcileZoomSlot } from "@/lib/zoom-slot-reconciliation.mjs";
 
 type Row = Record<string, unknown>;
@@ -62,6 +62,7 @@ async function deleteSlotMeeting(row: Row) {
  * disabled slot projection and can safely be retried with the same slot ID. */
 export async function reconcileZoomClassSlots(classId: string, actedByAccountId: string, changedSlotIds?: string[]) {
   const db = getDb();
+  await clearArchiveCleanupReceipts(classId);
   let providerRequests = 0;
   const desired = await db.prepare(`SELECT ws.id AS class_slot_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,ws.platform_type,ws.status,
     c.id AS class_id,c.name,c.subject,pm.provider_account_key,pm.status AS provider_mapping_status
@@ -211,6 +212,7 @@ export async function inspectZoomClassMeeting(classId: string, actedByAccountId:
 }
 
 export async function reconcileZoomClassMeeting(classId: string, actedByAccountId: string, requestedHostId?: string) {
+  await clearArchiveCleanupReceipts(classId);
   const db = getDb();
   const classRow = await activeClass(classId);
   if (!classRow || classRow.status !== "ACTIVE" || classRow.platform_type !== "ZOOM") return { status: "SKIPPED" as const };
@@ -266,35 +268,72 @@ export async function safeReconcileZoomClassMeeting(classId: string, actedByAcco
   }
 }
 
+function archiveReceiptKey(classId: string, resource: Row) {
+  return JSON.stringify([classId, resource.provider_account_key, resource.zoom_meeting_id, resource.class_slot_id ?? null]);
+}
+
+async function clearArchiveCleanupReceipts(classId: string) {
+  await getDb().prepare("UPDATE audit_logs SET action='ZOOM_ARCHIVE_CLEANED_INVALIDATED' WHERE action='ZOOM_ARCHIVE_CLEANED' AND entity_type='CLASS' AND entity_id=?").bind(classId).run();
+}
+
 export async function removeZoomClassMeeting(classId: string, operation: "archive" | "permanent_delete") {
   const db = getDb();
   const result = await removeOwnedZoomMappings({
     mappings: (await mappings(classId)).results,
     operation,
+    alreadyCleaned: (existing) => db.prepare("SELECT id FROM audit_logs WHERE action='ZOOM_ARCHIVE_CLEANED' AND entity_type='CLASS' AND entity_id=? AND metadata=? LIMIT 1").bind(classId, archiveReceiptKey(classId, existing)).first(),
     deleteMeeting: async (existing) => {
       const providerAccountKey = String(existing.provider_account_key) as ZoomProviderAccountKey;
+      console.info("zoom_class_provider_request", { operation, phase: "token", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), classId, classSlotId: String(existing.class_slot_id ?? "legacy") });
       const token = await getZoomAccessToken(providerAccountKey);
+      if (operation === "archive") {
+        const context = { operation: "archive_occurrences", classId, classSlotId: String(existing.class_slot_id ?? "legacy"), providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id) };
+        await removeFutureZoomOccurrences({
+          getMeeting: async () => {
+            console.info("zoom_class_provider_request", { ...context, phase: "read_meeting" });
+            const response = await getZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id));
+            if (Number(response.data.id) !== Number(existing.zoom_meeting_id)
+              || (existing.zoom_host_id && String(response.data.host_id) !== String(existing.zoom_host_id))) throw new Error("zoom_archive_mapping_identity_mismatch");
+            console.info("zoom_class_provider_response", { ...context, phase: "read_meeting", providerStatus: response.status });
+            return response.data;
+          },
+          deleteOccurrence: async (occurrenceId: string) => {
+            console.info("zoom_class_provider_request", { ...context, phase: "delete_occurrence", occurrenceId });
+            const response = await deleteZoomMeetingOccurrence(providerAccountKey, token, Number(existing.zoom_meeting_id), occurrenceId);
+            console.info("zoom_class_provider_response", { ...context, phase: "delete_occurrence", occurrenceId, providerStatus: response.status });
+          },
+        });
+        return;
+      }
       console.info("zoom_class_provider_request", { operation: "delete_meeting", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), classId, classSlotId: String(existing.class_slot_id ?? "legacy") });
       const response = await deleteZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id));
       console.info("zoom_class_provider_response", { operation: "delete_meeting", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), providerStatus: response.status });
     },
-    markMissing: (existing) => db.prepare("UPDATE zoom_class_mappings SET reconciliation_state='PROVIDER_MISSING',updated_at=CURRENT_TIMESTAMP WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(existing.provider_account_key, existing.zoom_meeting_id, classId).run(),
+    // Keep the series mapping truthful. Cleanup receipts are separate from
+    // PROVIDER_MISSING and are invalidated before any schedule reconciliation.
+    markMissing: async (existing) => {
+      const receipt = archiveReceiptKey(classId, existing);
+      if (!await db.prepare("SELECT id FROM audit_logs WHERE action='ZOOM_ARCHIVE_CLEANED' AND entity_type='CLASS' AND entity_id=? AND metadata=? LIMIT 1").bind(classId, receipt).first())
+        await db.prepare("INSERT INTO audit_logs(id,action,entity_type,entity_id,metadata) VALUES (?,'ZOOM_ARCHIVE_CLEANED','CLASS',?,?)").bind(crypto.randomUUID(), classId, receipt).run();
+    },
     deleteMapping: (existing) => db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?").bind(existing.provider_account_key, existing.zoom_meeting_id, classId).run(),
     isAbsent: async (error, resource) => {
-      if (!(error instanceof ZoomApiError) || !isZoomResourceAbsent(error)) return false;
+      // An auth failure/timeout may accompany a committed provider mutation;
+      // only an exact account/meeting GET with Zoom code 3001 proves absence.
+      if (!(error instanceof ZoomApiError) && !(error instanceof Error)) return false;
       const account = String(resource.provider_account_key) as ZoomProviderAccountKey;
       const token = await getZoomAccessToken(account);
       try {
         await getZoomMeeting(account, token, Number(resource.zoom_meeting_id));
         return false;
       } catch (confirmation) {
-        if (!(confirmation instanceof ZoomApiError) || !isZoomResourceAbsent(confirmation)) throw confirmation;
+        if (!(confirmation instanceof ZoomApiError) || confirmation.zoomCode !== 3001) throw error;
       }
-      console.info("zoom_class_provider_response", { operation: "delete_meeting", providerAccountKey: String(resource.provider_account_key), zoomMeetingId: String(resource.zoom_meeting_id), classId, classSlotId: String(resource.class_slot_id ?? "legacy"), reconciliationResult: "ALREADY_ABSENT", providerStatus: error.status, providerCode: error.zoomCode });
+      console.info("zoom_class_provider_response", { operation, providerAccountKey: String(resource.provider_account_key), zoomMeetingId: String(resource.zoom_meeting_id), classId, classSlotId: String(resource.class_slot_id ?? "legacy"), reconciliationResult: "ALREADY_ABSENT", ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : {}) });
       return true;
     },
     onFailure: (error, existing) => {
-      console.error("zoom_class_cleanup_failed", { operation, classId, classSlotId: String(existing.class_slot_id ?? "legacy"), providerAccountKey: String(existing.provider_account_key), zoomMeetingId: String(existing.zoom_meeting_id), ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : { errorName: error instanceof Error ? error.name : typeof error }) });
+      console.error("zoom_class_cleanup_failed", { operation, classId, classSlotId: String(existing.class_slot_id ?? "legacy"), providerAccountKey: String(existing.provider_account_key), zoomMeetingId: String(existing.zoom_meeting_id), ...(zoomCleanupErrorCode(error) ? { cleanupErrorCode: zoomCleanupErrorCode(error) } : {}), ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : { errorName: error instanceof Error ? error.name : typeof error }) });
     },
   });
   return result;

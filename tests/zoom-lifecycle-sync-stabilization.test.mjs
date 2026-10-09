@@ -33,7 +33,8 @@ test("Archive processes every mapping concurrently, preserves evidence and repor
   assert.match(lifecycle, /Promise\.all\(owned\.map/);
   assert.match(sync, /reconciliation_state='PROVIDER_MISSING'/);
   const cleanup = sync.slice(sync.indexOf("export async function removeZoomClassMeeting"), sync.indexOf("async function occurrenceMapping"));
-  assert.doesNotMatch(cleanup, /LIMIT 1/);
+  assert.doesNotMatch(sync.slice(sync.indexOf("async function mappings"), sync.indexOf("async function activeClass")), /LIMIT 1/);
+  assert.match(cleanup, /removeFutureZoomOccurrences/);
   assert.ok(archive.indexOf("removeZoomClassMeeting") < archive.indexOf("UPDATE classes SET status='ARCHIVED'"));
   assert.match(archive, /ZOOM_ARCHIVE_INCOMPLETE/);
 });
