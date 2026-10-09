@@ -1,4 +1,6 @@
 "use client";
+
+import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh } from "@/lib/class-save-feedback.mjs";
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -234,7 +236,8 @@ function CalendarStatusBadge({ enabled, status, connected }: { enabled: boolean;
   return <div className="mt-2 flex flex-wrap items-center gap-2">
     <span className={`inline-flex items-center rounded-lg px-2 py-1 text-[11px] font-semibold ring-1 ring-inset ${enabled ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-slate-50 text-slate-600 ring-slate-200"}`}><CalendarDays className="mr-1 size-3" />{enabled ? "Auto Sync On" : "Auto Sync Off"}</span>
     {enabled && operationalStatus === "SYNC_FAILED" && <span className="inline-flex items-center rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">Sync Failed</span>}
-    {enabled && operationalStatus === "NOT_CONNECTED" && <span className="inline-flex items-center rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-200">Calendar Not Connected</span>}
+    {enabled && operationalStatus === "NOT_CONNECTED" && <span className="inline-flex items-center rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-200">Calendar Not Connected · Connect in Settings</span>}
+    {enabled && operationalStatus === "SYNC_FAILED" && <span className="text-xs text-slate-600">Google Calendar · Edit Class and Save to retry sync</span>}
     {enabled && operationalStatus === "SYNCING" && <span className="inline-flex items-center rounded-lg bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-200">Syncing</span>}
   </div>;
 }
@@ -1284,7 +1287,7 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
       await submit({ action: "edit_class", classId: classRow.id, ...Object.fromEntries(new FormData(event.currentTarget)), startDate: slots.map((slot) => slot.startDate).sort()[0], teacherIds, weeklySlots: slots }, setSaveStage);
       close(true);
-    } catch (err) { setError(err instanceof Error ? err.message : "Unable to edit Class."); } finally { setBusy(false); setSaveStage(""); }
+    } catch (err) { setError(err instanceof ApiError && err.status >= 500 ? `Class save status could not be confirmed (${err.status}). Refresh Class details to check the saved schedule before retrying Save.` : err instanceof Error ? err.message : "Unable to edit Class."); } finally { setBusy(false); setSaveStage(""); }
   }
   return <Dialog open onOpenChange={(value) => !value && close(false)}><DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl"><DialogHeader><DialogTitle>Edit Class</DialogTitle></DialogHeader>
     <form onSubmit={save} className="grid gap-5 sm:grid-cols-2">
@@ -2616,21 +2619,28 @@ export default function Home() {
     ++dataVersion.current;
     const clientStartedAt = performance.now();
     const requestStartedAt = performance.now();
-    if (["add_class", "edit_class"].includes(String(payload.action))) onStage?.("Saving Class and reconciling required Zoom changes…");
-    const result = await api("/api/app", {
+    if (["add_class", "edit_class"].includes(String(payload.action))) onStage?.(payload.action === "edit_class" ? "Saving Class and Weekly Slots…" : "Saving Class and reconciling required Zoom changes…");
+    let result = await api("/api/app", {
       method: "POST",
       body: JSON.stringify(payload),
       // Class writes are mutation-idempotent. Do not abort a request after the
       // database may have committed and falsely present the save as uncommitted.
     });
     const serverResponseAt = performance.now();
+    if (payload.action === "edit_class" && result.classSaved === true) {
+      showNotice(classSaveNotice(result));
+      onStage?.(classSaveNotice(result));
+      result = await completeSavedClassZoomSync(result, (syncPayload: Record<string, unknown>) => api("/api/app", { method: "POST", body: JSON.stringify(syncPayload) }));
+    }
+
     // A GET started while this write was in flight may still contain OPEN.
     const version = ++dataVersion.current;
     localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`);
     if (payload.action === "cancel_lesson") setData((current) => current ? applyLessonCancellation(current, result) : current);
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
-    if (result.zoomCleanupWarning) showNotice(String(result.zoomCleanupWarning), "error");
+    if (payload.action === "edit_class" && result.classSaved === true) showNotice(classSaveNotice(result), result.zoomSync === "FAILED" || result.calendarSync === "FAILED" ? "error" : "success");
+    else if (result.zoomCleanupWarning) showNotice(String(result.zoomCleanupWarning), "error");
     else if (result.zoomSync === "FAILED" && payload.action === "add_class") showNotice("Class created. Zoom setup failed. Retry from Class details.", "error");
     else if (result.zoomSync === "CREATED" && payload.action === "add_class") showNotice("Class created. Zoom meeting created.");
     else if (result.zoomSync === "FAILED" && payload.action === "edit_class") showNotice("Class saved. Zoom update failed. Retry from Class details.", "error");
@@ -2723,8 +2733,13 @@ export default function Home() {
       const refreshStartedAt = performance.now();
       const refreshed = await load(version);
       const refreshCompletedAt = performance.now();
+      if (refreshed && payload.action === "edit_class" && result.classSaved === true) {
+        result = reconcileSavedClassRefresh(result, refreshed.classes.find((row) => String(row.id) === String(payload.classId)));
+        showNotice(classSaveNotice(result), result.zoomSync === "FAILED" || result.calendarSync === "FAILED" ? "error" : "success");
+      }
+
       if (["add_class", "edit_class"].includes(String(payload.action))) console.info("brightpath_class_mutation_client_stages", { operation: payload.action, server_request_ms: Math.round(serverResponseAt - requestStartedAt), client_processing_ms: Math.round(refreshStartedAt - serverResponseAt), authoritative_refresh_ms: Math.round(refreshCompletedAt - refreshStartedAt), total_ms: Math.round(refreshCompletedAt - clientStartedAt), refresh_succeeded: Boolean(refreshed) });
-      if (!refreshed) showNotice("Saved. Latest data could not be refreshed yet. Retry Refresh when convenient.", "error");
+      if (!refreshed) showNotice(`${payload.action === "edit_class" ? classSaveNotice(result) : "Saved."} Latest data could not be refreshed yet. Retry Refresh when convenient.`, "error");
     }
     if (["enrol_student", "start_session", "set_attendance"].includes(String(payload.action))) console.info("brightpath_mutation_client_stages", { operation: payload.action, attendance_mode: payload.attendanceMode ?? null, server_request_ms: Math.round(serverResponseAt - requestStartedAt), client_processing_ms: Math.round(performance.now() - serverResponseAt), authoritative_refresh_ms: null, refresh_mode: result.claimedOccurrence ? "background_claim_refresh" : "mutation_response", total_ms: Math.round(performance.now() - clientStartedAt) });
     return result as Record<string, unknown>;
