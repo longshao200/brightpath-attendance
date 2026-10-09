@@ -29,7 +29,7 @@ test("archive deletes only linked owned meetings and retains mappings after prov
   });
   assert.equal(first.status, "FAILED");
   assert.equal(first.removed, 1);
-  assert.deepEqual(first.failures, [{ providerAccountKey: "ZOOM_ACCOUNT_2", classSlotId: "slot-b" }]);
+  assert.deepEqual(first.failures, [{ providerAccountKey: "ZOOM_ACCOUNT_2", classSlotId: "slot-b", zoomMeetingId: "202", errorName: "Error" }]);
   assert.deepEqual([...missing], ["101"]);
   assert.equal(removed.has("303"), false);
 

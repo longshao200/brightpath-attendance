@@ -74,6 +74,7 @@ test("Permanent Delete always checks slot and legacy mappings while Archive rema
   assert.match(permanent, /if \(zoomCleanup\.status === "FAILED"\)/);
   assert.ok(permanent.indexOf("removeZoomClassMeeting") < permanent.indexOf("DELETE FROM zoom_class_mappings"));
   assert.match(lifecycle, /operation === "archive" \? markMissing\(resource\) : deleteMapping\(resource\)/);
-  assert.match(zoomSync, /markMissing: \(existing\) => db\.prepare\("UPDATE zoom_class_mappings SET reconciliation_state='PROVIDER_MISSING'/);
+  assert.match(zoomSync, /markMissing: async \(existing\)[\s\S]*ZOOM_ARCHIVE_CLEANED/);
+  assert.match(zoomSync, /operation === "archive"[\s\S]*removeFutureZoomOccurrences/);
   assert.match(zoomSync, /reconciliation_state='PROVIDER_MISSING'/);
 });

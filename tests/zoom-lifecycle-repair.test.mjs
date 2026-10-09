@@ -127,7 +127,7 @@ test('Cancel failure and ambiguous 404 cannot cancel a target still present; ini
 
 test('Archive partial success persists Account 1 receipt, blocks Class archive and retries Account 2 alone', async t => {
   const h = qa(t); let fail = true; const deleted = [];
-  const sync = h.sync({ deleteZoomMeeting: async (account, token, id) => {
+  const sync = h.sync({ getZoomMeeting: async (account,token,id) => ({ status: 200, data: { id,host_id:'qa-host',type: 8, occurrences: [occurrence()] } }), removeFutureZoomOccurrences: async ({ deleteOccurrence }) => deleteOccurrence('qa-target'), deleteZoomMeetingOccurrence: async (account, token, id) => {
     deleted.push({ account, id }); if (account === 'ZOOM_ACCOUNT_2' && fail) throw new ZoomApiError(403); return { status: 204 };
   } });
   const run = h.run('remove_class', 'restore_class', { ...sync, deleteOwnedGoogleEventMapping: async () => ({}), runBoundedCalendarCleanup: async () => ({ status: 'NOT_REQUIRED' }) });
@@ -142,10 +142,10 @@ test('Archive partial success persists Account 1 receipt, blocks Class archive a
   assert.equal(deleted.filter(call => call.account === 'ZOOM_ACCOUNT_2').length, 2);
 });
 
-test('Archive delete 404 only succeeds after exact account/meeting reread confirms absence', async t => {
+test('Archive missing meeting only succeeds after exact account/meeting reread confirms Zoom absence', async t => {
   const h = qa(t); let absentOnRead = false; const reads = [];
-  const sync = h.sync({ deleteZoomMeeting: async () => { throw absent; }, getZoomMeeting: async (account, token, id) => {
-    reads.push({ account, id }); if (absentOnRead) throw absent; return { status: 200, data: {} };
+  const sync = h.sync({ getZoomMeeting: async (account, token, id) => {
+    reads.push({ account, id }); if (absentOnRead) { const error = new ZoomApiError(400); error.zoomCode = 3001; throw error; } return { status: 200, data: {} };
   } });
   assert.equal((await sync.removeZoomClassMeeting('qa-class', 'archive')).status, 'FAILED');
   absentOnRead = true;

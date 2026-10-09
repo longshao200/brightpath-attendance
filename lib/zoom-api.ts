@@ -73,6 +73,7 @@ export class ZoomApiError extends Error {
 }
 
 export function zoomConfig(providerAccountKey: ZoomProviderAccountKey, runtime: ZoomEnvironment = env as unknown as ZoomEnvironment) {
+  if (providerAccountKey !== ZOOM_ACCOUNT_1 && providerAccountKey !== ZOOM_ACCOUNT_2) throw new Error("zoom_provider_account_invalid");
   const values = providerAccountKey === ZOOM_ACCOUNT_1
     ? { accountId: runtime.ZOOM_ACCOUNT_ID, clientId: runtime.ZOOM_CLIENT_ID, clientSecret: runtime.ZOOM_CLIENT_SECRET }
     : { accountId: runtime.ZOOM_ACCOUNT_2_ACCOUNT_ID, clientId: runtime.ZOOM_ACCOUNT_2_CLIENT_ID, clientSecret: runtime.ZOOM_ACCOUNT_2_CLIENT_SECRET };
