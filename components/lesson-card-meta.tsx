@@ -22,7 +22,7 @@ export function LessonCalendarIndicator({ status, canRetry = false, processing =
   const detail = recipients.map(recipient => `${recipient.name}: ${lessonCalendarStatusLabel(recipient.status)}`).join("; ");
   const icon = pending ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin"/> : retryable ? <RefreshCw aria-hidden="true" className="size-4"/> : <CalendarCheck2 aria-hidden="true" className="size-4"/>;
   return <TooltipProvider><Tooltip><TooltipTrigger asChild>
-    {canRetry && (retryable || pending) ? <Button type="button" size="icon" variant="ghost" aria-label={label} aria-busy={pending} disabled={disabled || pending} onClick={onRetry} className="size-8 shrink-0 text-slate-500 hover:text-sky-700">{icon}</Button>
-      : <span role="status" aria-label={pending ? label : retryable ? lessonCalendarStatusLabel(value) : label} className={`inline-flex size-8 shrink-0 items-center justify-center ${value === "SYNCED" && !pending ? "text-emerald-600" : "text-slate-500"}`}>{icon}</span>}
+    {canRetry && (retryable || pending) ? <Button type="button" size="icon" variant="ghost" aria-label={label} aria-busy={pending} disabled={disabled || pending} onClick={onRetry} className="size-8 shrink-0 rounded-full text-slate-500 hover:text-sky-700">{icon}</Button>
+      : <span role="status" tabIndex={0} aria-label={pending ? label : retryable ? lessonCalendarStatusLabel(value) : label} className={`inline-flex size-8 shrink-0 items-center justify-center ${value === "SYNCED" && !pending ? "text-emerald-600" : "text-slate-500"}`}>{icon}</span>}
   </TooltipTrigger><TooltipContent>{label}{detail && <span className="mt-1 block">{detail}</span>}</TooltipContent></Tooltip></TooltipProvider>;
 }

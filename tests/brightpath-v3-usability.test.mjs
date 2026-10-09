@@ -37,7 +37,7 @@ test("Reports are role-aware, compact and table first", () => {
   assert.match(reportDates, /"Report month"/);
   assert.match(reportDates, /type="month"/);
   assert.match(reportDates, /This Week/);
-  assert.match(reportDates, /\['custom', 'Custom'\]/);
+  assert.match(reportDates, />Custom<\/Button>/);
   assert.match(page, /All Teachers/);
   assert.match(page, /All Classes/);
   assert.match(page, /All My Students|All Students/);
