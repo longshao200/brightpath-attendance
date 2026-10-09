@@ -57,12 +57,23 @@ function compactPlatformLabel(platformType?: string) {
 }
 
 function LessonContent({ lesson }: { lesson: TimetableLesson }) {
+  const assignment = lesson.isSubstitute ? "SUBSTITUTE" : lesson.isCovered ? "COVERED" : null;
+  const assignedTeacher = assignment ? lesson.substituteTeacherName || "Substitute teacher" : lesson.teacherName;
+  const teacherLabel = lesson.isCovered ? `Covered by ${assignedTeacher}` : assignedTeacher;
   return <>
     <strong className="block truncate text-xs leading-tight">{lesson.className}</strong>
     <span className="mt-0.5 block truncate text-[10px] leading-tight text-slate-600">{lesson.subject}</span>
-    <span className="mt-0.5 block truncate text-[10px] font-medium text-slate-700">{lesson.teacherName}</span>
-    <span className={`mt-1 inline-block rounded px-1 py-0.5 text-[8px] font-bold tracking-wide ${typeBadge(lesson)}`}>{lesson.type}</span>
-    <span className="ml-1 inline-block rounded bg-white/75 px-1 py-0.5 text-[8px] font-bold tracking-wide">{compactPlatformLabel(lesson.platformType)}</span>
+    <span title={teacherLabel} className={`mt-0.5 block truncate text-[10px] font-medium text-slate-700 ${assignment ? "leading-tight" : ""}`}>{teacherLabel}</span>
+    {assignment ? <>
+      <span className="block w-fit rounded bg-purple-100 px-1 text-[8px] font-bold leading-tight tracking-wide text-purple-800">{assignment}</span>
+      <span className="mt-0.5 flex gap-0.5 text-[7px] font-bold leading-tight tracking-wide">
+        <span className={`rounded px-0.5 py-0.5 ${typeBadge(lesson)}`}>{lesson.type}</span>
+        <span className="rounded bg-white/75 px-0.5 py-0.5">{compactPlatformLabel(lesson.platformType)}</span>
+      </span>
+    </> : <>
+      <span className={`mt-1 inline-block rounded px-1 py-0.5 text-[8px] font-bold tracking-wide ${typeBadge(lesson)}`}>{lesson.type}</span>
+      <span className="ml-1 inline-block rounded bg-white/75 px-1 py-0.5 text-[8px] font-bold tracking-wide">{compactPlatformLabel(lesson.platformType)}</span>
+    </>}
   </>;
 }
 
