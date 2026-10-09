@@ -12,9 +12,8 @@ test("Attendance History remains Session-oriented and filterable", () => {
   assert.match(page, /Detailed Attendance Sessions/);
   assert.match(page, /historyStartDate/);
   assert.match(page, /historyTeacherFilter/);
-  assert.match(page, /historyStudentFilter/);
-  assert.match(page, /historyStatusFilter/);
-  assert.match(page, /historyTypeFilter/);
+  assert.match(page, /AttendanceHistoryControls/);
+  assert.doesNotMatch(page, /history(Student|Status|Type)Filter/);
   assert.match(page, /View Attendance/);
 });
 
