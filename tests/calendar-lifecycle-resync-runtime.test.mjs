@@ -75,7 +75,7 @@ test('lifecycle failures are visible in the existing authoritative Class status 
 });
 test('UI exposes Calendar-only Class and precise lesson retry and separates preference from connection',async()=>{
   const page=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');
-  assert.match(page,/Retry Calendar sync/);assert.match(page,/Retry lesson Calendar/);assert.match(page,/occurrenceId \? \{ occurrenceId \}/);
+  assert.match(page,/Retry Calendar sync/);assert.match(page,/LessonCalendarIndicator/);assert.match(page,/occurrenceId \? \{ occurrenceId \}/);
   assert.match(calendarLifecycleNotice('restore_class',{calendarSync:'NOT_CONNECTED',calendarNotConnected:true}),/Class restored\.[\s\S]*Auto Sync On does not connect/);
   const retrySource=routeSource.slice(routeSource.indexOf('case "retry_calendar_sync"'),routeSource.indexOf('case "permanent_delete_class"'));
   assert.doesNotMatch(retrySource,/reconcileZoom|ZoomClass|materializeFutureRegularLessons|UPDATE lesson_instances/);
