@@ -66,10 +66,10 @@ test("pending actions and API authorization are separated by reviewer and reques
   assert.match(ui, /canApprove && selected\.status === "PENDING"/);
   assert.match(ui, /review\("reject"\)/);
   assert.match(ui, /review\("approve"\)/);
-  assert.match(ui, /selected\.status === "PENDING" && !canApprove && permissions\.canCancelRequest\(selected\.teacher_id\)/);
+  assert.match(ui, /selected\.status === "PENDING" && !canApprove && Boolean\(selected\.can_request_booking\)/);
   assert.match(route, /Only the Main Admin can approve Zoom bookings/);
   assert.match(route, /Only the Main Admin can reject Zoom bookings/);
-  assert.match(route, /user\.role !== "TEACHER" \|\| String\(booking\.teacher_id\) !== String\(user\.teacherId\)/);
+  assert.match(route, /canAccessZoomClass\(String\(booking\.class_id\), "", user\)/);
 });
 
 test("Class Detail uses compact secondary Zoom diagnostics without the oversized status card", async () => {
@@ -78,7 +78,7 @@ test("Class Detail uses compact secondary Zoom diagnostics without the oversized
   assert.match(detail, /Zoom · \{zoomProviderState/);
   assert.match(detail, /Check Zoom status/);
   assert.doesNotMatch(detail, /text-xs font-medium text-slate-500">Zoom Meeting/);
-    for (const label of ["Edit Class", "Archive Class", "Permanent Delete", "Lessons & Attendance", "Current Students", "Assign substitute", "Cancel Lesson", "Add Schedule"]) assert.match(detail, new RegExp(label));
+    for (const label of ["Edit Class", "Archive Class", "Permanent Delete", "Lessons & Attendance", "Current Students", "Cancel Lesson", "Add Schedule"]) assert.match(detail, new RegExp(label));
 });
 
 test("PostgreSQL start-date migration is additive, journaled, nullable, and drift-checked", async () => {

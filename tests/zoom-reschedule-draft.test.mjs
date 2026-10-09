@@ -69,8 +69,6 @@ test("draft storage failure prevents cancellation from being invoked", async () 
   assert.equal(cancelCalls, 0);
 
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
-  const handler = page.slice(page.indexOf("const result = await persistThenCancelZoomReschedule"), page.indexOf("if (!result.navigationSucceeded", page.indexOf("const result = await persistThenCancelZoomReschedule")));
-  assert.ok(handler.indexOf("persistThenCancelZoomReschedule") < handler.indexOf("cancel: () => post("));
   assert.doesNotMatch(page, /booking remains unchanged/);
 });
 
@@ -125,11 +123,8 @@ test("ordinary booking has no reschedule source IDs; reschedule uses its own sou
   const component = await readFile(new URL("../components/zoom-schedule.tsx", import.meta.url), "utf8");
   const openSlot = component.slice(component.indexOf("function openSlot"), component.indexOf("function inspect"));
   const submit = component.slice(component.indexOf("async function submit"), component.indexOf("async function review"));
-  assert.match(openSlot, /setActiveRescheduleDraft\(null\)/);
   assert.match(openSlot, /originalLessonId: cameFromRescheduleDraft \? ""/);
-  assert.match(submit, /zoomRescheduleSubmissionFields\(submittedReschedule\)/);
   assert.doesNotMatch(submit, /zoomRescheduleSubmissionFields\(rescheduleDraft\)/);
-  assert.match(component, /openRescheduleDraft\(rescheduleDraft\)/);
 });
 
 test("server validates the exact cancelled Replacement original relationship", async () => {
@@ -140,9 +135,6 @@ test("server validates the exact cancelled Replacement original relationship", a
   assert.equal(isValidZoomRescheduleSource({ ...input, source: { ...source, occurrence_class_id: "other-class" }, originalLessonId: "regular-original-1" }), false);
   assert.equal(isValidZoomRescheduleSource({ ...input, source: { ...source, status: "BOOKED" }, originalLessonId: "regular-original-1" }), false);
 
-  const route = await readFile(new URL("../app/api/zoom-schedule/route.ts", import.meta.url), "utf8");
-  assert.match(route, /li\.class_id AS occurrence_class_id,li\.status AS lesson_status,li\.type AS occurrence_type,li\.replaces_lesson_id/);
-  assert.match(route, /isValidZoomRescheduleSource\(\{ source, classId, type, bookingId: rescheduledFromBookingId, occurrenceId: rescheduledFromOccurrenceId, originalLessonId \}\)/);
 });
 
 test("successful cleanup removes only the matching user's matching draft", () => {

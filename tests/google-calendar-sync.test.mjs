@@ -43,7 +43,7 @@ test("overnight event ends on the following Malaysia calendar date", () => {
 });
 
 test("mapping reservation is idempotent and existing events use PATCH", () => {
-  assert.match(syncSource, /ON CONFLICT\(lesson_instance_id, provider\) DO NOTHING/);
+  assert.match(syncSource, /ON CONFLICT\(lesson_instance_id, provider, teacher_id, google_calendar_id\) DO NOTHING/);
   assert.match(syncSource, /reserved\.meta\.changes !== 1/);
   assert.equal(googleEventIdForLesson("550E8400-E29B-41D4-A716-446655440000"), "brightpath550e8400e29b41d4a716446655440000");
   assert.match(reconcileSource, /method: "POST"/);
@@ -83,12 +83,12 @@ test("checked Extra lesson sync is registered as Worker background work", () => 
 
 test("assigned Teacher connection is used for both Teacher and Main Admin actions", () => {
   assert.match(syncSource, /teacher_calendar_connections WHERE teacher_id=\? AND provider='GOOGLE'/);
-  assert.match(syncSource, /\.bind\(lesson\.teacher_id\)/);
+  assert.match(syncSource, /\.bind\(teacherId\)/);
   assert.doesNotMatch(syncSource, /requireUser|actorRole|viewingAsTeacher/);
 });
 
 test("disconnected Teachers skip without a failed mapping and Google calls stay server-side", () => {
-  assert.match(syncSource, /if \(!connection\)[\s\S]*reason: "CONNECTION_NOT_FOUND"[\s\S]*status: "SKIPPED"/);
+  assert.match(syncSource, /else if \(!connection\)[\s\S]*status: "NOT_CONNECTED"/);
   assert.match(syncSource, /https:\/\/www\.googleapis\.com\/calendar\/v3\/calendars/);
   assert.doesNotMatch(pageSource, /googleapis\.com\/calendar\/v3|Bearer /);
 });

@@ -29,7 +29,7 @@ export async function materializeFutureRegularLessons(
   // unchanged Class columns remain the single legacy recurrence definition.
   const rules = slotRows.results.length ? slotRows.results : [{ ...classRule, id: null }];
   const existing = await db.prepare(`SELECT li.id, li.class_slot_id, li.lesson_date, li.teacher_id, li.start_time, li.end_time, li.status,
-    EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status='CLOSED') AS has_finalized_attendance
+    EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('OPEN','CLOSED')) AS has_finalized_attendance
     FROM lesson_instances li WHERE li.class_id=? AND li.type='REGULAR' AND li.lesson_date>=?
     ORDER BY li.lesson_date`).bind(classId, fromDate).all<Record<string, unknown>>();
   const byRuleDate = new Map(existing.results.map((row) => [`${String(row.class_slot_id ?? "legacy")}:${String(row.lesson_date)}`, row]));
@@ -50,7 +50,7 @@ export async function materializeFutureRegularLessons(
     const key = `${String(row.class_slot_id ?? "legacy")}:${date}`;
     if (validKeys.has(key) || row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)) continue;
     writes.push(db.prepare(`UPDATE lesson_instances SET status='CANCELLED',
-      reason='Class schedule changed', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'`).bind(row.id));
+      reason='Class schedule changed', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE' AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`).bind(row.id));
     result.removedIds.push(String(row.id));
   }
 
@@ -92,10 +92,10 @@ export async function materializeFutureRegularLessons(
   return result;
 }
 
-export async function syncRegularLessons(lessonIds: string[]): Promise<CalendarSyncSummary> {
+export async function syncRegularLessons(lessonIds: string[], operation?: string): Promise<CalendarSyncSummary> {
   const summary: CalendarSyncSummary = { synced: 0, failed: 0, skipped: 0 };
   for (const lessonId of [...new Set(lessonIds)]) {
-    const sync = await syncLessonToGoogle(lessonId);
+    const sync = await syncLessonToGoogle(lessonId,{operation});
     if (sync.status === "SYNCED") summary.synced += 1;
     else if (sync.status === "FAILED") summary.failed += 1;
     else summary.skipped += 1;
@@ -109,14 +109,26 @@ export async function maintainRegularLessonWindow(db: ApplicationDatabase, fromD
   const total: CalendarSyncSummary & { classes: number; created: number } = { classes: 0, created: 0, synced: 0, failed: 0, skipped: 0 };
   for (const classRow of classes.results) {
     const materialized = await materializeFutureRegularLessons(db, String(classRow.id), fromDate, 8);
-    const sync = Boolean(classRow.calendar_sync_enabled)
-      ? await syncRegularLessons(materialized.lessonIds)
-      : { synced: 0, failed: 0, skipped: 0 };
+    const sync = await syncRegularLessons(materialized.lessonIds);
     total.classes += 1;
     total.created += materialized.createdIds.length;
     total.synced += sync.synced;
     total.failed += sync.failed + materialized.removalFailures;
     total.skipped += sync.skipped;
+  }
+  const legacy = await db.prepare(`SELECT li.id FROM lesson_instances li JOIN classes c ON c.id=li.class_id
+    LEFT JOIN lesson_calendar_policy_transitions p ON p.lesson_instance_id=li.id AND p.policy_version=1
+    WHERE c.status='ACTIVE' AND li.status='ACTIVE' AND li.substitute_teacher_id IS NOT NULL AND li.lesson_date>=?
+      AND p.lesson_instance_id IS NULL
+      AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED'))
+    ORDER BY li.updated_at,li.id LIMIT ?`).bind(fromDate,classLimit).all<Record<string,unknown>>();
+  for (const row of legacy.results) {
+    const result = await syncLessonToGoogle(String(row.id), {operation:"legacy_assignment_transition"});
+    if (result.status === "FAILED") { total.failed += 1; continue; }
+    await db.prepare(`INSERT INTO lesson_calendar_policy_transitions(lesson_instance_id,policy_version) VALUES(?,1)
+      ON CONFLICT(lesson_instance_id) DO UPDATE SET policy_version=excluded.policy_version,reconciled_at=CURRENT_TIMESTAMP`).bind(row.id).run();
+    if (result.status === "SYNCED") total.synced += 1;
+    else total.skipped += 1;
   }
   return total;
 }

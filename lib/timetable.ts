@@ -28,7 +28,7 @@ export const RESOLVED_LESSON_STATUSES = new Set(["CANCELLED", "REPLACED"]);
 export function isResolvedLesson(lesson: Pick<TimetableLesson, "status" | "attendanceState" | "isCovered">) {
   return RESOLVED_LESSON_STATUSES.has(lesson.status) ||
     RESOLVED_LESSON_STATUSES.has(lesson.attendanceState ?? "") ||
-    lesson.attendanceState === "CLOSED" || Boolean(lesson.isCovered);
+    lesson.attendanceState === "CLOSED";
 }
 
 /** The authoritative Dashboard Action Required predicate. */
@@ -38,7 +38,7 @@ export function isActionRequiredLesson(
   calendarSyncStatus = "",
 ) {
   if (isResolvedLesson(lesson)) return false;
-  return primaryStatus === "NOW" || primaryStatus === "ATTENDANCE REQUIRED" || calendarSyncStatus === "FAILED";
+  return primaryStatus === "NOW" || primaryStatus === "ATTENDANCE REQUIRED" || ["FAILED","PARTIAL_FAILED"].includes(calendarSyncStatus);
 }
 
 export type PositionedTimetableLesson = TimetableLesson & { lane: number; laneCount: number };
@@ -98,7 +98,7 @@ export function buildTimetableDataset(
   const classMap = new Map(classes.map((row) => [String(row.id), row]));
   return occurrences
     .filter((row) => String(row.lesson_date) >= weekStart && String(row.lesson_date) <= weekEnd)
-    .filter((row) => !teacherId || String(row.teacher_id) === teacherId || String(row.substitute_teacher_id ?? "") === teacherId)
+    .filter((row) => !teacherId || classMap.get(String(row.class_id))?.shared_teacher_view === true || String(row.teacher_id) === teacherId || (Array.isArray(classMap.get(String(row.class_id))?.teaching_team_ids) && (classMap.get(String(row.class_id))?.teaching_team_ids as string[]).includes(teacherId)) || String(classMap.get(String(row.class_id))?.teacher_id) === teacherId)
     .filter((row) => !RESOLVED_LESSON_STATUSES.has(String(row.occurrence_status ?? row.status ?? "ACTIVE")))
     .map((row) => {
       const classRow = classMap.get(String(row.class_id));
@@ -114,11 +114,7 @@ export function buildTimetableDataset(
         type: String(row.type ?? "REGULAR"),
         status: occurrenceStatus,
         teacherId: String(row.teacher_id),
-        teacherName: String(row.substitute_teacher_name ?? row.teacher_name ?? classRow?.teacher_name ?? "Unassigned Teacher"),
-        substituteTeacherId: row.substitute_teacher_id ? String(row.substitute_teacher_id) : null,
-        substituteTeacherName: row.substitute_teacher_name ? String(row.substitute_teacher_name) : null,
-        isSubstitute: Boolean(row.substitute_teacher_id) && (!teacherId || String(row.substitute_teacher_id) === teacherId),
-        isCovered: Boolean(teacherId) && String(row.teacher_id) === teacherId && Boolean(row.substitute_teacher_id),
+        teacherName: String(row.teacher_name ?? (row.teacher_id ? classRow?.teacher_name : "Teaching Team") ?? "Teacher"),
         attendanceState: String(row.attendance_state ?? ""),
         platformType: String(row.platform_type ?? classRow?.platform_type ?? "OTHER"),
         platform: timetablePlatformLabel(row.platform_type ?? classRow?.platform_type, row.platform_other_name ?? classRow?.platform_other_name),

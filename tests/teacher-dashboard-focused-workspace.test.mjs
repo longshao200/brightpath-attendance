@@ -46,10 +46,10 @@ test("primary states alone control card hierarchy",()=>{
 });
 
 test("lesson type and responsibility remain secondary",()=>{
-  for(const badge of ["EXTRA","REPLACEMENT","SUBSTITUTE","COVERED"]) assert.match(board,new RegExp(`"${badge}"`));
+  for(const badge of ["EXTRA","REPLACEMENT"]) assert.match(board,new RegExp(`"${badge}"`));
   assert.match(board,/data-secondary-badge/);
-  assert.match(board,/Covered by \{lesson\.substituteTeacherName\}/);
-  assert.match(board,/!lesson\.isCovered.*return "NOW"/s);
+  assert.doesNotMatch(board,/Covered by|SUBSTITUTE|COVERED/);
+  assert.match(board,/return "NOW"/);
 });
 
 test("Schedule Board keeps filters left and week navigation above the board",()=>{
@@ -89,7 +89,7 @@ test("desktop is seven columns while mobile is a day agenda",()=>{
 });
 
 test("lesson detail defers secondary data and exposes contextual actions",()=>{
-  for(const label of ["Platform","Students","Status","Lesson note","Calendar","Substitute"]) assert.match(board,new RegExp(`>${label}<`));
+  for(const label of ["Platform","Students","Status","Lesson note","Calendar"]) assert.match(board,new RegExp(`>${label}<`));
   assert.match(board,/Open Platform/);
   assert.match(board,/View Attendance/);
   assert.match(board,/Complete Attendance/);
@@ -101,7 +101,7 @@ test("dashboard composes merged authoritative occurrences through the shared bou
   assert.match(board,/upcoming\.forEach\([\s\S]*attendance\.forEach\(/);
   assert.match(board,/buildTimetableDataset\s*\([\s\S]{0,500}props\.weekStart[\s\S]{0,120}weekEnd\s*\)/);
   assert.match(timetableModel,/row\.type\s*\?\?\s*"REGULAR"/);
-  assert.match(timetableModel,/isSubstitute:/);
-  assert.match(timetableModel,/isCovered:/);
+  assert.doesNotMatch(timetableModel,/isSubstitute:/);
+  assert.doesNotMatch(timetableModel,/isCovered:/);
   assert.doesNotMatch(board,/\bfetch\s*\(|\bsetInterval\s*\(/);
 });

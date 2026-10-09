@@ -6,6 +6,5 @@ export function classDetailLessonAccess(
   classRow: Record<string, unknown>,
   slot: Record<string, unknown> | undefined,
   classTeachers: Record<string, unknown>[],
-  teachers: Record<string, unknown>[],
 ): { canOperate: boolean; canClaim: boolean; inMyLessons: boolean };
 

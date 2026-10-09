@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { component,hooks,elements,text,primitives } from './support/component-runtime.mjs';
+import { initialLessonCalendarSync } from '../lib/lesson-calendar-preference.mjs';
+import { classDetailLessonAccess } from '../lib/class-detail-lessons.mjs';
+const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const klass={id:'class',teacher_id:'alice',status:'ACTIVE',start_time:'10:00',end_time:'11:00'};
+const teachers=[{id:'alice',english_name:'Alice',status:'ACTIVE',calendar_connected:1,calendar_sync_default_enabled:1},{id:'bob',english_name:'Bob',status:'ACTIVE',calendar_connected:1,calendar_sync_default_enabled:1},{id:'disabled',english_name:'Disabled',status:'DISABLED'},{id:'outsider',english_name:'Outsider',status:'ACTIVE'}];
+const members=[{class_id:'class',teacher_id:'alice'},{class_id:'class',teacher_id:'bob'},{class_id:'class',teacher_id:'disabled'}];
+const lesson={class_id:'class',occurrence_id:'exact',occurrence_key:'instance:exact',type:'REGULAR',teacher_id:'alice',teacher_name:'Alice',lesson_date:'2026-10-11',start_time:'10:00',end_time:'11:00',occurrence_status:'ACTIVE',attendance_state:'UPCOMING'};
+function schedule(who){
+ const source=page.slice(page.indexOf('function ScheduleLessonDialog'),page.indexOf('function ManageEnrolmentDialog'));const state=hooks(),saved=[];
+ class Form {constructor(){this.rows=[['lessonDate','2026-10-12'],['startTime','10:00'],['endTime','11:00'],['calendarSyncEnabled','true']];}[Symbol.iterator](){return this.rows[Symbol.iterator]();}}
+ const render=component(source,{...primitives(source),...state,getMalaysiaDefaults:()=>({date:'2026-10-09'}),initialLessonCalendarSync,FormData:Form,ApiError:class extends Error{}},'ScheduleLessonDialog');
+ const props={classRow:klass,data:{user:who,teachers,classTeachers:members,upcoming:[lesson]},submit:async payload=>saved.push(payload),close(){}};
+ return{render(){state.reset();return render(props);},saved};
+}
+for(const role of ['MAIN_ADMIN','TEACHER']) test(`actual Add Schedule ${role}: empty required Teacher, only ACTIVE saved team, explicit B persisted`,async()=>{
+ const h=schedule({role,teacherId:'alice'});let tree=h.render();const label=elements(tree).find(node=>node.type==='label'&&text(node).startsWith('Select Teacher'));
+ const select=elements(label).find(node=>node.type==='Select');assert.equal(select.props.value,'');const options=elements(label).filter(node=>node.type==='SelectItem');assert.deepEqual(options.map(row=>row.props.value),['alice','bob']);
+ let form=elements(tree).find(node=>node.type==='form');await form.props.onSubmit({preventDefault(){},currentTarget:{}});assert.equal(h.saved.length,0);assert.match(text(h.render()),/Select Teacher for this lesson/);
+ select.props.onValueChange('bob');tree=h.render();const original=elements(tree).find(node=>node.type==='Select' && elements(node).some(child=>child.props?.placeholder==='Select the lesson being replaced'));original.props.onValueChange('exact');
+ tree=h.render();form=elements(tree).find(node=>node.type==='form');await form.props.onSubmit({preventDefault(){},currentTarget:{}});assert.equal(h.saved.length,1);assert.equal(h.saved[0].teacherId,'bob');assert.equal(h.saved[0].originalOccurrenceId,'exact');assert.equal(h.saved[0].originalOccurrenceDate,'2026-10-11');
+});
+const actionsSource=page.slice(page.indexOf('  function lessonActions('),page.indexOf('  return (',page.indexOf('  function lessonActions(')));
+for(const mode of ['FIXED','TEAM'])for(const type of ['REGULAR','EXTRA','REPLACEMENT']) test(`actual Class Detail ${mode}/${type}: B operates A's occurrence, Cancel replaces pencil/reschedule`,()=>{
+ let cancelled,started;const row={...lesson,type,class_slot_id:'slot'};
+ const access=target=>classDetailLessonAccess(target,{role:'TEACHER',teacherId:'bob'},klass,{id:'slot',assignment_mode:mode},members,teachers);
+ const actions=component(actionsSource,{...primitives(actionsSource),lessonAccess:access,busy:'',start:(lesson,mode)=>{started={lesson,mode};},setCancelLessonTarget:target=>{cancelled=target;},linkedReplacement:()=>undefined},'lessonActions');
+ const upcoming=actions(row,'UPCOMING');assert.equal(text(upcoming),' Cancel Lesson');upcoming.props.onClick();assert.equal(cancelled,row);
+ const available=actions(row,'AVAILABLE');elements(available).find(node=>node.type==='Button'&&text(node).includes('Start QR')).props.onClick();assert.deepEqual(started,{lesson:row,mode:undefined});
+ const manual=actions(row,'NOT_RECORDED');manual.props.onClick();assert.deepEqual(started,{lesson:row,mode:'MANUAL'});
+ assert.doesNotMatch(text([upcoming,available,manual]),/Substitute|Take Lesson|Assigned teacher only|Reschedule|Edit lesson/);
+});
+test('actual Class Detail denies unrelated Teacher even with legacy Substitute field',()=>{
+ const row={...lesson,substitute_teacher_id:'outsider'};
+ const actions=component(actionsSource,{...primitives(actionsSource),lessonAccess:target=>classDetailLessonAccess(target,{role:'TEACHER',teacherId:'outsider'},klass,undefined,members,teachers)},'lessonActions');
+ assert.equal(actions(row,'UPCOMING'),null);assert.equal(actions(row,'AVAILABLE'),null);
+});
+
+import { lessonIdentity } from "../lib/lesson-identity.mjs";
+import { zoomMeetingRequestKey } from "../lib/zoom-schedule-projection.mjs";
+import * as board from '../lib/zoom-schedule-board.mjs';
+import * as formatters from '../lib/zoom-schedule-formatters.mjs';
+import * as occupancy from '../lib/zoom-account-occupancy.mjs';
+import { zoomSchedulePermissions } from '../lib/zoom-schedule-permissions.mjs';
+import { ZOOM_PROVIDER_ACCOUNTS } from '../lib/zoom-provider-accounts.mjs';
+import { malaysiaLessonTiming } from '../lib/lesson-time.ts';
+import { normalizeZoomRescheduleDraft, zoomRescheduleStorageKey } from '../lib/zoom-reschedule-draft.mjs';
+import { lessonCalendarStatusLabel } from '../lib/lesson-calendar-state.mjs';
+const zoomSource=readFileSync(new URL('../components/zoom-schedule.tsx',import.meta.url),'utf8').replace(/^import .*;\n/gm,'');
+test('actual Zoom Schedule drawer: Teacher selection starts empty and uses saved team for every booking',()=>{
+ const state=hooks();const render=component(zoomSource,{...primitives(zoomSource),...state,...board,END_HOUR:board.ZOOM_SCHEDULE_END_HOUR,START_HOUR:board.ZOOM_SCHEDULE_START_HOUR,HOUR_HEIGHT:board.ZOOM_SCHEDULE_HOUR_HEIGHT,lessonIdentity,zoomMeetingRequestKey,...formatters,...occupancy,zoomSchedulePermissions,ZOOM_PROVIDER_ACCOUNTS,malaysiaLessonTiming,normalizeZoomRescheduleDraft,zoomRescheduleStorageKey,lessonCalendarStatusLabel},'ZoomSchedule');
+ const props={currentUser:{id:'alice',role:'TEACHER',teacherId:'alice'},initialContext:null,clearContext(){},notify(){}};
+ state.reset();render(props);state.values[3]={teacherId:'alice',canApprove:false,classes:[{id:'class',name:'Class',teacher_id:'alice',can_request_booking:1}],items:[],teachers,classTeachers:members.slice(0,2).map(member=>({...member,teacher_name:teachers.find(row=>row.id===member.teacher_id).english_name}))};state.values[6]=true;
+ function draw(){state.reset();return render(props);}let tree=draw();const classSelect=elements(tree).find(node=>node.type==='Select'&&elements(node).some(child=>child.props?.placeholder==='Select Zoom Class'));classSelect.props.onValueChange('class');tree=draw();
+ const teacherSelect=elements(tree).find(node=>node.type==='Select'&&elements(node).some(child=>child.props?.placeholder==='Select Teaching Team member'));assert.equal(teacherSelect.props.value,'');assert.deepEqual(elements(teacherSelect).filter(node=>node.type==='SelectItem').map(node=>node.props.value),['alice','bob']);teacherSelect.props.onValueChange('bob');tree=draw();assert.equal(elements(tree).find(node=>node.type==='Select'&&elements(node).some(child=>child.props?.placeholder==='Select Teaching Team member')).props.value,'bob');assert.doesNotMatch(text(tree),/Substitute|Reschedule|Assigned teacher only/);
+});
+
+test('actual Zoom legacy draft requires read-only provider receipt verification and retains evidence on failure',async()=>{
+ const state=hooks(),calls=[],notices=[];let confirmed=false;
+ const fetch=async(url,init)=>{calls.push({url,body:JSON.parse(init.body)});return Response.json({ok:true,cancellationConfirmed:confirmed});};
+ const render=component(zoomSource,{...primitives(zoomSource),...state,...board,END_HOUR:board.ZOOM_SCHEDULE_END_HOUR,START_HOUR:board.ZOOM_SCHEDULE_START_HOUR,HOUR_HEIGHT:board.ZOOM_SCHEDULE_HOUR_HEIGHT,lessonIdentity,zoomMeetingRequestKey,...formatters,...occupancy,zoomSchedulePermissions,ZOOM_PROVIDER_ACCOUNTS,malaysiaLessonTiming,normalizeZoomRescheduleDraft,zoomRescheduleStorageKey,lessonCalendarStatusLabel,fetch},'ZoomSchedule');
+ const props={currentUser:{id:'alice',role:'TEACHER',teacherId:'alice'},clearContext(){},notify:(...args)=>notices.push(args)};
+ state.reset();render(props);state.values[3]={canApprove:false,classes:[{id:'class',name:'Class',can_request_booking:1}],items:[],teachers,classTeachers:members.slice(0,2)};
+ const draft={draftId:'legacy',sourceOccurrenceId:'exact',sourceBookingId:'booking',classId:'class',cancellationStatus:'CANCELLED'};state.values[16]=draft;
+ function draw(){state.reset();return render(props);}let tree=draw();assert.match(text(tree),/Legacy cancellation unconfirmed/);
+ async function verify(){elements(draw()).find(node=>node.type==='Button'&&text(node)==='Check source').props.onClick();await new Promise(resolve=>setImmediate(resolve));}
+ await verify();assert.equal(state.values[17],false);assert.equal(state.values[16],draft);assert.equal(notices.at(-1)[1],'error');assert.deepEqual(calls[0],{url:'/api/app',body:{action:'lesson_cancellation_state',classId:'class',occurrenceId:'exact',bookingId:'booking'}});
+ confirmed=true;await verify();assert.equal(state.values[17],true);assert.equal(state.values[16],draft);assert.match(text(draw()),/Legacy cancellation confirmed · book manually/);assert.ok(calls.every(call=>call.url==='/api/app'&&call.body.action==='lesson_cancellation_state'));
+});

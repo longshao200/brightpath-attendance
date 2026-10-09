@@ -62,9 +62,9 @@ test("Zoom cancellation stays scoped, terminal and exact", async () => {
   ]);
   assert.match(ui, /Cancel Lesson/);
   assert.doesNotMatch(ui, /Cancel Zoom Lesson/);
-  assert.match(ui, /canApprove \|\| permissions\.canCancelRequest\(selected\.teacher_id\)/);
+  assert.match(ui, /Boolean\(selected\.can_request_booking\)/);
   const pending = schedule.slice(schedule.indexOf('if (body.action === "cancel")'));
-  assert.match(pending, /user\.role !== "TEACHER"[\s\S]*booking\.teacher_id/);
+  assert.match(pending, /canAccessZoomClass\(String\(booking\.class_id\), "", user\)/);
   assert.match(pending, /provider_meeting_id[\s\S]*provider resources/);
   assert.match(pending, /status='CANCELLED',provider_status='CANCELLED'/);
   assert.doesNotMatch(pending, /removeZoomBookingMeeting|deleteZoomMeeting/);

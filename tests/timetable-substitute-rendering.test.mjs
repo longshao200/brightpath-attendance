@@ -27,7 +27,7 @@ const { TeacherTimetable } = compile('../components/teacher-timetable.tsx', {
   '@/components/ui/popover': { Popover: control, PopoverContent: control, PopoverTrigger: control },
   '@/components/ui/select': { Select: control, SelectContent: control, SelectItem: control, SelectTrigger: control, SelectValue: control },
 });
-const classes = [{ id: 'math', name: 'Regular Mathematics', subject: 'Mathematics', teacher_name: 'Original Teacher', platform_type: 'ZOOM' }];
+const classes = [{ id: 'math', name: 'Regular Mathematics', subject: 'Mathematics', teacher_id:'original', teaching_team_ids:['original','team'],teacher_name: 'Original Teacher', platform_type: 'ZOOM' }];
 const occurrence = Object.freeze({
   occurrence_key: 'REGULAR:math:slot-sunday:2026-10-11', class_id: 'math', class_slot_id: 'slot-sunday',
   teacher_id: 'original', teacher_name: 'Original Teacher', substitute_teacher_id: 'substitute', substitute_teacher_name: 'Actual Substitute',
@@ -40,58 +40,23 @@ function render(role, teacherId, rows = [occurrence]) {
   }));
   return [...html.matchAll(/<button\b[^>]*data-timetable-lesson[^>]*>[\s\S]*?<\/button>/g)].map(match => match[0]);
 }
-function assertRegularAssignment(card, badge, teacherLabel) {
-  assert.match(card, new RegExp(`bg-purple-100[^>]*>${badge}</span>`));
-  assert.match(card, new RegExp(`title="${teacherLabel}"[^>]*>${teacherLabel}</span>`));
-  assert.match(card, />REGULAR<\/span>/);
-  assert.match(card, />ZOOM<\/span>/);
-}
-
-test('assigned Substitute timetable shows purple SUBSTITUTE and the actual assigned teacher on a Regular occurrence', () => {
-  const cards = render('TEACHER', 'substitute');
-  assert.equal(cards.length, 1);
-  assertRegularAssignment(cards[0], 'SUBSTITUTE', 'Actual Substitute');
-  assert.doesNotMatch(cards[0], /Original Teacher|>COVERED</);
-  const [lesson] = model.buildTimetableDataset([occurrence], classes, 'substitute', '2026-10-05', '2026-10-11');
-  assert.equal(lesson.key, occurrence.occurrence_key);
-  assert.equal(lesson.type, 'REGULAR');
-  assert.equal(lesson.teacherId, 'original');
-  assert.equal(lesson.substituteTeacherId, 'substitute');
+for (const [role,teacher] of [['TEACHER','original'],['TEACHER','team'],['MAIN_ADMIN',null]]) test(`shared timetable ${role}/${teacher}: legacy assignment never replaces responsibility or identity`,()=>{
+ const cards=render(role,teacher);assert.equal(cards.length,1);assert.match(cards[0],/>Original Teacher<\/span>/);assert.match(cards[0],/>REGULAR<\/span>/);assert.match(cards[0],/>ZOOM<\/span>/);assert.doesNotMatch(cards[0],/SUBSTITUTE|COVERED|Actual Substitute|bg-purple-100/);
+ const [lesson]=model.buildTimetableDataset([occurrence],classes,teacher,'2026-10-05','2026-10-11');assert.equal(lesson.key,occurrence.occurrence_key);assert.equal(lesson.teacherId,'original');assert.equal(lesson.type,'REGULAR');assert.equal(occurrence.substitute_teacher_id,'substitute');
+});
+test('legacy Substitute alone and unrelated teacher do not gain Class visibility',()=>{assert.equal(render('TEACHER','substitute').length,0);assert.equal(render('TEACHER','unrelated').length,0);});
+test('ordinary Regular lessons and all-teachers deduplication retain original display',()=>{
+ const ordinary={...occurrence,occurrence_key:'ordinary',lesson_date:'2026-10-10',substitute_teacher_id:null,substitute_teacher_name:null};const cards=render('MAIN_ADMIN',null,[occurrence,ordinary]);assert.equal(cards.length,2);for(const card of cards){assert.match(card,/>Original Teacher<\/span>/);assert.doesNotMatch(card,/SUBSTITUTE|COVERED/);}
 });
 
-test('original Teacher timetable shows COVERED and identifies who is covering', () => {
-  const cards = render('TEACHER', 'original');
-  assert.equal(cards.length, 1);
-  assertRegularAssignment(cards[0], 'COVERED', 'Covered by Actual Substitute');
-  assert.doesNotMatch(cards[0], />SUBSTITUTE</);
+const { TeacherWeeklyBoard }=compile('../components/teacher-weekly-board.tsx',{
+ '@/lib/timetable':model,
+ '@/components/ui/button':{Button:control},
+ '@/components/ui/dialog':{Dialog:control,DialogContent:control,DialogDescription:control,DialogHeader:control,DialogTitle:control},
 });
-
-test('Main Admin All Teachers timetable shows the Substitute assignment exactly once alongside ordinary lessons', () => {
-  const ordinary = { ...occurrence, occurrence_key: 'REGULAR:math:slot-sunday:2026-10-18', lesson_date: '2026-10-10', substitute_teacher_id: null, substitute_teacher_name: null };
-  const cards = render('MAIN_ADMIN', null, [occurrence, ordinary]);
-  assert.equal(cards.length, 2);
-  assertRegularAssignment(cards.find(card => card.includes('>SUBSTITUTE</')), 'SUBSTITUTE', 'Actual Substitute');
-  assert.equal(cards.filter(card => card.includes('>SUBSTITUTE</')).length, 1);
-  assert.match(cards.find(card => !card.includes('>SUBSTITUTE</')), />Original Teacher<\/span>/);
-  assert.equal(render('TEACHER', 'unrelated').length, 0);
-});
-
-test('ordinary Regular lessons keep their teacher, type and platform without any assignment badge', () => {
-  const ordinary = { ...occurrence, substitute_teacher_id: null, substitute_teacher_name: null };
-  for (const [role, teacher] of [['TEACHER', 'original'], ['MAIN_ADMIN', null]]) {
-    const cards = render(role, teacher, [ordinary]);
-    assert.equal(cards.length, 1);
-    assert.match(cards[0], />Original Teacher<\/span>/);
-    assert.match(cards[0], />REGULAR<\/span>/);
-    assert.match(cards[0], />ZOOM<\/span>/);
-    assert.doesNotMatch(cards[0], /SUBSTITUTE|COVERED|bg-purple-100|Covered by/);
-  }
-  assert.equal(render('TEACHER', 'substitute', [ordinary]).length, 0);
-});
-
-test('missing Substitute name never mislabels the original teacher as the assigned Substitute', () => {
-  const unnamed = { ...occurrence, substitute_teacher_name: null };
-  assertRegularAssignment(render('TEACHER', 'substitute', [unnamed])[0], 'SUBSTITUTE', 'Substitute teacher');
-  assertRegularAssignment(render('TEACHER', 'original', [unnamed])[0], 'COVERED', 'Covered by Substitute teacher');
-  assert.doesNotMatch(render('MAIN_ADMIN', null, [unnamed])[0], /Original Teacher/);
+for(const teacherId of ['original','team',null,'unrelated'])test(`actual Dashboard weekly board shares all Class lesson types only with authorized team: ${teacherId}`,()=>{
+ const rows=['REGULAR','EXTRA','REPLACEMENT'].map((type,index)=>({...occurrence,type,occurrence_key:`shared:${type}`,lesson_date:`2026-10-${9+index}`,substitute_teacher_id:'substitute'}));
+ const html=renderToStaticMarkup(createElement(TeacherWeeklyBoard,{teacherId,teachers:[],classes,upcoming:rows,attendanceLessons:[],weekStart:'2026-10-05',setWeekStart(){},openClass(){},async openLesson(){return true;}}));
+ const count=[...html.matchAll(/data-primary-status=/g)].length;assert.ok(teacherId==='unrelated'||teacherId==null ? count===0 : count>=3);assert.doesNotMatch(html,/SUBSTITUTE|COVERED|Take Lesson|Actual Substitute/);
+ if(teacherId && teacherId!=='unrelated'){assert.match(html,/>EXTRA<\/span>/);assert.match(html,/>REPLACEMENT<\/span>/);}
 });

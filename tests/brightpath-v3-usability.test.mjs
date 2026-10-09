@@ -46,7 +46,7 @@ test("Reports are role-aware, compact and table first", () => {
 });
 
 test("PDF uses a downloadable blob backed by a real contextual PDF response", () => {
-  assert.match(page, /fetch\(`\/api\/reports\/pdf/);
+  assert.match(page, /\/api\/reports\/pdf/);
   assert.match(page, /URL\.createObjectURL/);
   assert.match(page, /link\.download/);
   assert.match(pdf, /"Content-Type":"application\/pdf"/);

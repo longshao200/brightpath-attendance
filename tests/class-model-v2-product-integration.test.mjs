@@ -41,7 +41,7 @@ test("Extra uses an explicit editable clicked date and schedule retains terminal
   const schedule = await read("components/zoom-schedule.tsx");
   assert.match(schedule, /lessonDate: date/);
   assert.match(schedule, /type="date" required value=\{form\.lessonDate\}/);
-  assert.match(schedule, /selected\.status === "CANCELLED"[\s\S]*Restore Lesson/);
+  assert.match(schedule, /Book a new lesson manually in Zoom Schedule/);
   assert.match(schedule, /eventTone[\s\S]*\["CANCELLED", "REPLACED"\]/);
   assert.match(schedule, /originalLessonId/);
 });

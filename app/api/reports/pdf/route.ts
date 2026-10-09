@@ -12,28 +12,12 @@ export async function GET(request:Request) {
   const startedAt=performance.now();
   try {
     const user=await requireUser(request); const db=getDb(); const p=new URL(request.url).searchParams; const type=p.get("type")??"class",id=p.get("id")??"all",start=p.get("start"),end=p.get("end"),month=p.get("month")??malaysiaNow().date.slice(0,7);
-    if(!["teacher","class","student","class_students","substitute_roster"].includes(type))return Response.json({error:"Invalid report request."},{status:400});
-    if(type==="substitute_roster"){
-      const duty=await db.prepare(`SELECT li.id,li.class_id,li.teacher_id,li.substitute_teacher_id,li.lesson_date,li.start_time,li.end_time,li.type,li.status,c.name AS class_name,c.subject,
-        original_teacher.english_name AS original_teacher_name,substitute.english_name AS substitute_teacher_name,ats.id AS session_id,ats.status AS attendance_status
-        FROM lesson_instances li JOIN classes c ON c.id=li.class_id
-        LEFT JOIN teachers original_teacher ON original_teacher.id=li.teacher_id LEFT JOIN teachers substitute ON substitute.id=li.substitute_teacher_id
-        LEFT JOIN attendance_sessions ats ON ats.lesson_instance_id=li.id
-        WHERE li.id=? AND li.substitute_teacher_id IS NOT NULL AND (?='MAIN_ADMIN' OR li.substitute_teacher_id=?) LIMIT 1`).bind(id,user.role,user.teacherId).first<Record<string,unknown>>();
-      if(!duty)return Response.json({error:"Substitute lesson not found or access denied."},{status:403});
-      const completed=duty.attendance_status==="CLOSED";
-      const roster=completed
-        ?await db.prepare("SELECT student_id,student_name_snapshot AS student_name,status FROM attendance_records WHERE attendance_session_id=? ORDER BY student_name_snapshot,student_id").bind(duty.session_id).all<Record<string,unknown>>()
-        :await db.prepare("SELECT s.id AS student_id,s.english_full_name AS student_name,NULL AS status FROM enrolments e JOIN students s ON s.id=e.student_id WHERE e.class_id=? AND e.status='ACTIVE' AND s.status='ACTIVE' ORDER BY s.english_full_name,s.id").bind(duty.class_id).all<Record<string,unknown>>();
-      const unique=Array.from(new Map(roster.results.map(row=>[String(row.student_id),row])).values());const exported=malaysiaNow();
-      const sections:Section[]=[{heading:`${String(duty.class_name)} - ${String(duty.lesson_date)} ${String(duty.start_time).slice(0,5)}-${String(duty.end_time).slice(0,5)}`,meta:[`Subject: ${String(duty.subject)}`,`Original Teacher: ${String(duty.original_teacher_name??"Unassigned")}`,`Substitute Teacher: ${String(duty.substitute_teacher_name)}`,completed?"Roster source: finalized Attendance snapshot":"Roster source: current active enrolment",`Exported in Malaysia: ${exported.date} ${exported.time}`],headers:completed?["No.","Full Name","Attendance"]:["No.","Full Name"],rows:unique.length?unique.map((student,index)=>completed?[String(index+1),String(student.student_name),String(student.status)]:[String(index+1),String(student.student_name)]):completed?[["","No students recorded",""]]:[["","No enrolled students"]],widths:completed?[42,349,120]:[42,469]}];
-      const pdf=makeReportPdf("Substitute Lesson Roster",[`Exact occurrence: ${id}`],sections);
-      return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="brightpath-substitute-roster-${reportSlug(String(duty.class_name))}-${String(duty.lesson_date)}.pdf"`,"Cache-Control":"private, no-store"}});
-    }
+    if(!["teacher","class","student","class_students"].includes(type))return Response.json({error:"Invalid report request."},{status:400});
+
     if(type==="class_students"){
       const monthWindow=reportMonthWindow(month);if(!monthWindow)return Response.json({error:"Invalid report month."},{status:400});
       const {start:monthStart,end:monthEnd,label:selectedMonthLabel}=monthWindow;
-      const access=user.role==="MAIN_ADMIN"?"":` AND (c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers access_team WHERE access_team.class_id=c.id AND access_team.teacher_id=?) OR EXISTS (SELECT 1 FROM class_weekly_slots access_slot JOIN class_slot_teachers access_slot_teacher ON access_slot_teacher.slot_id=access_slot.id WHERE access_slot.class_id=c.id AND access_slot_teacher.teacher_id=?))`;
+      const access=user.role==="MAIN_ADMIN"?"":` AND (c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers access_team WHERE access_team.class_id=c.id AND access_team.teacher_id=?) OR EXISTS (SELECT 1 FROM class_teachers access_team2 WHERE access_team2.class_id=c.id AND access_team2.teacher_id=?))`;
       const accessValues=user.role==="MAIN_ADMIN"?[]:[user.teacherId,user.teacherId,user.teacherId];
       const selected=id==="all"?"":" AND c.id=?";
       const classes=await db.prepare(`SELECT c.id,c.name,c.subject FROM classes c WHERE c.status='ACTIVE'${access}${selected} ORDER BY c.name,c.id`).bind(...accessValues,...(id==="all"?[]:[id])).all<Record<string,unknown>>();
@@ -68,11 +52,15 @@ export async function GET(request:Request) {
       const subject=id==="all"?"All Teachers":groups[0]?.name??"Teacher"; const pdf=makeReportPdf("Teacher Attendance Report",[`Teacher: ${subject}`,`Period: ${start} - ${end}`],sections.length?sections:[{heading:"No lessons",headers:["Class","Lessons","Completed","Not Completed"],rows:[],widths:[270,80,85,76]}]);
       return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="brightpath-teacher-${reportSlug(subject)}-${start.slice(0,7)}.pdf"`,"Cache-Control":"private, no-store"}});
     }
+    if(type==="class" && id!=="all" && user.role!=="MAIN_ADMIN") {
+      const allowed=await db.prepare("SELECT c.id FROM classes c WHERE c.id=? AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))").bind(id,user.teacherId,user.teacherId).first();
+      if(!allowed)return Response.json({error:"Class not found or access denied."},{status:403});
+    }
     const today=malaysiaNow().date;
     const conditions=["s.status='CLOSED'","li.lesson_date>=?","li.lesson_date<=?","li.lesson_date<=?","li.status NOT IN ('CANCELLED','REPLACED')","li.type IN ('REGULAR','EXTRA','REPLACEMENT')"],values:unknown[]=[start,end,today];
     // Class ownership is the authority for both a Teacher account and Main Admin's
     // effective Teacher View. Do not rely on the historical session snapshot.
-    if(user.role==="TEACHER"){conditions.push("c.teacher_id=?");values.push(String(user.teacherId))}
+    if(user.role==="TEACHER"){conditions.push("(c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers report_team WHERE report_team.class_id=c.id AND report_team.teacher_id=?))");values.push(String(user.teacherId),String(user.teacherId))}
     if(id!=="all"){conditions.push(type==="class"?"s.class_id=?":"ar.student_id=?");values.push(id)}
     const result=await db.prepare(`SELECT s.id session_id,s.class_id,ar.student_id,li.lesson_date,li.start_time,li.end_time,s.lesson_note,c.name class_name,t.english_name teacher_name,ar.student_name_snapshot student_name,ar.status FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id LEFT JOIN teachers t ON t.id=s.teacher_id WHERE ${conditions.join(" AND ")} ORDER BY c.name,ar.student_name_snapshot,li.lesson_date`).bind(...values).all<AttendanceRow>();
     const rows=result.results, sections:Section[]=[];

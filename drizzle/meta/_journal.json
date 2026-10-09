@@ -78,6 +78,13 @@
       "when": 1791590400000,
       "tag": "0014_weekly_slot_assignment_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1791763200000,
+      "tag": "0015_calendar_recipients",
+      "breakpoints": true
     }
   ]
 }

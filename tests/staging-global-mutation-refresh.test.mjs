@@ -7,7 +7,7 @@ const zoom = await readFile(new URL("../components/zoom-schedule.tsx", import.me
 
 test("scheduling mutations use one authoritative dependency-aware refresh path", () => {
   const post = page.match(/async function post[\s\S]*?async function openReportLesson/)?.[0] ?? "";
-  for (const action of ["add_class", "edit_class", "schedule_lesson", "cancel_lesson", "assign_substitute", "remove_substitute", "remove_class", "restore_class", "permanent_delete_class"]) {
+  for (const action of ["add_class", "edit_class", "schedule_lesson", "cancel_lesson", "remove_class", "restore_class", "permanent_delete_class"]) {
     assert.match(post, new RegExp(`schedulingActions[\\s\\S]*?${action}`));
   }
   assert.match(post, /payload\.action === "cancel_lesson"[\s\S]*?applyLessonCancellation\(current, result\)/);
@@ -23,16 +23,6 @@ test("authoritative loads rebind selected entities by identity and deletion clos
   assert.match(page, /setSelectedClass\(\(current\) => current[\s\S]*?find\(\(row(?:: Record<string, unknown>)?\) => String\(row\.id\) === String\(current\.id\)\) \?\? null/);
   assert.match(page, /setSelectedStudent\(\(current\) => current[\s\S]*?result\.students\.find/);
   assert.match(page, /setSelectedTeacher\(\(current\) => current[\s\S]*?result\.teachers\.find/);
-});
-
-test("substitute picker reports responsible Teacher and truthful interval availability", () => {
-  const dialog = page.match(/function AssignSubstituteDialog[\s\S]*?function ClassDetail/)?.[0] ?? "";
-  assert.match(dialog, /Responsible Teacher/);
-  assert.match(dialog, /Current Substitute/);
-  assert.match(dialog, /String\(row\.start_time\) < String\(lesson\.end_time\)/);
-  assert.match(dialog, /String\(lesson\.start_time\) < String\(row\.end_time\)/);
-  assert.match(dialog, /Busy — another BrightPath lesson/);
-  assert.doesNotMatch(dialog, /Google Calendar availability/);
 });
 
 test("mutations never force a full-page reload", () => {

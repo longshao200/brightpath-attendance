@@ -17,7 +17,6 @@ test("missing authenticated user has neutral permissions and never throws", () =
     assert.deepEqual(zoomSchedulePermissions(user).roleKnown, false);
     assert.equal(zoomSchedulePermissions(user).canApprove, false);
     assert.equal(zoomSchedulePermissions(user).canRequest, false);
-    assert.equal(zoomSchedulePermissions(user).canCancelRequest("teacher-1"), false);
   }
 });
 
@@ -25,12 +24,9 @@ test("Teacher, Main Admin, and unrelated Teacher controls remain truthful", () =
   const teacher = zoomSchedulePermissions({ role: "TEACHER", teacherId: "teacher-1" });
   assert.equal(teacher.canRequest, true);
   assert.equal(teacher.canApprove, false);
-  assert.equal(teacher.canCancelRequest("teacher-1"), true);
-  assert.equal(teacher.canCancelRequest("teacher-2"), false);
   const admin = zoomSchedulePermissions({ role: "MAIN_ADMIN", teacherId: null });
   assert.equal(admin.canRequest, true);
   assert.equal(admin.canApprove, true);
-  assert.equal(admin.canCancelRequest("teacher-1"), false);
 });
 
 test("Zoom Schedule receives the authoritative user and owns a nested neutral state", () => {
@@ -45,7 +41,7 @@ test("Extra and Replacement drawer selectors do not depend on an unsafe role rea
   assert.match(component, /<SelectItem value="EXTRA">Extra Lesson<\/SelectItem>/);
   assert.match(component, /<SelectItem value="REPLACEMENT">Replacement<\/SelectItem>/);
   assert.match(component, /bookableClasses\.map/);
-  assert.match(component, /bookableClasses\.find[\s\S]*teacher_name/);
+  assert.match(component, /Select Teaching Team member/);
   assert.match(component, /replacementSourceLessons\.map/);
   assert.match(component, /Zoom Account<Select/);
 });
@@ -60,7 +56,7 @@ test("every occupancy query receives the authenticated user", () => {
 test("request authorization and regular Class provider reconciliation are unchanged", () => {
   assert.match(route, /Only the Main Admin can approve Zoom bookings/);
   assert.match(route, /Only the Main Admin can reject Zoom bookings/);
-  assert.match(route, /Only the requesting Teacher can cancel this Zoom request/);
+  assert.match(route, /Class access denied/);
   assert.match(route, /Zoom Class not found or access denied/);
   assert.match(regularSync, /export async function reconcileZoomClassSlots/);
   assert.match(regularSync, /createZoomMeeting\(account, token, host\.id, input\)/);

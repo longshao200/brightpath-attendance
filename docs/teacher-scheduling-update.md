@@ -1,5 +1,7 @@
 # Teacher scheduling update
 
+> Historical latency/preferences notes. For current permissions, explicit lesson teachers, recipient ownership, OFF cleanup and migration dependencies, follow [Shared Class operations](shared-class-operations.md). Its rules supersede the older ownership/retained-event statements below.
+
 ## Calendar ownership and latency
 
 BrightPath remains authoritative. Class creation/edit persists the Class and materializes the bounded eight-week Regular window before responding, but Google requests run through the existing `syncLessonToGoogle` reconciliation under `waitUntil`. Extra lessons use the same reconciler after their database insert. Google failures therefore cannot roll back the scheduling write, and deterministic event IDs plus `lesson_calendar_links` retain retry idempotency.

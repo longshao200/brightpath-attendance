@@ -1,9 +1,10 @@
+import { malaysiaLessonTiming } from "@/lib/lesson-time";
 import { getDb } from "@/lib/server-auth";
 import { GoogleRequestError, googleConfig, safeGoogleJson } from "@/lib/google-calendar-oauth";
 import { buildGoogleLessonEvent, googleEventIdForLesson, isGoogleSyncableLesson } from "@/lib/google-calendar-event.mjs";
 import { reconcileGoogleEvent } from "@/lib/google-calendar-reconcile.mjs";
 
-export type SyncResult = { status: "SYNCED" | "FAILED" | "SKIPPED"; errorCode?: string };
+export type SyncResult = { status: "SYNCED" | "FAILED" | "SKIPPED"; errorCode?: string; recipients?: CalendarRecipientResult[] };
 
 export type OwnedGoogleEventMapping = {
   id?: unknown;
@@ -75,41 +76,85 @@ async function markFailed(linkId: string | null, errorCode: string) {
     updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(errorCode, linkId).run().catch(() => undefined);
 }
 
-export async function syncLessonToGoogle(lessonInstanceId: string, context: { operation?: string } = {}): Promise<SyncResult> {
+export type CalendarRecipientResult = { teacherId: string; calendarId: string | null; status: "SYNCED" | "FAILED" | "OFF" | "NOT_CONNECTED" | "PENDING"; errorCode?: string };
+
+/** Reconcile every recipient using saved Class rules. The operator is never a recipient selector. */
+export async function syncLessonToGoogle(lessonInstanceId: string, context: { operation?: string; skipSynced?: boolean } = {}): Promise<SyncResult> {
+  const db = getDb();
+  const lesson = await db.prepare(`SELECT li.*,c.name AS class_name,c.subject,c.calendar_sync_enabled AS class_calendar_sync_enabled,
+      ws.assignment_mode,
+      EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED')) AS attendance_locked
+    FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id
+    WHERE li.id=? AND c.status='ACTIVE' LIMIT 1`).bind(lessonInstanceId).first<Record<string, unknown>>();
+  if (!lesson || !isGoogleSyncableLesson(lesson)) return { status: "SKIPPED" };
+  // OPEN/CLOSED snapshots and their pre-feature provider identities remain immutable.
+  if (lesson.attendance_locked || malaysiaLessonTiming(String(lesson.lesson_date),String(lesson.start_time),String(lesson.end_time)).ended) return { status: "SKIPPED" };
+  if (lesson.type === "REPLACEMENT" && lesson.replaces_lesson_id) {
+    const cleanup = await deleteOwnedFutureGoogleEvent(String(lesson.replaces_lesson_id), String(lesson.original_occurrence_date));
+    if(cleanup.status === "FAILED") return {status:"FAILED",errorCode:cleanup.errorCode};
+  }
+  const team = lesson.type === "REGULAR" && lesson.assignment_mode === "TEAM";
+  const targets = team
+    ? (await db.prepare(`SELECT t.id AS teacher_id FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id
+        WHERE ct.class_id=? AND t.status='ACTIVE' ORDER BY t.id`).bind(lesson.class_id).all<Record<string, unknown>>()).results
+    : lesson.teacher_id ? [{ teacher_id: lesson.teacher_id }] : [];
+  const enabled = Boolean(lesson.calendar_sync_enabled) && (lesson.type !== "REGULAR" || Boolean(lesson.class_calendar_sync_enabled));
+  const recipients: CalendarRecipientResult[] = [];
+  const eligible: Array<{ teacherId: string; calendarId: string; connection: Record<string, unknown> }> = [];
+  for (const target of targets) {
+    const teacherId = String(target.teacher_id);
+    const connection = await db.prepare(`SELECT teacher_id,calendar_id,access_token,refresh_token,token_expires_at,calendar_sync_default_enabled
+      FROM teacher_calendar_connections WHERE teacher_id=? AND provider='GOOGLE' LIMIT 1`).bind(teacherId).first<Record<string, unknown>>();
+    if (!enabled || (connection && !Boolean(connection.calendar_sync_default_enabled))) {
+      recipients.push({ teacherId, calendarId: connection ? String(connection.calendar_id || "primary") : null, status: "OFF" });
+    } else if (!connection) {
+      recipients.push({ teacherId, calendarId: null, status: "NOT_CONNECTED" });
+    } else eligible.push({ teacherId, calendarId: String(connection.calendar_id || "primary"), connection });
+  }
+  // Retired recipient/calendar identities (including future legacy Substitute events) are
+  // cleaned only through captured system-owned mappings. Failures retain evidence for retry.
+  const links = await db.prepare(`SELECT * FROM lesson_calendar_links WHERE lesson_instance_id=? AND provider='GOOGLE'`)
+    .bind(lessonInstanceId).all<Record<string, unknown>>();
+  for (const link of links.results) {
+    if (eligible.some((target) => target.teacherId === String(link.teacher_id) && target.calendarId === String(link.google_calendar_id))) continue;
+    const cleanup = await deleteOwnedGoogleEventMapping(link);
+    if (cleanup.status === "FAILED") {
+      const existing=recipients.find(recipient=>recipient.teacherId === String(link.teacher_id) && recipient.calendarId === String(link.google_calendar_id));
+      if(existing){existing.status="FAILED";existing.errorCode=cleanup.errorCode;}
+      else recipients.push({ teacherId: String(link.teacher_id), calendarId: String(link.google_calendar_id), status: "FAILED", errorCode: cleanup.errorCode });
+    }
+    else await db.prepare("DELETE FROM lesson_calendar_links WHERE id=? AND teacher_id=?").bind(link.id,link.teacher_id).run();
+  }
+  for (const target of eligible) {
+    const result = await syncGoogleRecipient({ ...lesson, teacher_id: target.teacherId }, target.connection, {...context,skipSynced:team && context.operation === "retry_calendar_sync" && links.results.some((link)=>link.sync_status === "FAILED")});
+    recipients.push({ teacherId: target.teacherId, calendarId: target.calendarId, status: result.status === "SYNCED" ? "SYNCED" : result.status === "SKIPPED" ? "PENDING" : "FAILED", errorCode: result.errorCode });
+  }
+  const failed = recipients.filter((recipient) => recipient.status === "FAILED");
+  const synced = recipients.filter((recipient) => recipient.status === "SYNCED");
+  return { status: failed.length ? "FAILED" : synced.length ? "SYNCED" : "SKIPPED",
+    ...(failed.length ? { errorCode: synced.length ? "PARTIAL_FAILURE" : failed[0].errorCode } : {}), recipients };
+}
+
+async function syncGoogleRecipient(lesson: Record<string, unknown>, connection: Record<string, unknown>, context: { operation?: string; skipSynced?: boolean }): Promise<SyncResult> {
+  const lessonInstanceId = String(lesson.id);
   let linkId: string | null = null;
   try {
     const db = getDb();
-    const lesson = await db.prepare(`SELECT li.id, li.class_id, COALESCE(li.substitute_teacher_id, li.teacher_id) AS teacher_id, li.type, li.status,
-      li.lesson_date, li.start_time, li.end_time, li.calendar_sync_enabled, c.calendar_sync_enabled AS class_calendar_sync_enabled, c.name AS class_name, c.subject
-      FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? AND c.status='ACTIVE' LIMIT 1`)
-      .bind(lessonInstanceId).first<Record<string, unknown>>();
-    if (!lesson || !lesson.teacher_id || !isGoogleSyncableLesson(lesson)) {
-      console.info("google_calendar_reconcile_skipped", { lessonInstanceId, operation: context.operation ?? "lesson_sync", reason: "LESSON_INELIGIBLE" });
-      return { status: "SKIPPED" };
-    }
-    if (!Boolean(lesson.calendar_sync_enabled) || (lesson.type === "REGULAR" && !Boolean(lesson.class_calendar_sync_enabled))) {
-      console.info("google_calendar_reconcile_skipped", { lessonInstanceId, classId: String(lesson.class_id), teacherId: String(lesson.teacher_id), operation: context.operation ?? "lesson_sync", reason: "AUTO_SYNC_OFF", lessonSyncEnabled: Boolean(lesson.calendar_sync_enabled), classSyncEnabled: Boolean(lesson.class_calendar_sync_enabled) });
-      return { status: "SKIPPED" };
-    }
-    const connection = await db.prepare(`SELECT teacher_id, calendar_id, access_token, refresh_token, token_expires_at
-      FROM teacher_calendar_connections WHERE teacher_id=? AND provider='GOOGLE' LIMIT 1`)
-      .bind(lesson.teacher_id).first<Record<string, unknown>>();
-    if (!connection) {
-      console.info("google_calendar_reconcile_skipped", { lessonInstanceId, classId: String(lesson.class_id), teacherId: String(lesson.teacher_id), operation: context.operation ?? "lesson_sync", reason: "CONNECTION_NOT_FOUND" });
-      return { status: "SKIPPED" };
-    }
-
-    let link = await db.prepare(`SELECT id, google_calendar_id, google_event_id, sync_status
-      FROM lesson_calendar_links WHERE lesson_instance_id=? AND provider='GOOGLE' LIMIT 1`)
-      .bind(lesson.id).first<Record<string, unknown>>();
     const calendarId = String(connection.calendar_id || "primary");
+    let link = await db.prepare(`SELECT id, google_calendar_id, google_event_id, sync_status
+      FROM lesson_calendar_links WHERE lesson_instance_id=? AND provider='GOOGLE' AND teacher_id=? AND google_calendar_id=? LIMIT 1`)
+      .bind(lesson.id, lesson.teacher_id, calendarId).first<Record<string, unknown>>();
+    if(context.skipSynced && link?.sync_status === "SYNCED" && link.google_event_id) return {status:"SYNCED"};
     if (!link) {
       linkId = crypto.randomUUID();
       const reserved = await db.prepare(`INSERT INTO lesson_calendar_links
         (id, lesson_instance_id, teacher_id, provider, google_calendar_id, sync_status)
-        VALUES (?, ?, ?, 'GOOGLE', ?, 'PENDING') ON CONFLICT(lesson_instance_id, provider) DO NOTHING`)
+        VALUES (?, ?, ?, 'GOOGLE', ?, 'PENDING') ON CONFLICT(lesson_instance_id, provider, teacher_id, google_calendar_id) DO NOTHING`)
         .bind(linkId, lesson.id, lesson.teacher_id, calendarId).run();
-      if (reserved.meta.changes !== 1) return { status: "SKIPPED" };
+      if (reserved.meta.changes !== 1) {
+        const winner = await db.prepare("SELECT sync_status,google_event_id FROM lesson_calendar_links WHERE lesson_instance_id=? AND provider='GOOGLE' AND teacher_id=? AND google_calendar_id=?").bind(lesson.id,lesson.teacher_id,calendarId).first<Record<string,unknown>>();
+        return {status:winner?.sync_status === "SYNCED" && winner.google_event_id ? "SYNCED" : "SKIPPED"};
+      }
     } else {
       linkId = String(link.id);
       if (!link.google_event_id) {
@@ -162,59 +207,26 @@ export async function syncLessonToGoogle(lessonInstanceId: string, context: { op
   }
 }
 
-/** Narrow Phase 2A-R cleanup for future, uncompleted Regular occurrences only. */
+/** Cleanup is exact occurrence + captured mapping, including every TEAM recipient. */
 export async function deleteFutureRegularGoogleEvent(lessonInstanceId: string, fromDate: string): Promise<SyncResult> {
-  try {
-    const db = getDb();
-    const link = await db.prepare(`SELECT l.id, l.teacher_id, l.google_calendar_id, l.google_event_id
-      FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id
-      WHERE l.lesson_instance_id=? AND l.provider='GOOGLE' AND li.type='REGULAR'
-        AND (li.status='ACTIVE' OR (li.status='CANCELLED' AND li.reason='Class schedule changed')) AND li.lesson_date>=?
-        AND NOT EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id)
-      LIMIT 1`).bind(lessonInstanceId, fromDate).first<Record<string, unknown>>();
-    if (!link) return { status: "SKIPPED" };
-    if (link.google_event_id) {
-      const connection = await db.prepare(`SELECT teacher_id, access_token, refresh_token, token_expires_at
-        FROM teacher_calendar_connections WHERE teacher_id=? AND provider='GOOGLE' LIMIT 1`)
-        .bind(link.teacher_id).first<Record<string, unknown>>();
-      if (!connection) return { status: "FAILED", errorCode: "PREVIOUS_TEACHER_CONNECTION_UNAVAILABLE" };
-      const accessToken = await usableAccessToken(connection);
-      const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(String(link.google_calendar_id))}/events/${encodeURIComponent(String(link.google_event_id))}`;
-      await googleDelete(url, accessToken);
-    }
-    await db.prepare("DELETE FROM lesson_calendar_links WHERE id=? AND teacher_id=?").bind(link.id, link.teacher_id).run();
-    return { status: "SYNCED" };
-  } catch (error) {
-    const errorCode = error instanceof CalendarSyncError ? error.code : googleErrorCode(error);
-    console.warn("google_calendar_future_regular_delete_failed", {
-      lessonInstanceId,
-      errorCode,
-      googleHttpStatus: error instanceof GoogleRequestError ? error.status : null,
-    });
-    return { status: "FAILED", errorCode };
-  }
+  const eligible = await getDb().prepare(`SELECT li.id FROM lesson_instances li WHERE li.id=? AND li.type='REGULAR'
+    AND (li.status='ACTIVE' OR (li.status='CANCELLED' AND li.reason='Class schedule changed')) AND li.lesson_date>=?
+    AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id) LIMIT 1`)
+    .bind(lessonInstanceId,fromDate).first();
+  return eligible ? deleteOwnedFutureGoogleEvent(lessonInstanceId,fromDate) : { status: "SKIPPED" };
 }
 
-/** Deletes exactly one BrightPath-owned mapped future event, never a discovered provider event. */
 export async function deleteOwnedFutureGoogleEvent(lessonInstanceId: string, fromDate: string): Promise<SyncResult> {
-  let link: Record<string, unknown> | null = null;
-  try {
-    const db = getDb();
-    link = await db.prepare(`SELECT l.id,l.teacher_id,l.google_calendar_id,l.google_event_id
-      FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id
-      WHERE l.lesson_instance_id=? AND l.provider='GOOGLE' AND li.lesson_date>=? AND li.status!='COMPLETED'
-      LIMIT 1`).bind(lessonInstanceId, fromDate).first<Record<string, unknown>>();
-    if (!link) return { status: "SKIPPED" };
+  const links = await getDb().prepare(`SELECT l.* FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id
+    WHERE l.lesson_instance_id=? AND l.provider='GOOGLE' AND li.lesson_date>=? AND li.status!='COMPLETED'`)
+    .bind(lessonInstanceId,fromDate).all<Record<string, unknown>>();
+  let failed: string | undefined;
+  for (const link of links.results) {
     const result = await deleteOwnedGoogleEventMapping(link);
-    if (result.status === "FAILED") return result;
-    await db.prepare("DELETE FROM lesson_calendar_links WHERE id=?").bind(link.id).run();
-    return { status: "SYNCED" };
-  } catch (error) {
-    const errorCode = error instanceof CalendarSyncError ? error.code : googleErrorCode(error);
-    await markFailed(link?.id ? String(link.id) : null, errorCode);
-    console.warn("google_calendar_owned_event_delete_failed", { lessonInstanceId, errorCode });
-    return { status: "FAILED", errorCode };
+    if (result.status === "FAILED") failed = result.errorCode;
+    else await getDb().prepare("DELETE FROM lesson_calendar_links WHERE id=? AND teacher_id=?").bind(link.id,link.teacher_id).run();
   }
+  return failed ? { status: "FAILED", errorCode: failed } : { status: links.results.length ? "SYNCED" : "SKIPPED" };
 }
 
 /** Deletes the provider event identified by a captured BrightPath mapping. No event discovery is performed. */

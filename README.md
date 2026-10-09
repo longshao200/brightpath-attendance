@@ -111,3 +111,7 @@ The timeout defaults can be overridden for a controlled canary with `SITES_INSTA
 
 - [vinext Documentation](https://github.com/cloudflare/vinext)
 - [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+
+## BrightPath shared Class workflow
+
+The current [shared Class operations contract](docs/shared-class-operations.md) replaces Substitute/Take Lesson workflows and documents the prepared Calendar recipient migrations and staging validation dependencies.
