@@ -168,6 +168,21 @@ function deferLifecycleCalendarSync(lessonIds: string[], operation: "restore_cla
   }));
 }
 
+// Connection presence is separate from the Class/lesson auto-sync preference.
+async function lifecycleCalendarFeedback(lessonIds: string[]) {
+  const ids = [...new Set(lessonIds)];
+  if (!ids.length) return { calendarSync: "SKIPPED", calendarNotConnected: false };
+  const rows = await getDb().prepare(`SELECT li.id,
+      EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=COALESCE(li.substitute_teacher_id,li.teacher_id) AND tc.provider='GOOGLE') AS connected
+    FROM lesson_instances li JOIN classes c ON c.id=li.class_id
+    WHERE li.id IN (${ids.map(() => "?").join(",")}) AND c.status='ACTIVE' AND li.status='ACTIVE'
+      AND li.calendar_sync_enabled=1 AND (li.type!='REGULAR' OR c.calendar_sync_enabled=1)
+      AND COALESCE(li.substitute_teacher_id,li.teacher_id) IS NOT NULL`).bind(...ids).all<Record<string, unknown>>();
+  const connected = rows.results.filter((row) => Boolean(row.connected)).length;
+  const missing = rows.results.length - connected;
+  return { calendarSync: connected ? "PENDING" : missing ? "NOT_CONNECTED" : "SKIPPED", calendarNotConnected: missing > 0 };
+}
+
 export function deriveClassWeekday(startDate: string) {
   return weekdayFromCalendarDate(startDate);
 }
@@ -1349,8 +1364,30 @@ export async function POST(request: Request) {
             AND type IN ('REGULAR','EXTRA','REPLACEMENT') AND calendar_sync_enabled=1
           ORDER BY lesson_date,id`).bind(classId, malaysiaNow().date).all<Record<string, unknown>>();
         const lessonIds = futureLessons.results.map((row) => String(row.id));
+        const calendarFeedback = await lifecycleCalendarFeedback(lessonIds);
         deferLifecycleCalendarSync(lessonIds, "restore_class");
-        return Response.json({ ok: true, restored: true, ...(alreadyActive ? { unchanged: true } : {}), calendarSync: lessonIds.length ? "PENDING" : "SKIPPED", zoomSync: zoomSync.status });
+        return Response.json({ ok: true, restored: true, ...(alreadyActive ? { unchanged: true } : {}), ...calendarFeedback, zoomSync: zoomSync.status });
+      }
+      case "retry_calendar_sync": {
+        const classId = required(body.classId, "Class");
+        await ensureClassAccess(user, classId);
+        const occurrenceId = text(body.occurrenceId);
+        if (occurrenceId) {
+          const occurrence = await ensureLessonAttendanceAccess(user, occurrenceId);
+          if (String(occurrence.class_id) !== classId || occurrence.type !== "REGULAR" || occurrence.status !== "ACTIVE"
+            || String(occurrence.lesson_date) < malaysiaNow().date
+            || malaysiaLessonTiming(String(occurrence.lesson_date),String(occurrence.start_time),String(occurrence.end_time)).ended)
+            return Response.json({ error: "Select the exact future active Regular lesson for Calendar retry." }, { status: 409 });
+        }
+        const lessons = await db.prepare(`SELECT id,start_time,end_time,lesson_date FROM lesson_instances
+          WHERE class_id=? AND type='REGULAR' AND status='ACTIVE' AND lesson_date>=? AND calendar_sync_enabled=1
+            AND (?='' OR id=?) ORDER BY lesson_date,id`).bind(classId,malaysiaNow().date,occurrenceId,occurrenceId).all<Record<string, unknown>>();
+        const lessonIds = lessons.results.filter((row) => !malaysiaLessonTiming(String(row.lesson_date),String(row.start_time),String(row.end_time)).ended).map((row) => String(row.id));
+        const feedback = await lifecycleCalendarFeedback(lessonIds);
+        if (feedback.calendarSync !== "PENDING") return Response.json({ ok: true, ...feedback });
+        const summary = await runBoundedCalendarCleanup(lessonIds, (lessonId) => syncLessonToGoogle(lessonId, { operation: "retry_calendar_sync" }));
+        return Response.json({ ok: true, ...feedback, calendarSync: summary.failed ? "FAILED" : summary.results.some((result) => result.status === "SYNCED") ? "SYNCED" : "SKIPPED",
+          calendarReconnectRequired: summary.results.some((result) => ["GOOGLE_SCOPE_REQUIRED","TOKEN_UNAVAILABLE","TOKEN_REFRESH_FAILED"].includes(result.errorCode ?? "")) });
       }
       case "permanent_delete_class": {
         const classId = required(body.classId, "Class");
@@ -1703,7 +1740,14 @@ export async function POST(request: Request) {
               : { status: "SKIPPED" as const };
             console.info("brightpath_cancel_lesson_provider_timing", { occurrence_id: occurrenceId, provider_ms: Math.round(performance.now() - providerStartedAt), status: zoomOccurrenceCleanup.status });
             const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
-            return Response.json({ ok: zoomOccurrenceCleanup.status !== "FAILED", unchanged: true, cancelledOccurrence: { ...occurrence, status: "CANCELLED" }, zoomCleanupStatus: zoomOccurrenceCleanup.status, ...calendarCleanupFeedback(cleanup, "Lesson remains cancelled, but its Google Calendar event could not be removed.") }, { status: zoomOccurrenceCleanup.status === "FAILED" ? 502 : 200 });
+            // Retry only the exact source that the first Remove restored. Never
+            // materialize sibling Slots or reactivate a cancelled source here.
+            const restoredOriginal = occurrence.type === "REPLACEMENT" && occurrence.replaces_lesson_id
+              ? await db.prepare("SELECT id,lesson_date,start_time,end_time FROM lesson_instances WHERE id=? AND class_id=? AND type='REGULAR' AND status='ACTIVE' LIMIT 1").bind(occurrence.replaces_lesson_id,classId).first<Record<string, unknown>>() : null;
+            const restoreIds = restoredOriginal && !malaysiaLessonTiming(String(restoredOriginal.lesson_date),String(restoredOriginal.start_time),String(restoredOriginal.end_time)).ended ? [String(restoredOriginal.id)] : [];
+            const calendarFeedback = restoreIds.length ? await lifecycleCalendarFeedback(restoreIds) : {};
+            if (restoreIds.length) deferLifecycleCalendarSync(restoreIds, "restore_lesson");
+            return Response.json({ ok: zoomOccurrenceCleanup.status !== "FAILED", unchanged: true, ...calendarFeedback, calendarRestoredLessonId: restoreIds[0] ?? null, cancelledOccurrence: { ...occurrence, status: "CANCELLED" }, zoomCleanupStatus: zoomOccurrenceCleanup.status, ...calendarCleanupFeedback(cleanup, "Lesson remains cancelled, but its Google Calendar event could not be removed.") }, { status: zoomOccurrenceCleanup.status === "FAILED" ? 502 : 200 });
           }
           if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Lesson has ended and can no longer be cancelled. Record or finalize Attendance instead.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
           const attendanceConflict = await lessonCancellationConflict(occurrenceId);
@@ -1757,8 +1801,9 @@ export async function POST(request: Request) {
           if (unclaimedTeamCancellation && Number(cancelledWrites[statements.indexOf(cancellationStatement)].meta.changes) !== 1) return Response.json({ error: "This Teaching Team lesson was claimed or changed during cancellation. Refresh and check the exact lesson.", code: "SHARED_OCCURRENCE_CHANGED" }, { status: 409 });
           console.info("brightpath_cancel_lesson_provider_timing", { occurrence_id: occurrenceId, provider_ms: Math.round(providerRequestMs), status: zoomOccurrenceCleanup.status });
           const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
+          const calendarFeedback = reactivateOriginal ? await lifecycleCalendarFeedback([String(occurrence.replaces_lesson_id)]) : {};
           if (reactivateOriginal) deferLifecycleCalendarSync([String(occurrence.replaces_lesson_id)], "restore_lesson");
-          return Response.json({ ok: true, cancelledOccurrence: { ...occurrence, status: "CANCELLED", reason }, reactivatedOccurrence: reactivateOriginal ? { ...originalToReactivate, status: "ACTIVE", ...(clearOriginalZoomReason ? { reason: null } : {}) } : null, zoomCleanupStatus: zoomOccurrenceCleanup.status, ...(zoomOccurrenceCleanup.status === "FAILED" ? { zoomCleanupWarning: "Lesson cancelled, but the exact Zoom occurrence could not be removed." } : {}), ...calendarCleanupFeedback(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed.") });
+          return Response.json({ ok: true, ...calendarFeedback, cancelledOccurrence: { ...occurrence, status: "CANCELLED", reason }, reactivatedOccurrence: reactivateOriginal ? { ...originalToReactivate, status: "ACTIVE", ...(clearOriginalZoomReason ? { reason: null } : {}) } : null, zoomCleanupStatus: zoomOccurrenceCleanup.status, ...(zoomOccurrenceCleanup.status === "FAILED" ? { zoomCleanupWarning: "Lesson cancelled, but the exact Zoom occurrence could not be removed." } : {}), ...calendarCleanupFeedback(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed.") });
         }
         if (await db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' LIMIT 1").bind(classId).first()) {
           return Response.json({ error: "Select the exact Weekly Slot occurrence to cancel." }, { status: 400 });

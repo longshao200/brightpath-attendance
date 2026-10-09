@@ -60,7 +60,7 @@ function qa(t) {
   }, 'return {restoreZoomClassOccurrence,removeZoomClassOccurrence,removeZoomClassMeeting};');
   h.run = (name, next, overrides) => compile(`async function run(user,body) { ${action(name, next)} }`, { ...h.deps,
     canManageUnclaimedTeamOccurrence: async () => false, lessonCancellationConflict: async () => null, malaysiaNow: () => ({ date: '2099-10-01' }),
-    malaysiaLessonTiming: () => ({ ended: false }), deferLifecycleCalendarSync: () => {},
+    malaysiaLessonTiming: () => ({ ended: false }), lifecycleCalendarFeedback: async () => ({ calendarSync: "SKIPPED", calendarNotConnected: false }), deferLifecycleCalendarSync: () => {},
     deleteOwnedFutureGoogleEvent: async () => ({ status: 'SKIPPED' }), calendarCleanupFeedback: () => ({}),
     ...overrides,
   }, 'return run;');
