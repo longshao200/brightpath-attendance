@@ -31,7 +31,7 @@ test("Class Student List enforces owner and persisted Class relationship scope",
   const list = route.slice(route.indexOf('if(type==="class_students")'), route.indexOf('if(!start||!end'));
   assert.match(list, /c\.teacher_id=\?/);
   assert.match(list, /FROM class_teachers access_team/);
-  assert.match(list, /class_slot_teachers access_slot_teacher/);
+  assert.doesNotMatch(list, /class_slot_teachers access_slot_teacher/);
   assert.doesNotMatch(list, /substitute_teacher_id/);
   assert.match(list, /Class not found or access denied/);
   assert.match(list, /\{status:403\}/);
@@ -55,7 +55,7 @@ test("Class Student List contains Teaching Team, active slot and Malaysia export
   assert.match(route, /ws\.start_date<=\?/);
   assert.match(route, /Schedule month: .*Current roster/);
   assert.match(route, /class-student-list-\$\{reportSlug\(subject\)\}-\$\{month\}\.pdf/);
-  assert.equal((route.match(/Exported in Malaysia:/g) ?? []).length, 2);
+  assert.equal((route.match(/Exported in Malaysia:/g) ?? []).length, 1);
   assert.match(route, /teacher_name AS teacher_name|t\.english_name AS teacher_name/);
   assert.match(route, /Cache-Control":"private, no-store/);
 });

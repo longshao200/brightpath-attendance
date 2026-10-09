@@ -1,3 +1,4 @@
+import { zoomCalendarFixture } from "./support/zoom-calendar-fixture.mjs";
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -36,6 +37,7 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
   h.sqlite.prepare("UPDATE class_weekly_slots SET start_time=?,end_time=? WHERE id='qa-slot'").run(...existing);
   h.sqlite.prepare("INSERT INTO class_slot_provider_mappings(id,slot_id,provider,status,provider_account_key) VALUES ('evening','qa-slot','ZOOM','ACTIVE',?)").run(account);
   h.sqlite.prepare("INSERT INTO zoom_class_mappings VALUES ('qa-class','qa-slot',?,'9202','LINKED','MATCHED')").run(account);
+  const calendarDeps = zoomCalendarFixture(h);
   let auth = h.admin;
   const calls = [], meetings = new Map();
   const fakeFetch = async (url, init = {}) => {
@@ -60,14 +62,14 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
   }, ZoomTokenCache, fetch: fakeFetch }, 'return {getZoomAccessToken,listZoomUsers,createZoomMeeting,getZoomMeeting,deleteZoomMeeting,ZoomApiError};');
   const provider = compile(providerSource, { ...zoom, getDb: () => h.db }, 'return {createOrVerifyZoomBookingMeeting};');
   const api = compile(apiSource, {
-    ...h.deps, ...zoom, ...provider, ...scheduling, ...permissions, ...replacement, ...occupancy,
+    ...h.deps, ...calendarDeps, ...zoom, ...provider, ...scheduling, ...permissions, ...replacement, ...occupancy,
     ZOOM_PROVIDER_ACCOUNTS, attendanceSessionForOccurrence, zoomAttendanceState, env: {}, requireUser: async () => auth,
   }, 'return {POST,GET};');
   async function post(body) { return api.POST(new Request('https://local.test/api/zoom-schedule', { method: 'POST', body: JSON.stringify(body) })); }
   return {
     ...h, calls, meetings, account, post,
     user(value) { auth = value; },
-    submit(body = {}) { return post({ action: 'submit', bookingId: crypto.randomUUID(), classId: 'qa-class', type: 'EXTRA', lessonDate: date, startTime: '18:00', endTime: '19:00', providerAccountKey: account, ...body }); },
+    submit(body = {}) { return post({ action: 'submit', teacherId:'alice', bookingId: crypto.randomUUID(), classId: 'qa-class', type: 'EXTRA', lessonDate: date, startTime: '18:00', endTime: '19:00', providerAccountKey: account, ...body }); },
     async items() { const response = await api.GET(new Request(`https://local.test/api/zoom-schedule?weekStart=${date}`)); assert.equal(response.status, 200); return (await response.json()).items; },
   };
 }
@@ -85,7 +87,7 @@ function uiBooking(h, items) {
   open(date, 18 * 60, h.account);
   const selectedAccountKey = occupancy.zoomAccountAvailability(items, interval).states.find(state => state.key === h.account && !state.busy)?.key ?? '';
   const submit = compile(uiSource.slice(uiSource.indexOf('  async function submit('), uiSource.indexOf('  async function review(')), {
-    ...common, selectedAccountKey, mutationInFlight: { current: false }, setBusy() {}, zoomRescheduleSubmissionFields,
+    ...common, rescheduleDraft:null,recoveryVerified:true, selectedAccountKey, mutationInFlight: { current: false }, setBusy() {}, zoomRescheduleSubmissionFields,
     request: async (url, init) => { assert.equal(url, '/api/zoom-schedule'); const response = await h.post(JSON.parse(init.body)); const body = await response.json(); if (!response.ok) throw new Error(body.error); return body; },
     signalMutation() {}, clearContext() {}, canApprove: true, notify: (...args) => notifications.push(args), load: async () => {},
   }, 'return submit;');
@@ -96,6 +98,7 @@ for (const account of ['ZOOM_ACCOUNT_1', 'ZOOM_ACCOUNT_2']) test(`6â€“7 pm UI â†
   const h = harness(t, account), items = await h.items();
   assert.equal(occupancy.zoomAccountAvailability(items, interval).states.find(row => row.key === account).busy, false);
   const ui = uiBooking(h, items); assert.equal(ui.drawer(), true); assert.equal(ui.form.startTime, '18:00'); assert.equal(ui.form.endTime, '19:00');
+  assert.equal(ui.form.teacherId,''); ui.form.teacherId='alice';
   await ui.submit(); assert.equal(ui.drawer(), false); assert.deepEqual(ui.notifications, [['Zoom lesson created.']]);
   const payload = createdPayload(h); assert.equal(payload.start_time, `${date}T18:00:00`); assert.equal(payload.timezone, 'Asia/Kuala_Lumpur'); assert.equal(payload.duration, 60); assert.equal(payload.type, 2); assert.equal('recurrence' in payload, false);
   assert.equal(new Date(`${payload.start_time}+08:00`).toISOString(), `${date}T10:00:00.000Z`);

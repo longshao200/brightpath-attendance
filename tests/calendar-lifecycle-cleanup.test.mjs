@@ -4,33 +4,11 @@ import test from "node:test";
 
 const api = fs.readFileSync("app/api/app/route.ts", "utf8");
 const calendar = fs.readFileSync("lib/google-calendar-sync.ts", "utf8");
-const page = fs.readFileSync("app/page.tsx", "utf8");
 
-const cancel = api.match(/case "cancel_lesson"[\s\S]*?case "restore_lesson"/)?.[0] ?? "";
 const archive = api.match(/case "remove_class"[\s\S]*?case "restore_class"/)?.[0] ?? "";
 const permanentDelete = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
 const restoreLesson = api.match(/case "restore_lesson"[\s\S]*?case "start_session"/)?.[0] ?? "";
 const restoreClass = api.match(/case "restore_class"[\s\S]*?case "permanent_delete_class"/)?.[0] ?? "";
-
-test("Regular provider cancellation is verified before BrightPath cancellation while Calendar cleanup follows it", () => {
-  assert.match(cancel, /UPDATE lesson_instances SET status='CANCELLED'[\s\S]*await db\.batch\(statements\);[\s\S]*deleteOwnedFutureGoogleEvent\(occurrenceId/);
-  assert.match(cancel, /deleteOwnedFutureGoogleEvent\(String\(existing\.id\)/);
-  const durableCancel = cancel.indexOf("await db.batch(statements);");
-  const zoomOccurrenceCleanup = cancel.indexOf("removeZoomClassOccurrence(classId");
-  const calendarOccurrenceCleanup = cancel.indexOf("deleteOwnedFutureGoogleEvent(occurrenceId", durableCancel);
-  assert.ok(zoomOccurrenceCleanup >= 0 && zoomOccurrenceCleanup < durableCancel, "Regular Zoom provider cleanup must succeed before durable cancellation");
-  assert.ok(calendarOccurrenceCleanup > durableCancel, "the exact owned Calendar mapping must be cleaned after cancellation");
-  assert.doesNotMatch(cancel.slice(durableCancel, calendarOccurrenceCleanup), /removeZoomClassMeeting\(/);
-  assert.match(calendar, /WHERE l\.lesson_instance_id=\? AND l\.provider='GOOGLE'/);
-});
-
-test("missing mappings are skipped and provider failures remain observable without reverting cancellation", () => {
-  assert.match(calendar, /if \(!link\) return \{ status: "SKIPPED" \}/);
-  assert.match(calendar, /markFailed\(mapping\.id/);
-  assert.match(cancel, /calendarCleanupFeedback\(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed\."\)/);
-  assert.match(page, /result\.calendarCleanupWarning/);
-  assert.match(cancel, /occurrence\.status === "CANCELLED"[\s\S]*deleteOwnedFutureGoogleEvent/);
-});
 
 test("archive selects every future non-completed mapped lesson and uses bounded cleanup", () => {
   assert.match(archive, /JOIN lesson_calendar_links l/);

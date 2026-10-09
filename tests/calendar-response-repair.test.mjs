@@ -89,7 +89,7 @@ test('PDF pagination preserves every measured lane exactly once and keeps large 
 });
 
 test('UI keeps preference semantics, truthful connection, mutation locks and current roster preview', () => {
-  assert.match(page, /connected \? String\(status \?\? "CALENDAR_ON"\) : "NOT_CONNECTED"/);
+  assert.match(page, /connected \? "SYNCING" : "NOT_CONNECTED"/);
   assert.match(page, /useState\(Boolean\(calendarConnection\?\.calendarSyncDefaultEnabled\)\)/);
   assert.match(page, /Boolean\(classRow\.calendar_sync_enabled\)/);
   assert.match(page, /if \(mutationLock\.current\) return/);
@@ -121,12 +121,12 @@ for (const override of [undefined,false,true]) test(`Create Class respects accou
   console.info('repair_fixture_timing',{operation:'add_class',override:override??'account_default',elapsed_ms:Number(elapsed.toFixed(2)),backend:'SQLite class SQL; mocked materialization/projection; no provider'});
 });
 
-for (const status of ['SYNCING','SYNC_FAILED','CALENDAR_ON']) test(`rendered badge rejects disconnected operational status ${status}`, () => {
+for (const status of ['SYNCING','SYNC_FAILED','CALENDAR_ON']) test(`rendered badge respects saved recipient status independently of legacy Class owner connection ${status}`, () => {
   const source = between(page,'function CalendarStatusBadge(', 'function EmptyState(');
   const js = ts.transpileModule(source, {compilerOptions:{jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
   const Badge = new Function('require','CalendarDays','exports',js+';return CalendarStatusBadge;')(() => jsxRuntime,() => null,{});
   const html=renderToStaticMarkup(React.createElement(Badge,{enabled:true,connected:false,status}));
-  assert.match(html,/Auto Sync On/);assert.match(html,/Calendar Not Connected/);assert.doesNotMatch(html,/Syncing|Sync Failed/);
+  assert.match(html,/Auto Sync On/);assert.match(html,status==='SYNCING'?/Syncing/:status==='SYNC_FAILED'?/Sync Failed/:/Calendar Not Connected/);assert.doesNotMatch(html,/Calendar synced/);
   const off=renderToStaticMarkup(React.createElement(Badge,{enabled:false,connected:false,status}));
   assert.match(off,/Auto Sync Off/);assert.doesNotMatch(off,/Syncing/);
 });

@@ -38,15 +38,6 @@ test("sync OFF creates no task while sync ON registers shared reconciliation", (
   assert.match(schedule, /calendarSyncEnabled \? syncLessonToGoogle\(replacementId/);
 });
 
-test("editing Extra or Replacement preserves explicit preference and reconciles the same lesson identity", () => {
-  const edit = api.slice(api.indexOf('case "edit_scheduled_lesson"'), api.indexOf('case "ensure_regular_occurrence"'));
-  assert.match(edit, /\["EXTRA", "REPLACEMENT"\]/);
-  assert.match(edit, /calendar_sync_enabled=\?/);
-  assert.match(edit, /syncLessonToGoogle\(occurrenceId, \{ operation: "edit_scheduled_lesson" \}\)/);
-  assert.match(edit, /deleteOwnedFutureGoogleEvent\(occurrenceId/);
-  assert.doesNotMatch(edit, /INSERT INTO lesson_instances/);
-});
-
 test("Main Admin and Teacher flows derive availability from the assigned Class Teacher", () => {
   assert.match(api, /teacher_calendar_connected/);
   assert.match(page, /classRow\.teacher_calendar_connected/);

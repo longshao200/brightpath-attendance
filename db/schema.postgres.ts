@@ -281,6 +281,7 @@ export const zoomBookingRequests = brightpath.table("zoom_booking_requests", {
   originalOccurrenceDate: date("original_occurrence_date", { mode: "string" }),
   notes: text("notes"),
   status: text("status").notNull().default("PENDING"),
+  calendarSyncEnabled: integer("calendar_sync_enabled").notNull().default(0),
   providerStatus: text("provider_status").notNull().default("DISABLED"),
   providerAccountKey: text("provider_account_key"),
   providerMeetingId: text("provider_meeting_id"),
@@ -309,7 +310,7 @@ export const lessonCalendarLinks = brightpath.table("lesson_calendar_links", {
   lastErrorCode: text("last_error_code"),
   ...timestamps,
 }, (table) => [
-  uniqueIndex("lesson_calendar_links_lesson_provider_unique").on(table.lessonInstanceId, table.provider),
+  uniqueIndex("lesson_calendar_links_recipient_unique").on(table.lessonInstanceId, table.provider, table.teacherId, table.googleCalendarId),
   index("lesson_calendar_links_teacher_idx").on(table.teacherId),
   check("lesson_calendar_links_provider_check", sql`${table.provider} in ('GOOGLE')`),
   check("lesson_calendar_links_status_check", sql`${table.syncStatus} in ('PENDING', 'SYNCED', 'FAILED')`),
@@ -401,3 +402,9 @@ export const auditLogs = brightpath.table("audit_logs", {
   metadata: text("metadata"),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [index("audit_logs_account_idx").on(table.accountId)]);
+
+export const lessonCalendarPolicyTransitions = brightpath.table("lesson_calendar_policy_transitions", {
+  lessonInstanceId: text("lesson_instance_id").primaryKey().references(() => lessonInstances.id),
+  policyVersion: integer("policy_version").notNull(),
+  reconciledAt: timestamp("reconciled_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+});

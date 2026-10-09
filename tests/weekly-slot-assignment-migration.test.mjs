@@ -18,6 +18,6 @@ test('fresh SQLite database replays all migration files and PostgreSQL plan disc
   const db=new DatabaseSync(':memory:');const files=(await readdir(new URL('../drizzle/',import.meta.url))).filter(name=>name.endsWith('.sql')).sort();
   for(const file of files) db.exec(await read(`drizzle/${file}`));
   assert.ok(db.prepare('PRAGMA table_info(class_weekly_slots)').all().some(column=>column.name==='assignment_mode'));db.close();
-  const plan=await loadMigrationPlan();assert.equal(plan.at(-1).tag,'0018_weekly_slot_assignment_mode');assert.equal(plan.at(-1).statements.length,2);
-  assert.match(plan.at(-1).statements[0],/DEFAULT 'LEGACY'/);assert.match(plan.at(-1).statements[1],/'LEGACY', 'FIXED', 'TEAM'/);
+  const plan=await loadMigrationPlan();assert.equal(plan.find(item=>item.tag==='0018_weekly_slot_assignment_mode').tag,'0018_weekly_slot_assignment_mode');assert.equal(plan.find(item=>item.tag==='0018_weekly_slot_assignment_mode').statements.length,2);
+  assert.match(plan.find(item=>item.tag==='0018_weekly_slot_assignment_mode').statements[0],/DEFAULT 'LEGACY'/);assert.match(plan.find(item=>item.tag==='0018_weekly_slot_assignment_mode').statements[1],/'LEGACY', 'FIXED', 'TEAM'/);
 });

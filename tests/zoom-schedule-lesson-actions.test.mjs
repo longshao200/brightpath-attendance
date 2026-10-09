@@ -57,7 +57,7 @@ test("attendance and terminal states gate cancellation truthfully", () => {
   assert.match(zoomApi, /ats\.status AS attendance_status/);
   assert.match(zoom, /selectedAttendanceOpen[\s\S]*Continue Attendance/);
   assert.match(zoom, /selectedCompleted[\s\S]*View Attendance/);
-  assert.match(zoom, /selected\.status === "CANCELLED"[\s\S]*Restore Lesson/);
+  assert.match(zoom, /Book a new lesson manually in Zoom Schedule/);
   assert.match(zoom, /!selectedAttendanceOpen && !selectedCompleted && !selectedEnded/);
   assert.match(cancel, /LESSON_ALREADY_ENDED/);
   assert.match(api, /Attendance is already open for this Lesson/);

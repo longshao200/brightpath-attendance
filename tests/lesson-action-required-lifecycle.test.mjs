@@ -11,15 +11,15 @@ test("Action Required uses the shared lifecycle predicate", () => {
   assert.doesNotMatch(board, /lesson\.isSubstitute \|\| lesson\.type === "REPLACEMENT"/);
 });
 
-test("cancelled, replaced, completed, and covered lessons are resolved", () => {
+test("cancelled, replaced, completed lessons are resolved", () => {
   assert.match(model, /RESOLVED_LESSON_STATUSES = new Set\(\["CANCELLED", "REPLACED"\]\)/);
   assert.match(model, /lesson\.attendanceState === "CLOSED"/);
-  assert.match(model, /Boolean\(lesson\.isCovered\)/);
+  assert.doesNotMatch(model, /Boolean\(lesson\.isCovered\)/);
   assert.match(model, /if \(isResolvedLesson\(lesson\)\) return false/);
 });
 
 test("only current attendance, past missing attendance, and active sync failures are actionable", () => {
-  assert.match(model, /primaryStatus === "NOW" \|\| primaryStatus === "ATTENDANCE REQUIRED" \|\| calendarSyncStatus === "FAILED"/);
+  assert.match(model, /primaryStatus === "NOW" \|\| primaryStatus === "ATTENDANCE REQUIRED" \|\| \["FAILED","PARTIAL_FAILED"\].includes\(calendarSyncStatus\)/);
   assert.match(board, /if \(lesson\.attendanceState === "NOT_RECORDED"\) return "ATTENDANCE REQUIRED"/);
   assert.match(board, /lesson\.attendanceState === "OPEN"/);
 });

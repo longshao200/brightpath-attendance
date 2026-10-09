@@ -6,8 +6,11 @@ import { normalizePlatform } from '../../lib/platform.mjs';
 export const route = await readFile(new URL('../../app/api/app/route.ts', import.meta.url), 'utf8');
 const recoverySource = await readFile(new URL('../../lib/recovery.ts', import.meta.url), 'utf8');
 export const between = (source, first, last) => source.slice(source.indexOf(first), source.indexOf(last, source.indexOf(first)));
-export function action(name, next) {
-  return between(route, `case "${name}": {`, next === 'default' ? 'default:' : `case "${next}":`).slice(`case "${name}": {`.length).trim().slice(0, -1);
+export function action(name) {
+ const marker = `case "${name}": {`; const begin=route.indexOf(marker);
+ if(begin<0) throw new Error(`Retired action ${name} has no implementation`);
+ const tail=route.slice(begin+marker.length); const end=tail.search(/\n      (?:case "|default:)/);
+ return tail.slice(0,end).trim().slice(0,-1);
 }
 export function fixture(context) {
   const sqlite = new DatabaseSync(':memory:');

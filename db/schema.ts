@@ -229,6 +229,7 @@ export const zoomBookingRequests = sqliteTable("zoom_booking_requests", {
   originalOccurrenceDate: text("original_occurrence_date"),
   notes: text("notes"),
   status: text("status", { enum: ["PENDING", "BOOKED", "REJECTED", "CANCELLED"] }).notNull().default("PENDING"),
+  calendarSyncEnabled: integer("calendar_sync_enabled").notNull().default(0),
   providerStatus: text("provider_status", { enum: ["DISABLED", "CREATING", "BOOKED", "PROVIDER_MISSING", "FAILED", "CANCELLED"] }).notNull().default("DISABLED"),
   providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"] }),
   providerMeetingId: text("provider_meeting_id"),
@@ -255,7 +256,7 @@ export const lessonCalendarLinks = sqliteTable("lesson_calendar_links", {
   lastErrorCode: text("last_error_code"),
   ...timestamps,
 }, (table) => [
-  uniqueIndex("lesson_calendar_links_lesson_provider_unique").on(table.lessonInstanceId, table.provider),
+  uniqueIndex("lesson_calendar_links_recipient_unique").on(table.lessonInstanceId, table.provider, table.teacherId, table.googleCalendarId),
   index("lesson_calendar_links_teacher_idx").on(table.teacherId),
 ]);
 
@@ -316,4 +317,10 @@ export const auditLogs = sqliteTable("audit_logs", {
   entityId: text("entity_id"),
   metadata: text("metadata"),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const lessonCalendarPolicyTransitions = sqliteTable("lesson_calendar_policy_transitions", {
+  lessonInstanceId: text("lesson_instance_id").primaryKey().references(() => lessonInstances.id),
+  policyVersion: integer("policy_version").notNull(),
+  reconciledAt: text("reconciled_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });

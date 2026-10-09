@@ -24,7 +24,7 @@ test("current card and Lesson Details share state labels and one handler", () =>
 });
 
 test("future, cancelled, replaced, and covered lessons expose no attendance action", () => {
-  assert.match(board, /lesson\.status === "CANCELLED" \|\| lesson\.status === "REPLACED" \|\| lesson\.attendanceState === "REPLACED" \|\| lesson\.isCovered/);
+  assert.match(board, /lesson\.status === "CANCELLED" \|\| lesson\.status === "REPLACED" \|\| lesson\.attendanceState === "REPLACED"/);
   assert.match(board, /if \(status === "ATTENDANCE REQUIRED"\) return "Complete Attendance";\s*return null/);
 });
 
@@ -52,6 +52,6 @@ test("repeated clicks are locked and the server reuses the existing QR session p
 
 test("substitute authorization and public QR privacy remain on existing server paths", () => {
   assert.match(api, /ensureLessonAttendanceAccess\(user, occurrenceId\)/);
-  assert.match(api, /const actualTeacherId = classRow\.substitute_teacher_id \?\? classRow\.teacher_id/);
+  assert.match(api, /const actualTeacherId = classRow\.teacher_id \?\? user\.teacherId \?\? null/);
   assert.doesNotMatch(page, /\/api\/qr/);
 });

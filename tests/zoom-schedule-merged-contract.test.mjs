@@ -21,8 +21,8 @@ test("one ZoomSchedule definition accepts both merged feature contracts", async 
 test("Regular cancellation resolves and submits the exact occurrence identity", async () => {
   const component = await read("components/zoom-schedule.tsx");
   const cancellation = component.slice(component.indexOf("async function cancelSelected"), component.indexOf("async function saveSubstitute"));
-  assert.match(cancellation, /const occurrence = exactOccurrence\(selected\)/);
-  assert.match(cancellation, /occurrenceId: occurrence\.id/);
+  assert.match(cancellation, /const occurrence = await exactOccurrence\(selected\)/);
+  assert.match(cancellation, /occurrenceId: occurrence\.occurrence_id/);
   assert.doesNotMatch(cancellation, /startsWith\("regular:"\) \? ""/);
   assert.match(component, /cancellationHasChoice/);
   assert.match(component, /<strong>Replacement<\/strong>/);
@@ -37,8 +37,8 @@ test("attendance and cancelled-Regular actions remain available", async () => {
   assert.match(component, /Continue Attendance/);
   assert.match(component, /View Attendance/);
   assert.match(component, /openAttendance\?\.\(selected\)/);
-  assert.match(component, /selected\.status === "CANCELLED" && selected\.type === "REGULAR"/);
-  assert.match(component, /Restore Lesson/);
+  assert.match(component, /Book a new lesson manually in Zoom Schedule/);
+  assert.doesNotMatch(component, /Restore Lesson/);
   assert.match(component, /Cancel ongoing lesson/);
   assert.match(component, /selectedAttendanceOpen &&[\s\S]*selectedCompleted &&/);
 });

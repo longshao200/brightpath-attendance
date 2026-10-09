@@ -53,8 +53,8 @@ test("teacher scope cannot materialize another teacher's timetable", () => {
   assert.deepEqual(lessons.map((lesson) => lesson.key), ["zoom"]);
   const route = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
   assert.match(route, /lessonTeacherFilter = user\.role === "TEACHER"/);
-  assert.match(route, /li\.substitute_teacher_id=\?/);
-  assert.match(route, /class_slot_teachers st_access/);
+  assert.doesNotMatch(route, /li\.substitute_teacher_id=\?/);
+  assert.match(route, /class_teachers ct_access/);
 });
 
 test("platform filtering narrows the same bounded weekly dataset", () => {

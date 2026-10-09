@@ -18,7 +18,7 @@ test("Teacher Class reports default to an all-owned-Classes summary and retain p
 test("Teacher and effective Teacher View report data is scoped authoritatively", () => {
   assert.match(api, /const teacherFilter = user\.role === "TEACHER"/);
   assert.match(api, /class_teachers ct_access/);
-  assert.match(pdf, /if\(user\.role==="TEACHER"\)\{conditions\.push\("c\.teacher_id=\?"\)/);
+  assert.match(pdf, /class_teachers report_team WHERE report_team\.class_id=c\.id AND report_team\.teacher_id=\?/);
   assert.doesNotMatch(pdf, /conditions\.push\("s\.teacher_id=\?"\)/);
 });
 

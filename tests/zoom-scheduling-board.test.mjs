@@ -52,7 +52,7 @@ test("server route enforces access, ownership, shared schedule, approval, reject
   assert.match(route, /Only the Main Admin can reject/);
   assert.match(route, /status='BOOKED'/);
   assert.match(route, /status='REJECTED'/);
-  assert.match(route, /bookingTeacherAuthorized\(classId, String\(teacherId/);
+  assert.match(route, /selectedBookingTeacherAuthorized\(classId, teacherId/);
   assert.match(route, /zoomBookingTeacherScope/);
   const scheduleRead = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
   assert.doesNotMatch(scheduleRead, /getZoomMeeting|listZoomMeetings|getZoomAccessToken|createZoomMeeting|api\.zoom\.us/i);
@@ -74,9 +74,9 @@ test("weekly board has seven days, empty plus affordance, drawer context, compac
   assert.match(ui, /SheetContent/);
   assert.match(ui, /initialContext/);
   assert.match(ui, /classId: initialContext\?\.classId/);
-  assert.match(ui, /teacherId: initialContext\?\.teacherId/);
+  assert.match(ui, /teacherId: ""/);
   assert.match(ui, /type: cameFromRescheduleDraft \? "EXTRA" : initialContext\?\.type \?\? current\.type/);
-  assert.match(ui, /setActiveRescheduleDraft\(null\)/);
+  assert.doesNotMatch(ui, /setActiveRescheduleDraft\(null\)/);
   assert.match(ui, /CANCELLED/);
   assert.match(ui, /PENDING/);
   assert.match(ui, /review\("approve"\)/);
@@ -152,8 +152,8 @@ test("Zoom Schedule ignores stale week loads and serializes booking mutations", 
   assert.match(ui, /loadVersion\.current \+= 1/);
   assert.match(ui, /if \(mutationInFlight\.current \|\| !selectedAccountKey\) return/);
   assert.match(ui, /if \(!selected\?\.booking_id \|\| mutationInFlight\.current\) return/);
-  assert.equal((ui.match(/mutationInFlight\.current = true/g) ?? []).length, 4);
-  assert.equal((ui.match(/mutationInFlight\.current = false/g) ?? []).length, 4);
+  assert.equal((ui.match(/mutationInFlight\.current = true/g) ?? []).length, 3);
+  assert.equal((ui.match(/mutationInFlight\.current = false/g) ?? []).length, 3);
 });
 
 test("Zoom Schedule safely normalizes supported times and rejects malformed values", () => {
@@ -222,5 +222,5 @@ test("Create Class, Attendance, Reports and Calendar integrations remain indepen
   assert.match(appRoute, /case "start_session"/);
   assert.match(page, /view === "reports"/);
   assert.match(page, /Google Calendar/);
-  assert.doesNotMatch(zoomRoute, /google-calendar|syncLessonToGoogle|waitUntil/);
+  assert.match(zoomRoute, /waitUntil\(syncLessonToGoogle/);
 });

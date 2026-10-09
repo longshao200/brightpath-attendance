@@ -5,7 +5,7 @@ import test from "node:test";
 const api = fs.readFileSync("app/api/app/route.ts", "utf8");
 const calendar = fs.readFileSync("lib/google-calendar-sync.ts", "utf8");
 const page = fs.readFileSync("app/page.tsx", "utf8");
-const restoreClass = api.match(/case "restore_class"[\s\S]*?case "permanent_delete_class"/)?.[0] ?? "";
+const restoreClass = api.match(/case "restore_class"[\s\S]*?case "set_lesson_calendar_sync"/)?.[0] ?? "";
 const restoreLesson = api.match(/case "restore_lesson"[\s\S]*?case "start_session"/)?.[0] ?? "";
 
 test("Class restore commits BrightPath state before scheduling Calendar restoration", () => {
@@ -24,9 +24,9 @@ test("restore selects only current or future active, sync-enabled lifecycle less
 });
 
 test("Extra and Replacement preferences are preserved rather than overwritten from the Class", () => {
-  assert.doesNotMatch(restoreClass, /UPDATE lesson_instances/);
-  assert.match(calendar, /!Boolean\(lesson\.calendar_sync_enabled\)/);
-  assert.match(calendar, /lesson\.type === "REGULAR" && !Boolean\(lesson\.class_calendar_sync_enabled\)/);
+  assert.doesNotMatch(restoreClass, /UPDATE lesson_instances SET calendar_sync_enabled/);
+  assert.match(calendar, /Boolean\(lesson\.calendar_sync_enabled\)/);
+  assert.match(calendar, /lesson\.type !== "REGULAR" \|\| Boolean\(lesson\.class_calendar_sync_enabled\)/);
 });
 
 test("individual supported lesson restore is also deferred and never recreates history", () => {
@@ -36,7 +36,7 @@ test("individual supported lesson restore is also deferred and never recreates h
 });
 
 test("retry and Archive/Restore round trips remain mapping and provider idempotent", () => {
-  assert.match(calendar, /ON CONFLICT\(lesson_instance_id, provider\) DO NOTHING/);
+  assert.match(calendar, /ON CONFLICT\(lesson_instance_id, provider, teacher_id, google_calendar_id\) DO NOTHING/);
   assert.match(calendar, /googleEventIdForLesson\(String\(lesson\.id\), linkId\)/);
   assert.match(calendar, /reconcileGoogleEvent/);
   assert.match(calendar, /WHERE id=\? AND google_event_id IS NULL/);

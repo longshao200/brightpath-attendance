@@ -11,7 +11,7 @@ function harness(role) {
   const queries = [], reports = [];
   const db = { prepare(sql) {
     const query = { sql, bindings: [] }; queries.push(query);
-    return { bind(...bindings) { query.bindings = bindings; return this; }, async all() { return { results: [] }; } };
+    return { bind(...bindings) { query.bindings = bindings; return this; }, async first() { return {id:"selected"}; }, async all() { return { results: [] }; } };
   } };
   const get = compile(load('../app/api/reports/pdf/route.ts'), {
     requireUser: async () => ({ role, teacherId: 'alice', actorRole: 'MAIN_ADMIN' }), getDb: () => db, Response,
@@ -35,14 +35,16 @@ test('Class, Student and Teacher PDF routes retain inclusive start/end query par
     }
   }
 });
-test('effective Teacher View remains owner-scoped for Class/Student PDFs and cannot access Teacher PDFs', async () => {
+test('effective Teacher View remains saved-team/owner-scoped for Class/Student PDFs and cannot access Teacher PDFs', async () => {
   for (const type of ['class', 'student']) {
     const h = harness('TEACHER');
     const response = await h.get(new Request(`https://example.test/api/reports/pdf?type=${type}&id=selected&start=2026-10-11&end=2026-10-11`));
     assert.equal(response.status, 200);
-    assert.match(h.queries[0].sql, /c.teacher_id=\?/);
-    assert.deepEqual(h.queries[0].bindings.slice(-2), ['alice', 'selected']);
-    assert.deepEqual(h.queries[0].bindings.slice(0, 2), ['2026-10-11', '2026-10-11']);
+    const dated=h.queries.find(query=>query.sql.includes("lesson_date>=?"));
+    assert.match(dated.sql, /c.teacher_id=\?/);
+    assert.match(dated.sql, /class_teachers report_team/);
+    assert.deepEqual(dated.bindings.slice(-3), ['alice', 'alice', 'selected']);
+    assert.deepEqual(dated.bindings.slice(0, 2), ['2026-10-11', '2026-10-11']);
   }
   const h = harness('TEACHER');
   assert.equal((await h.get(new Request('https://example.test/api/reports/pdf?type=teacher&start=2026-10-01&end=2026-10-31'))).status, 403);

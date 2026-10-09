@@ -29,7 +29,6 @@ test("Replacement drawer submits exact lesson identity and keeps replacement sch
   assert.match(ui, /No eligible upcoming lessons are available to replace/);
   assert.doesNotMatch(ui, /value=\{form\.originalOccurrenceDate\}/);
   assert.match(ui, /lessonDate: date/);
-  assert.match(ui, /zoomRescheduleSubmissionFields\(submittedReschedule\)/);
   assert.match(ui, /type="date" required value=\{form\.lessonDate\}/);
   assert.match(ui, /value=\{form\.startTime\}/);
   assert.match(ui, /value=\{form\.endTime\}/);

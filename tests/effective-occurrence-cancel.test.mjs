@@ -8,7 +8,7 @@ const schema = await readFile(new URL("../db/schema.ts", import.meta.url), "utf8
 
 test("one effective occurrence model feeds upcoming lessons and Attendance states", () => {
   assert.match(api, /function buildEffectiveOccurrences/);
-  assert.match(api, /const effectiveOccurrences = buildEffectiveOccurrences/);
+  assert.match(api, /const rawOccurrences = buildEffectiveOccurrences/);
   assert.match(api, /const upcoming = effectiveOccurrences\.filter/);
   assert.match(api, /buildAttendanceLessons\(effectiveOccurrences/);
   assert.doesNotMatch(api, /\.slice\(0,\s*4\)/);
