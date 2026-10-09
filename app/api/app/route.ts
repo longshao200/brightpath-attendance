@@ -1231,11 +1231,17 @@ export async function POST(request: Request) {
             || String(previous.provider_account_key ?? "") !== String(slot.providerAccountKey ?? "");
         }).map((slot) => slot.id);
         const relationshipWrites = slots ? v2RelationshipStatements(db, classId, team, slots, true) : [];
+        // Retain provider identities while making unsynced changes retryable even
+        // if the browser closes before the separate projection request starts.
+        for (const slotId of changedZoomSlotIds) relationshipWrites.push(
+          db.prepare("UPDATE class_slot_provider_mappings SET status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM'").bind(slotId));
+
         if (legacyZoomMapping && legacySourceSlots[0]) relationshipWrites.push(db.prepare(`UPDATE zoom_class_mappings SET class_slot_id=?,updated_at=CURRENT_TIMESTAMP
           WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND class_slot_id IS NULL AND disposition='LINKED'`)
           .bind(legacySourceSlots[0].id, classId, legacyZoomMapping.provider_account_key, legacyZoomMapping.zoom_meeting_id));
         await db.batch([updateClass, ...relationshipWrites]);
         const dbCompletedAt = performance.now();
+        console.info("brightpath_class_write_committed", { path: "/api/app", operation: "edit_class", class_id: classId, class_saved: true, weekly_slot_ids: slots?.map((slot) => slot.id) ?? [] });
         const materialized = await materializeFutureRegularLessons(db, classId, malaysiaNow().date, 8);
         const materializationCompletedAt = performance.now();
         // Calendar is an external projection, not part of the authoritative Class write.
@@ -1245,18 +1251,29 @@ export async function POST(request: Request) {
           COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE' LIMIT 1),0) AS teacher_calendar_sync_default_enabled,
           (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=c.id AND e.status='ACTIVE' AND st.status='ACTIVE') AS student_count
           FROM classes c LEFT JOIN teachers t ON t.id=c.teacher_id WHERE c.id=? LIMIT 1`).bind(classId).first<Record<string, unknown>>();
-        const providerStartedAt = performance.now();
-        const zoomSync = slots
+        // The authoritative write is complete. Provider I/O belongs to a separate
+        // request so a gateway/provider 502 cannot hide this committed save.
+        const zoomSyncRequired = Boolean(slots) || platform.platformType === "ZOOM";
+        const response = Response.json({ ok: true, classSaved: true, classId,
+          class: savedClass, changedZoomSlotIds,
+          calendarSync: calendarSyncEnabled ? savedClass?.teacher_calendar_connected ? "PENDING" : "NOT_CONNECTED" : "SKIPPED",
+          zoomSync: zoomSyncRequired ? "PENDING" : "SKIPPED" });
+        console.info("brightpath_class_save_stages", { operation: "edit_class", class_id: classId, class_saved: true, db_ms: Math.round(dbCompletedAt - dbStartedAt), materialization_ms: Math.round(materializationCompletedAt - dbCompletedAt), response_lookup_ms: Math.round(performance.now() - materializationCompletedAt), provider_ms: 0, provider_requests: 0, total_ms: Math.round(performance.now() - classSaveStartedAt), zoom_status: zoomSyncRequired ? "PENDING" : "SKIPPED", calendar_deferred: true });
+        return response;
+      }
+      case "sync_saved_class_zoom": {
+        const classId = required(body.classId, "Class");
+        const classRow = await ensureClassAccess(user, classId);
+        if (classRow.status !== "ACTIVE") return Response.json({ error: "This Class is no longer active." }, { status: 409 });
+        const changedZoomSlotIds = Array.isArray(body.changedZoomSlotIds) ? stringIds(body.changedZoomSlotIds) : undefined;
+        const hasSlots = await db.prepare("SELECT 1 FROM class_weekly_slots WHERE class_id=? LIMIT 1").bind(classId).first();
+        const zoomSync = hasSlots
           ? await reconcileZoomClassSlots(classId, user.id, changedZoomSlotIds)
-          : platform.platformType === "ZOOM"
+          : classRow.platform_type === "ZOOM"
             ? await safeReconcileZoomClassMeeting(classId, user.id)
             : { status: "SKIPPED" as const };
-        const providerCompletedAt = performance.now();
-        const responseStartedAt = performance.now();
-        const response = Response.json({ ok: true, class: { ...savedClass, zoom_meeting_id: zoomSync.meetingId ?? null }, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED", zoomSync: zoomSync.status });
-        const responseCompletedAt = performance.now();
-        console.info("brightpath_class_save_stages", { operation: "edit_class", class_id: classId, db_ms: Math.round(dbCompletedAt - dbStartedAt), materialization_ms: Math.round(materializationCompletedAt - dbCompletedAt), response_lookup_ms: Math.round(providerStartedAt - materializationCompletedAt), provider_ms: Math.round(providerCompletedAt - providerStartedAt), response_ms: Math.round(responseCompletedAt - responseStartedAt), total_ms: Math.round(responseCompletedAt - classSaveStartedAt), provider_requests: "providerRequests" in zoomSync ? zoomSync.providerRequests : null, changed_zoom_slots: changedZoomSlotIds.length, zoom_status: zoomSync.status, calendar_deferred: true });
-        return response;
+        console.info("brightpath_class_projection_result", { operation: "sync_saved_class_zoom", class_id: classId, class_saved: true, zoom_status: zoomSync.status });
+        return Response.json({ ok: zoomSync.status !== "FAILED", classSaved: true, classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
       }
       case "retry_zoom_class_setup": {
         const classId = required(body.classId, "Class");

@@ -39,10 +39,12 @@ test("Class mutation calls and timings distinguish database, Zoom, Calendar, res
     readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
   ]);
-  const edit = route.slice(route.indexOf('case "edit_class"'), route.indexOf('case "retry_zoom_class_setup"'));
+  const edit = route.slice(route.indexOf('case "edit_class"'), route.indexOf('case "sync_saved_class_zoom"'));
+  const projection = route.slice(route.indexOf('case "sync_saved_class_zoom"'), route.indexOf('case "retry_zoom_class_setup"'));
   assert.match(edit, /changedZoomSlotIds/);
-  assert.match(edit, /reconcileZoomClassSlots\(classId, user\.id, changedZoomSlotIds\)/);
-  for (const stage of ["db_ms", "materialization_ms", "response_lookup_ms", "provider_ms", "response_ms", "provider_requests"]) assert.ok(edit.includes(stage));
+  assert.doesNotMatch(edit, /await reconcileZoomClassSlots/);
+  assert.match(projection, /reconcileZoomClassSlots\(classId, user\.id, changedZoomSlotIds\)/);
+  for (const stage of ["db_ms", "materialization_ms", "response_lookup_ms", "provider_ms", "provider_requests"]) assert.ok(edit.includes(stage));
   assert.match(route, /brightpath_deferred_calendar_sync.*elapsed_ms/);
   assert.match(client, /authoritative_refresh_ms/);
   assert.match(client, /Refreshing saved Class and timetable data/);
