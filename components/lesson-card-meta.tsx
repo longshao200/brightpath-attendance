@@ -18,7 +18,7 @@ export function LessonCalendarIndicator({ status, canRetry = false, processing =
   const retryable = ["FAILED", "PARTIAL_FAILED"].includes(value);
   // An enabled switch or missing connection is not evidence of an in-flight request.
   if (!pending && (value !== "SYNCED" && !retryable || retryable && !canRetry)) return null;
-  const label = pending ? "Calendar syncing" : retryable ? "Retry Lesson Calendar" : "Calendar synced";
+  const label = processing ? "Calendar syncing" : pending ? "Calendar pending" : retryable ? "Retry Lesson Calendar" : "Calendar synced";
   const detail = recipients.map(recipient => `${recipient.name}: ${lessonCalendarStatusLabel(recipient.status)}`).join("; ");
   const icon = pending ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin"/> : retryable ? <RefreshCw aria-hidden="true" className="size-4"/> : <CalendarCheck2 aria-hidden="true" className="size-4"/>;
   return <TooltipProvider><Tooltip><TooltipTrigger asChild>

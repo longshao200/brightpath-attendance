@@ -21,7 +21,9 @@ class CalendarSyncError extends Error {
 }
 
 function googleErrorCode(error: unknown) {
+  if (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name)) return "GOOGLE_REQUEST_TIMEOUT";
   if (!(error instanceof GoogleRequestError)) return "GOOGLE_API_FAILED";
+  if (error.reason === "REQUEST_TIMEOUT") return "GOOGLE_REQUEST_TIMEOUT";
   if (error.status === 403 && error.reason === "insufficientPermissions") return "GOOGLE_SCOPE_REQUIRED";
   if (error.status === 403 && error.reason === "accessNotConfigured") return "GOOGLE_CALENDAR_API_DISABLED";
   if (error.status === 404) return "GOOGLE_CALENDAR_OR_EVENT_NOT_FOUND";
@@ -29,7 +31,7 @@ function googleErrorCode(error: unknown) {
 }
 
 async function googleDelete(url: string, accessToken: string) {
-  const response = await fetch(url, { method: "DELETE", headers: { authorization: `Bearer ${accessToken}` } });
+  const response = await fetch(url, { method: "DELETE", headers: { authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(8000) });
   if (response.ok || response.status === 404 || response.status === 410) return;
   let reason: string | null = null;
   try {
@@ -57,7 +59,7 @@ async function usableAccessToken(connection: Record<string, unknown>) {
         refresh_token: connection.refresh_token,
         grant_type: "refresh_token",
       }),
-    });
+    }, 8000);
     if (typeof refreshed.access_token !== "string" || !refreshed.access_token) throw new Error("missing_access_token");
     const expiresAtValue = typeof refreshed.expires_in === "number" ? new Date(Date.now() + refreshed.expires_in * 1000).toISOString() : null;
     const refreshToken = typeof refreshed.refresh_token === "string" && refreshed.refresh_token ? refreshed.refresh_token : null;
@@ -184,9 +186,10 @@ async function syncGoogleRecipient(lesson: Record<string, unknown>, connection: 
       return attemptEventId;
     };
     console.info("google_calendar_reconcile_provider_attempt", { lessonInstanceId, classId: String(lesson.class_id), teacherId: String(lesson.teacher_id), lessonType: String(lesson.type), syncPreference: Boolean(lesson.calendar_sync_enabled), operation: context.operation ?? "lesson_sync", mappingFound: Boolean(link), previousSyncStatus: link?.sync_status ? String(link.sync_status) : null, requestMethod: eventId ? "PATCH" : "POST" });
-    const googleEvent = await reconcileGoogleEvent({ request: safeGoogleJson, baseUrl, headers, event, existingEventId: eventId, eventIdForAttempt: attemptEventId, rotateAttempt }) as Record<string, unknown>;
-    const savedEventId = typeof googleEvent.id === "string" ? googleEvent.id : attemptEventId;
+    const googleEvent = await reconcileGoogleEvent({ request: (url: string, init: RequestInit) => safeGoogleJson(url, init, 8000), baseUrl, headers, event, existingEventId: eventId, eventIdForAttempt: attemptEventId, rotateAttempt }) as Record<string, unknown>;
+    const savedEventId = typeof googleEvent.id === "string" ? googleEvent.id : null;
     if (!savedEventId) throw new CalendarSyncError("GOOGLE_EVENT_ID_MISSING");
+    if (savedEventId !== (eventId || attemptEventId)) throw new CalendarSyncError("GOOGLE_EVENT_ID_MISMATCH");
     const mappingWrite = await db.prepare(`UPDATE lesson_calendar_links SET google_calendar_id=?, google_event_id=?,
       sync_status='SYNCED', last_synced_at=CURRENT_TIMESTAMP, last_error_code=NULL, updated_at=CURRENT_TIMESTAMP
       WHERE id=? AND teacher_id=?`).bind(savedCalendarId, savedEventId, linkId, lesson.teacher_id).run();

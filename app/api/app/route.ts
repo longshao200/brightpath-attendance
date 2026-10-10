@@ -739,7 +739,7 @@ export async function GET(request: Request) {
       Promise.resolve({ results: [] }),
     ]);
     const authorizedClassIds = (classes.results as Record<string, unknown>[]).map((row) => String(row.id));
-    const calendarLinks = authorizedClassIds.length ? await db.prepare(`SELECT l.lesson_instance_id,l.teacher_id,l.google_calendar_id,l.google_event_id,l.sync_status,l.last_error_code
+    const calendarLinks = authorizedClassIds.length ? await db.prepare(`SELECT l.lesson_instance_id,l.teacher_id,l.google_calendar_id,l.google_event_id,l.sync_status,l.last_error_code,l.updated_at
       FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id WHERE li.class_id IN (${authorizedClassIds.map(()=>"?").join(",")})`)
       .bind(...authorizedClassIds).all<Record<string,unknown>>() : {results:[]};
     const calendarConnections = await db.prepare("SELECT teacher_id,calendar_id,calendar_sync_default_enabled FROM teacher_calendar_connections WHERE provider='GOOGLE'").all<Record<string,unknown>>();
