@@ -34,27 +34,46 @@ export function summarizeWeeklyStartDateState({ schemaExists, tableExists, colum
   };
 }
 
-export async function workerDatabaseIdentity(connectionString) {
-  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-  const apiToken = process.env.CLOUDFLARE_API_TOKEN;
-  if (!accountId || !apiToken) return { checked: false, reason: "Cloudflare read credentials unavailable" };
-  const config = JSON.parse(await readFile(new URL("../wrangler.staging.jsonc", import.meta.url), "utf8"));
+export async function workerDatabaseIdentity(connectionString, { env = process.env, fetchImpl = fetch, config: suppliedConfig } = {}) {
+  const accountId = env.CLOUDFLARE_ACCOUNT_ID;
+  const apiToken = env.CLOUDFLARE_API_TOKEN;
+  const diagnostic = { accountIdPresent: Boolean(accountId), apiTokenPresent: Boolean(apiToken) };
+  const unavailable = (failureCondition) => ({ checked: false, failureCondition, diagnostic });
+  if (!accountId || !apiToken) return unavailable("CLOUDFLARE_READ_CREDENTIALS_UNAVAILABLE");
+  const config = suppliedConfig ?? JSON.parse(await readFile(new URL("../wrangler.staging.jsonc", import.meta.url), "utf8"));
   const configuredId = String(config.hyperdrive?.find((binding) => binding.binding === "HYPERDRIVE")?.id ?? "");
+  diagnostic.configuredBindingPresent = Boolean(configuredId);
+  if (!configuredId) return unavailable("CONFIGURED_HYPERDRIVE_BINDING_MISSING");
   const headers = { authorization: `Bearer ${apiToken}` };
-  const [bindingsResponse, hyperdriveResponse] = await Promise.all([
-    fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/workers/services/brightpath-attendance-staging/environments/production/bindings`, { headers }),
-    fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/hyperdrive/configs/${encodeURIComponent(configuredId)}`, { headers }),
-  ]);
-  if (!bindingsResponse.ok || !hyperdriveResponse.ok) return { checked: false, reason: `Cloudflare read failed (${bindingsResponse.status}/${hyperdriveResponse.status})` };
-  const bindings = await bindingsResponse.json();
-  const hyperdrive = await hyperdriveResponse.json();
+  let bindingsResponse, hyperdriveResponse, bindings, hyperdrive;
+  try {
+    [bindingsResponse, hyperdriveResponse] = await Promise.all([
+      fetchImpl(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/workers/services/brightpath-attendance-staging/environments/production/bindings`, { headers }),
+      fetchImpl(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/hyperdrive/configs/${encodeURIComponent(configuredId)}`, { headers }),
+    ]);
+    diagnostic.workerBindingsHttpStatus = bindingsResponse.status;
+    diagnostic.hyperdriveHttpStatus = hyperdriveResponse.status;
+    if (!bindingsResponse.ok || !hyperdriveResponse.ok) return unavailable("CLOUDFLARE_READ_HTTP_FAILED");
+    bindings = await bindingsResponse.json();
+    hyperdrive = await hyperdriveResponse.json();
+  } catch {
+    // Fetch/JSON errors can include credentials or connection metadata. Never log them.
+    return unavailable("CLOUDFLARE_READ_RESPONSE_UNAVAILABLE");
+  }
+  if (bindings.success === false || hyperdrive.success === false || !Array.isArray(bindings.result)) return unavailable("CLOUDFLARE_READ_RESULT_INVALID");
   const deployed = (bindings.result ?? []).find((binding) => binding.name === "HYPERDRIVE");
   const deployedId = String(deployed?.id ?? deployed?.config_id ?? "");
   const origin = hyperdrive.result?.origin;
-  if (!origin?.host || !origin?.database || !origin?.user) return { checked: false, reason: "Hyperdrive origin metadata unavailable" };
+  diagnostic.deployedBindingPresent = Boolean(deployedId);
+  if (!origin?.host || !origin?.database || !origin?.user) return unavailable("HYPERDRIVE_ORIGIN_METADATA_UNAVAILABLE");
   const workerIdentity = { host: String(origin.host).toLowerCase(), port: String(origin.port ?? 5432), database: String(origin.database), user: String(origin.user) };
+  let migrationIdentity;
+  try { migrationIdentity = connectionIdentity(connectionString); }
+  catch { return unavailable("DATABASE_URL_IDENTITY_INVALID"); }
+  for (const field of ["host", "port", "database", "user"]) diagnostic[`${field}Matches`] = migrationIdentity[field] === workerIdentity[field];
   return {
     checked: true,
+    diagnostic,
     deployedBindingMatchesConfig: deployedId === configuredId,
     migrationIdentityFingerprint: identityFingerprint(connectionIdentity(connectionString)),
     workerIdentityFingerprint: identityFingerprint(workerIdentity),
