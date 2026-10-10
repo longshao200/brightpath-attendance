@@ -48,3 +48,19 @@ test('older roster refresh cannot erase a server-confirmed Enrol result or its e
 test('confirmed roster projection updates Class Detail and shared roster counts without a full GET',()=>{
  const begin=page.indexOf('  function applyAuthoritativeRoster('),end=page.indexOf('  function applyZoomCancellation(',begin);let data={classStudents:[{class_id:'other',student_id:'unrelated'}],classes:[{id:'class',student_count:0}],removedClasses:[],sessions:[{class_id:'class',roster_count:0}]},selected={id:'class',student_count:0};const apply=compile(page.slice(begin,end),{setData:fn=>{data=fn(data);},setSelectedClass:fn=>{selected=fn(selected);}},'return applyAuthoritativeRoster;');apply('class',[{student_id:'student'}]);assert.equal(data.classes[0].student_count,1);assert.equal(selected.student_count,1);assert.equal(data.sessions[0].roster_count,1);assert.equal(data.classStudents.length,2);
 });
+test('actual Enrol mutation projects server-confirmed Student Classes, roster/counts and selected Student; older global GET cannot undo it',async()=>{
+ let current={user,classes:[{id:'class',name:'Shared Class',student_count:0}],removedClasses:[],students:[{id:'student',classes:'Other Class',active_enrolment_count:1}],teachers:[],classStudents:[],sessions:[]};let selected=current.students[0],selectedClass=current.classes[0];
+ const dataVersion={current:0},loadSequence={current:0},old=deferred();
+ const callbacks={setData:next=>{current=typeof next==='function'?next(current):next;},setSelectedStudent:next=>{selected=next(selected);},setSelectedClass:next=>{selectedClass=next(selectedClass);},setSelectedTeacher(){},setUser(){},setLoading(){},setSignInError(){},setBootstrapUnavailable(){}};
+ const response={ok:true,roster:[{student_id:'student',english_full_name:'Student One',enrolment_status:'ACTIVE',student_status:'ACTIVE'}],studentMemberships:[{id:'student',classes:'Other Class, Shared Class',active_enrolment_count:2}]};
+ const api=async(path,init)=>init?.method==='POST'?response:old.promise;
+ const rosterBegin=page.indexOf('  function applyAuthoritativeRoster('),rosterEnd=page.indexOf('  function applyZoomCancellation(',rosterBegin);
+ const deps={...callbacks,api,dataVersion,loadSequence,hasAuthenticated:{current:true},dashboardWeekStart:'2026-10-05',useCallback:fn=>fn,ApiError:class extends Error{},localStorage:{setItem(){}},APP_MUTATION_SIGNAL:'signal',showNotice(){},performance};
+ const load=compile(loadSource,deps,'return load;');
+ const roster=compile(page.slice(rosterBegin,rosterEnd),deps,'return applyAuthoritativeRoster;');
+ const postSource=page.slice(page.indexOf('  async function post(payload:'),page.indexOf('  async function openReportLesson('));
+ const post=compile(postSource,{...deps,load,applyAuthoritativeRoster:roster},'return post;');
+ const staleData=structuredClone(current),pending=load();await post({action:'enrol_student',classId:'class',studentId:'student'},false);
+ assert.equal(current.students[0].classes,'Other Class, Shared Class');assert.equal(current.students[0].active_enrolment_count,2);assert.equal(current.classStudents.length,1);assert.equal(current.classes[0].student_count,1);assert.equal(selected.classes,'Other Class, Shared Class');
+ old.resolve(staleData);await pending;assert.equal(current.students[0].classes,'Other Class, Shared Class');assert.equal(selectedClass.student_count,1);
+});

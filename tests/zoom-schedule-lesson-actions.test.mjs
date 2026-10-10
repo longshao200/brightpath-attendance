@@ -26,7 +26,7 @@ test("synthetic V2 occurrences resolve by exact slot before cancellation", () =>
 });
 
 test("Open Class Detail resolves stable class_id through authoritative app state", () => {
-  assert.match(zoom, /openClassDetail\?\.\(String\(selected\.class_id\)\)/);
+  assert.match(zoom, /openClassDetail\(String\(selected\.class_id\)\)/);
   assert.match(app, /function openZoomClassDetail\(classId: string\)[\s\S]*findClass\(classId\)/);
   assert.match(app, /This Class is no longer available or you no longer have access/);
   assert.doesNotMatch(zoom, /location\.reload|window\.location/);

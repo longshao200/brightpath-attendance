@@ -34,7 +34,7 @@ export function summarizeWeeklyStartDateState({ schemaExists, tableExists, colum
   };
 }
 
-async function workerDatabaseIdentity(connectionString) {
+export async function workerDatabaseIdentity(connectionString) {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const apiToken = process.env.CLOUDFLARE_API_TOKEN;
   if (!accountId || !apiToken) return { checked: false, reason: "Cloudflare read credentials unavailable" };

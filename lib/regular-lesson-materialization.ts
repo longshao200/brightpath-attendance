@@ -28,15 +28,17 @@ export async function materializeFutureRegularLessons(
   // V2 is authoritative whenever at least one active Slot exists. Otherwise the
   // unchanged Class columns remain the single legacy recurrence definition.
   const rules = slotRows.results.length ? slotRows.results : [{ ...classRule, id: null }];
-  const existing = await db.prepare(`SELECT li.id, li.class_slot_id, li.lesson_date, li.teacher_id, li.start_time, li.end_time, li.status,
+  const existing = await db.prepare(`SELECT li.id, li.class_slot_id, li.lesson_date, li.teacher_id, li.start_time, li.end_time, li.status, li.reason,
+    EXISTS (SELECT 1 FROM audit_logs a WHERE a.action='CLASS_SCHEDULE_RETIREMENT' AND a.entity_type='LESSON' AND a.entity_id=li.id) AS retired_by_schedule,
     EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('OPEN','CLOSED')) AS has_finalized_attendance
     FROM lesson_instances li WHERE li.class_id=? AND li.type='REGULAR' AND li.lesson_date>=?
     ORDER BY li.lesson_date`).bind(classId, fromDate).all<Record<string, unknown>>();
+  const canResume = (row: Record<string, unknown>) => row.status === "CANCELLED" && row.reason === "Class schedule changed" && Boolean(row.retired_by_schedule) && !Boolean(row.has_finalized_attendance);
   const byRuleDate = new Map(existing.results.map((row) => [`${String(row.class_slot_id ?? "legacy")}:${String(row.lesson_date)}`, row]));
   const targets = rules.flatMap((rule) => {
     const slotKey = String(rule.id ?? "legacy");
     const finalizedDates = new Set(existing.results
-      .filter((row) => String(row.class_slot_id ?? "legacy") === slotKey && (row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)))
+      .filter((row) => String(row.class_slot_id ?? "legacy") === slotKey && ((row.status !== "ACTIVE" && !canResume(row)) || Boolean(row.has_finalized_attendance)))
       .map((row) => String(row.lesson_date)));
     return futureRegularDates(rule, fromDate, occurrenceLimit, finalizedDates).map((date) => ({ rule, date }));
   });
@@ -51,6 +53,10 @@ export async function materializeFutureRegularLessons(
     if (validKeys.has(key) || row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)) continue;
     writes.push(db.prepare(`UPDATE lesson_instances SET status='CANCELLED',
       reason='Class schedule changed', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE' AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`).bind(row.id));
+    writes.push(db.prepare(`INSERT INTO audit_logs(id,action,entity_type,entity_id,metadata)
+      SELECT ?, 'CLASS_SCHEDULE_RETIREMENT','LESSON',?,? WHERE EXISTS (
+        SELECT 1 FROM lesson_instances WHERE id=? AND status='CANCELLED' AND reason='Class schedule changed')`)
+      .bind(crypto.randomUUID(),row.id,JSON.stringify({classId,classSlotId:row.class_slot_id ?? null}),row.id));
     result.removedIds.push(String(row.id));
   }
 
@@ -58,7 +64,14 @@ export async function materializeFutureRegularLessons(
     const slotId = rule.id ? String(rule.id) : null;
     const row = byRuleDate.get(`${slotId ?? "legacy"}:${date}`);
     if (row) {
-      if (row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)) continue;
+      if ((row.status !== "ACTIVE" && !canResume(row)) || Boolean(row.has_finalized_attendance)) continue;
+      if (canResume(row)) {
+        writes.push(db.prepare(`UPDATE lesson_instances SET status='ACTIVE',reason=NULL,updated_at=CURRENT_TIMESTAMP
+          WHERE id=? AND status='CANCELLED' AND reason='Class schedule changed'
+          AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`)
+          .bind(row.id));
+        result.changedIds.push(String(row.id));
+      }
       const effectiveTeacherId = rule.assignment_mode === "TEAM" ? row.teacher_id : rule.teacher_id;
       const teacherChanged = String(row.teacher_id ?? "") !== String(effectiveTeacherId ?? "");
       const changed = teacherChanged || String(row.start_time).slice(0, 5) !== String(rule.start_time).slice(0, 5)

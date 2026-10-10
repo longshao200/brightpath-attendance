@@ -10,7 +10,7 @@ const restoreLesson = api.match(/case "restore_lesson"[\s\S]*?case "start_sessio
 
 test("Class restore commits BrightPath state before scheduling Calendar restoration", () => {
   assert.ok(restoreClass.indexOf("UPDATE classes SET status='ACTIVE'") < restoreClass.indexOf("deferLifecycleCalendarSync"));
-  assert.match(restoreClass, /calendar_sync_enabled[\s\S]*calendarSync: "SKIPPED"/);
+  assert.match(restoreClass, /calendar_sync_enabled[\s\S]*type!='REGULAR' OR \?=1/);
   assert.match(api, /waitUntil\(runBoundedCalendarCleanup\(uniqueIds, \(lessonId\) => syncLessonToGoogle\(lessonId, \{ operation \}\)\)/);
   assert.doesNotMatch(restoreClass, /await syncLessonToGoogle/);
 });

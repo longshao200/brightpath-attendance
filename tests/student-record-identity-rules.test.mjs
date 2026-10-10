@@ -38,9 +38,9 @@ test("QR uses an exact normalized name within the active Class roster", () => {
 });
 
 test("QR duplicate-name ambiguity stops before attendance can be recorded", () => {
-  const ambiguity = qr.indexOf("matches.results.length > 1");
+  const ambiguity = qr.indexOf("candidates.length !== 1");
   const insert = qr.indexOf("INSERT INTO attendance_records");
   assert.ok(ambiguity >= 0 && insert > ambiguity);
-  assert.match(qr.slice(ambiguity, insert), /ask your teacher for help/);
+  assert.match(qr.slice(ambiguity, insert), /ask your teacher to record attendance/);
   assert.match(qr.slice(ambiguity, insert), /status: 409/);
 });

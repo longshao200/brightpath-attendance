@@ -242,6 +242,13 @@ async function ensureStudentAccess(user: Awaited<ReturnType<typeof requireUser>>
   return row;
 }
 
+function studentMembershipStatement(db: ReturnType<typeof getDb>, studentId: string) {
+  return db.prepare(`SELECT st.id, GROUP_CONCAT(DISTINCT c.name) AS classes,
+    (SELECT COUNT(*) FROM enrolments ae WHERE ae.student_id=st.id AND ae.status='ACTIVE') AS active_enrolment_count
+    FROM students st LEFT JOIN enrolments e ON e.student_id=st.id AND e.status='ACTIVE'
+    LEFT JOIN classes c ON c.id=e.class_id AND c.status='ACTIVE' WHERE st.id=? GROUP BY st.id`).bind(studentId);
+}
+
 async function loadActiveClassRoster(
   db: ReturnType<typeof getDb>,
   user: Awaited<ReturnType<typeof requireUser>>,
@@ -1363,12 +1370,13 @@ export async function POST(request: Request) {
         // Archived Classes are excluded from the rolling materializer. Rebuild
         // their current window before selecting lessons for provider restore.
         await materializeFutureRegularLessons(db, classId, malaysiaNow().date, 8);
-        if (!Boolean(classRow.calendar_sync_enabled)) return Response.json({ ok: true, restored: true, calendarSync: "SKIPPED", zoomSync: zoomSync.status });
         const futureLessons = await db.prepare(`SELECT id FROM lesson_instances
           WHERE class_id=? AND lesson_date>=? AND status='ACTIVE'
             AND type IN ('REGULAR','EXTRA','REPLACEMENT') AND calendar_sync_enabled=1
-          ORDER BY lesson_date,id`).bind(classId, malaysiaNow().date).all<Record<string, unknown>>();
+            AND (type!='REGULAR' OR ?=1)
+          ORDER BY lesson_date,id`).bind(classId, malaysiaNow().date, Number(Boolean(classRow.calendar_sync_enabled))).all<Record<string, unknown>>();
         const lessonIds = futureLessons.results.map((row) => String(row.id));
+        if (!lessonIds.length) return Response.json({ok:true,restored:true,calendarSync:"SKIPPED",zoomSync:zoomSync.status,...(alreadyActive ? {unchanged:true} : {})});
         const calendarFeedback = await lifecycleCalendarFeedback(lessonIds);
         deferLifecycleCalendarSync(lessonIds, "restore_class");
         return Response.json({ ok: true, restored: true, ...(alreadyActive ? { unchanged: true } : {}), ...calendarFeedback, zoomSync: zoomSync.status });
@@ -1482,10 +1490,11 @@ export async function POST(request: Request) {
             st.status AS student_status, st.english_full_name, st.preferred_name, st.level
             FROM enrolments e JOIN students st ON st.id=e.student_id
             WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' ORDER BY st.english_full_name`).bind(classId),
+          studentMembershipStatement(db, studentId),
         ]);
         writeMs = performance.now() - writeStartedAt;
         if (results[0].meta.changes !== 1) return respond({error:"Class access or Student status changed. Refresh and retry."}, {status:409});
-        return respond({ ok: true, roster: results[1].results, rosterCount: results[1].results.length });
+        return respond({ ok: true, roster: results[1].results, rosterCount: results[1].results.length, studentMemberships: results[2].results });
       }
       case "remove_enrolment": {
         const classId = required(body.classId, "Class");
@@ -1498,8 +1507,9 @@ export async function POST(request: Request) {
             st.status AS student_status, st.english_full_name, st.preferred_name, st.level
             FROM enrolments e JOIN students st ON st.id=e.student_id
             WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' ORDER BY st.english_full_name`).bind(classId),
+          studentMembershipStatement(db, studentId),
         ]);
-        return Response.json({ ok: true, roster: results[2].results, rosterCount: results[2].results.length });
+        return Response.json({ ok: true, roster: results[2].results, rosterCount: results[2].results.length, studentMemberships: results[3].results });
       }
       case "class_roster": {
         const classId = required(body.classId, "Class");
@@ -1637,7 +1647,8 @@ export async function POST(request: Request) {
         const classId = required(body.classId, "Class");
         const lessonDate = required(body.lessonDate, "Lesson Date");
         if (lessonDate < malaysiaNow().date) return Response.json({ error: "Past lesson occurrences cannot be cancelled from this workflow." }, { status: 409 });
-        const reason = text(body.reason) || "Cancelled by Teacher";
+        const enteredReason = text(body.reason);
+        const reason = enteredReason === "Class schedule changed" ? `Cancelled by Teacher: ${enteredReason}` : enteredReason || "Cancelled by Teacher";
         let occurrenceId = text(body.occurrenceId);
         const classRow = await ensureClassAccess(user,classId);
         if(!occurrenceId){

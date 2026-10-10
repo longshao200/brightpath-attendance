@@ -53,6 +53,8 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       token?: string;
       englishFullName?: string;
+      school?: string;
+      level?: string;
     };
     const entered = body.englishFullName?.trim() ?? "";
     if (!entered) return Response.json({ error: "Please enter your English Full Name." }, { status: 400 });
@@ -69,7 +71,7 @@ export async function POST(request: Request) {
     if (session.status !== "OPEN" || new Date(String(session.expires_at)).getTime() < Date.now()) return Response.json({ error: "This attendance session is closed or expired." }, { status: 410 });
     const matches = await getDb()
       .prepare(
-        `SELECT st.id, st.english_full_name FROM students st
+        `SELECT st.id, st.english_full_name, st.school, st.level FROM students st
       JOIN enrolments e ON e.student_id=st.id
       WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' AND st.normalized_english_name=?`,
       )
@@ -82,25 +84,37 @@ export async function POST(request: Request) {
         },
         { status: 404 },
       );
-    if (matches.results.length > 1)
+    const normalize = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase().replace(/\s+/g, " ") : "";
+    const candidates = normalize(body.school) && normalize(body.level)
+      ? matches.results.filter((row) => normalize(row.school) === normalize(body.school) && normalize(row.level) === normalize(body.level))
+      : matches.results;
+    if (candidates.length !== 1)
       return Response.json(
         {
-          error: "More than one student has this name. Please ask your teacher for help.",
+          error: "Please enter your registered school and level to distinguish students with the same name. If these also match, ask your teacher to record attendance.",
+          code: "NAME_DETAILS_REQUIRED",
         },
         { status: 409 },
       );
-    const student = matches.results[0];
+    const student = candidates[0];
     const now = new Date().toISOString();
     const inserted = await getDb()
       .prepare(
         `INSERT INTO attendance_records (id, attendance_session_id, student_id, class_id, student_name_snapshot, status, method, check_in_time)
       SELECT ?, ?, ?, ?, ?, 'PRESENT', 'QR', ?
       WHERE EXISTS (SELECT 1 FROM attendance_sessions WHERE id=? AND status='OPEN')
-      ON CONFLICT(attendance_session_id, student_id) DO NOTHING`,
+      ON CONFLICT(attendance_session_id, student_id) DO UPDATE SET status='PRESENT',method='QR',check_in_time=excluded.check_in_time
+      WHERE attendance_records.status='PENDING' AND attendance_records.method IS NULL AND attendance_records.check_in_time IS NULL`,
       )
       .bind(crypto.randomUUID(), session.id, student.id, session.class_id, student.english_full_name, now, session.id)
       .run();
-    if (!inserted.meta.changes) return Response.json({ error: "Attendance has already been recorded." }, { status: 409 });
+    if (!inserted.meta.changes) {
+      const existing = await getDb().prepare(`SELECT ar.check_in_time, ar.status FROM attendance_records ar
+        JOIN attendance_sessions s ON s.id=ar.attendance_session_id
+        WHERE ar.attendance_session_id=? AND ar.student_id=? AND s.status='OPEN'`).bind(session.id,student.id).first<Record<string,unknown>>();
+      if (!existing) return Response.json({error:"This attendance session is closed. Ask your teacher for help."},{status:410});
+      return Response.json({success:true,alreadyRecorded:true,studentName:student.english_full_name,className:session.class_name,checkInTime:existing.check_in_time,status:existing.status});
+    }
     return Response.json(
       {
         success: true,

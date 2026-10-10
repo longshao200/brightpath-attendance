@@ -161,3 +161,10 @@ test('approval allows 6–7 pm with seconds-formatted request times next to a mi
   assert.equal((await h.post({ action: 'approve', bookingId: booking.id, providerAccountKey: h.account })).status, 200);
   assert.equal(createdPayload(h).start_time, `${date}T18:00:00`); assert.equal(createdPayload(h).duration, 60);
 });
+
+test('missing booking Calendar column fails visibly before mock Zoom provider I/O; retry after local schema repair retains Calendar preference',async t=>{
+ const h=harness(t);h.sqlite.exec('ALTER TABLE zoom_booking_requests DROP COLUMN calendar_sync_enabled');
+ const response=await h.submit({calendarSyncEnabled:true});assert.equal(response.status,503);assert.equal((await response.json()).code,'SCHEMA_NOT_READY');assert.equal(h.calls.length,0);
+ h.sqlite.exec('ALTER TABLE zoom_booking_requests ADD COLUMN calendar_sync_enabled INTEGER NOT NULL DEFAULT 0');
+ assert.equal((await h.submit({calendarSyncEnabled:true})).status,201);assert.equal(h.sqlite.prepare('SELECT calendar_sync_enabled FROM zoom_booking_requests').get().calendar_sync_enabled,1);
+});
