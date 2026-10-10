@@ -22,7 +22,7 @@ const loadSource=page.slice(page.indexOf('  const load = useCallback(async (vers
 const loginBegin=page.indexOf('        onLogin={(value) => {');const loginBody=page.slice(loginBegin+'        onLogin={(value) => {'.length,page.indexOf('\n        }}',loginBegin));
 function homeHarness(api){const dataVersion={current:0},loadSequence={current:0},hasAuthenticated={current:false};const state={data:null,user:null,loading:true,error:'',unavailable:false};
  const callbacks={setData:value=>{state.data=value;},setUser:value=>{state.user=value;},setLoading:value=>{state.loading=value;},setSignInError:value=>{state.error=value;},setBootstrapUnavailable:value=>{state.unavailable=value;},setSelectedClass(){},setSelectedStudent(){},setSelectedTeacher(){}};
- const {ApiError}=compile(apiSource,{fetch(){}},'return {ApiError};');const routes=compile(loadSource+`\nfunction onLogin(value){${loginBody}}`,{...callbacks,api,dataVersion,loadSequence,hasAuthenticated,dashboardWeekStart:'2026-10-05',useCallback:fn=>fn,ApiError},'return {load,onLogin};');return{...routes,state,ApiError};
+ const {ApiError}=compile(apiSource,{fetch(){}},'return {ApiError};');const routes=compile(loadSource+`\nfunction onLogin(value){${loginBody}}`,{...callbacks,api,dataVersion,loadSequence,loadRequests:{current:new Map()},hasAuthenticated,dashboardWeekStart:'2026-10-05',useCallback:fn=>fn,ApiError},'return {load,onLogin};');return{...routes,state,ApiError};
 }
 test('actual Home ignores pre-login 401 and its finally while newer authenticated bootstrap is loading',async()=>{
  const old=deferred(),fresh=deferred();let n=0;const h=homeHarness(()=>++n===1?old.promise:fresh.promise);const initial=h.load();h.onLogin(user);old.reject(new h.ApiError('Please sign in.',{},401));await initial;assert.equal(h.state.user,user);assert.equal(h.state.loading,true);assert.equal(h.state.error,'');
@@ -55,7 +55,7 @@ test('actual Enrol mutation projects server-confirmed Student Classes, roster/co
  const response={ok:true,roster:[{student_id:'student',english_full_name:'Student One',enrolment_status:'ACTIVE',student_status:'ACTIVE'}],studentMemberships:[{id:'student',classes:'Other Class, Shared Class',active_enrolment_count:2}]};
  const api=async(path,init)=>init?.method==='POST'?response:old.promise;
  const rosterBegin=page.indexOf('  function applyAuthoritativeRoster('),rosterEnd=page.indexOf('  function applyZoomCancellation(',rosterBegin);
- const deps={...callbacks,api,dataVersion,loadSequence,hasAuthenticated:{current:true},dashboardWeekStart:'2026-10-05',useCallback:fn=>fn,ApiError:class extends Error{},localStorage:{setItem(){}},APP_MUTATION_SIGNAL:'signal',showNotice(){},performance};
+ const deps={...callbacks,api,dataVersion,loadSequence,loadRequests:{current:new Map()},hasAuthenticated:{current:true},dashboardWeekStart:'2026-10-05',useCallback:fn=>fn,ApiError:class extends Error{},localStorage:{setItem(){}},APP_MUTATION_SIGNAL:'signal',showNotice(){},performance};
  const load=compile(loadSource,deps,'return load;');
  const roster=compile(page.slice(rosterBegin,rosterEnd),deps,'return applyAuthoritativeRoster;');
  const postSource=page.slice(page.indexOf('  async function post(payload:'),page.indexOf('  async function openReportLesson('));

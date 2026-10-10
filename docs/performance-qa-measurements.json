@@ -1,0 +1,1933 @@
+{
+  "environment": "Local SQLite / Chromium 1440x960; no production network or real providers",
+  "before": {
+    "phase": "before",
+    "baseline": "83c050e472a249d8e984482719ae6b9028d229ec",
+    "fixture": {
+      "classes": 12,
+      "students": 144,
+      "closedSessions": 96,
+      "historyRecords": 1152,
+      "notes": "Plus the existing two-slot lifecycle fixture. Five sequential route samples and three browser refresh samples; no stress test. Auth is a local fixture, not real cookie/network timing."
+    },
+    "measurements": [
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "bootstrap",
+        "medianMs": 16.23,
+        "medianDbMs": 7.89,
+        "queryCount": 20,
+        "bytes": 822428,
+        "samples": [
+          {
+            "totalMs": 17.59,
+            "dbMs": 8.01,
+            "queryCount": 20,
+            "bytes": 822428,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=4"
+          },
+          {
+            "totalMs": 21.88,
+            "dbMs": 14.84,
+            "queryCount": 20,
+            "bytes": 822428,
+            "serverTiming": "base;dur=14, relationships;dur=1, projection;dur=3"
+          },
+          {
+            "totalMs": 15.7,
+            "dbMs": 7.59,
+            "queryCount": 20,
+            "bytes": 822428,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=4"
+          },
+          {
+            "totalMs": 15.66,
+            "dbMs": 7.54,
+            "queryCount": 20,
+            "bytes": 822428,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=3"
+          },
+          {
+            "totalMs": 16.23,
+            "dbMs": 7.89,
+            "queryCount": 20,
+            "bytes": 822428,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=3"
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "zoom",
+        "medianMs": 2.46,
+        "medianDbMs": 1.58,
+        "queryCount": 12,
+        "bytes": 4003,
+        "samples": [
+          {
+            "totalMs": 9.81,
+            "dbMs": 1.79,
+            "queryCount": 12,
+            "bytes": 4003,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.46,
+            "dbMs": 1.54,
+            "queryCount": 12,
+            "bytes": 4003,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.58,
+            "dbMs": 1.59,
+            "queryCount": 12,
+            "bytes": 4003,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.41,
+            "dbMs": 1.51,
+            "queryCount": 12,
+            "bytes": 4003,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.32,
+            "dbMs": 1.58,
+            "queryCount": 12,
+            "bytes": 4003,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "class_students",
+        "medianMs": 11.4,
+        "medianDbMs": 0.52,
+        "queryCount": 4,
+        "bytes": 47135,
+        "samples": [
+          {
+            "totalMs": 24.01,
+            "dbMs": 0.58,
+            "queryCount": 4,
+            "bytes": 47135,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 11.4,
+            "dbMs": 0.54,
+            "queryCount": 4,
+            "bytes": 47135,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 10.33,
+            "dbMs": 0.52,
+            "queryCount": 4,
+            "bytes": 47135,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 13.37,
+            "dbMs": 0.5,
+            "queryCount": 4,
+            "bytes": 47135,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 9.73,
+            "dbMs": 0.51,
+            "queryCount": 4,
+            "bytes": 47135,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "class",
+        "medianMs": 47.01,
+        "medianDbMs": 2.24,
+        "queryCount": 1,
+        "bytes": 82807,
+        "samples": [
+          {
+            "totalMs": 47.01,
+            "dbMs": 2.24,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 46.97,
+            "dbMs": 2.18,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 47.27,
+            "dbMs": 2.38,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 49.91,
+            "dbMs": 2.17,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 46.89,
+            "dbMs": 2.68,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "student",
+        "medianMs": 75.51,
+        "medianDbMs": 2.22,
+        "queryCount": 1,
+        "bytes": 416883,
+        "samples": [
+          {
+            "totalMs": 75.51,
+            "dbMs": 2.2,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 78.7,
+            "dbMs": 2.2,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 81.37,
+            "dbMs": 2.67,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 73.79,
+            "dbMs": 2.42,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 70.37,
+            "dbMs": 2.22,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "teacher",
+        "medianMs": 2.8,
+        "medianDbMs": 0.37,
+        "queryCount": 3,
+        "bytes": 5067,
+        "samples": [
+          {
+            "totalMs": 4.3,
+            "dbMs": 0.5,
+            "queryCount": 3,
+            "bytes": 5067,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 3.19,
+            "dbMs": 0.37,
+            "queryCount": 3,
+            "bytes": 5067,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.8,
+            "dbMs": 0.37,
+            "queryCount": 3,
+            "bytes": 5067,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.77,
+            "dbMs": 0.35,
+            "queryCount": 3,
+            "bytes": 5067,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.65,
+            "dbMs": 0.38,
+            "queryCount": 3,
+            "bytes": 5067,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "enrol_save",
+        "medianMs": 0.61,
+        "medianDbMs": 0.28,
+        "samples": [
+          {
+            "ms": 4.83,
+            "dbMs": 0.41,
+            "queries": 5,
+            "rosterCount": 13
+          },
+          {
+            "ms": 0.56,
+            "dbMs": 0.25,
+            "queries": 5,
+            "rosterCount": 14
+          },
+          {
+            "ms": 0.54,
+            "dbMs": 0.24,
+            "queries": 5,
+            "rosterCount": 15
+          },
+          {
+            "ms": 0.64,
+            "dbMs": 0.3,
+            "queries": 5,
+            "rosterCount": 16
+          },
+          {
+            "ms": 0.61,
+            "dbMs": 0.28,
+            "queries": 5,
+            "rosterCount": 17
+          }
+        ],
+        "refresh": "server-confirmed mutation response; no full GET"
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "class_edit_note",
+        "ms": 3.38,
+        "backgroundCompletionMs": 7.17,
+        "calendarStatus": "PENDING",
+        "providerRequests": 12,
+        "note": "Single observation; local fake provider with no injected latency. Existing V2 slots preserved."
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "bootstrap",
+        "medianMs": 14.28,
+        "medianDbMs": 7.62,
+        "queryCount": 24,
+        "bytes": 824866,
+        "samples": [
+          {
+            "totalMs": 14.13,
+            "dbMs": 7.62,
+            "queryCount": 24,
+            "bytes": 824866,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=3"
+          },
+          {
+            "totalMs": 13.78,
+            "dbMs": 7.52,
+            "queryCount": 24,
+            "bytes": 824866,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=3"
+          },
+          {
+            "totalMs": 14.28,
+            "dbMs": 7.48,
+            "queryCount": 24,
+            "bytes": 824866,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=3"
+          },
+          {
+            "totalMs": 15.41,
+            "dbMs": 7.75,
+            "queryCount": 24,
+            "bytes": 824866,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=3"
+          },
+          {
+            "totalMs": 19.38,
+            "dbMs": 8.04,
+            "queryCount": 24,
+            "bytes": 824866,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=6"
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "zoom",
+        "medianMs": 2.28,
+        "medianDbMs": 1.57,
+        "queryCount": 13,
+        "bytes": 4007,
+        "samples": [
+          {
+            "totalMs": 7.91,
+            "dbMs": 6.83,
+            "queryCount": 13,
+            "bytes": 4007,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.28,
+            "dbMs": 1.58,
+            "queryCount": 13,
+            "bytes": 4007,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.16,
+            "dbMs": 1.43,
+            "queryCount": 13,
+            "bytes": 4007,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.24,
+            "dbMs": 1.51,
+            "queryCount": 13,
+            "bytes": 4007,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.38,
+            "dbMs": 1.57,
+            "queryCount": 13,
+            "bytes": 4007,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "class_students",
+        "medianMs": 9.87,
+        "medianDbMs": 0.47,
+        "queryCount": 4,
+        "bytes": 48178,
+        "samples": [
+          {
+            "totalMs": 9.28,
+            "dbMs": 0.39,
+            "queryCount": 4,
+            "bytes": 48178,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 9.87,
+            "dbMs": 0.46,
+            "queryCount": 4,
+            "bytes": 48178,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 9.41,
+            "dbMs": 0.47,
+            "queryCount": 4,
+            "bytes": 48178,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 11.26,
+            "dbMs": 0.49,
+            "queryCount": 4,
+            "bytes": 48178,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 10.34,
+            "dbMs": 0.49,
+            "queryCount": 4,
+            "bytes": 48178,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "class",
+        "medianMs": 44.85,
+        "medianDbMs": 2.26,
+        "queryCount": 1,
+        "bytes": 82807,
+        "samples": [
+          {
+            "totalMs": 52.39,
+            "dbMs": 2.26,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 44.9,
+            "dbMs": 2.22,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 44.85,
+            "dbMs": 2.4,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 44.66,
+            "dbMs": 2.19,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 44.44,
+            "dbMs": 2.35,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "student",
+        "medianMs": 80.74,
+        "medianDbMs": 2.41,
+        "queryCount": 1,
+        "bytes": 416883,
+        "samples": [
+          {
+            "totalMs": 94.68,
+            "dbMs": 2.41,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 79.15,
+            "dbMs": 2.66,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 79.45,
+            "dbMs": 2.32,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 81.29,
+            "dbMs": 2.53,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 80.74,
+            "dbMs": 2.27,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "enrol_save",
+        "medianMs": 0.96,
+        "medianDbMs": 0.51,
+        "samples": [
+          {
+            "ms": 1.49,
+            "dbMs": 0.69,
+            "queries": 5,
+            "rosterCount": 18
+          },
+          {
+            "ms": 1.07,
+            "dbMs": 0.64,
+            "queries": 5,
+            "rosterCount": 19
+          },
+          {
+            "ms": 0.63,
+            "dbMs": 0.31,
+            "queries": 5,
+            "rosterCount": 20
+          },
+          {
+            "ms": 0.96,
+            "dbMs": 0.51,
+            "queries": 5,
+            "rosterCount": 21
+          },
+          {
+            "ms": 0.57,
+            "dbMs": 0.26,
+            "queries": 5,
+            "rosterCount": 22
+          }
+        ],
+        "refresh": "server-confirmed mutation response; no full GET"
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "class_edit_note",
+        "ms": 1.92,
+        "backgroundCompletionMs": 6.16,
+        "calendarStatus": "PENDING",
+        "providerRequests": 12,
+        "note": "Single observation; local fake provider with no injected latency. Existing V2 slots preserved."
+      },
+      {
+        "scenario": "qr_session_open",
+        "ms": 2.87,
+        "calendarStatus": "SKIPPED",
+        "providerRequests": 24
+      },
+      {
+        "scenario": "qr_public_read",
+        "ms": 0.49,
+        "dbMs": 0.06,
+        "queryCount": 1,
+        "status": 200
+      },
+      {
+        "scenario": "qr_checkin",
+        "ms": 1.13,
+        "dbMs": 0.18,
+        "queryCount": 3,
+        "status": 201
+      },
+      {
+        "scenario": "qr_repeat",
+        "ms": 0.68,
+        "dbMs": 0.3,
+        "queryCount": 4,
+        "status": 200
+      },
+      {
+        "scenario": "teacher_update",
+        "ms": 1.55,
+        "dbMs": 0.82,
+        "queryCount": 3,
+        "status": 200
+      },
+      {
+        "scenario": "restore_with_fake_calendar",
+        "injectedProviderDelayMs": 60,
+        "saveMs": 9.65,
+        "backgroundCompletionMs": 261.74,
+        "status": "PENDING",
+        "providerRequests": 16,
+        "liveEvents": 16
+      }
+    ],
+    "browser": [
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "initial_dashboard_render",
+        "ms": 340.38,
+        "requests": [
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 29.68,
+            "bytes": 831073
+          }
+        ],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_Students",
+        "ms": 273.95,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_Classes",
+        "ms": 101.27,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_Timetable",
+        "ms": 116.02,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_QR Attendance",
+        "ms": 83.11,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_Attendance History",
+        "ms": 133.82,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_Reports",
+        "ms": 82.82,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_Zoom Schedule",
+        "ms": 133.12,
+        "requests": [
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 5.73,
+            "bytes": 4003
+          }
+        ],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "overlapping_focus_refresh",
+        "sample": 0,
+        "injectedApiDelayMs": 200,
+        "acceptedRenderMs": 942.76,
+        "requests": [
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 3.37,
+            "bytes": 4003
+          },
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 3.45,
+            "bytes": 4003
+          },
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 224.68,
+            "bytes": 831079
+          },
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 222.33,
+            "bytes": 831079
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "overlapping_focus_refresh",
+        "sample": 1,
+        "injectedApiDelayMs": 200,
+        "acceptedRenderMs": 938.27,
+        "requests": [
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 3.17,
+            "bytes": 4003
+          },
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 2.87,
+            "bytes": 4003
+          },
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 221.55,
+            "bytes": 831079
+          },
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 222.66,
+            "bytes": 831079
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "overlapping_focus_refresh",
+        "sample": 2,
+        "injectedApiDelayMs": 200,
+        "acceptedRenderMs": 980.83,
+        "requests": [
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 3.66,
+            "bytes": 4003
+          },
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 3.15,
+            "bytes": 4003
+          },
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 224.76,
+            "bytes": 831079
+          },
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 228.61,
+            "bytes": 831079
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "initial_dashboard_render",
+        "ms": 315.57,
+        "requests": [
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 23.85,
+            "bytes": 830668
+          }
+        ],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_Students",
+        "ms": 284.85,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_My Classes",
+        "ms": 101.63,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_Timetable",
+        "ms": 100.2,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_My Attendance",
+        "ms": 85.92,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_Attendance History",
+        "ms": 148.42,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_Reports",
+        "ms": 80.66,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_Zoom Schedule",
+        "ms": 133.18,
+        "requests": [
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 3.43,
+            "bytes": 4007
+          }
+        ],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_Settings",
+        "ms": 83.51,
+        "requests": [
+          {
+            "path": "/api/google-calendar",
+            "method": "GET",
+            "ms": 0.56,
+            "bytes": 54
+          }
+        ],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "overlapping_focus_refresh",
+        "sample": 0,
+        "injectedApiDelayMs": 200,
+        "acceptedRenderMs": 942.76,
+        "requests": [
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 224.92,
+            "bytes": 830674
+          },
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 227.5,
+            "bytes": 830674
+          },
+          {
+            "path": "/api/google-calendar",
+            "method": "GET",
+            "ms": 0.49,
+            "bytes": 54
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "overlapping_focus_refresh",
+        "sample": 1,
+        "injectedApiDelayMs": 200,
+        "acceptedRenderMs": 943.78,
+        "requests": [
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 228.16,
+            "bytes": 830674
+          },
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 226,
+            "bytes": 830674
+          },
+          {
+            "path": "/api/google-calendar",
+            "method": "GET",
+            "ms": 0.64,
+            "bytes": 54
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "overlapping_focus_refresh",
+        "sample": 2,
+        "injectedApiDelayMs": 200,
+        "acceptedRenderMs": 965.83,
+        "requests": [
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 222.48,
+            "bytes": 830674
+          },
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 224.68,
+            "bytes": 830674
+          },
+          {
+            "path": "/api/google-calendar",
+            "method": "GET",
+            "ms": 0.29,
+            "bytes": 54
+          }
+        ]
+      }
+    ]
+  },
+  "after": {
+    "phase": "after",
+    "baseline": "83c050e472a249d8e984482719ae6b9028d229ec",
+    "fixture": {
+      "classes": 12,
+      "students": 144,
+      "closedSessions": 96,
+      "historyRecords": 1152,
+      "notes": "Plus the existing two-slot lifecycle fixture. Five sequential route samples and three browser refresh samples; no stress test. Auth is a local fixture, not real cookie/network timing."
+    },
+    "measurements": [
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "bootstrap",
+        "medianMs": 15.73,
+        "medianDbMs": 7.94,
+        "queryCount": 20,
+        "bytes": 822428,
+        "samples": [
+          {
+            "totalMs": 18.56,
+            "dbMs": 8.51,
+            "queryCount": 20,
+            "bytes": 822428,
+            "serverTiming": "base;dur=8, relationships;dur=1, projection;dur=4"
+          },
+          {
+            "totalMs": 22.36,
+            "dbMs": 15.48,
+            "queryCount": 20,
+            "bytes": 822428,
+            "serverTiming": "base;dur=15, relationships;dur=1, projection;dur=3"
+          },
+          {
+            "totalMs": 15.63,
+            "dbMs": 7.33,
+            "queryCount": 20,
+            "bytes": 822428,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=4"
+          },
+          {
+            "totalMs": 15.61,
+            "dbMs": 7.67,
+            "queryCount": 20,
+            "bytes": 822428,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=3"
+          },
+          {
+            "totalMs": 15.73,
+            "dbMs": 7.94,
+            "queryCount": 20,
+            "bytes": 822428,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=3"
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "zoom",
+        "medianMs": 2.65,
+        "medianDbMs": 1.59,
+        "queryCount": 12,
+        "bytes": 4003,
+        "samples": [
+          {
+            "totalMs": 9.95,
+            "dbMs": 1.7,
+            "queryCount": 12,
+            "bytes": 4003,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.64,
+            "dbMs": 1.51,
+            "queryCount": 12,
+            "bytes": 4003,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.65,
+            "dbMs": 1.59,
+            "queryCount": 12,
+            "bytes": 4003,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.72,
+            "dbMs": 1.7,
+            "queryCount": 12,
+            "bytes": 4003,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.35,
+            "dbMs": 1.55,
+            "queryCount": 12,
+            "bytes": 4003,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "class_students",
+        "medianMs": 11.41,
+        "medianDbMs": 0.47,
+        "queryCount": 4,
+        "bytes": 47135,
+        "samples": [
+          {
+            "totalMs": 26.98,
+            "dbMs": 0.54,
+            "queryCount": 4,
+            "bytes": 47135,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 11.41,
+            "dbMs": 0.47,
+            "queryCount": 4,
+            "bytes": 47135,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 10.11,
+            "dbMs": 0.46,
+            "queryCount": 4,
+            "bytes": 47135,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 13.67,
+            "dbMs": 0.41,
+            "queryCount": 4,
+            "bytes": 47135,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 9.23,
+            "dbMs": 0.47,
+            "queryCount": 4,
+            "bytes": 47135,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "class",
+        "medianMs": 48.04,
+        "medianDbMs": 2.3,
+        "queryCount": 1,
+        "bytes": 82807,
+        "samples": [
+          {
+            "totalMs": 48.42,
+            "dbMs": 2.25,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 46.82,
+            "dbMs": 2.2,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 48.89,
+            "dbMs": 2.81,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 48.04,
+            "dbMs": 2.3,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 46.34,
+            "dbMs": 2.34,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "student",
+        "medianMs": 84.76,
+        "medianDbMs": 2.47,
+        "queryCount": 1,
+        "bytes": 416883,
+        "samples": [
+          {
+            "totalMs": 73.64,
+            "dbMs": 2.45,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 92.95,
+            "dbMs": 2.47,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 92.2,
+            "dbMs": 2.81,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 84.76,
+            "dbMs": 4.41,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 76.98,
+            "dbMs": 2.4,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "teacher",
+        "medianMs": 3.66,
+        "medianDbMs": 0.51,
+        "queryCount": 3,
+        "bytes": 5067,
+        "samples": [
+          {
+            "totalMs": 5.1,
+            "dbMs": 0.5,
+            "queryCount": 3,
+            "bytes": 5067,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 4.03,
+            "dbMs": 0.51,
+            "queryCount": 3,
+            "bytes": 5067,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 3.05,
+            "dbMs": 0.51,
+            "queryCount": 3,
+            "bytes": 5067,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 3.66,
+            "dbMs": 0.56,
+            "queryCount": 3,
+            "bytes": 5067,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 3.31,
+            "dbMs": 0.46,
+            "queryCount": 3,
+            "bytes": 5067,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "enrol_save",
+        "medianMs": 0.67,
+        "medianDbMs": 0.33,
+        "samples": [
+          {
+            "ms": 5.35,
+            "dbMs": 0.38,
+            "queries": 5,
+            "rosterCount": 13
+          },
+          {
+            "ms": 0.67,
+            "dbMs": 0.35,
+            "queries": 5,
+            "rosterCount": 14
+          },
+          {
+            "ms": 0.63,
+            "dbMs": 0.32,
+            "queries": 5,
+            "rosterCount": 15
+          },
+          {
+            "ms": 0.85,
+            "dbMs": 0.33,
+            "queries": 5,
+            "rosterCount": 16
+          },
+          {
+            "ms": 0.56,
+            "dbMs": 0.25,
+            "queries": 5,
+            "rosterCount": 17
+          }
+        ],
+        "refresh": "server-confirmed mutation response; no full GET"
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "class_edit_note",
+        "ms": 4,
+        "backgroundCompletionMs": 7.64,
+        "calendarStatus": "PENDING",
+        "providerRequests": 12,
+        "note": "Single observation; local fake provider with no injected latency. Existing V2 slots preserved."
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "bootstrap",
+        "medianMs": 14.63,
+        "medianDbMs": 7.98,
+        "queryCount": 24,
+        "bytes": 824866,
+        "samples": [
+          {
+            "totalMs": 14.54,
+            "dbMs": 8.08,
+            "queryCount": 24,
+            "bytes": 824866,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=3"
+          },
+          {
+            "totalMs": 14.48,
+            "dbMs": 7.74,
+            "queryCount": 24,
+            "bytes": 824866,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=3"
+          },
+          {
+            "totalMs": 14.63,
+            "dbMs": 7.98,
+            "queryCount": 24,
+            "bytes": 824866,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=3"
+          },
+          {
+            "totalMs": 15.73,
+            "dbMs": 7.41,
+            "queryCount": 24,
+            "bytes": 824866,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=4"
+          },
+          {
+            "totalMs": 23.94,
+            "dbMs": 8.42,
+            "queryCount": 24,
+            "bytes": 824866,
+            "serverTiming": "base;dur=7, relationships;dur=1, projection;dur=5"
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "zoom",
+        "medianMs": 2.27,
+        "medianDbMs": 1.47,
+        "queryCount": 13,
+        "bytes": 4007,
+        "samples": [
+          {
+            "totalMs": 2.65,
+            "dbMs": 1.7,
+            "queryCount": 13,
+            "bytes": 4007,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.32,
+            "dbMs": 1.59,
+            "queryCount": 13,
+            "bytes": 4007,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.06,
+            "dbMs": 1.43,
+            "queryCount": 13,
+            "bytes": 4007,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.27,
+            "dbMs": 1.45,
+            "queryCount": 13,
+            "bytes": 4007,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 2.22,
+            "dbMs": 1.47,
+            "queryCount": 13,
+            "bytes": 4007,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "class_students",
+        "medianMs": 9.8,
+        "medianDbMs": 0.45,
+        "queryCount": 4,
+        "bytes": 48178,
+        "samples": [
+          {
+            "totalMs": 10.29,
+            "dbMs": 0.45,
+            "queryCount": 4,
+            "bytes": 48178,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 9.62,
+            "dbMs": 0.41,
+            "queryCount": 4,
+            "bytes": 48178,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 9.4,
+            "dbMs": 0.46,
+            "queryCount": 4,
+            "bytes": 48178,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 11.67,
+            "dbMs": 0.41,
+            "queryCount": 4,
+            "bytes": 48178,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 9.8,
+            "dbMs": 0.49,
+            "queryCount": 4,
+            "bytes": 48178,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "class",
+        "medianMs": 51.85,
+        "medianDbMs": 2.34,
+        "queryCount": 1,
+        "bytes": 82807,
+        "samples": [
+          {
+            "totalMs": 52.48,
+            "dbMs": 2.21,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 50.4,
+            "dbMs": 2.44,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 51.65,
+            "dbMs": 2.54,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 51.85,
+            "dbMs": 2.21,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 54.68,
+            "dbMs": 2.34,
+            "queryCount": 1,
+            "bytes": 82807,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "student",
+        "medianMs": 74.92,
+        "medianDbMs": 2.37,
+        "queryCount": 1,
+        "bytes": 416883,
+        "samples": [
+          {
+            "totalMs": 76.93,
+            "dbMs": 2.36,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 74.92,
+            "dbMs": 2.39,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 76.09,
+            "dbMs": 2.55,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 74.26,
+            "dbMs": 2.37,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          },
+          {
+            "totalMs": 72.66,
+            "dbMs": 2.29,
+            "queryCount": 1,
+            "bytes": 416883,
+            "serverTiming": null
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "enrol_save",
+        "medianMs": 0.72,
+        "medianDbMs": 0.32,
+        "samples": [
+          {
+            "ms": 1.28,
+            "dbMs": 0.62,
+            "queries": 5,
+            "rosterCount": 18
+          },
+          {
+            "ms": 0.72,
+            "dbMs": 0.29,
+            "queries": 5,
+            "rosterCount": 19
+          },
+          {
+            "ms": 0.96,
+            "dbMs": 0.6,
+            "queries": 5,
+            "rosterCount": 20
+          },
+          {
+            "ms": 0.71,
+            "dbMs": 0.32,
+            "queries": 5,
+            "rosterCount": 21
+          },
+          {
+            "ms": 0.58,
+            "dbMs": 0.25,
+            "queries": 5,
+            "rosterCount": 22
+          }
+        ],
+        "refresh": "server-confirmed mutation response; no full GET"
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "class_edit_note",
+        "ms": 2.24,
+        "backgroundCompletionMs": 5.96,
+        "calendarStatus": "PENDING",
+        "providerRequests": 12,
+        "note": "Single observation; local fake provider with no injected latency. Existing V2 slots preserved."
+      },
+      {
+        "scenario": "qr_session_open",
+        "ms": 2.62,
+        "calendarStatus": "SKIPPED",
+        "providerRequests": 24
+      },
+      {
+        "scenario": "qr_public_read",
+        "ms": 0.5,
+        "dbMs": 0.09,
+        "queryCount": 1,
+        "status": 200
+      },
+      {
+        "scenario": "qr_checkin",
+        "ms": 0.81,
+        "dbMs": 0.23,
+        "queryCount": 3,
+        "status": 201
+      },
+      {
+        "scenario": "qr_repeat",
+        "ms": 0.55,
+        "dbMs": 0.22,
+        "queryCount": 4,
+        "status": 200
+      },
+      {
+        "scenario": "teacher_update",
+        "ms": 0.73,
+        "dbMs": 0.33,
+        "queryCount": 3,
+        "status": 200
+      },
+      {
+        "scenario": "restore_with_fake_calendar",
+        "injectedProviderDelayMs": 60,
+        "saveMs": 9.23,
+        "backgroundCompletionMs": 257.21,
+        "status": "PENDING",
+        "providerRequests": 16,
+        "liveEvents": 16
+      }
+    ],
+    "browser": [
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "initial_dashboard_render",
+        "ms": 330.67,
+        "requests": [
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 23.58,
+            "bytes": 831073
+          }
+        ],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_Students",
+        "ms": 289.65,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_Classes",
+        "ms": 99.89,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_Timetable",
+        "ms": 118.08,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_QR Attendance",
+        "ms": 83.29,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_Attendance History",
+        "ms": 148.36,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_Reports",
+        "ms": 83.7,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "navigate_Zoom Schedule",
+        "ms": 118.04,
+        "requests": [
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 4.05,
+            "bytes": 4003
+          }
+        ],
+        "errors": []
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "overlapping_focus_refresh",
+        "sample": 0,
+        "injectedApiDelayMs": 200,
+        "acceptedRenderMs": 433.63,
+        "requests": [
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 3.24,
+            "bytes": 4003
+          },
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 3.4,
+            "bytes": 4003
+          },
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 221.66,
+            "bytes": 831079
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "overlapping_focus_refresh",
+        "sample": 1,
+        "injectedApiDelayMs": 200,
+        "acceptedRenderMs": 437.25,
+        "requests": [
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 3.33,
+            "bytes": 4003
+          },
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 2.91,
+            "bytes": 4003
+          },
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 225.02,
+            "bytes": 831079
+          }
+        ]
+      },
+      {
+        "role": "MAIN_ADMIN",
+        "scenario": "overlapping_focus_refresh",
+        "sample": 2,
+        "injectedApiDelayMs": 200,
+        "acceptedRenderMs": 355.25,
+        "requests": [
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 3.11,
+            "bytes": 4003
+          },
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 3.32,
+            "bytes": 4003
+          },
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 221.3,
+            "bytes": 831079
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "initial_dashboard_render",
+        "ms": 298.69,
+        "requests": [
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 19.62,
+            "bytes": 830668
+          }
+        ],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_Students",
+        "ms": 274.23,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_My Classes",
+        "ms": 116.11,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_Timetable",
+        "ms": 116.73,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_My Attendance",
+        "ms": 83.07,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_Attendance History",
+        "ms": 149.1,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_Reports",
+        "ms": 101.08,
+        "requests": [],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_Zoom Schedule",
+        "ms": 133.02,
+        "requests": [
+          {
+            "path": "/api/zoom-schedule",
+            "method": "GET",
+            "ms": 3.67,
+            "bytes": 4007
+          }
+        ],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "navigate_Settings",
+        "ms": 67.38,
+        "requests": [
+          {
+            "path": "/api/google-calendar",
+            "method": "GET",
+            "ms": 0.46,
+            "bytes": 54
+          }
+        ],
+        "errors": []
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "overlapping_focus_refresh",
+        "sample": 0,
+        "injectedApiDelayMs": 200,
+        "acceptedRenderMs": 343.2,
+        "requests": [
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 220.8,
+            "bytes": 830674
+          },
+          {
+            "path": "/api/google-calendar",
+            "method": "GET",
+            "ms": 0.3,
+            "bytes": 54
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "overlapping_focus_refresh",
+        "sample": 1,
+        "injectedApiDelayMs": 200,
+        "acceptedRenderMs": 437.95,
+        "requests": [
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 225.75,
+            "bytes": 830674
+          },
+          {
+            "path": "/api/google-calendar",
+            "method": "GET",
+            "ms": 0.49,
+            "bytes": 54
+          }
+        ]
+      },
+      {
+        "role": "TEACHER",
+        "scenario": "overlapping_focus_refresh",
+        "sample": 2,
+        "injectedApiDelayMs": 200,
+        "acceptedRenderMs": 432.83,
+        "requests": [
+          {
+            "path": "/api/app",
+            "method": "GET",
+            "ms": 221.5,
+            "bytes": 830674
+          },
+          {
+            "path": "/api/google-calendar",
+            "method": "GET",
+            "ms": 0.59,
+            "bytes": 54
+          }
+        ]
+      }
+    ]
+  }
+}

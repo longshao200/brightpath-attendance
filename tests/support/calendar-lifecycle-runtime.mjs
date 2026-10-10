@@ -7,8 +7,9 @@ import { deterministicRegularLessonId, futureRegularDates } from '../../lib/regu
 import { buildGoogleLessonEvent, googleEventIdForLesson, isGoogleSyncableLesson } from '../../lib/google-calendar-event.mjs';
 import { reconcileGoogleEvent } from '../../lib/google-calendar-reconcile.mjs';
 import { GoogleRequestError } from '../../lib/google-calendar-http.mjs';
-import { malaysiaLessonTiming } from '../../lib/lesson-time.ts';
+import { malaysiaLessonTiming, malaysiaLessonWindow } from '../../lib/lesson-time.ts';
 import { normalizePlatform } from '../../lib/platform.mjs';
+import { randomToken, sha256 } from '../../lib/password-security.mjs';
 export const routeSource = await readFile(new URL('../../app/api/app/route.ts', import.meta.url),'utf8');
 const syncSource = await readFile(new URL('../../lib/google-calendar-sync.ts', import.meta.url),'utf8');
 const materializerSource = await readFile(new URL('../../lib/regular-lesson-materialization.ts', import.meta.url),'utf8');
@@ -16,7 +17,7 @@ const migrationRoot = new URL('../../drizzle/', import.meta.url);
 const schema = await Promise.all((await readdir(migrationRoot)).filter(n=>n.endsWith('.sql')).sort().map(n=>readFile(new URL(n,migrationRoot),'utf8')));
 const strip = source=>source.replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 
-export function calendarHarness(t, {connected=true,source=routeSource}={}) {
+export function calendarHarness(t, {connected=true,source=routeSource,providerDelayMs=0}={}) {
   const sqlite = new DatabaseSync(':memory:'); t?.after(()=>sqlite.close());
   sqlite.exec('PRAGMA foreign_keys=ON'); for(const sql of schema) sqlite.exec(sql);
   // These staging columns are declared by the Postgres scheduling-preferences
@@ -40,6 +41,7 @@ export function calendarHarness(t, {connected=true,source=routeSource}={}) {
   const db={prepare(sql){let values=[];const run=()=>{const q=sqlite.prepare(sql);return q.columns().length?{results:q.all(...values),meta:{changes:0}}:{results:[],meta:{changes:Number(q.run(...values).changes)}};};return{bind(...v){values=v.map(x=>x===undefined?null:x);return this;},async first(){return run().results[0]??null;},async all(){return run();},async run(){return run();}};},async batch(statements){sqlite.exec('BEGIN');try{const results=[];for(const stmt of statements)results.push(await stmt.run());sqlite.exec('COMMIT');return results;}catch(error){sqlite.exec('ROLLBACK');throw error;}}};
   const events=new Map(),requests=[],tasks=[]; let failure=null; let failedTeacher=null; let actor={id:'admin',role:'MAIN_ADMIN',actorRole:'MAIN_ADMIN'};
   const provider=async(url,init)=>{
+    if (providerDelayMs) await new Promise(resolve=>setTimeout(resolve,providerDelayMs));
     const method=init.method;const eventId=decodeURIComponent(url.split('/events/')[1]??'');const input=init.body?JSON.parse(init.body):null;
     requests.push({method,eventId,lessonId:input?.extendedProperties?.private?.brightpath_lesson_instance_id,teacherId:input?.extendedProperties?.private?.brightpath_teacher_id,calendarId:decodeURIComponent(url.split("/calendars/")[1]?.split("/events")[0]??"")});
     if(failure && (!failedTeacher || input?.extendedProperties?.private?.brightpath_teacher_id === failedTeacher || events.get(eventId)?.extendedProperties?.private?.brightpath_teacher_id === failedTeacher))throw new GoogleRequestError(failure.status,failure.reason);
@@ -48,7 +50,7 @@ export function calendarHarness(t, {connected=true,source=routeSource}={}) {
     if(method==='PATCH'){if(!events.has(eventId))throw new GoogleRequestError(404);if(events.get(eventId).status==='cancelled')return{id:eventId,status:'cancelled'};events.set(eventId,{...input,id:eventId,status:'confirmed'});return{id:eventId,status:'confirmed'};}
     throw new Error(`Unexpected fake method ${method}`);
   };
-  const deps={lessonCalendarState,malaysiaLessonTiming:(date,start,end)=>malaysiaLessonTiming(date,start,end,Date.parse("2026-10-09T08:00:00+08:00")),getDb:()=>db,requireUser:async()=>actor,env:{},weekdayFromCalendarDate,normalizePlatform,deterministicRegularLessonId,futureRegularDates,
+  const deps={lessonCalendarState,randomToken,sha256,malaysiaLessonWindow,malaysiaLessonTiming:(date,start,end)=>malaysiaLessonTiming(date,start,end,Date.parse("2026-10-09T08:00:00+08:00")),getDb:()=>db,requireUser:async()=>actor,env:{},weekdayFromCalendarDate,normalizePlatform,deterministicRegularLessonId,futureRegularDates,
     buildGoogleLessonEvent,googleEventIdForLesson,isGoogleSyncableLesson,reconcileGoogleEvent,GoogleRequestError,safeGoogleJson:provider,
     googleConfig:()=>{throw new Error('No real OAuth is allowed');},
     fetch:async(url,init)=>{try{await provider(url,init);return new Response(null,{status:204});}catch(error){return Response.json({error:{errors:[{reason:error.reason}]}},{status:error.status});}},

@@ -2395,7 +2395,15 @@ export default function Home() {
   const hasAuthenticated = useRef(false);
   const dataVersion = useRef(0);
   const loadSequence = useRef(0);
+  const loadRequests = useRef(new Map<string, Promise<Data | false | undefined>>());
   const load = useCallback(async (version = dataVersion.current) => {
+    if (version !== dataVersion.current) return;
+    const key = `${version}:${dashboardWeekStart}`;
+    const pending = loadRequests.current.get(key);
+    if (pending) return pending;
+    // Share only an in-flight read of the same version/week. A mutation, login
+    // or week change must still make its own authoritative request.
+    const request = (async () => {
     const sequence = ++loadSequence.current;
     try {
       const result = await api(`/api/app?weekStart=${encodeURIComponent(dashboardWeekStart)}`);
@@ -2430,6 +2438,10 @@ export default function Home() {
     } finally {
       if (version === dataVersion.current && sequence === loadSequence.current) setLoading(false);
     }
+    })();
+    loadRequests.current.set(key, request);
+    try { return await request; }
+    finally { if (loadRequests.current.get(key) === request) loadRequests.current.delete(key); }
   }, [dashboardWeekStart]);
   useEffect(() => {
     const kickoff = window.setTimeout(() => void load(), 0);
