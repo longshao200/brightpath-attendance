@@ -3383,7 +3383,7 @@ export default function Home() {
       {activeSession && (
         <LiveSession
           session={activeSession}
-          post={(payload) => api("/api/app", { method: "POST", body: JSON.stringify(payload) })}
+          post={(payload) => payload.action === "close_session" ? post(payload) : api("/api/app", { method: "POST", body: JSON.stringify(payload) })}
           close={() => {
             setActiveSession(null);
             void load();
