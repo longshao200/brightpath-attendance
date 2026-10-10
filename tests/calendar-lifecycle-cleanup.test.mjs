@@ -19,9 +19,9 @@ test("archive selects every future non-completed mapped lesson and uses bounded 
   assert.ok(archive.indexOf("UPDATE classes SET status='ARCHIVED'") < archive.indexOf("runBoundedCalendarCleanup"));
 });
 
-test("lesson restore is eligibility-aware, Regular-only and retry-safe", () => {
-  assert.match(restoreLesson, /occurrence\.type !== 'REGULAR'/);
-  assert.match(restoreLesson, /Cancelled Extra and Replacement lessons require a new booking/);
+test("lesson restore is eligibility-aware, Zoom Regular-only and retry-safe", () => {
+  assert.match(restoreLesson, /isZoom && occurrence\.type !== 'REGULAR'/);
+  assert.match(restoreLesson, /Cancelled Zoom Extra and Replacement lessons require a new booking/);
   assert.match(restoreLesson, /calendar_sync_enabled/);
   assert.match(restoreLesson, /classRow\.calendar_sync_enabled/);
   assert.match(restoreLesson, /lesson_date\) >= malaysiaNow\(\)\.date/);

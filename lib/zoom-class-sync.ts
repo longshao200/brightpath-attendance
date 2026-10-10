@@ -472,7 +472,7 @@ export async function removeZoomClassOccurrence(classId: string, lessonDate: str
 }
 
 /** Restore one provider occurrence without creating another provider series. */
-export async function restoreZoomClassOccurrence(classId: string, lessonDate: string, startTime: string, classSlotId?: string) {
+export async function restoreZoomClassOccurrence(classId: string, lessonDate: string, startTime: string, classSlotId?: string, endTime?: string) {
   const existing = await occurrenceMapping(classId, classSlotId);
   if (!existing?.zoom_meeting_id) return missingOccurrenceMapping(classId, classSlotId);
   try {
@@ -482,15 +482,17 @@ export async function restoreZoomClassOccurrence(classId: string, lessonDate: st
     const receipt = await occurrenceReceipt(occurrenceReceiptKey(classId, classSlotId, lessonDate, startTime));
     if (receipt && (receipt.providerAccountKey !== providerAccountKey || receipt.zoomMeetingId !== String(existing.zoom_meeting_id))) return { status: "FAILED" as const, error: "The Zoom account or meeting identity changed since cancellation. The lesson remains cancelled; verify the original target before retrying." };
     const result = await restoreExactZoomOccurrence({
-      lessonDate, startTime, expectedOccurrenceId: receipt?.occurrenceId,
+      lessonDate, startTime, endTime, expectedOccurrenceId: receipt?.occurrenceId,
       getMeeting: async () => {
         console.info("zoom_class_provider_request", { operation: "verify_restore_occurrence", ...identity });
         const response = await getZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id));
         console.info("zoom_class_provider_response", { operation: "verify_restore_occurrence", ...identity, providerStatus: response.status });
+        if (endTime && String(response.data.id) !== String(existing.zoom_meeting_id)) throw new Error("zoom_restore_meeting_identity_mismatch");
         return response.data;
       },
     });
     if (result === "TARGET_MISSING") return { status: "FAILED" as const, error: "The exact Zoom occurrence is absent. Automatic single-occurrence recovery is unavailable; the lesson remains cancelled. Verify the original target in Zoom before retrying.", ...identity };
+    if (result === "TIMING_MISMATCH") return { status: "FAILED" as const, error: "The exact Zoom occurrence duration no longer matches this lesson. The lesson remains cancelled; verify its schedule before retrying.", ...identity };
     if (result === "IDENTITY_MISMATCH") return { status: "FAILED" as const, error: "A different Zoom occurrence now occupies this time. The lesson remains cancelled; verify the original target before retrying.", ...identity };
     return { status: "MATCHED" as const };
   } catch (error) {

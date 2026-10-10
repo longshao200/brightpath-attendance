@@ -78,3 +78,12 @@ test('Class Calendar OFF Extra Restore failure remains visible; a team colleague
   const eventId = h.link('extra').google_event_id;
   await h.call(retry); assert.equal(h.live().length,1); assert.equal(h.link('extra').google_event_id,eventId);
 });
+
+for(const platform of ['GOOGLE_MEET','MICROSOFT_TEAMS','OTHER'])test(`${platform}: cancelling and restoring non-Zoom Extra/Replacement keeps exact source and sibling identity`,async t=>{
+ const h=calendarHarness(t,{connected:false});h.sqlite.prepare('UPDATE classes SET platform_type=?').run(platform);h.sqlite.prepare('UPDATE class_weekly_slots SET platform_type=?').run(platform);
+ await h.call({action:'cancel_lesson',classId:'class',occurrenceId:'replacement',lessonDate:'2026-10-12'});
+ assert.equal(h.row('source').status,'ACTIVE');const sibling=h.row('sibling');
+ const restored=await h.call({action:'restore_lesson',classId:'class',occurrenceId:'replacement'});assert.equal(restored.status,200);assert.equal(h.row('source').status,'REPLACED');assert.equal(h.row('replacement').replaces_lesson_id,'source');assert.deepEqual(h.row('sibling'),sibling);
+ h.sqlite.exec("INSERT INTO lesson_instances(id,class_id,teacher_id,type,status,lesson_date,start_time,end_time)VALUES('extra-restorable','class','alice','EXTRA','CANCELLED','2026-10-12','14:00','15:00')");
+ assert.equal((await h.call({action:'restore_lesson',classId:'class',occurrenceId:'extra-restorable'})).status,200);assert.equal(h.row('extra-restorable').status,'ACTIVE');await h.drain();assert.equal(h.live().length,0);
+});
