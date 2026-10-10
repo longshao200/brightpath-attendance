@@ -61,6 +61,7 @@ export async function workerDatabaseIdentity(connectionString, { env = process.e
     return unavailable("CLOUDFLARE_READ_RESPONSE_UNAVAILABLE");
   }
   if (bindings.success === false || hyperdrive.success === false || !Array.isArray(bindings.result)) return unavailable("CLOUDFLARE_READ_RESULT_INVALID");
+  diagnostic.postgresSelected = bindings.result.some(binding => binding.name === "BRIGHTPATH_DATABASE" && (binding.text ?? binding.value) === "postgres");
   const deployed = (bindings.result ?? []).find((binding) => binding.name === "HYPERDRIVE");
   const deployedId = String(deployed?.id ?? deployed?.config_id ?? "");
   const origin = hyperdrive.result?.origin;

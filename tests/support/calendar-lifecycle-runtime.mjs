@@ -17,7 +17,7 @@ const migrationRoot = new URL('../../drizzle/', import.meta.url);
 const schema = await Promise.all((await readdir(migrationRoot)).filter(n=>n.endsWith('.sql')).sort().map(n=>readFile(new URL(n,migrationRoot),'utf8')));
 const strip = source=>source.replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 
-export function calendarHarness(t, {connected=true,source=routeSource,providerDelayMs=0}={}) {
+export function calendarHarness(t, {connected=true,source=routeSource,providerDelayMs=0,providerJsonTransform=value=>value}={}) {
   const sqlite = new DatabaseSync(':memory:'); t?.after(()=>sqlite.close());
   sqlite.exec('PRAGMA foreign_keys=ON'); for(const sql of schema) sqlite.exec(sql);
   // These staging columns are declared by the Postgres scheduling-preferences
@@ -51,7 +51,7 @@ export function calendarHarness(t, {connected=true,source=routeSource,providerDe
     throw new Error(`Unexpected fake method ${method}`);
   };
   const deps={lessonCalendarState,randomToken,sha256,malaysiaLessonWindow,malaysiaLessonTiming:(date,start,end)=>malaysiaLessonTiming(date,start,end,Date.parse("2026-10-09T08:00:00+08:00")),getDb:()=>db,requireUser:async()=>actor,env:{},weekdayFromCalendarDate,normalizePlatform,deterministicRegularLessonId,futureRegularDates,
-    buildGoogleLessonEvent,googleEventIdForLesson,isGoogleSyncableLesson,reconcileGoogleEvent,GoogleRequestError,safeGoogleJson:provider,
+    buildGoogleLessonEvent,googleEventIdForLesson,isGoogleSyncableLesson,reconcileGoogleEvent,GoogleRequestError,safeGoogleJson:async(...args)=>providerJsonTransform(await provider(...args)),
     googleConfig:()=>{throw new Error('No real OAuth is allowed');},
     fetch:async(url,init)=>{try{await provider(url,init);return new Response(null,{status:204});}catch(error){return Response.json({error:{errors:[{reason:error.reason}]}},{status:error.status});}},
     waitUntil:task=>tasks.push(task),

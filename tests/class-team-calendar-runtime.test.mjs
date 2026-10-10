@@ -17,7 +17,7 @@ test('TEAM ON/OFF/not-connected are individual; ON never proves synced',async t=
  let result=await h.sync.syncLessonToGoogle('source');assert.equal(h.live().length,1);assert.equal(result.recipients.find(row=>row.teacherId==='bob').status,'OFF');
  h.sqlite.exec("DELETE FROM teacher_calendar_connections WHERE teacher_id='bob'");result=await h.sync.syncLessonToGoogle('source');assert.equal(result.recipients.find(row=>row.teacherId==='bob').status,'NOT_CONNECTED');assert.equal(h.live().length,1);
  const pending=lessonCalendarState({id:'source',class_id:'class',type:'REGULAR',teacher_id:null,calendar_sync_enabled:1},{calendar_sync_enabled:1},{assignment_mode:'TEAM'},[{class_id:'class',teacher_id:'bob',teacher_status:'ACTIVE'}],[{teacher_id:'bob',calendar_sync_default_enabled:1}],[]);
- assert.equal(pending.calendar_sync_status,'PENDING');assert.equal(lessonCalendarStatusLabel(pending.calendar_sync_status),'Calendar syncing');
+ assert.equal(pending.calendar_sync_status,'PENDING');assert.equal(lessonCalendarStatusLabel(pending.calendar_sync_status),'Calendar pending');
 });
 test('TEAM partial failure persists independently; retry preserves successful identity',async t=>{
  const h=team(t);h.failTeacher('bob');const result=await h.sync.syncLessonToGoogle('source');assert.equal(result.status,'FAILED');assert.equal(result.errorCode,'PARTIAL_FAILURE');assert.deepEqual(links(h).map(row=>row.sync_status),['SYNCED','FAILED']);

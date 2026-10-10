@@ -15,7 +15,7 @@ export async function verifyStagingCalendarSchema(client, plan) {
 export function requireWorkerDatabaseIdentity(identity, log = console.log) {
   // Whitelist fields: never emit raw origin values, IDs, fingerprints or API errors.
   const diagnostic = { checked: identity.checked === true };
-  for (const key of ['accountIdPresent', 'apiTokenPresent', 'configuredBindingPresent', 'deployedBindingPresent', 'hostMatches', 'portMatches', 'databaseMatches', 'userMatches']) {
+  for (const key of ['postgresSelected', 'accountIdPresent', 'apiTokenPresent', 'configuredBindingPresent', 'deployedBindingPresent', 'hostMatches', 'portMatches', 'databaseMatches', 'userMatches']) {
     if (typeof identity.diagnostic?.[key] === 'boolean') diagnostic[key] = identity.diagnostic[key];
   }
   for (const key of ['workerBindingsHttpStatus', 'hyperdriveHttpStatus']) {
