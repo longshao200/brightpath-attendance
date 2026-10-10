@@ -2199,8 +2199,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button><Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></>;
     if (state === "UPCOMING") return <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>;
     if (state === "OPEN" && session) return <Button size="sm" onClick={()=>{close();openLive(session);}}><Eye/> Continue Attendance</Button>;
-    if (state === "CANCELLED" && row.type === "REGULAR" && row.platform_type === "ZOOM") return <span className="text-xs text-slate-500">Book manually in Zoom Schedule</span>;
-    if (state === "CANCELLED" && row.type === "REGULAR") return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
+    if (state === "CANCELLED" && (row.type === "REGULAR" || row.platform_type !== "ZOOM")) return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
     if (state === "REPLACED") { const replacement=linkedReplacement(row); return replacement ? <Button size="sm" variant="outline" onClick={()=>setReplacedLessonTarget({original:row,replacement})}><Eye/> View Replacement</Button> : <span className="px-2 py-1 text-sm text-slate-500">Replacement unavailable</span>; }
     if (state === "CANCELLED") return <span className="px-2 py-1 text-sm text-slate-500">No Attendance action</span>;
     return <span className="px-2 py-1 text-sm text-slate-400">No action yet</span>;
@@ -3384,7 +3383,7 @@ export default function Home() {
       {activeSession && (
         <LiveSession
           session={activeSession}
-          post={(payload) => api("/api/app", { method: "POST", body: JSON.stringify(payload) })}
+          post={(payload) => payload.action === "close_session" ? post(payload) : api("/api/app", { method: "POST", body: JSON.stringify(payload) })}
           close={() => {
             setActiveSession(null);
             void load();

@@ -38,7 +38,8 @@ test("attendance and cancelled-Regular actions remain available", async () => {
   assert.match(component, /View Attendance/);
   assert.match(component, /openAttendance\?\.\(selected\)/);
   assert.match(component, /Book a new lesson manually in Zoom Schedule/);
-  assert.doesNotMatch(component, /Restore Lesson/);
+  assert.match(component, /Restore Lesson/);
+  assert.match(component, /String\(selected\.booking_type \?\? selected\.type\) === "REGULAR"/);
   assert.match(component, /Cancel ongoing lesson/);
   assert.match(component, /selectedAttendanceOpen &&[\s\S]*selectedCompleted &&/);
 });

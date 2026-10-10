@@ -247,6 +247,13 @@ export async function GET(request: Request) {
   }
 }
 
+// Read capabilities before any booking write/provider request. This is not a
+// migration check: missing physical columns must fail closed before side effects.
+async function verifyBookingCalendarCapabilities(db: ReturnType<typeof getDb>) {
+  await db.prepare("SELECT calendar_sync_enabled FROM zoom_booking_requests LIMIT 0").all();
+  await db.prepare("SELECT calendar_sync_enabled FROM lesson_instances LIMIT 0").all();
+}
+
 export async function POST(request: Request) {
   try {
     const user = await requireUser(request);
@@ -308,6 +315,7 @@ export async function POST(request: Request) {
       if (!classRow || (user.role === "TEACHER" && !(await bookingTeacherAuthorized(classId, user.teacherId ?? "")))) return Response.json({ error: "Zoom Class not found or access denied." }, { status: 403 });
       const teacherId = clean(body.teacherId);
       if (!await selectedBookingTeacherAuthorized(classId, teacherId)) return Response.json({ error: "Select an active saved Teaching Team member for this lesson." }, { status: 403 });
+      await verifyBookingCalendarCapabilities(db);
       const calendarSyncEnabled = lessonCalendarSyncRequested(body.calendarSyncEnabled) ? 1 : 0;
       const submittedId = clean(body.bookingId);
       const bookingId = /^[0-9a-f-]{36}$/i.test(submittedId) ? submittedId : crypto.randomUUID();
@@ -408,6 +416,7 @@ export async function POST(request: Request) {
         FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id WHERE z.id=? AND z.status='PENDING' AND c.status='ACTIVE' AND ${zoomBookableClassScope} LIMIT 1`).bind(bookingId).first<Row>();
       if (!booking) return Response.json({ error: "Pending booking not found." }, { status: 404 });
       if (!(await selectedBookingTeacherAuthorized(String(booking.class_id), String(booking.teacher_id)))) return Response.json({ error: "The requesting Teacher is no longer authorized for this Class." }, { status: 403 });
+      await verifyBookingCalendarCapabilities(db);
       const providerAccountKey = requestedAccount(body.providerAccountKey ?? booking.provider_account_key);
       const schedule = await scheduleRows(String(booking.lesson_date), String(booking.lesson_date), user);
       const conflicts = accountConflicts(schedule.items, { date: String(booking.lesson_date), start: String(booking.start_time), end: String(booking.end_time) }, providerAccountKey, bookingId);
@@ -467,7 +476,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Unsupported Zoom booking action." }, { status: 400 });
   } catch (error) {
     if (error instanceof Response) return error;
-    if (error instanceof Error && /calendar_sync_enabled/i.test(error.message) && /does not exist|no column|has no column/i.test(error.message)) {
+    if (error instanceof Error && /calendar_sync_enabled/i.test(error.message) && /does not exist|no such column|no column|has no column/i.test(error.message)) {
       console.warn("zoom_booking_schema_not_ready", { operation:"zoom_booking", requiredMigration:"0019_calendar_recipients" });
       return Response.json({ error: "Zoom booking is unavailable because the Calendar schema migration is pending or inconsistent. Ask the administrator to verify the staging database and apply the reviewed migration, then retry.", code:"SCHEMA_NOT_READY", requiredMigration:"0019_calendar_recipients" }, {status:503});
     }

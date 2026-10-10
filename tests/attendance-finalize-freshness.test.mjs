@@ -85,3 +85,15 @@ test('Finalize failure preserves retryable OPEN state, dialog note and error; su
   failing=false;await finish();assert.equal(closes,1);assert.equal(h.data().history[0].status,'CLOSED');
   assert.deepEqual(requests.map(r=>r.lessonNote),['QA retryable note','QA retryable note']);
 });
+
+test('actual Home LiveSession consumer routes Finalize through authoritative state projection before reopening Class Detail',async()=>{
+ const {component,primitives}=await import('./support/component-runtime.mjs');
+ const start=page.indexOf('        <LiveSession\n'),end=page.indexOf('\n      )}',start);
+ const source=`function consumer(){ return (${page.slice(start,end)}); }`;
+ const delayed=defer();let reads=0,restoredData;
+ const h=harness(async(url,options)=>options?.method==='POST'?completion:(reads++,delayed.promise));
+ const render=component(source,{...primitives(source),activeSession:initial().sessions[0],post:h.post,api:()=>assert.fail('Finalize must not bypass Home mutation state'),setActiveSession(){},load:h.load,restoreClassContext(){restoredData=h.data();}},'consumer');
+ const tree=render();await tree.props.post({action:'close_session',sessionId:'qa-session',lessonNote:'QA completed note'});tree.props.close();
+ assert.equal(restoredData.sessions.length,0);assert.equal(restoredData.history[0].status,'CLOSED');assert.equal(restoredData.attendanceLessons[0].attendance_state,'CLOSED');
+ assert.equal(reads,1);delayed.resolve(applyAttendanceFinalization(initial(),completion));await Promise.resolve();
+});

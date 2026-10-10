@@ -76,3 +76,24 @@ for(const allowed of [true,false])test(`actual Zoom drawer Open Class Detail fol
  state.reset();render(props);state.values[3]={teacherId:'bob',canApprove:false,classes:[{id:'class',can_request_booking:allowed?1:0}],items:[],teachers:[],classTeachers:[]};state.values[6]=true;state.values[8]={id:'exact',class_id:'class',class_name:'Class',teacher_id:'alice',type:'REGULAR',status:'ACTIVE',lesson_date:'2026-10-11',start_time:'10:00',end_time:'11:00',can_request_booking:allowed?1:0};
  state.reset();const tree=render(props);const button=elements(tree).find(node=>node.type==='Button'&&text(node)==='Open Class Detail');assert.equal(Boolean(button),allowed);if(allowed){button.props.onClick();assert.deepEqual(opened,['class']);}
 });
+
+for(const platform of ['ZOOM','GOOGLE_MEET','MICROSOFT_TEAMS','OTHER'])for(const type of ['REGULAR','EXTRA','REPLACEMENT'])test(`actual Class Detail ${platform}/${type}: Restore offered only for allowed cancelled lessons`,async()=>{
+ let restored;const row={...lesson,type,platform_type:platform};
+ const actions=component(actionsSource,{...primitives(actionsSource),lessonAccess:()=>({canOperate:true}),busy:'',restoreLesson:async target=>{restored=target;}},'lessonActions');
+ const tree=actions(row,'CANCELLED');const button=elements(tree).find(node=>node.type==='Button'&&text(node).includes('Restore Lesson'));
+ assert.equal(Boolean(button),type==='REGULAR'||platform!=='ZOOM');if(button){await button.props.onClick();assert.equal(restored,row);}
+});
+
+test('actual Zoom drawer Regular Restore prevents duplicate submission, retains cancellation on failure and refreshes after confirmed success',async()=>{
+ const state=hooks(),calls=[],notices=[];let resolve;
+ let failed=true;const pending=new Promise(r=>{resolve=r;});
+ const fetch=async(url,init)=>{if(!init?.method)return Response.json({items:[],classes:[]});calls.push({url,body:JSON.parse(init.body)});await pending;return failed?Response.json({error:'Exact occurrence missing'},{status:502}):Response.json({ok:true,restored:true});};
+ const render=component(zoomSource,{...primitives(zoomSource),...state,...board,END_HOUR:board.ZOOM_SCHEDULE_END_HOUR,START_HOUR:board.ZOOM_SCHEDULE_START_HOUR,HOUR_HEIGHT:board.ZOOM_SCHEDULE_HOUR_HEIGHT,lessonIdentity,zoomMeetingRequestKey,...formatters,...occupancy,zoomSchedulePermissions,ZOOM_PROVIDER_ACCOUNTS,malaysiaLessonTiming,normalizeZoomRescheduleDraft,zoomRescheduleStorageKey,lessonCalendarStatusLabel,localStorage:{setItem(){}},fetch,window:{dispatchEvent(){}},CustomEvent:class{}},'ZoomSchedule');
+ const props={currentUser:{id:'alice',role:'TEACHER',teacherId:'alice'},clearContext(){},notify:(...args)=>notices.push(args)};state.reset();render(props);
+ state.values[3]={teacherId:'alice',canApprove:false,classes:[],items:[],teachers:[],classTeachers:[]};state.values[6]=true;
+ const selected={...lesson,status:'CANCELLED',type:'REGULAR',platform_type:'ZOOM',can_request_booking:1,provider_account_key:'ZOOM_ACCOUNT_2',zoom_meeting_id:'202'};state.values[8]=selected;
+ const draw=()=>{state.reset();return render(props);};const button=()=>elements(draw()).find(n=>n.type==='Button'&&/Restore Lesson|Verifying/.test(text(n)));
+ const first=button().props.onClick();button().props.onClick();assert.equal(calls.length,1);assert.equal(button().props.disabled,true);resolve();await first;await new Promise(r=>setImmediate(r));
+ assert.equal(state.values[6],true);assert.equal(state.values[8].status,'CANCELLED');assert.match(notices.at(-1)[0],/Exact occurrence missing/);assert.equal(notices.at(-1)[1],'error');
+ failed=false;await button().props.onClick();await new Promise(r=>setImmediate(r));assert.equal(state.values[6],false);assert.deepEqual(calls[1],{url:'/api/app',body:{action:'restore_lesson',classId:lesson.class_id,occurrenceId:lesson.occurrence_id}});
+});

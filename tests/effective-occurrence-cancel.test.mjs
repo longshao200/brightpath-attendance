@@ -75,7 +75,7 @@ test("cancelled lessons restore safely and replaced lessons point to their repla
   assert.match(api, /case "restore_lesson"/);
   assert.match(api, /Only a CANCELLED Lesson can be restored/);
   assert.match(api, /This lesson already has a Replacement Lesson/);
-  assert.match(page, /state === "CANCELLED" && row\.type === "REGULAR"/);
+  assert.match(page, /state === "CANCELLED" && \(row\.type === "REGULAR" \|\| row\.platform_type !== "ZOOM"\)/);
   assert.match(page, /function ReplacedLessonDialog/);
   assert.match(page, /View Replacement/);
   assert.match(page, /Remove Replacement/);

@@ -168,3 +168,40 @@ test('missing booking Calendar column fails visibly before mock Zoom provider I/
  h.sqlite.exec('ALTER TABLE zoom_booking_requests ADD COLUMN calendar_sync_enabled INTEGER NOT NULL DEFAULT 0');
  assert.equal((await h.submit({calendarSyncEnabled:true})).status,201);assert.equal(h.sqlite.prepare('SELECT calendar_sync_enabled FROM zoom_booking_requests').get().calendar_sync_enabled,1);
 });
+
+for (const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2']) for (const type of ['EXTRA','REPLACEMENT']) test(`${account}/${type}: missing lesson Calendar column rejects submission and existing approval before all provider I/O`,async t=>{
+ const h=harness(t,account);h.user(h.teacher('alice'));
+ if(type==='REPLACEMENT')h.sqlite.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time)VALUES('original','qa-class','qa-slot','alice','REGULAR','ACTIVE','2026-10-11','17:00','18:00')");
+ const input={type,originalLessonId:type==='REPLACEMENT'?'original':undefined,calendarSyncEnabled:true};
+ const pending=await h.submit(input);assert.equal(pending.status,201);const booking=await pending.json();
+ h.sqlite.exec('ALTER TABLE lesson_instances DROP COLUMN calendar_sync_enabled');
+ for(const role of [h.teacher('alice'),h.admin]){
+  h.user(role);const rejected=await h.submit(input);assert.equal(rejected.status,503);assert.equal((await rejected.json()).code,'SCHEMA_NOT_READY');
+ }
+ h.user(h.admin);const rejected=await h.post({action:'approve',bookingId:booking.id,providerAccountKey:account});
+ assert.equal(rejected.status,503);assert.equal((await rejected.json()).code,'SCHEMA_NOT_READY');assert.equal(h.calls.length,0);
+ assert.equal(h.sqlite.prepare('SELECT provider_status FROM zoom_booking_requests WHERE id=?').get(booking.id).provider_status,'DISABLED');
+ h.sqlite.exec('ALTER TABLE lesson_instances ADD COLUMN calendar_sync_enabled INTEGER NOT NULL DEFAULT 0');
+ const approved=await h.post({action:'approve',bookingId:booking.id,providerAccountKey:account});assert.equal(approved.status,200);
+ const confirmed=await approved.json();assert.equal(h.sqlite.prepare('SELECT calendar_sync_enabled FROM lesson_instances WHERE id=?').get(confirmed.lessonId).calendar_sync_enabled,1);
+ assert.equal(h.sqlite.prepare('SELECT teacher_id FROM lesson_instances WHERE id=?').get(confirmed.lessonId).teacher_id,'alice');
+});
+
+test('provider-created/DB-commit failure retains account-qualified recovery identity; approval retry verifies rather than creates again',async t=>{
+ const h=harness(t);h.user(h.teacher('alice'));const pending=await h.submit();const booking=await pending.json();h.user(h.admin);
+ const prepare=h.db.prepare.bind(h.db),batch=h.db.batch.bind(h.db);let fail=true;
+ h.db.prepare=sql=>Object.assign(prepare(sql),{qaSql:sql});
+ h.db.batch=async statements=>{if(fail&&statements.some(s=>s.qaSql?.startsWith('INSERT INTO lesson_instances'))){fail=false;throw new Error('QA atomic commit failure');}return batch(statements);};
+ const body={action:'approve',bookingId:booking.id,providerAccountKey:h.account};assert.equal((await h.post(body)).status,500);
+ const retained=h.sqlite.prepare('SELECT * FROM zoom_booking_requests WHERE id=?').get(booking.id);assert.equal(retained.status,'PENDING');assert.equal(retained.provider_status,'FAILED');assert.equal(retained.provider_meeting_id,'6202');assert.equal(retained.provider_account_key,h.account);
+ assert.equal((await h.post(body)).status,200);assert.equal(h.calls.filter(c=>c.path.endsWith('/meetings')&&c.method==='POST').length,1);assert.equal(h.sqlite.prepare("SELECT COUNT(*) n FROM lesson_instances WHERE type='EXTRA'").get().n,1);
+});
+
+for (const type of ['EXTRA','REPLACEMENT']) test(`reported 14 Oct 06:00–07:00 Account 1 ${type}: incomplete booking schema refuses before any local write or provider call`, async t => {
+ const h=harness(t,'ZOOM_ACCOUNT_1');h.user(h.teacher('alice'));
+ h.sqlite.exec('ALTER TABLE zoom_booking_requests DROP COLUMN calendar_sync_enabled');
+ const response=await h.submit({type,lessonDate:'2026-10-14',startTime:'06:00',endTime:'07:00',calendarSyncEnabled:true});
+ assert.equal(response.status,503);assert.equal((await response.json()).code,'SCHEMA_NOT_READY');
+ assert.deepEqual(h.calls,[]);assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS count FROM zoom_booking_requests').get().count,0);
+ assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS count FROM lesson_instances WHERE type IN ('EXTRA','REPLACEMENT')").get().count,0);
+});
