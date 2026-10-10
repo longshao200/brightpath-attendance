@@ -25,12 +25,12 @@ No Substitute permissions, Zoom Import changes, automatic rescheduling, series r
 
 No new migration is required. Existing SQLite `0015_calendar_recipients` and PostgreSQL `0019_calendar_recipients` are required dependencies. Both were exercised locally; the PostgreSQL runner applied the missing Calendar migration once and applied zero on repeat against PGlite.
 
-Before any authorised staging deployment:
+For an authorised manual Calendar schema investigation (not part of the deploy workflow):
 
 1. Record the deployed Worker SHA and verify its Hyperdrive database identity against the migration target. Use `node scripts/inspect-staging-migration-state.mjs` with staging read credentials; do not publish connection strings or tokens.
 2. Inspect canonical `drizzle.__drizzle_migrations` hashes, the physical booking column (`integer NOT NULL DEFAULT 0`), recipient unique index and Calendar transition table. `node scripts/verify-staging-calendar-schema.mjs` is read-only and fails for pending migration, drift or mismatched/unconfirmed Worker identity.
 3. If `0019` is genuinely pending, an authorised operator must review the complete pending dependency plan, back up the target and run the existing `npm run db:migrate:staging` against that verified target. This repair did **not** execute that command against staging. Do not blindly replay the chain or insert a journal hash to mask a mismatch; drift requires a separately reviewed reconciliation.
-4. Re-run read-only inspection and schema verification. Configure the GitHub staging environment's `STAGING_DATABASE_URL` secret and Cloudflare binding/Hyperdrive read permissions for the new gate. Missing credentials or schema readiness intentionally block deployment.
+4. Re-run read-only inspection and schema verification. Supply existing staging read credentials securely to the standalone diagnostic. Missing credentials or schema readiness fail the manual diagnostic; staging deployment no longer runs or depends on this database check. Runtime `SCHEMA_NOT_READY` protection remains active.
 
 ## Local validation and PDF inspection
 
