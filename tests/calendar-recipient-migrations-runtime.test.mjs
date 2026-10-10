@@ -3,7 +3,7 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile,readdir } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
-import { loadMigrationPlan } from '../scripts/migrate-postgres-staging.mjs';
+import { loadMigrationPlan, runMigrationPlan } from '../scripts/migrate-postgres-staging.mjs';
 const read=path=>readFile(new URL(`../${path}`,import.meta.url),'utf8');
 const sqliteFiles=(await readdir(new URL('../drizzle/',import.meta.url))).filter(name=>name.endsWith('.sql')).sort();
 test('SQLite additive migration preserves legacy event identity and accepts multiple recipient/calendar mappings',async()=>{
@@ -32,7 +32,10 @@ test('embedded PostgreSQL reconstructs the documented legacy baseline and execut
     INSERT INTO brightpath.lesson_instances(id,class_id,teacher_id,type,lesson_date,start_time,end_time)VALUES('lesson','class','alice','REGULAR','2026-10-11','10:00','11:00');
     INSERT INTO brightpath.lesson_calendar_links(id,lesson_instance_id,teacher_id,google_calendar_id,google_event_id,sync_status)VALUES('old','lesson','alice','a-calendar','unchanged-event','SYNCED');`);
   const before=(await db.query('SELECT * FROM brightpath.lesson_calendar_links')).rows;
-  await db.exec(await read('drizzle-postgres/0019_calendar_recipients.sql'));
+  await db.exec('CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations(id SERIAL PRIMARY KEY,hash TEXT NOT NULL,created_at BIGINT)');
+  for(const migration of plan.slice(0,-1))await db.query('INSERT INTO drizzle.__drizzle_migrations(hash,created_at)VALUES($1,$2)',[migration.hash,migration.createdAt]);
+  const runner=await runMigrationPlan(db,plan,{log(){}});assert.equal(runner.applied,1);assert.equal(runner.remaining,0);
+  assert.equal((await runMigrationPlan(db,plan,{log(){}})).applied,0);
   assert.deepEqual((await db.query('SELECT * FROM brightpath.lesson_calendar_links')).rows,before);
   await db.exec("INSERT INTO brightpath.lesson_calendar_links(id,lesson_instance_id,teacher_id,google_calendar_id)VALUES('bob','lesson','bob','b-calendar'),('alice-other','lesson','alice','another-calendar')");
   await assert.rejects(db.exec("INSERT INTO brightpath.lesson_calendar_links(id,lesson_instance_id,teacher_id,google_calendar_id)VALUES('duplicate','lesson','bob','b-calendar')"),/duplicate key/);

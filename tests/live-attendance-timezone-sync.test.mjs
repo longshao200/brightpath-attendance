@@ -11,7 +11,7 @@ test("Live Attendance waits for and then derives counts from each authoritative 
   assert.match(page, /const qrCheckedInCount = roster\.filter/);
   assert.match(page, /row\.method === "QR"/);
   assert.match(page, /rosterLoading \? "Loading current roster…"/);
-  assert.match(page, /`\$\{qrCheckedInCount\} \/ \$\{roster\.length\} QR checked in`/);
+  assert.match(page, /`Present \$\{presentCount\}\/\$\{roster\.length\}`/);
   assert.match(page, /setRosterLoading\(false\)/);
   assert.doesNotMatch(page, /\{Number\(session\.present_count \?\? 0\)\} \/ \{Number\(session\.roster_count \?\? 0\)\} checked in/);
 });

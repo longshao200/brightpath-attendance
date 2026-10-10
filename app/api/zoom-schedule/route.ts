@@ -467,6 +467,10 @@ export async function POST(request: Request) {
     return Response.json({ error: "Unsupported Zoom booking action." }, { status: 400 });
   } catch (error) {
     if (error instanceof Response) return error;
+    if (error instanceof Error && /calendar_sync_enabled/i.test(error.message) && /does not exist|no column|has no column/i.test(error.message)) {
+      console.warn("zoom_booking_schema_not_ready", { operation:"zoom_booking", requiredMigration:"0019_calendar_recipients" });
+      return Response.json({ error: "Zoom booking is unavailable because the Calendar schema migration is pending or inconsistent. Ask the administrator to verify the staging database and apply the reviewed migration, then retry.", code:"SCHEMA_NOT_READY", requiredMigration:"0019_calendar_recipients" }, {status:503});
+    }
     return Response.json({ error: error instanceof Error ? error.message : "Unable to update Zoom Schedule." }, { status: 500 });
   }
 }

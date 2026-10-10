@@ -132,14 +132,14 @@ for (const status of ['SYNCING','SYNC_FAILED','CALENDAR_ON']) test(`rendered bad
 });
 
 test('actual selected-Class roster expression excludes inactive enrolments and students independent of selected month', () => {
-  const expression=page.match(/rows=\{(data\.classStudents\.filter[\s\S]*?)\}\/\>/)?.[1];
+  const expression=page.match(/rows=\{(Array\.from\(new Map\(data\.classStudents\.filter[\s\S]*?)\}\/\>/)?.[1];
   assert.ok(expression);
   const rows=compile('return '+expression,{data:{classStudents:[
     {class_id:'mine',english_full_name:'Current Student',enrolment_status:'ACTIVE',student_status:'ACTIVE',level:'F4'},
     {class_id:'mine',english_full_name:'Ended Enrolment',enrolment_status:'INACTIVE',student_status:'ACTIVE'},
     {class_id:'mine',english_full_name:'Archived Student',enrolment_status:'ACTIVE',student_status:'ARCHIVED'},
     {class_id:'other',english_full_name:'Other Class Student',enrolment_status:'ACTIVE',student_status:'ACTIVE'},
-  ]},chosenClass:{id:'mine'}});
+  ]},classRow:{id:'mine'}});
   assert.deepEqual(rows,[['Current Student','F4']]);
 });
 

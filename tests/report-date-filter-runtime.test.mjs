@@ -74,7 +74,7 @@ function harness(role = 'MAIN_ADMIN', today = '2026-10-11') {
   function render() { panelState.reset(); return panel({ data, openHistory() {}, openLesson: async () => {}, reportError: message => errors.push(message) }); }
   function dates() { dateState.reset(); return ReportDateFilter(find(render(), node => node.type === ReportDateFilter).props); }
   return {
-    render, dates, requests, downloads, errors,
+    render, dates, requests, downloads, errors, data,
     choose(label) { button(render(), label).props.onClick(); },
     click(label) { button(dates(), label).props.onClick(); },
     month(value) { find(dates(), node => node.type === 'input' && node.props.type === 'month').props.onChange({ target: { value } }); },
@@ -158,4 +158,11 @@ for(const role of ['MAIN_ADMIN','TEACHER'])test(`${role}: inline week navigation
  find(h.dates(),node=>node.type==='input'&&node.props['aria-label']==='Choose report week').props.onChange({target:{value:'2026-12-31'}});p=await h.pdf();assert.equal(p.get('start'),'2026-12-28');assert.equal(p.get('end'),'2027-01-03');
  h.click('Today');p=await h.pdf();assert.equal(p.get('start'),'2026-10-11');assert.equal(p.get('end'),'2026-10-11');h.click('Previous report period');p=await h.pdf();assert.equal(p.get('start'),'2026-10-10');assert.equal(p.get('end'),'2026-10-10');
  h.click('This Week');p=await h.pdf();assert.equal(p.get('start'),'2026-10-05');assert.equal(p.get('end'),'2026-10-11');
+});
+
+for (const role of ['MAIN_ADMIN','TEACHER']) test(`${role}: All Classes preview includes every supplied authorized current roster and empty Class, deduplicated by identity`, () => {
+ const h=harness(role);h.data.classes.push({...h.data.classes[0],id:'empty',name:'Empty Class'});
+ h.data.classStudents[0].student_id='student';h.data.classStudents.push({...h.data.classStudents[0]});h.choose('Class Student List');
+ const rosters=nodes(h.render()).filter(node=>node.props['aria-label']==='Current active Class roster');assert.equal(rosters.length,2);
+ const ordered=[rosters.find(row=>text(row).includes('Math')),rosters.find(row=>text(row).includes('Empty Class'))];const tables=ordered.map(row=>find(row,node=>node.type==='report-table'));assert.equal(tables[0].props.rows.length,1);assert.deepEqual(tables[0].props.rows[0],['Current Student','S3']);assert.deepEqual(tables[1].props.rows,[]);
 });

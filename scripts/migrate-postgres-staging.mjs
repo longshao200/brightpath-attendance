@@ -62,10 +62,30 @@ async function weeklyStartDateState(client, migration, appliedRows) {
   return { recorded, columnExists: Boolean(column) };
 }
 
+// The application must not deploy ahead of the Calendar booking schema.
+export async function verifyCalendarMigrationState(client, plan, appliedRows, { requireApplied = false } = {}) {
+  const migration = plan.find(item => item.tag === "0019_calendar_recipients");
+  if (!migration) return;
+  const recorded = appliedRows.filter(row => String(row.hash) === migration.hash).length;
+  const {rows} = await client.query(`SELECT data_type,is_nullable,column_default FROM information_schema.columns
+    WHERE table_schema='brightpath' AND table_name='zoom_booking_requests' AND column_name='calendar_sync_enabled'`);
+  const column = rows[0];
+  if (recorded > 1 || Boolean(recorded) !== Boolean(column)) throw new Error(`Calendar migration/schema drift: 0019 history=${recorded}, booking calendar_sync_enabled=${column ? "present" : "missing"}. Inspect the target database and journal; do not replay migrations blindly.`);
+  if (column && (column.data_type !== "integer" || column.is_nullable !== "NO" || !/^0(?:::integer)?$/.test(String(column.column_default)))) throw new Error("Unexpected zoom_booking_requests.calendar_sync_enabled definition; expected integer NOT NULL DEFAULT 0.");
+  if (requireApplied && !recorded) throw new Error("Calendar schema is pending: apply the reviewed 0019_calendar_recipients migration before deployment.");
+  if (recorded) {
+    const {rows: identities} = await client.query(`SELECT to_regclass('brightpath.lesson_calendar_links_recipient_unique') IS NOT NULL AS recipient_index,
+      to_regclass('brightpath.lesson_calendar_links_lesson_provider_unique') IS NULL AS old_index_removed,
+      to_regclass('brightpath.lesson_calendar_policy_transitions') IS NOT NULL AS transitions`);
+    if (!identities[0]?.recipient_index || !identities[0]?.old_index_removed || !identities[0]?.transitions) throw new Error("Calendar recipient schema is incomplete despite recorded 0019 migration.");
+  }
+}
+
 export async function runMigrationPlan(client, plan, logger = console) {
   await client.query(`CREATE SCHEMA IF NOT EXISTS "${MIGRATIONS_SCHEMA}"`);
   await client.query(`CREATE TABLE IF NOT EXISTS "${MIGRATIONS_SCHEMA}"."${MIGRATIONS_TABLE}" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)`);
   const before = await client.query(historySql);
+  await verifyCalendarMigrationState(client, plan, before.rows);
   const appliedHashes = new Set(before.rows.map((row) => String(row.hash)));
   const weeklyStartDateMigration = plan.find((migration) => migration.tag === "0015_weekly_schedule_start_date");
   await weeklyStartDateState(client, weeklyStartDateMigration, before.rows);
@@ -90,6 +110,7 @@ export async function runMigrationPlan(client, plan, logger = console) {
   }
 
   const after = await client.query(historySql);
+  await verifyCalendarMigrationState(client, plan, after.rows, { requireApplied: true });
   const recorded = new Set(after.rows.map((row) => String(row.hash)));
   await weeklyStartDateState(client, weeklyStartDateMigration, after.rows);
   const remaining = plan.filter((migration) => !recorded.has(migration.hash));
