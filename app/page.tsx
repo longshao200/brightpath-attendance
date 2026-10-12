@@ -1,5 +1,7 @@
 "use client";
 
+import { zoomReplacementContext } from "@/lib/zoom-replacement-context.mjs";
+
 import { LessonCalendarIndicator, LessonTeacherBadge } from "@/components/lesson-card-meta";
 
 import { calendarLifecycleNotice } from "@/lib/calendar-lifecycle-feedback.mjs";
@@ -29,7 +31,7 @@ import { ReportDateFilter } from "@/components/report-date-filter";
 import { TeacherTimetable } from "@/components/teacher-timetable";
 import { TeacherWeeklyBoard } from "@/components/teacher-weekly-board";
 import { ClassStudentsDialog } from "@/components/class-students-dialog";
-import { ZoomSchedule } from "@/components/zoom-schedule";
+import { ZoomSchedule, type ZoomBookingContext } from "@/components/zoom-schedule";
 import { platformLabel } from "@/lib/platform.mjs";
 import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/class-students-view.mjs";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
@@ -96,7 +98,6 @@ type Data = {
 };
 
 type WeeklySlotDraft = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode?: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
-type ZoomRescheduleDraft = { draftId: string; sourceOccurrenceId: string; sourceBookingId: string; classId: string; teacherId: string; type: "REPLACEMENT" | "EXTRA"; originalLessonId: string; lessonDate: string; startTime: string; endTime: string; providerAccountKey: string; notes: string; cancellationStatus: "CANCELLING" | "CANCELLED" };
 type ImportClassDraft = { mutationId: string; name: string; subject: string; teacherIds: string[]; weeklySlots: WeeklySlotDraft[]; importSource: { providerAccountKey: string; meetingId: string; hostId: string; topic: string } };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["MICROSOFT_TEAMS", "Microsoft Teams"], ["GOOGLE_MEET", "Google Meet"], ["OTHER", "Other"]] as const;
@@ -2172,7 +2173,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
   const slotProviderInfo = data.weeklySlots
     .filter((slot) => String(slot.class_id) === String(classRow.id) && slot.platform_type === "ZOOM" && slot.status === "ACTIVE")
     .map((slot) => ({ slot, mapping: data.slotProviderMappings.find((mapping) => String(mapping.slot_id) === String(slot.id) && mapping.provider === "ZOOM") }));
-  const failedSlotProviderSync = slotProviderInfo.some(({ mapping }) => mapping?.status !== "ACTIVE");
+  const failedSlotProviderSync = slotProviderInfo.some(({ mapping }) => mapping?.status !== "ACTIVE" || (mapping.zoom_topic_snapshot !== undefined && mapping.zoom_topic_snapshot !== `${String(classRow.name)} · ${String(classRow.subject)}`));
   useEffect(() => {
     if (!zoomSyncFailed || removed || data.user.role !== "MAIN_ADMIN") return;
     void api("/api/zoom-hosts").then((result) => setRetryZoomHosts((result.hosts as Record<string, unknown>[]) ?? [])).catch(() => setRetryZoomHosts([]));
@@ -2312,7 +2313,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
         <DialogContent data-class-lesson-details="true" className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl">
           <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="ARCHIVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_sync_status ?? classRow.calendar_status} connected={Boolean(classRow.teacher_calendar_connected)} /></DialogHeader>
     {!removed && Boolean(classRow.calendar_sync_enabled) && <div className="flex items-center gap-2 text-xs text-slate-600"><Button size="sm" variant="outline" disabled={busy === "calendar-sync"} onClick={() => void retryCalendarSync()}>{busy === "calendar-sync" ? "Retrying Calendar…" : "Retry Calendar sync"}</Button><span>Future Regular lessons only</span></div>}
-    {slotProviderInfo.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500">{slotProviderInfo.map(({ slot, mapping }) => <span key={String(slot.id)} className={mapping?.status === "ACTIVE" ? "text-emerald-700" : "text-amber-700"}>Zoom · {WEEKDAYS[Number(slot.weekday)]} · {String(mapping?.provider_account_key ?? "Account pending")}{mapping?.status === "ACTIVE" ? <>{" · Meeting ••••"}{String(mapping.external_resource_id).slice(-4)}</> : " · Sync failed"}</span>)}{!removed&&failedSlotProviderSync&&<Button size="sm" variant="outline" disabled={busy==="zoom-setup"} onClick={()=>void retryZoomSetup()}>{busy==="zoom-setup"?"Retrying…":"Retry Zoom setup"}</Button>}</div>}
+    {slotProviderInfo.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500">{slotProviderInfo.map(({ slot, mapping }) => <span key={String(slot.id)} className={mapping?.status === "ACTIVE" && (mapping.zoom_topic_snapshot === undefined || mapping.zoom_topic_snapshot === `${String(classRow.name)} · ${String(classRow.subject)}`) ? "text-emerald-700" : "text-amber-700"}>Zoom · {WEEKDAYS[Number(slot.weekday)]} · {String(mapping?.provider_account_key ?? "Account pending")}{mapping?.status === "ACTIVE" && (mapping.zoom_topic_snapshot === undefined || mapping.zoom_topic_snapshot === `${String(classRow.name)} · ${String(classRow.subject)}`) ? <>{" · Meeting ••••"}{String(mapping.external_resource_id).slice(-4)}</> : " · Sync failed"}</span>)}{!removed&&failedSlotProviderSync&&<Button size="sm" variant="outline" disabled={busy==="zoom-setup"} onClick={()=>void retryZoomSetup()}>{busy==="zoom-setup"?"Retrying…":"Retry Zoom setup"}</Button>}</div>}
     {classRow.platform_type === "ZOOM" && slotProviderInfo.length === 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500"><span className={`font-semibold ${zoomSyncFailed ? "text-rose-700" : "text-emerald-700"}`}>Zoom · {zoomProviderState === "MISSING" ? "Meeting missing" : zoomProviderState === "FAILED" ? "Select Zoom host to create meeting" : "Connected"}</span>{zoomMeetingId && <span>Meeting ••••{zoomMeetingId.slice(-4)}</span>}{!removed && zoomProviderState === "HEALTHY" && <Button size="sm" variant="ghost" disabled={busy === "zoom-check"} onClick={() => void checkZoomMeeting()}>{busy === "zoom-check" ? "Checking…" : "Check Zoom status"}</Button>}{!removed && zoomSyncFailed && <><select aria-label="Zoom Host" className="h-8 rounded-md border bg-white px-2 text-xs" value={retryZoomHostId} onChange={(event)=>setRetryZoomHostId(event.target.value)}><option value="">Select Zoom host</option>{retryZoomHosts.map((host)=><option key={String(host.id)} value={String(host.id)}>{String(host.name)}</option>)}</select><Button size="sm" variant="ghost" disabled={busy === "zoom-setup" || !retryZoomHostId} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Recreating…" : zoomProviderState === "MISSING" ? "Recreate Zoom Meeting" : "Retry Zoom setup"}</Button></>}</div>}
     {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Archived Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)]">
@@ -2478,7 +2479,7 @@ export default function Home() {
   const [deleteClassTarget, setDeleteClassTarget] = useState<Record<string, unknown> | null>(null);
   const [manageClass, setManageClass] = useState<Record<string, unknown> | null>(null);
   const [scheduleLessonTarget, setScheduleLessonTarget] = useState<{ classRow: Record<string, unknown>; originalLesson?: Record<string, unknown>; replacementOnly?: boolean; reason?: string } | null>(null);
-  const [zoomContext, setZoomContext] = useState<(ZoomRescheduleDraft & { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string }) | { classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string } | null>(null);
+  const [zoomContext, setZoomContext] = useState<ZoomBookingContext>(null);
   const [historyClassFilter, setHistoryClassFilter] = useState<string | null>(null);
   const [historyTeacherFilter, setHistoryTeacherFilter] = useState("all");
   const initialHistoryMonth = getMalaysiaDefaults().date.slice(0, 7);
@@ -2529,6 +2530,10 @@ export default function Home() {
       setSignInError("");
       setData(result);
       setUser(result.user);
+      if (result.user.role === "TEACHER" && !result.user.zoomSchedulingEnabled) {
+        setZoomContext(null);
+        setView((current) => current === "zoom" ? "dashboard" : current);
+      }
       setSelectedClass((current) => current
         ? [...result.classes, ...result.removedClasses].find((row: Record<string, unknown>) => String(row.id) === String(current.id)) ?? null
         : null);
@@ -2698,7 +2703,9 @@ export default function Home() {
   function createZoomReplacement(lesson: Record<string, unknown>) {
     const classRow = findClass(String(lesson.class_id));
     if (!classRow || !lesson.occurrence_id) { showNotice("The exact source lesson is no longer available.", "error"); return; }
-    setScheduleLessonTarget({ classRow, originalLesson: lesson, replacementOnly: true });
+    if (data?.user.role === "TEACHER" && !data.user.zoomSchedulingEnabled) { showNotice("Zoom Schedule access is disabled. Ask the Main Admin for access.", "error"); return; }
+    setZoomContext(zoomReplacementContext(lesson, data?.slotProviderMappings ?? []));
+    setView("zoom");
   }
   function applyAuthoritativeRoster(classId: string, roster: Record<string, unknown>[]) {
     setData((current) => current ? {
@@ -3309,7 +3316,7 @@ export default function Home() {
             </section>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
-          {view === "zoom" && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createClassFromZoom={reviewZoomClasses} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} onOccurrenceCancelled={applyZoomCancellation} />}
+          {view === "zoom" && (user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled) && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createClassFromZoom={reviewZoomClasses} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} onOccurrenceCancelled={applyZoomCancellation} />}
           {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>
@@ -3697,7 +3704,8 @@ export default function Home() {
             const activeSlots = data.weeklySlots.filter((slot) => String(slot.class_id) === String(selectedClass.id) && slot.status === "ACTIVE");
             const usesZoom = activeSlots.length ? activeSlots.some((slot) => slot.platform_type === "ZOOM") : selectedClass.platform_type === "ZOOM";
             if (usesZoom) {
-              setZoomContext({ classId: String(selectedClass.id), teacherId: String(selectedClass.teacher_id ?? ""), type: "EXTRA" });
+              if (user.role === "TEACHER" && !user.zoomSchedulingEnabled) { showNotice("Zoom Schedule access is disabled. Ask the Main Admin for access.", "error"); return; }
+              setZoomContext({ classId: String(selectedClass.id), type: "EXTRA" });
               setSelectedClass(null);
               setView("zoom");
               return;
@@ -3710,7 +3718,8 @@ export default function Home() {
             const occurrenceSlot = data.weeklySlots.find((slot) => String(slot.id) === String(lesson.class_slot_id ?? ""));
             const occurrencePlatform = String(lesson.platform_type ?? occurrenceSlot?.platform_type ?? selectedClass.platform_type);
             if (occurrencePlatform === "ZOOM") {
-              setZoomContext({ classId: String(selectedClass.id), teacherId: String(selectedClass.teacher_id ?? ""), type: "REPLACEMENT", originalLessonId: String(lesson.occurrence_id ?? "") });
+              if (user.role === "TEACHER" && !user.zoomSchedulingEnabled) { showNotice("Zoom Schedule access is disabled. Ask the Main Admin for access.", "error"); return; }
+              setZoomContext(zoomReplacementContext(lesson, data.slotProviderMappings, reason));
               setSelectedClass(null);
               setView("zoom");
               return;

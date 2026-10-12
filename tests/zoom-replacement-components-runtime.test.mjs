@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { component, hooks, elements, primitives, text } from './support/component-runtime.mjs';
+import { compile } from './support/route-runtime.mjs';
+import { zoomRepairFixture } from './support/zoom-repair-runtime.mjs';
+import * as contextModel from '../lib/zoom-replacement-context.mjs';
+import * as formatters from '../lib/zoom-schedule-formatters.mjs';
+import * as board from '../lib/zoom-schedule-board.mjs';
+import * as permissions from '../lib/zoom-schedule-permissions.mjs';
+import * as projection from '../lib/zoom-schedule-projection.mjs';
+import * as reschedule from '../lib/zoom-reschedule-draft.mjs';
+import { zoomAccountAvailability } from '../lib/zoom-account-occupancy.mjs';
+import { ZOOM_PROVIDER_ACCOUNTS } from '../lib/zoom-provider-accounts.mjs';
+import { malaysiaLessonTiming } from '../lib/lesson-time.ts';
+import { lessonIdentity } from '../lib/lesson-identity.mjs';
+const [raw,page] = await Promise.all(['components/zoom-schedule.tsx','app/page.tsx'].map(name=>readFile(new URL(`../${name}`,import.meta.url),'utf8')));
+const source=raw.replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
+
+function ui(h, initialContext, enabled=true) {
+  const state=hooks(),timers=new Map(),effects=[],callbacks=[],pending=[];
+  let effectCursor=0,callbackCursor=0,nextTimer=0,context=initialContext;
+  const notices=[],requests=[];
+  const clearContext=()=>{context=null;};
+  const notify=(...args)=>notices.push(args);
+  const same=(a,b)=>a&&b&&a.length===b.length&&a.every((value,index)=>Object.is(value,b[index]));
+  const deps={...primitives(source),...state,...contextModel,...formatters,...permissions,...projection,...reschedule,...board,ZOOM_PROVIDER_ACCOUNTS,zoomAccountAvailability,malaysiaLessonTiming,lessonIdentity,START_HOUR:board.ZOOM_SCHEDULE_START_HOUR,END_HOUR:board.ZOOM_SCHEDULE_END_HOUR,HOUR_HEIGHT:board.ZOOM_SCHEDULE_HOUR_HEIGHT,
+    useEffect(fn,dependencies){const index=effectCursor++,old=effects[index];if(!old||!same(old.dependencies,dependencies)){effects[index]={fn,dependencies,cleanup:old?.cleanup};pending.push(index);}},
+    useCallback(fn,dependencies){const index=callbackCursor++;if(!callbacks[index]||!same(callbacks[index].dependencies,dependencies))callbacks[index]={fn,dependencies};return callbacks[index].fn;},
+    window:{setTimeout(fn,delay){const id=++nextTimer;if(delay===0)timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id),setInterval:()=>++nextTimer,clearInterval(){}},
+    document:{visibilityState:'visible'},sessionStorage:{getItem:()=>null},localStorage:{setItem(){}},
+    beginUpdateMutation:()=>null,createUpdateRefresh:()=>({request(){},dispose(){}}),subscribeTeacherUpdates:()=>()=>{},
+    fetch:async(url,options)=>{const body=options?.body?JSON.parse(options.body):undefined;requests.push({url,body});const r=await h.call('ngck',url.startsWith('/api/app')?'app':'zoom-schedule',body);return Response.json(r.body,{status:r.status});},
+  };
+  const render=component(source,deps,'ZoomSchedule');
+  const draw=()=>{state.reset();effectCursor=0;callbackCursor=0;return render({currentUser:{id:'qa-ngck',role:'TEACHER',teacherId:'qa-ngck',zoomSchedulingEnabled:enabled},initialContext:context,clearContext,notify});};
+  const settle=async()=>{
+    for(let i=0;i<5;i++){
+      draw();for(const index of pending.splice(0)){const effect=effects[index];effect.cleanup?.();effect.cleanup=effect.fn();}
+      const active=[...timers.values()];timers.clear();for(const fn of active)fn();
+      await new Promise(resolve=>setImmediate(resolve));
+    }
+    return draw();
+  };
+  const select=(tree,label)=>elements(elements(tree).find(node=>node.type==='label'&&text(node).startsWith(label))).find(node=>node.type==='Select');
+  return {draw,settle,select,notices,requests,context:()=>context,replaceContext:value=>{context=value;}};
+}
+
+function homeReplacementContext(h, lesson) {
+  let context,view,ordinaryDialog=0;
+  const source=page.slice(page.indexOf('  function createZoomReplacement('),page.indexOf('  function applyAuthoritativeRoster('));
+  const create=compile(source,{findClass:()=>({id:'qa-fixed'}),data:{user:{role:'TEACHER',zoomSchedulingEnabled:true},slotProviderMappings:[]},showNotice:()=>assert.fail('valid source must open'),setZoomContext:value=>{context=value;},setView:value=>{view=value;},setScheduleLessonTarget:()=>{ordinaryDialog++;},...contextModel},'return createZoomReplacement;');
+  create(lesson);assert.equal(view,'zoom');assert.equal(ordinaryDialog,0);return context;
+}
+
+for(const [id,account,slot]of [['qa-zoom-source','ZOOM_ACCOUNT_1','qa-fixed-slot'],['qa-zoom-sibling','ZOOM_ACCOUNT_2','qa-zoom-sibling-slot']])test(`actual Home → Zoom Schedule Replacement ${slot} prefills source/account, requires Teacher, and submits through approval`,async t=>{
+  const h=await zoomRepairFixture(t),data=(await h.call('ngck','zoom-schedule')).body;
+  const lesson={...data.replacementSourceLessons.find(row=>row.id===id),occurrence_id:id,type:'REGULAR'};
+  const initial=homeReplacementContext(h,lesson);assert.equal(initial.originalLessonId,id);assert.equal(initial.classSlotId,slot);assert.equal(initial.providerAccountKey,account);
+  const runtime=ui(h,initial);let tree=await runtime.settle();
+  assert.equal(elements(tree).find(node=>node.type==='Sheet').props.open,true);
+  assert.equal(runtime.select(tree,'Class').props.value,'qa-fixed');assert.equal(runtime.select(tree,'Lesson type').props.value,'REPLACEMENT');assert.equal(runtime.select(tree,'Replacement for').props.value,id);
+  assert.equal(runtime.select(tree,'Zoom Account').props.value,account);assert.equal(runtime.select(tree,'Select Teacher').props.value,'');
+  assert.match(text(tree),/Original Regular lesson/);assert.ok(text(tree).includes(formatters.displayTime(lesson.start_time)));assert.equal(runtime.context(),null);
+  const submit=()=>elements(tree).find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
+  await submit();assert.ok(runtime.notices.some(([message])=>/Select Teacher/.test(message)));assert.equal(runtime.requests.filter(row=>row.body?.action==='submit').length,0);
+  runtime.select(tree,'Select Teacher').props.onValueChange('qa-ngck');tree=runtime.draw();
+  elements(tree).find(node=>node.type==='Input'&&node.props.type==='date').props.onChange({target:{value:h.deps.addDays(h.date,1)}});tree=runtime.draw();
+  const times=elements(tree).filter(node=>node.type==='Input'&&node.props.type==='time');times[0].props.onChange({target:{value:'16:00'}});tree=runtime.draw();
+  elements(tree).filter(node=>node.type==='Input'&&node.props.type==='time')[1].props.onChange({target:{value:'17:00'}});tree=runtime.draw();
+  await submit();assert.ok(runtime.notices.some(([message])=>/submitted for approval/.test(message)));
+  const payload=runtime.requests.find(row=>row.body?.action==='submit').body;assert.equal(payload.teacherId,'qa-ngck');assert.equal(payload.originalLessonId,id);assert.equal(payload.classSlotId,slot);assert.equal(payload.originalProviderAccountKey,account);assert.equal(payload.providerAccountKey,account);
+  const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:payload.bookingId,providerAccountKey:account});assert.equal(approved.status,200);
+  const saved=(await h.exec('SELECT replaces_lesson_id,class_slot_id,teacher_id FROM lesson_instances WHERE id=?',[approved.body.lessonId])).results[0];assert.equal(saved.replaces_lesson_id,id);assert.equal(saved.class_slot_id,slot);assert.equal(saved.teacher_id,'qa-ngck');
+});
+
+test('actual form cancellation and switching to Extra clear Replacement source; ordinary booking cannot inherit it',async t=>{
+  const h=await zoomRepairFixture(t),lesson=(await h.call('ngck','zoom-schedule')).body.replacementSourceLessons.find(row=>row.id==='qa-zoom-sibling');
+  const runtime=ui(h,contextModel.zoomReplacementContext(lesson));let tree=await runtime.settle();
+  runtime.select(tree,'Lesson type').props.onValueChange('EXTRA');tree=runtime.draw();assert.equal(runtime.select(tree,'Replacement for'),undefined);
+  runtime.select(tree,'Lesson type').props.onValueChange('REPLACEMENT');tree=runtime.draw();assert.equal(runtime.select(tree,'Replacement for').props.value,'');
+  runtime.select(tree,'Replacement for').props.onValueChange(lesson.id);tree=runtime.draw();assert.equal(runtime.select(tree,'Replacement for').props.value,lesson.id);
+  elements(tree).find(node=>node.type==='Button'&&text(node)==='Cancel').props.onClick();tree=runtime.draw();assert.equal(elements(tree).find(node=>node.type==='Sheet').props.open,false);assert.equal(runtime.context(),null);
+  elements(tree).find(node=>node.type==='button'&&node.props['aria-label']?.startsWith('Book ')&&node.props['aria-label'].includes(`on ${h.date} at ${formatters.displayTime('16:00')}`)).props.onClick();tree=runtime.draw();
+  assert.equal(runtime.select(tree,'Lesson type').props.value,'EXTRA');assert.equal(runtime.select(tree,'Replacement for'),undefined);assert.equal(runtime.select(tree,'Select Teacher').props.value,'');
+  runtime.select(tree,'Select Teacher').props.onValueChange('qa-ngck');tree=runtime.draw();await elements(tree).find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
+  const payload=runtime.requests.find(row=>row.body?.action==='submit').body;assert.equal(payload.originalLessonId,'');assert.equal(payload.classSlotId,'');assert.equal(payload.originalProviderAccountKey,'');assert.equal(payload.originalMeetingId,'');
+});
+
+test('disabled actual Zoom Schedule component hides Import and booking controls and issues no schedule request',async t=>{
+  const h=await zoomRepairFixture(t),runtime=ui(h,null,false),tree=await runtime.settle();assert.match(text(tree),/access is disabled/);assert.equal(elements(tree).filter(node=>node.type==='ZoomImport').length,0);assert.equal(elements(tree).filter(node=>node.type==='form').length,0);assert.equal(runtime.requests.length,0);
+});

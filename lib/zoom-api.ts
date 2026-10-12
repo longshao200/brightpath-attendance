@@ -196,7 +196,7 @@ export async function createZoomMeeting(providerAccountKey: ZoomProviderAccountK
 }
 
 export async function getZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number) {
-  const result = await zoomRequest<ZoomMeeting>(providerAccountKey, `/meetings/${meetingId}`, token);
+  const result = await zoomRequest<ZoomMeeting>(providerAccountKey, `/meetings/${meetingId}`, token, { cache: "no-store" });
   return { status: result.status, data: safeMeeting(result.data) };
 }
 

@@ -8,7 +8,7 @@ export async function POST(request: Request) {
     if (!username || !password) return Response.json({ error: "Username and password are required." }, { status: 400 });
     await ensureInitialAdmin(username, password);
     const account = await getDb().prepare(
-      "SELECT a.id, a.username, a.password_hash, a.password_salt, a.role, a.status, a.teacher_id, a.session_version, t.status AS teacher_status FROM accounts a LEFT JOIN teachers t ON t.id=a.teacher_id WHERE a.username_normalized = ? LIMIT 1",
+      "SELECT a.id, a.username, a.password_hash, a.password_salt, a.role, a.status, a.teacher_id, a.session_version, t.status AS teacher_status, t.zoom_scheduling_enabled FROM accounts a LEFT JOIN teachers t ON t.id=a.teacher_id WHERE a.username_normalized = ? LIMIT 1",
     ).bind(normalizeUsername(username)).first<Record<string, unknown>>();
     const valid = account && account.status === "ACTIVE" && await verifyPassword(password, String(account.password_salt), String(account.password_hash));
     if (!valid) return Response.json({ error: "Incorrect username or password." }, { status: 401 });
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       ]);
     }
     const cookie = await createSession({ id: String(account.id), session_version: Number(account.session_version) });
-    return Response.json({ user: { id: account.id, username: account.username, role: account.role, teacherId: account.teacher_id ?? null, actorRole: account.role, viewingAsTeacher: null } }, { headers: { "Set-Cookie": cookie } });
+    return Response.json({ user: { id: account.id, username: account.username, role: account.role, teacherId: account.teacher_id ?? null, actorRole: account.role, zoomSchedulingEnabled: account.role === "MAIN_ADMIN" || Number(account.zoom_scheduling_enabled) === 1, viewingAsTeacher: null } }, { headers: { "Set-Cookie": cookie } });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Unable to sign in." }, { status: 500 });
   }

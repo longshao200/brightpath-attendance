@@ -67,6 +67,10 @@ function logRecurrenceShape(source: "list" | "detail", meeting: Row) {
 async function importUser(request: Request) {
   const user = await requireUser(request);
   if (user.role !== "MAIN_ADMIN" && (user.role !== "TEACHER" || !user.teacherId)) throw new Response(JSON.stringify({ error: "Zoom Import requires an active Teacher or Main Admin account." }), { status: 403, headers: { "content-type": "application/json" } });
+  if (user.role === "TEACHER") {
+    const teacher = await getDb().prepare("SELECT zoom_scheduling_enabled FROM teachers WHERE id=? AND status='ACTIVE' LIMIT 1").bind(user.teacherId).first<Row>();
+    if (!teacher || Number(teacher.zoom_scheduling_enabled) !== 1) throw new Response(JSON.stringify({ error: "Zoom Schedule access denied." }), { status: 403, headers: { "content-type": "application/json" } });
+  }
   return user;
 }
 

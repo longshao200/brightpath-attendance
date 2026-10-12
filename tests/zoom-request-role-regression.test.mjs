@@ -21,7 +21,7 @@ test("missing authenticated user has neutral permissions and never throws", () =
 });
 
 test("Teacher, Main Admin, and unrelated Teacher controls remain truthful", () => {
-  const teacher = zoomSchedulePermissions({ role: "TEACHER", teacherId: "teacher-1" });
+  const teacher = zoomSchedulePermissions({ role: "TEACHER", teacherId: "teacher-1", zoomSchedulingEnabled: true });
   assert.equal(teacher.canRequest, true);
   assert.equal(teacher.canApprove, false);
   const admin = zoomSchedulePermissions({ role: "MAIN_ADMIN", teacherId: null });

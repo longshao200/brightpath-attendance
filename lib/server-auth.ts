@@ -9,6 +9,7 @@ export type AppUser = {
   username: string;
   role: "MAIN_ADMIN" | "TEACHER";
   teacherId: string | null;
+  zoomSchedulingEnabled: boolean;
   actorRole: "MAIN_ADMIN" | "TEACHER";
   viewingAsTeacher: { id: string; name: string } | null;
 };
@@ -73,7 +74,7 @@ export async function getUser(request: Request): Promise<AppUser | null> {
   if (!token) return null;
   const tokenHash = await sha256(token);
   const row = await getDb().prepare(
-    `SELECT a.id, a.username, a.role, a.teacher_id, a.status, a.session_version, t.status AS teacher_status
+    `SELECT a.id, a.username, a.role, a.teacher_id, a.status, a.session_version, t.status AS teacher_status, t.zoom_scheduling_enabled
      FROM auth_sessions s JOIN accounts a ON a.id = s.account_id
      LEFT JOIN teachers t ON t.id=a.teacher_id
      WHERE s.token_hash = ? AND s.expires_at > ?
@@ -82,13 +83,17 @@ export async function getUser(request: Request): Promise<AppUser | null> {
   if (!row || row.status !== "ACTIVE") return null;
   if (row.role === "TEACHER" && (!row.teacher_id || row.teacher_status !== "ACTIVE")) return null;
   const actorRole = row.role as AppUser["role"];
+  let zoomSchedulingEnabled = actorRole === "MAIN_ADMIN" || Number(row.zoom_scheduling_enabled) === 1;
   let effectiveTeacher: { id: string; name: string } | null = null;
   if (actorRole === "MAIN_ADMIN" && token) {
     const context = cookieValue(request, TEACHER_VIEW_COOKIE);
     const [teacherId, signature] = context?.split(".") ?? [];
     if (teacherId && signature === await sha256(`${token}:${teacherId}:teacher-view`)) {
-      const teacher = await getDb().prepare("SELECT id, english_name FROM teachers WHERE id=? AND status='ACTIVE' LIMIT 1").bind(teacherId).first<Record<string, unknown>>();
-      if (teacher) effectiveTeacher = { id: String(teacher.id), name: String(teacher.english_name) };
+      const teacher = await getDb().prepare("SELECT id, english_name, zoom_scheduling_enabled FROM teachers WHERE id=? AND status='ACTIVE' LIMIT 1").bind(teacherId).first<Record<string, unknown>>();
+      if (teacher) {
+        effectiveTeacher = { id: String(teacher.id), name: String(teacher.english_name) };
+        zoomSchedulingEnabled = Number(teacher.zoom_scheduling_enabled) === 1;
+      }
     }
   }
   return {
@@ -97,6 +102,7 @@ export async function getUser(request: Request): Promise<AppUser | null> {
     role: effectiveTeacher ? "TEACHER" : actorRole,
     teacherId: effectiveTeacher?.id ?? (row.teacher_id ? String(row.teacher_id) : null),
     actorRole,
+    zoomSchedulingEnabled,
     viewingAsTeacher: effectiveTeacher,
   };
 }

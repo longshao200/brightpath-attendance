@@ -42,7 +42,7 @@ test("Regular cancellation offers Cancel Only and the shared Replacement flow", 
   assert.match(cancelDialog, /Cancel Lesson/);
   assert.doesNotMatch(cancelDialog, /Cancel Only|Cancel &amp; Create Replacement/);
   assert.match(zoom, /createReplacement\?\.\(occurrence\)/);
-  assert.match(app, /setScheduleLessonTarget\(\{ classRow, originalLesson: lesson, replacementOnly: true \}\)/);
+  assert.match(app, /setZoomContext\(zoomReplacementContext\(lesson/);
   assert.match(app, /<ScheduleLessonDialog/);
   assert.ok(zoom.indexOf("createReplacement?.(occurrence)") < zoom.indexOf('action: "cancel_lesson"'));
 });
