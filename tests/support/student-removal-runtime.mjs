@@ -3,6 +3,7 @@ import { removalFixture } from './teacher-removal-runtime.mjs';
 import { compile } from './route-runtime.mjs';
 const strip = source => source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 const source = await readFile(new URL('../../lib/student-bulk-removal.ts', import.meta.url), 'utf8');
+const operationSource = await readFile(new URL('../../lib/student-bulk-operations.ts', import.meta.url), 'utf8');
 const route = await readFile(new URL('../../app/api/app/route.ts', import.meta.url), 'utf8');
 export const operation = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 export async function studentFixture(t, postgres=false) {
@@ -17,7 +18,8 @@ export async function studentFixture(t, postgres=false) {
   const svc=compile(strip(source),{RECOVERY_RETENTION_DAYS:90},'return {bulkPermanentlyRemoveStudents,studentRemovalStatus,StudentRemovalError};');
   let actor={id:'qa-admin',role:'MAIN_ADMIN',teacherId:null}, fail='',before=null,reads=0,batches=0;
   const db={prepare(sql){reads++;const q=h.db.prepare(sql);const bind=q.bind;q.bind=function(...values){if(values.length>100)throw new Error("D1 binding limit exceeded");return bind.apply(q,values);};q.source=sql;return q;},async batch(statements){batches++;if(before){const fn=before;before=null;await fn();}const wrapped=statements.map(s=>({...s,async run(){if(fail&&s.source?.includes(fail)){const error=new Error('QA database failure');error.transactionRolledBack=true;throw error;}return s.run();}}));return h.db.batch(wrapped);}};
-  const api=compile(strip(route),{...svc,getDb:()=>db,requireUser:async()=>actor,env:{BRIGHTPATH_DATABASE:postgres?'postgres':'d1'}},'return POST;');
+  const operations=compile(strip(operationSource),{},'return {studentBulkOperation};');
+  const api=compile(strip(route),{...operations,...svc,getDb:()=>db,requireUser:async()=>actor,env:{BRIGHTPATH_DATABASE:postgres?'postgres':'d1'}},'return POST;');
   const call=async body=>{const r=await api(new Request('https://qa.test/api/app',{method:'POST',body:JSON.stringify(body)}));return{status:r.status,body:await r.json()};};
   const remove=(ids,op=operation(1))=>call({action:'bulk_permanent_remove_students',operationId:op,studentIds:ids});
   const status=(ids,op=operation(1))=>call({action:'student_removal_status',operationId:op,studentIds:ids});

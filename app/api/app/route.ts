@@ -1,3 +1,4 @@
+import { studentBulkOperation } from "@/lib/student-bulk-operations";
 import { classRestoreFailureMessage } from "@/lib/class-lifecycle-feedback.mjs";
 import { sharedSessionProjection } from "@/lib/shared-session-projection";
 import { bulkPermanentlyRemoveStudents, studentRemovalStatus, StudentRemovalError } from "@/lib/student-bulk-removal";
@@ -859,42 +860,15 @@ export async function POST(request: Request) {
         await db.batch(statements);
         return Response.json({ ok: true, studentId, status: nextStatus });
       }
-      case "bulk_students": {
-        const studentIds = Array.isArray(body.studentIds) ? [...new Set(body.studentIds.map(String).filter(Boolean))] : [];
-        if (!studentIds.length) return Response.json({ error: "Select at least one Student." }, { status: 400 });
-        if (studentIds.length > 200) return Response.json({ error: "Select no more than 200 Students at once." }, { status: 400 });
-        const mode = String(body.mode);
-        const classId = text(body.classId);
-        if (!["enrol", "remove", "archive"].includes(mode)) return Response.json({ error: "Invalid bulk Student action." }, { status: 400 });
-        if (mode !== "archive") {
-          if (!classId) return Response.json({ error: "Select a Class." }, { status: 400 });
-          await ensureClassAccess(user, classId);
-        }
-        const placeholders = typeof env !== "undefined" && env.BRIGHTPATH_DATABASE === "postgres" ? "SELECT jsonb_array_elements_text(CAST(? AS jsonb))" : "SELECT value FROM json_each(?)";
-        const allowed = await db.prepare(`SELECT id FROM students WHERE id IN (${placeholders}) AND status='ACTIVE'`).bind(JSON.stringify(studentIds)).all<Record<string, unknown>>();
-        const allowedIds = allowed.results.map((row) => String(row.id));
-        if (!allowedIds.length) return Response.json({ error: "No eligible active Students were selected." }, { status: 409 });
-        if (mode === "archive") {
-          await db.batch([
-            db.prepare(`UPDATE students SET status='ARCHIVED', updated_at=CURRENT_TIMESTAMP WHERE id IN (${placeholders})`).bind(JSON.stringify(allowedIds)),
-            db.prepare(`UPDATE enrolments SET status='INACTIVE', ended_at=COALESCE(ended_at,CURRENT_TIMESTAMP) WHERE student_id IN (${placeholders}) AND status='ACTIVE'`).bind(JSON.stringify(allowedIds)),
-            db.prepare(`DELETE FROM attendance_records WHERE student_id IN (${placeholders}) AND status='PENDING' AND method IS NULL AND check_in_time IS NULL AND attendance_session_id IN (SELECT id FROM attendance_sessions WHERE status='OPEN')`).bind(JSON.stringify(allowedIds)),
-          ]);
-          return Response.json({ ok: true, mode, studentIds: allowedIds, status: "ARCHIVED" });
-        }
-        const statements = allowedIds.map((studentId) => mode === "enrol"
-          ? db.prepare("INSERT INTO enrolments (id,class_id,student_id,status) VALUES (?,?,?,'ACTIVE') ON CONFLICT(class_id,student_id) DO UPDATE SET status='ACTIVE',ended_at=NULL").bind(id(), classId, studentId)
-          : db.prepare("UPDATE enrolments SET status='INACTIVE',ended_at=CURRENT_TIMESTAMP WHERE class_id=? AND student_id=? AND status='ACTIVE'").bind(classId, studentId));
-        statements.push(db.prepare(`SELECT e.class_id,e.student_id,e.status AS enrolment_status,e.enrolled_at,e.ended_at,st.status AS student_status,st.english_full_name,st.preferred_name,st.level FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' ORDER BY st.english_full_name`).bind(classId));
-        const results = await db.batch(statements);
-        const roster = results.at(-1)?.results ?? [];
-        return Response.json({ ok: true, mode, classId, studentIds: allowedIds, roster, rosterCount: roster.length });
+      case "bulk_students":
+      case "student_bulk_status": {
+        return Response.json(await studentBulkOperation(db, user, body, env.BRIGHTPATH_DATABASE === "postgres", body.action === "student_bulk_status"));
       }
       case "bulk_permanent_remove_students": {
-        return Response.json(await bulkPermanentlyRemoveStudents(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres"));
+        return Response.json(await bulkPermanentlyRemoveStudents(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres", body.compact === true));
       }
       case "student_removal_status": {
-        return Response.json(await studentRemovalStatus(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres"));
+        return Response.json(await studentRemovalStatus(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres", body.compact === true));
       }
       case "permanent_delete_student": {
         const studentId = required(body.studentId, "Student");
@@ -2195,7 +2169,7 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     if (error instanceof Response) return error;
-    if (["bulk_permanent_remove_students", "student_removal_status"].includes(operation) && error instanceof StudentRemovalError) return Response.json({ error: error.message, code: error.code, outcome: error.outcome }, { status: error.status });
+    if (["bulk_permanent_remove_students", "student_removal_status"].includes(operation) && error instanceof StudentRemovalError) return Response.json({ error: error.message, code: error.code, outcome: error.outcome, splitSafe: error.splitSafe }, { status: error.status });
     if (["preview_permanent_delete_teacher", "permanent_delete_teacher"].includes(operation) && error instanceof TeacherRemovalError) return Response.json({ error: error.message, code: error.code, preview: error.preview }, { status: error.status });
     if (["add_teacher", "restore_teacher", "resend_activation_email"].includes(operation) && error instanceof TeacherEmailError) return Response.json({ error: error.message, code: error.code, emailAccepted: false }, { status: error.status, headers: error.status === 429 ? { "Retry-After": "30" } : {} });
     const message = error instanceof Error ? error.message : "Unable to complete the action.";

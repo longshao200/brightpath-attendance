@@ -1,0 +1,138 @@
+{
+  "injected_query_delay_ms": 5,
+  "environment": "Node 24.19, migrated in-memory SQLite and PGlite on same host. Three independent samples per case; seed/compile excluded; real SQL, No simulated query/network delay unless injected_query_delay_ms is nonzero; that is a controlled model, not a measured network. After includes client batching/yield; refresh measured separately. Not staging.",
+  "rows": [
+    {
+      "engine": "PGlite",
+      "n": 63,
+      "mode": "enrol",
+      "trial": 0,
+      "processing_ms": 412.11,
+      "authoritative_refresh_ms": 55.01,
+      "status": 200,
+      "statements": 66,
+      "batches": 1
+    },
+    {
+      "engine": "PGlite",
+      "n": 63,
+      "mode": "enrol",
+      "trial": 1,
+      "processing_ms": 392.35,
+      "authoritative_refresh_ms": 39.88,
+      "status": 200,
+      "statements": 66,
+      "batches": 1
+    },
+    {
+      "engine": "PGlite",
+      "n": 63,
+      "mode": "enrol",
+      "trial": 2,
+      "processing_ms": 383.13,
+      "authoritative_refresh_ms": 38.99,
+      "status": 200,
+      "statements": 66,
+      "batches": 1
+    },
+    {
+      "engine": "PGlite",
+      "n": 63,
+      "mode": "remove",
+      "trial": 0,
+      "processing_ms": 387.36,
+      "authoritative_refresh_ms": 36.04,
+      "status": 200,
+      "statements": 66,
+      "batches": 1
+    },
+    {
+      "engine": "PGlite",
+      "n": 63,
+      "mode": "remove",
+      "trial": 1,
+      "processing_ms": 383.91,
+      "authoritative_refresh_ms": 33.59,
+      "status": 200,
+      "statements": 66,
+      "batches": 1
+    },
+    {
+      "engine": "PGlite",
+      "n": 63,
+      "mode": "remove",
+      "trial": 2,
+      "processing_ms": 379.93,
+      "authoritative_refresh_ms": 36.2,
+      "status": 200,
+      "statements": 66,
+      "batches": 1
+    },
+    {
+      "engine": "PGlite",
+      "n": 63,
+      "mode": "archive",
+      "trial": 0,
+      "processing_ms": 33.93,
+      "authoritative_refresh_ms": 31.6,
+      "status": 200,
+      "statements": 4,
+      "batches": 1
+    },
+    {
+      "engine": "PGlite",
+      "n": 63,
+      "mode": "archive",
+      "trial": 1,
+      "processing_ms": 35.35,
+      "authoritative_refresh_ms": 37.65,
+      "status": 200,
+      "statements": 4,
+      "batches": 1
+    },
+    {
+      "engine": "PGlite",
+      "n": 63,
+      "mode": "archive",
+      "trial": 2,
+      "processing_ms": 34.56,
+      "authoritative_refresh_ms": 34.06,
+      "status": 200,
+      "statements": 4,
+      "batches": 1
+    },
+    {
+      "engine": "PGlite",
+      "n": 63,
+      "mode": "permanent",
+      "trial": 0,
+      "processing_ms": 151.59,
+      "authoritative_refresh_ms": 27.7,
+      "status": 200,
+      "statements": 21,
+      "batches": 2
+    },
+    {
+      "engine": "PGlite",
+      "n": 63,
+      "mode": "permanent",
+      "trial": 1,
+      "processing_ms": 148.99,
+      "authoritative_refresh_ms": 25.85,
+      "status": 200,
+      "statements": 21,
+      "batches": 2
+    },
+    {
+      "engine": "PGlite",
+      "n": 63,
+      "mode": "permanent",
+      "trial": 2,
+      "processing_ms": 147.14,
+      "authoritative_refresh_ms": 27.11,
+      "status": 200,
+      "statements": 21,
+      "batches": 2
+    }
+  ]
+}

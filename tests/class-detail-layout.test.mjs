@@ -40,7 +40,7 @@ test("full Current Students view owns accessible authorized actions", () => {
   assert.match(studentsDialog, /aria-label="Remove Student"/);
   assert.match(studentsDialog, /!removed&&/);
   assert.doesNotMatch(studentsDialog, /fetch\s*\(/);
-  assert.match(detail, /<ClassStudentsDialog students=\{students\}/);
+  assert.match(detail, /<ClassStudentsDialog[^\n]*students=\{students\}/);
   assert.match(detail, /Enrol Student/);
   assert.match(page, /remove_enrolment/);
 });

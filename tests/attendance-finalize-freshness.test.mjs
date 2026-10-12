@@ -17,7 +17,7 @@ function initial() {
 const completion={session:{id:'qa-session',lesson_instance_id:'qa-occurrence',class_id:'qa-class',status:'CLOSED',lesson_note:'QA completed note',total_count:1},records:[{id:'qa-record',session_id:'qa-session',status:'PRESENT'}]};
 function harness(api) {
   let data=initial();const notices=[],availability=[];const dataVersion={current:0},loadSequence={current:0};
-  const load=compile(loadSource,{api,useCallback:fn=>fn,dashboardWeekStart:'2026-10-05',dataVersion,loadSequence,loadRequests:{current:new Map()},hasAuthenticated:{current:true},setSignInError(){},
+  const load=compile(loadSource,{studentAuthorityVersion:{current:0},api,useCallback:fn=>fn,dashboardWeekStart:'2026-10-05',dataVersion,loadSequence,loadRequests:{current:new Map()},hasAuthenticated:{current:true},setSignInError(){},
     setData:value=>{data=typeof value==='function'?value(data):value;},setUser(){},setSelectedClass(){},setSelectedStudent(){},setSelectedTeacher(){},setBootstrapUnavailable:value=>availability.push(value),setLoading(){},
     ApiError:class extends Error {},
   },'return load;');

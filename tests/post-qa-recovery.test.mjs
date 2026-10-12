@@ -6,6 +6,8 @@ import test from "node:test";
 
 const pdf=await readFile(new URL("../app/api/reports/pdf/route.ts",import.meta.url),"utf8");
 const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const bulk = await readFile(new URL("../components/student-bulk-list.tsx", import.meta.url), "utf8");
+const bulkApi = await readFile(new URL("../lib/student-bulk-operations.ts", import.meta.url), "utf8");
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const report = await readFile(new URL("../lib/teacher-report-model.ts", import.meta.url), "utf8");
 
@@ -18,14 +20,14 @@ test("Student phone remains controlled and edit hydrates persisted phone", () =>
 });
 
 test("Students expose contextual bulk actions and safe archival", () => {
-  assert.match(page, /Selected Student actions/);
-  assert.match(page, /Enrol to Class/);
-  assert.match(page, /Remove from Class/);
+  assert.match(bulk, /Selected Student actions/);
+  assert.match(bulk, /Enrol to Class/);
+  assert.match(bulk, /Remove from Class/);
   assert.match(page, /Archive Student/);
-  const toolbar = page.slice(page.indexOf('aria-label="Selected Student actions"'), page.indexOf("</div>}\n", page.indexOf('aria-label="Selected Student actions"')));
+  const toolbar = bulk;
   assert.doesNotMatch(toolbar, /Permanent Delete/);
   assert.match(api, /case "bulk_students"/);
-  assert.match(api, /ON CONFLICT\(class_id,student_id\) DO UPDATE SET status='ACTIVE'/);
+  assert.match(bulkApi, /ON CONFLICT\(class_id,student_id\) DO UPDATE SET status='ACTIVE'/);
 });
 // Superseded report/source assertion: verified by monthly-reports-runtime and report-date-filter-runtime.
 
