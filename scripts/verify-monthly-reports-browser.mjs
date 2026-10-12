@@ -38,11 +38,13 @@ try{
  const deps={...h.deps,...reportDeps,requireUser:h.auth.requireUser,reportMonthWindow,makeReportPdf,reportSlug,classRosterXlsx:workbookFn,buildStudentAttendanceSummary,formatAttendanceRate};
  const pdf=compile(strip(await readFile(`${root}/app/api/reports/pdf/route.ts`,'utf8')),deps,'return GET;');
  const excel=compile(strip(await readFile(`${root}/app/api/reports/excel/route.ts`,'utf8')),deps,'return GET;');
- const bundle=await build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import Home from './app/page.tsx';createRoot(document.getElementById('root')).render(<Home/>);`,resolveDir:root,loader:'tsx'},bundle:true,format:'esm',platform:'browser',jsx:'automatic',write:false,define:{'process.env.NODE_ENV':'"production"'}});
+ const bundle=await build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import Home from './app/page.tsx';createRoot(document.getElementById('root')).render(<Home/>);`,resolveDir:root,loader:'tsx'},plugins:[{name:'pdf-worker-url',setup(build){build.onResolve({filter:/pdf\.worker\.min\.mjs\?url$/},()=>({path:'pdf-worker',namespace:'fixture-worker'}));build.onLoad({filter:/.*/,namespace:'fixture-worker'},()=>({contents:'export default "/pdf-worker.mjs";',loader:'js'}));}}],bundle:true,format:'esm',platform:'browser',jsx:'automatic',write:false,define:{'process.env.NODE_ENV':'"production"'}});
  const css=(await postcss([tailwind()]).process(await readFile(`${root}/app/globals.css`,'utf8'),{from:`${root}/app/globals.css`})).css;
  const server=createServer(async(req,res)=>{try{
   const origin=`http://127.0.0.1:${server.address().port}`,url=new URL(req.url,origin);
   if(url.pathname==='/bundle.js'){res.setHeader('content-type','application/javascript');res.end(bundle.outputFiles[0].text);return;}
+  if(url.pathname==='/pdf-worker.mjs'){res.setHeader('content-type','application/javascript');res.end(await readFile(`${root}/node_modules/pdfjs-dist/build/pdf.worker.min.mjs`));return;}
+  if(/^\/pdf-cmaps\/[A-Za-z0-9-]+\.bcmap$/.test(url.pathname)){res.setHeader('content-type','application/octet-stream');res.end(await readFile(`${root}/public${url.pathname}`));return;}
   if(url.pathname==='/style.css'){res.setHeader('content-type','text/css');res.end(css);return;}
   if(url.pathname==='/api/google-calendar'){res.setHeader('content-type','application/json');res.end('{"connected":false}');return;}
   if(url.pathname==='/api/updates'){res.writeHead(503);res.end();return;}
@@ -57,32 +59,68 @@ try{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const origin=`http://127.0.0.1:${server.address().port}`;
  const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE??'/usr/bin/chromium',headless:true,args:['--no-sandbox']});t.after(()=>browser.close());
- const saved=[];
+ const saved=[],checks=[];
  for(const actor of ['qa-admin','junwei','ngck']){
   const ctx=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});t.after(()=>ctx.close());await ctx.addCookies([{name:'brightpath_session',value:h.cookies[actor].split('=')[1],url:origin}]);await ctx.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
   const page=await ctx.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(origin);await page.getByRole('button',{name:'Reports',exact:true}).first().click();await page.getByRole('heading',{name:'Reports',exact:true}).first().waitFor();
+  await page.waitForTimeout(350);
+  assert.equal(await page.getByLabel('Report month',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Choose report month',exact:true}).click();
+  await page.waitForTimeout(200);await page.screenshot({path:`${out}/${actor}-month-expanded.png`});
+  const panel=page.locator('[data-slot="popover-content"]').last();
+  assert.ok(await panel.getByRole('grid').count());
+  for(const [selected,days]of [['2023-02',28],['2024-02',29],['2026-04',30],['2026-10',31]]){
+   await page.getByLabel('Report month',{exact:true}).fill(selected);
+   assert.equal(await page.locator('[aria-label$="monthly attendance"] > table').first().locator('thead th').count(),days+1);
+  }
+  await page.getByLabel('Report month',{exact:true}).fill(month);
+  await page.getByRole('button',{name:'Apply',exact:true}).click();
   await page.screenshot({path:`${out}/${actor}-class-attendance.png`});
+  const mark=page.getByRole('button',{name:/lesson times/}).first();await mark.click();
+  await page.getByText('Malaysia local time (MYT)',{exact:true}).last().waitFor();
+  await page.screenshot({path:`${out}/${actor}-lesson-times.png`});await page.keyboard.press('Escape');
+  checks.push({actor,monthLengths:[28,29,30,31],lessonPopover:true,collapsedCalendar:true});
   assert.equal(await page.locator('table').first().locator('thead th').count(),32);
-  await page.getByRole('button',{name:'Student',exact:true}).click();await page.screenshot({path:`${out}/${actor}-student-attendance.png`});
+  await page.getByRole('button',{name:'Student',exact:true}).click();await page.waitForTimeout(250);await page.screenshot({path:`${out}/${actor}-student-attendance.png`});
   assert.equal(await page.locator('table').first().locator('thead th').count(),32);
   if(actor==='qa-admin'){
    // A single student PDF, via the actual per-table icon.
    const download=page.waitForEvent('download');await page.getByRole('button',{name:'Export PDF · QA Student 1',exact:true}).click();const file=await download;await file.saveAs(`${out}/student-attendance.pdf`);saved.push('student-attendance.pdf');
   }
-  await page.getByRole('button',{name:'Class Student List',exact:true}).click();await page.screenshot({path:`${out}/${actor}-class-student-list.png`});assert.equal(await page.locator('table').first().locator('thead th').count(),1);
+  await page.getByRole('button',{name:'Class Student List',exact:true}).click();await page.waitForTimeout(250);await page.screenshot({path:`${out}/${actor}-class-student-list.png`});assert.equal(await page.locator('table').first().locator('thead th').count(),1);
   if(actor==='qa-admin'){
    for(const [format,name]of [['PDF','class-student-list.pdf'],['Excel','all-class-student-list.xlsx']]){const pending=page.waitForEvent('download');await page.getByRole('button',{name:`Export ${format}`,exact:true}).click();await(await pending).saveAs(`${out}/${name}`);saved.push(name);}
-   const pending=page.waitForEvent('download');await page.getByRole('button',{name:/Export Excel · 数学/}).click();await(await pending).saveAs(`${out}/single-class-student-list.xlsx`);saved.push('single-class-student-list.xlsx');
+   await page.getByRole('button',{name:/Export Excel · 数学/}).scrollIntoViewIfNeeded();
+   const selection=await page.getByRole('combobox').first().textContent(),scroll=await page.evaluate(()=>scrollY);
+   const pending=page.waitForEvent('download');await page.getByRole('button',{name:/Export Excel · 数学/}).click();await(await pending).saveAs(`${out}/single-class-student-list.xlsx`);saved.push('single-class-student-list.xlsx');assert.equal(await page.getByRole('combobox').first().textContent(),selection);assert.equal(await page.evaluate(()=>scrollY),scroll);
    await page.getByRole('button',{name:'Class',exact:true}).click();const attendance=page.waitForEvent('download');await page.getByRole('button',{name:'Export PDF',exact:true}).click();await(await attendance).saveAs(`${out}/class-attendance.pdf`);saved.push('class-attendance.pdf');
   }
+  await page.getByRole('button',{name:'Class Student List',exact:true}).click();
+  let previewAttempts=0;
+  const previewPattern='**/api/reports/pdf?type=class_students*';
+  const previewRoute=async route=>{if(new URL(route.request().url()).origin!==origin)return route.abort();previewAttempts++;if(previewAttempts===1&&actor==='qa-admin')await route.fulfill({status:503,contentType:'application/json',body:'{"error":"Local QA simulated preview failure"}'});else await route.continue();};
+  await ctx.route(previewPattern,previewRoute);
+  await page.getByRole('button',{name:'Preview Class Student List PDF',exact:true}).click();
+  if(actor==='qa-admin'){await page.getByText('Local QA simulated preview failure',{exact:true}).waitFor();await page.getByRole('button',{name:'Retry preview',exact:true}).click();}
+  await page.locator('canvas[aria-label^="PDF page"]').first().waitFor();await page.getByRole('status').filter({hasText:'PDF preview'}).waitFor();await page.waitForTimeout(200);
+  await page.screenshot({path:`${out}/${actor}-roster-pdf-preview.png`});await page.getByRole('button',{name:'Close PDF preview',exact:true}).click();await ctx.unroute(previewPattern,previewRoute);assert.equal(previewAttempts,actor==='qa-admin'?2:1);
   await page.setViewportSize({width:390,height:844});await page.waitForTimeout(250);await page.getByRole('button',{name:'Class Student List',exact:true}).click();await page.waitForTimeout(100);await page.screenshot({path:`${out}/${actor}-mobile-list.png`});
   await page.getByRole('combobox').first().click();await page.getByRole('option',{name:/数学与科学 Mathematics/}).click();await page.waitForTimeout(100);await page.screenshot({path:`${out}/${actor}-mobile-specific-list.png`});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.getByRole('combobox').first().click();await page.getByRole('option',{name:actor==='qa-admin'?'All Classes':'All My Classes',exact:true}).click();
   await page.getByRole('button',{name:'Class',exact:true}).click();await page.waitForTimeout(100);await page.screenshot({path:`${out}/${actor}-mobile-attendance.png`});
   const overflow=await page.evaluate(()=>({page:document.documentElement.scrollWidth,viewport:innerWidth,table:document.querySelector('table')?.scrollWidth}));assert.ok(overflow.page<=overflow.viewport+1,JSON.stringify(overflow));assert.ok(overflow.table>overflow.viewport);
   const first=page.locator('table').first().locator('thead th').first(),before=await first.boundingBox();await page.locator('table').first().evaluate(table=>table.parentElement.scrollLeft=300);const after=await first.boundingBox();assert.ok(Math.abs(before.x-after.x)<1);
+  await page.locator('table').first().evaluate(table=>table.parentElement.scrollLeft=0);
+  await page.getByRole('button',{name:'Choose report month',exact:true}).click();await page.waitForTimeout(250);await page.screenshot({path:`${out}/${actor}-mobile-month.png`});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.keyboard.press('Escape');
   // Keyboard focus stays visible on the common toolbar control.
   await page.getByRole('button',{name:'Export PDF',exact:true}).focus();assert.equal(await page.getByRole('button',{name:'Export PDF',exact:true}).evaluate(el=>el===document.activeElement),true);
+  await page.setViewportSize({width:1440,height:1000});await page.waitForTimeout(350);
+  await page.getByRole('button',{name:'Attendance History',exact:true}).first().click();await page.setViewportSize({width:390,height:844});await page.waitForTimeout(350);
+  await page.getByRole('heading',{name:'Attendance History',exact:true}).last().waitFor();
+  await page.screenshot({path:`${out}/${actor}-mobile-history.png`});
+  await page.getByRole('button',{name:'Choose History date range',exact:true}).click();await page.waitForTimeout(250);await page.screenshot({path:`${out}/${actor}-mobile-history-range.png`});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.getByRole('button',{name:'Custom',exact:true}).click();
+  await page.getByLabel('From',{exact:true}).fill(date);await page.getByLabel('To',{exact:true}).fill(date);await page.getByRole('button',{name:'Apply',exact:true}).click();
+  await page.setViewportSize({width:1440,height:1000});await page.waitForTimeout(350);await page.screenshot({path:`${out}/${actor}-history.png`});
  }
- for(const name of ['all-class-student-list.xlsx','single-class-student-list.xlsx']){const book=new ExcelJS.Workbook();await book.xlsx.load(await readFile(`${out}/${name}`));assert.equal(book.worksheets.length,name.startsWith('all')?3:1);for(const sheet of book.worksheets){assert.equal(sheet.views[0].ySplit,4);assert.equal(sheet.getColumn(1).width,65);assert.equal(sheet.getCell('A5').alignment.wrapText,true);assert.equal(sheet.pageSetup.printTitlesRow,'1:4');}}
- assert.deepEqual(errors,[]);await writeFile(`${out}/evidence.json`,JSON.stringify({source:'LOCAL synthetic SQLite migrations + actual authenticated API handlers + actual Home/Reports React + Chromium. Calendar/Zoom mocked. No staging access.',month,saved,errors,staging:'NOT DEPLOYED / NOT VERIFIED'},null,2));console.log(JSON.stringify({out,saved,errors}));
+ for(const name of ['all-class-student-list.xlsx','single-class-student-list.xlsx']){const book=new ExcelJS.Workbook();await book.xlsx.load(await readFile(`${out}/${name}`));assert.equal(book.worksheets.length,name.startsWith('all')?3:1);for(const sheet of book.worksheets){assert.equal(sheet.views[0].ySplit,2);assert.equal(sheet.getColumn(1).width,65);assert.equal(sheet.getCell('A3').alignment.wrapText,true);assert.equal(sheet.pageSetup.printTitlesRow,'1:2');}}
+ assert.deepEqual(errors,[]);await writeFile(`${out}/evidence.json`,JSON.stringify({source:'LOCAL synthetic SQLite migrations + actual authenticated API handlers + actual Home/Reports React + Chromium. Calendar/Zoom mocked. No staging access.',month,saved,checks,errors,staging:'NOT DEPLOYED / NOT VERIFIED'},null,2));console.log(JSON.stringify({out,saved,errors}));
 }finally{for(const cleanup of cleanups.reverse())await cleanup();}

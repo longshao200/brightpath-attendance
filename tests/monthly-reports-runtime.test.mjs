@@ -17,16 +17,16 @@ for(const actor of ['alice','bob','admin'])test(`${actor}: actual monthly PDF an
  const h=fixture(t);completed(h);const user=actor==='admin'?{role:'MAIN_ADMIN'}:h.teacher(actor);let render;
  const get=reportHandler(h,user,'pdf',(...args)=>{render=args;return makeReportPdf(...args);});
  for(const type of ['class','student'])for(const id of ['all',type==='class'?'qa-class':'qa-student']){
-  const response=await get(request(type,id));assert.equal(response.status,200);const bytes=Buffer.from(await response.arrayBuffer()).toString();assert.match(bytes,/MediaBox \[0 0 842 595\]/);assert.equal(render[2][0].headers.length,32);assert.ok(render[2].flatMap(section=>section.rows.flat()).some(cell=>cell==='P'||cell==='A'));assert.doesNotMatch(JSON.stringify(render[2]),/UUID|LEAVE|Regular|Replacement/);
+  const response=await get(request(type,id));assert.equal(response.status,200);const bytes=Buffer.from(await response.arrayBuffer()).toString();assert.match(bytes,/MediaBox \[0 0 1191 842\]/);assert.equal(render[2][0].headers.length,32);assert.ok(render[2].flatMap(section=>section.rows.flat()).some(cell=>/^#\d+ [PA]$/.test(cell)));assert.doesNotMatch(JSON.stringify(render[2]),/UUID|LEAVE|Regular|Replacement/);
  }
- const excel=reportHandler(h,user,'excel');for(const id of ['all','qa-class']){const response=await excel(request('class_students',id));assert.equal(response.status,200);const book=new ExcelJS.Workbook();await book.xlsx.load(await response.arrayBuffer());assert.equal(book.worksheets.length,1);assert.equal(book.worksheets[0].getCell('A4').value,'Student');assert.equal(book.worksheets[0].views[0].ySplit,4);}
+ const excel=reportHandler(h,user,'excel');for(const id of ['all','qa-class']){const response=await excel(request('class_students',id));assert.equal(response.status,200);const book=new ExcelJS.Workbook();await book.xlsx.load(await response.arrayBuffer());assert.equal(book.worksheets.length,1);assert.equal(book.worksheets[0].getCell('A2').value,'Student');assert.equal(book.worksheets[0].views[0].ySplit,2);}
  assert.equal(h.sqlite.prepare("SELECT status FROM attendance_records WHERE student_id='qa-untouched'").get().status,'LEAVE');
 });
 test('direct unauthorized Class/Student PDF and Excel reject; All is empty and exposes no unrelated records',async t=>{
  const h=fixture(t);completed(h);for(const format of ['pdf','excel']){let content;const get=reportHandler(h,h.teacher('outsider'),format,(...args)=>{content=args;return makeReportPdf(...args);});
  assert.equal((await get(request(format==='excel'?'class_students':'class','qa-class'))).status,403);
  if(format==='pdf'){assert.equal((await get(request('student','qa-student'))).status,403);assert.equal((await get(request('student'))).status,200);assert.doesNotMatch(JSON.stringify(content),/QA Student|QA Class/);}
- else {const book=new ExcelJS.Workbook();await book.xlsx.load(await(await get(request('class_students'))).arrayBuffer());assert.equal(book.worksheets[0].getCell('A5').value,'No active Classes');}
+ else {const book=new ExcelJS.Workbook();await book.xlsx.load(await(await get(request('class_students'))).arrayBuffer());assert.equal(book.worksheets[0].getCell('A3').value,'No active Classes');}
  }
 });
 test('roster workbook shares PDF identity/order: duplicates, homonyms, formulas, empty Classes and sheet collisions',async t=>{
@@ -34,9 +34,9 @@ test('roster workbook shares PDF identity/order: duplicates, homonyms, formulas,
  const classes=await reportDeps.classRosterReport(h.db,{role:'MAIN_ADMIN'},'all');const book=new ExcelJS.Workbook();await book.xlsx.load(await classRosterXlsx(classes,'Oct 2026'));
  assert.equal(book.worksheets.length,3);assert.equal(new Set(book.worksheets.map(s=>s.name.toLowerCase())).size,3);
  assert.ok(book.worksheets.every(s=>s.name.length<=31&&!/[\\/?:*\[\]]/.test(s.name)));
- const sheet=book.worksheets.find(s=>s.getCell('A1').value==='QA Class'&&s.rowCount>5);
- assert.equal(sheet.getCell('A5').type,ExcelJS.ValueType.String);assert.equal(sheet.getCell('A5').value,'=HYPERLINK("https://example.test")');
- assert.equal(sheet.getColumn(1).width,65);assert.equal(sheet.getCell('A5').alignment.wrapText,true);assert.equal(sheet.pageSetup.printTitlesRow,'1:4');assert.equal(sheet.pageSetup.printArea,`A1:A${sheet.rowCount}`);assert.equal(sheet.getCell('A5').border.bottom.style,'thin');
+ const sheet=book.worksheets.find(s=>s.getCell('A1').value==='QA Class'&&s.rowCount>3);
+ assert.equal(sheet.getCell('A3').type,ExcelJS.ValueType.String);assert.equal(sheet.getCell('A3').value,'=HYPERLINK("https://example.test")');
+ assert.equal(sheet.getColumn(1).width,65);assert.equal(sheet.getCell('A3').alignment.wrapText,true);assert.equal(sheet.pageSetup.printTitlesRow,'1:2');assert.equal(sheet.pageSetup.printArea,`A1:A${sheet.rowCount}`);assert.equal(sheet.getCell('A3').border.bottom.style,'thin');
  assert.equal(classes.find(c=>c.id==='qa-class').students.filter(s=>s.name==='QA Student').length,2);
 });
 test('monthly projection handles all month lengths, stable same-time occurrence order, effective history, homonyms and no implicit absence',()=>{
@@ -57,7 +57,7 @@ test('API rejects new Leave/Late/Pending/unknown actions without changing proven
 });
 test('notes-only History save never converts legacy raw Leave, and corrected history updates PDF immediately',async t=>{
  const h=fixture(t);completed(h);await h.correct(h.teacher('bob'),{sessionId:'qa-session',lessonNote:'Changed Note',records:[]});assert.equal(h.sqlite.prepare("SELECT status FROM attendance_records WHERE student_id='qa-untouched'").get().status,'LEAVE');
- await h.correct(h.teacher('alice'),{sessionId:'qa-session',lessonNote:'Changed Note',records:[{studentId:'qa-student',status:'ABSENT'}]});let rendered;await reportHandler(h,h.teacher('bob'),'pdf',(...args)=>{rendered=args;return makeReportPdf(...args);})(request('class','qa-class'));assert.equal(rendered[2][0].rows[0][8],'A');assert.match(JSON.stringify(rendered),/Changed Note/);
+ await h.correct(h.teacher('alice'),{sessionId:'qa-session',lessonNote:'Changed Note',records:[{studentId:'qa-student',status:'ABSENT'}]});let rendered;await reportHandler(h,h.teacher('bob'),'pdf',(...args)=>{rendered=args;return makeReportPdf(...args);})(request('class','qa-class'));assert.equal(rendered[2][0].rows[0][8],'#1 A');assert.match(JSON.stringify(rendered),/Changed Note/);
 });
 test('Teacher student-report scope never expands to that student\'s other Teacher\'s Class',async t=>{
  const h=fixture(t);completed(h);

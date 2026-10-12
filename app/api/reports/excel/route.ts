@@ -11,7 +11,7 @@ export async function GET(request:Request) {
     if(!window)return Response.json({error:'Invalid report month.'},{status:400});
     const id=p.get('id')??'all',classes=await classRosterReport(getDb(),user,id);
     const subject=id==='all'?(user.role==='TEACHER'?'All My Classes':'All Classes'):classes[0].name;
-    const bytes=await classRosterXlsx(classes,window.label);
+    const bytes=await classRosterXlsx(classes);
     return new Response(bytes,{headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':`attachment; filename="brightpath-class-student-list-${reportSlug(subject)}-${month}.xlsx"`,'Cache-Control':'private, no-store'}});
   }catch(error){if(error instanceof Response)return error;return Response.json({error:'Unable to generate this Excel report.'},{status:500});}
 }

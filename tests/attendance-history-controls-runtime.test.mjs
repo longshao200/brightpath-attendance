@@ -24,8 +24,8 @@ const filterSource=readFileSync(new URL('../components/report-date-filter.tsx',i
 function control(source,state,modules){const output=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;const exports={};new Function('require','exports',output)(name=>name==='react'?{useState:state.useState}:modules[name]??require(name),exports);return exports;}
 function harness(start=defaults.historyStartDate,end=defaults.historyEndDate){
  const historyState=hooks(),filterState=hooks();
- const primitives={Button:'button',Input:'input',Select:'select',SelectTrigger:'trigger',SelectValue:'value',SelectContent:'content',SelectItem:'option',Popover:'popover',PopoverTrigger:'trigger',PopoverContent:'content'};
- const uiModules=Object.fromEntries(['button','input','select','popover'].map(name=>[`@/components/ui/${name}`,primitives]));
+ const primitives={Button:'button',Input:'input',Select:'select',SelectTrigger:'trigger',SelectValue:'value',SelectContent:'content',SelectItem:'option',Calendar:'calendar',Popover:'popover',PopoverTrigger:'trigger',PopoverContent:'content'};
+ const uiModules=Object.fromEntries(['button','input','select','popover','calendar'].map(name=>[`@/components/ui/${name}`,primitives]));
  const {ReportDateFilter}=control(filterSource,filterState,uiModules);
  const {AttendanceHistoryControls}=control(historySource,historyState,{...uiModules,'@/components/report-date-filter':{ReportDateFilter},'@/lib/report-month.mjs':{reportMonthWindow},'@/lib/malaysia-date-time':dateModel});
  const values={search:'',classId:null,month:defaults.historyMonth,start,end};
@@ -38,7 +38,7 @@ function harness(start=defaults.historyStartDate,end=defaults.historyEndDate){
 }
 test('History defaults remain the Malaysia current month; only Search/Class controls are exposed and dates remain inclusive',()=>{
  assert.deepEqual(defaults,{historyMonth:'2026-10',historyStartDate:'2026-10-01',historyEndDate:'2026-10-31'});
- const h=harness();assert.deepEqual(h.visible(),['first','last']);assert.equal(button(h.dates(),'Choose history period').props.children[1].props.children,'Oct 2026');
+ const h=harness();assert.deepEqual(h.visible(),['first','last']);assert.equal(button(h.dates(),'Choose History date range').props.children[1].props.children,'Oct 2026');
  assert.equal(elements(h.render()).filter(node=>node.type==='select').length,1);assert.equal(find(h.render(),node=>node.type==='input').props['aria-label'],'History search');
  assert.doesNotMatch(historySource,/All Students|All Statuses|All Lesson Types/);assert.doesNotMatch(page,/history(Student|Status|Type)Filter/);
 });
@@ -51,7 +51,7 @@ test('Today/This Week/This Month selections atomically update the same From/To r
 test('History custom and unbounded ranges retain existing date/query behavior, including Class Detail and Report navigation ranges',()=>{
  const h=harness();h.click('Custom');h.changeDate(0,'2026-09-30');h.changeDate(1,'2026-10-01');assert.deepEqual(h.visible(),['old','first']);
  h.click('All Dates');assert.equal(h.values.start,'');assert.equal(h.values.end,'');assert.deepEqual(h.visible(),['old','first','last','future']);
- assert.equal(button(h.dates(),'Choose history period').props.children[1].props.children,'All Dates');
+ assert.equal(button(h.dates(),'Choose History date range').props.children[1].props.children,'All Dates');
  h.changeDate(0,'2026-10-01');assert.deepEqual(h.visible(),['first','last','future']);h.changeDate(0,'');h.changeDate(1,'2026-10-01');assert.deepEqual(h.visible(),['old','first']);
  const fromReport=harness('2026-10-01','2026-10-01');assert.deepEqual(fromReport.visible(),['first']);
  assert.match(page,/setHistoryStartDate\(""\)/);assert.match(page,/setHistoryEndDate\(""\)/);assert.match(page,/if\(filters.startDate\)setHistoryStartDate\(filters.startDate\)/);

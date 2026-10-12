@@ -80,7 +80,7 @@ export async function GET(request:Request) {
       }
       const groups=monthlyAttendance(rows,type,start.slice(0,7),today,entities,lessons);
       const subject=id==="all"?`All ${type==="class"?"Classes":"Students"}`:groups[0]?.name??"No records";
-      const pdf=makeReportPdf(`${type==="class"?"Class":"Student"} Attendance Report`,[window!.label],monthlyPdfSections(groups,type),{landscape:true});
+      const pdf=makeReportPdf(`${type==="class"?"Class":"Student"} Attendance Report`,[window!.label],monthlyPdfSections(groups,type),{landscape:true,format:"a3"});
       return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="brightpath-${type}-${reportSlug(subject)}-${start.slice(0,7)}.pdf"`,"Cache-Control":"private, no-store"}});
     }
     if(type==="class"){
