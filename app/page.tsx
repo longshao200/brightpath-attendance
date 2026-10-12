@@ -1,4 +1,6 @@
 "use client";
+import { StudentBulkList, type StudentBulkExecutor } from "@/components/student-bulk-list";
+import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest } from "@/lib/student-bulk-client.mjs";
 
 import {classRosterStudents} from "@/lib/class-roster-order.mjs";
 
@@ -50,7 +52,7 @@ import { persistedClassZoomAccount } from "@/lib/class-zoom-account.mjs";
 import { createLiveNoteDraft } from "@/lib/live-note-draft.mjs";
 import { applySharedSessions } from "@/lib/shared-session-state.mjs";
 import { subscribeTeacherUpdates, beginUpdateMutation, createUpdateRefresh } from "@/lib/teacher-update-client.mjs";
-import { applyStudentBulkRemoval, resolveStudentRemoval, STUDENT_REMOVAL_PENDING_KEY } from "@/lib/student-bulk-removal-client.mjs";
+import { applyStudentBulkRemoval, resolveStudentRemoval } from "@/lib/student-bulk-removal-client.mjs";
 import { applyTeacherPermanentRemoval } from "@/lib/teacher-removal-state.mjs";
 import type { TeacherRemovalPreview } from "@/lib/teacher-permanent-removal";
 import { applyAttendanceFinalization, attendanceMethodLabel } from "@/lib/attendance-occurrence.mjs";
@@ -1835,10 +1837,12 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
   );
 }
 
-function ManageEnrolmentDialog({ classRow, data, post, close, addStudent }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; close: () => void; addStudent: () => void }) {
+function ManageEnrolmentDialog({ classRow, data, post, close, addStudent, onBulk }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; close: () => void; addStudent: () => void; onBulk?: StudentBulkExecutor }) {
   const [current, setCurrent] = useState<Record<string, unknown>[]>(() => activeRosterForClass(data, classRow.id));
   const [rosterLoading, setRosterLoading] = useState(true);
   const [query, setQuery] = useState("");
+  const [enrolEpoch,setEnrolEpoch] = useState(0);
+  const [rosterEpoch,setRosterEpoch] = useState(0);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [removeTarget, setRemoveTarget] = useState<Record<string, unknown> | null>(null);
@@ -1884,6 +1888,7 @@ function ManageEnrolmentDialog({ classRow, data, post, close, addStudent }: { cl
       const result = await post({ action: "enrol_student", classId: classRow.id, studentId }, false);
       if (result.ok !== true || !Array.isArray(result.roster)) throw new Error("The server did not confirm the updated roster. Refresh the roster before retrying.");
       setCurrent(result.roster as Record<string, unknown>[]);
+      setRosterEpoch(value=>value+1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to enrol Student.");
     } finally {
@@ -1906,6 +1911,7 @@ function ManageEnrolmentDialog({ classRow, data, post, close, addStudent }: { cl
       }, false);
       if (result.ok !== true || !Array.isArray(result.roster)) throw new Error("The server did not confirm the updated roster. Refresh the roster before retrying.");
       setCurrent(result.roster as Record<string, unknown>[]);
+      setEnrolEpoch(value=>value+1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to remove Student.");
     } finally {
@@ -1927,12 +1933,24 @@ function ManageEnrolmentDialog({ classRow, data, post, close, addStudent }: { cl
         <div>
           <Input
             value={query}
+            disabled={Boolean(busy)}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Filter Students by name or phone"
           />
         </div>
         <p className="text-xs text-slate-500">Central Student Database · Students are displayed automatically; search filters this list.</p>
-        {results.length > 0 && (
+        {onBulk ? <StudentBulkList key={`${data.user.id}:${data.user.role}:${data.user.teacherId??""}:${classRow.id}:enrol:${query}:${enrolEpoch}`} accountId={String(data.user.id)} scope={`enrol:${classRow.id}`} listLabel="Students available for enrolment" showFilter={false} students={results.filter(row=>!enrolledIds.has(String(row.id)))} classes={[classRow]} classId={String(classRow.id)} modes={["enrol"]} disabled={Boolean(busy)} onExecute={async(run,options)=>{
+          if(mutationInFlight.current)throw new Error("Student changes are already processing.");
+          mutationInFlight.current=true;setBusy("bulk");
+          ++rosterVersion.current;setRosterLoading(false);
+          try{return await onBulk(run,{...options,onConfirmed:(result,payload)=>{
+            ++rosterVersion.current;
+            const ids=new Set(result.studentIds as string[]);
+            setCurrent(current=>[...current,...data.students.filter(row=>ids.has(String(row.id))&&!current.some(r=>String(r.student_id)===String(row.id))).map(row=>({...row,student_id:row.id,class_id:classRow.id,enrolment_status:"ACTIVE",student_status:"ACTIVE"}))]);
+            setRosterEpoch(value=>value+1);
+            options.onConfirmed?.(result,payload);
+          }});}finally{mutationInFlight.current=false;setBusy("");void refreshRoster();}
+        }} onEnrol={enrol}/> : (
           <div className="rounded-xl border">
             <Table>
               <TableHeader>
@@ -1963,6 +1981,15 @@ function ManageEnrolmentDialog({ classRow, data, post, close, addStudent }: { cl
             <h3 className="font-semibold">Current Roster ({current.length})</h3>
             {rosterLoading && <span className="text-xs text-slate-500">Refreshing roster…</span>}
           </div>
+          {onBulk ? <StudentBulkList key={`${data.user.id}:${data.user.role}:${data.user.teacherId??""}:${classRow.id}:roster:${rosterEpoch}`} accountId={String(data.user.id)} scope={`enrol-roster:${classRow.id}`} listLabel="Current Class roster" students={current} classes={[classRow]} classId={String(classRow.id)} modes={["remove"]} disabled={Boolean(busy)} onExecute={async(run,options)=>{
+            if(mutationInFlight.current)throw new Error("Student changes are already processing.");
+            mutationInFlight.current=true;setBusy("bulk");++rosterVersion.current;setRosterLoading(false);
+            try{return await onBulk(run,{...options,onConfirmed:(result,payload)=>{
+              ++rosterVersion.current;const ids=new Set(result.studentIds as string[]);
+              setCurrent(current=>current.filter(row=>!ids.has(String(row.student_id))));
+              setEnrolEpoch(value=>value+1);options.onConfirmed?.(result,payload);
+            }});}finally{mutationInFlight.current=false;setBusy("");void refreshRoster();}
+          }} single={(row,working)=><Button size="sm" variant="ghost" className="text-rose-700" disabled={working||Boolean(busy)} onClick={()=>setRemoveTarget(row)}><XCircle/> Remove</Button>}/> : (
           <div className="rounded-xl border">
             <Table>
               <TableHeader>
@@ -1994,6 +2021,7 @@ function ManageEnrolmentDialog({ classRow, data, post, close, addStudent }: { cl
               </TableBody>
             </Table>
           </div>
+          )}
         </section>
         {error && <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700"><p>{error}</p><Button type="button" variant="ghost" disabled={Boolean(busy) || rosterLoading} onClick={()=>void refreshRoster()}>Refresh roster</Button></div>}
       </DialogContent>
@@ -2174,7 +2202,7 @@ function ReplacedLessonDialog({ classRow, original, replacement, post, close, vi
   return <AlertDialog open onOpenChange={(open) => !open && !busy && close()}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>This lesson already has a Replacement Lesson.</AlertDialogTitle><AlertDialogDescription><strong>{formatLessonDate(original.lesson_date)}</strong><br />Replacement: {formatLessonDate(replacement.lesson_date)} · {String(replacement.start_time)}–{String(replacement.end_time)}</AlertDialogDescription></AlertDialogHeader>{error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Close</AlertDialogCancel><Button type="button" variant="outline" onClick={viewReplacement}><Eye /> View Replacement</Button><Button type="button" variant="destructive" disabled={busy} onClick={() => void removeReplacement()}><CalendarX /> {busy ? "Removing…" : "Remove Replacement"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>;
 }
 
-function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacement, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void }) {
+function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacement, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent, onBulk }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void; onBulk?: StudentBulkExecutor }) {
   const removed = classRow.status === "REMOVED" || classRow.status === "ARCHIVED";
   const [zoomMeetingId, setZoomMeetingId] = useState(String(classRow.zoom_meeting_id ?? ""));
   const initialZoomState = !classRow.zoom_meeting_id ? "FAILED" : classRow.zoom_reconciliation_state === "PROVIDER_MISSING" ? "MISSING" : classRow.zoom_reconciliation_state === "SCHEDULE_MISMATCH" ? "FAILED" : "HEALTHY";
@@ -2344,7 +2372,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
       {cancelLessonTarget && <CancelLessonDialog classRow={classRow} lessonRow={cancelLessonTarget} post={post} close={() => setCancelLessonTarget(null)} createReplacement={(lesson, reason) => { setCancelLessonTarget(null); scheduleReplacement(lesson, reason); }} />}
 
 
-      {studentsOpen && <ClassStudentsDialog students={students} studentProfiles={data.students} removed={removed} busy={busy} close={()=>setStudentsOpen(false)} viewStudent={(student)=>{setStudentsOpen(false);viewStudent(student);}} editStudent={(student)=>{setStudentsOpen(false);editStudent(student);}} removeStudent={(student)=>{setStudentsOpen(false);setRemoveStudentTarget(student);}} />}
+      {studentsOpen && <ClassStudentsDialog key={String(classRow.id)} onBulk={onBulk} accountId={String(data.user.id)} selectionContext={`${data.user.role}:${data.user.teacherId??""}`} classRow={classRow} classes={data.classes} students={students} studentProfiles={data.students} removed={removed} busy={busy} close={()=>setStudentsOpen(false)} viewStudent={(student)=>{setStudentsOpen(false);viewStudent(student);}} editStudent={(student)=>{setStudentsOpen(false);editStudent(student);}} removeStudent={(student)=>{setStudentsOpen(false);setRemoveStudentTarget(student);}} />}
       {replacedLessonTarget && <ReplacedLessonDialog classRow={classRow} original={replacedLessonTarget.original} replacement={replacedLessonTarget.replacement} post={post} close={()=>setReplacedLessonTarget(null)} viewReplacement={()=>{const key=String(replacedLessonTarget.replacement.occurrence_key);setReplacedLessonTarget(null);window.setTimeout(()=>document.getElementById(`lesson-${key}`)?.scrollIntoView({behavior:"smooth",block:"center"}),0);}}/>}
       {removeStudentTarget && <ConfirmationDialog title="Remove Student from Class?" description={<><strong>{String(removeStudentTarget.english_full_name)}</strong><br />From {String(classRow.name)}</>} confirmLabel="Remove" workingLabel="Removing…" icon={UserMinus} tone="warning" onConfirm={() => removeStudent(removeStudentTarget.student_id)} close={() => setRemoveStudentTarget(null)} />}
     </>
@@ -2418,37 +2446,6 @@ function ReportsPanel({ data, openHistory, openLesson }: { data: Data; openHisto
 
 function ReportTable({headers,rows}:{headers:string[];rows:React.ReactNode[][]}){return <div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow>{headers.map((header)=><TableHead key={header}>{header}</TableHead>)}</TableRow></TableHeader><TableBody>{rows.map((row,index)=><TableRow key={index}>{row.map((cell,cellIndex)=><TableCell key={cellIndex} className="whitespace-normal [overflow-wrap:anywhere]">{cell}</TableCell>)}</TableRow>)}</TableBody></Table></div>}
 
-function BulkStudentsDialog({ mode, count, classes, submit, close }: { mode: "enrol" | "remove"; count: number; classes: Record<string, unknown>[]; submit: (classId: string) => Promise<void>; close: () => void }) {
-  const [classId, setClassId] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const lock = useRef(false);
-  async function apply() {
-    if (lock.current) return;
-    if (!classId) { setError("Select a Class."); return; }
-    lock.current = true;
-    setBusy(true); setError("");
-    try { await submit(classId); close(); } catch (err) { setError(err instanceof Error ? err.message : "Unable to update Students."); } finally { setBusy(false); lock.current = false; }
-  }
-  return <Dialog open onOpenChange={(open) => !open && !busy && close()}><DialogContent className="rounded-2xl sm:max-w-md"><DialogHeader><DialogTitle>{mode === "enrol" ? "Enrol Students to Class" : "Remove Students from Class"}</DialogTitle><DialogDescription>{count} selected. Existing membership and historical Attendance are handled safely.</DialogDescription></DialogHeader><label className="text-sm font-medium">Class<Select value={classId} onValueChange={setClassId}><SelectTrigger className="mt-2"><SelectValue placeholder="Select Class" /></SelectTrigger><SelectContent>{classes.map((row) => <SelectItem key={String(row.id)} value={String(row.id)}>{String(row.name)}</SelectItem>)}</SelectContent></Select></label>{error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy || !classId} onClick={() => void apply()}>{busy ? "Updating…" : mode === "enrol" ? "Enrol Students" : "Remove Enrolment"}</Button></div></DialogContent></Dialog>;
-}
-
-function BulkPermanentlyRemoveStudentsDialog({ count, submit, close, checking = false }: { count: number; submit: () => Promise<void>; close: () => void; checking?: boolean }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const lock = useRef(false);
-  async function removePermanently() {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setError("");
-    try { await submit(); close(); }
-    catch (err) { setError(err instanceof Error ? err.message : "Unable to permanently remove the selected Students."); }
-    finally { setBusy(false); lock.current = false; }
-  }
-  return <AlertDialog open onOpenChange={(open) => !open && !busy && close()}><AlertDialogContent><AlertDialogHeader><div className="mb-2 grid size-12 place-items-center rounded-xl bg-rose-100 text-rose-700"><TriangleAlert className="size-6" /></div><AlertDialogTitle>Permanently Remove {count} Student{count === 1 ? "" : "s"}?</AlertDialogTitle><AlertDialogDescription className="leading-6">Enrolments and Attendance are removed; Main Admin recovery lasts 90 days.</AlertDialogDescription></AlertDialogHeader>{checking && <p role="status">The previous request has no confirmed result. This button checks its status and does not send another deletion.</p>}{error && <p role="alert" className="whitespace-pre-line rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel><Button disabled={busy} onClick={()=>void removePermanently()} variant="destructive"><Trash2 /> {busy ? checking ? "Checking…" : "Removing…" : checking ? "Check result" : "Remove"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>;
-}
-
 export default function Home() {
   // Legacy classStatusFilter options ["active", "removed", "all"] were
   // intentionally replaced by Active Classes plus a collapsed archive section.
@@ -2474,12 +2471,11 @@ export default function Home() {
   const [deleteStudentTarget, setDeleteStudentTarget] = useState<Record<string, unknown> | null>(null);
   const [restoreStudentTarget, setRestoreStudentTarget] = useState<Record<string, unknown> | null>(null);
   const [archiveStudentTarget, setArchiveStudentTarget] = useState<Record<string, unknown> | null>(null);
-  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
-  const [bulkStudentMode, setBulkStudentMode] = useState<"enrol" | "remove" | null>(null);
-  const [bulkPermanentRemoveOpen, setBulkPermanentRemoveOpen] = useState(false);
-  const [bulkStudentBusy, setBulkStudentBusy] = useState(false);
-  const bulkStudentLock = useRef(false);
-  const [pendingStudentRemoval, setPendingStudentRemoval] = useState<{ operationId: string; studentIds: string[]; accountId: string } | null>(null);
+  const [studentBulkBusy,setStudentBulkBusy] = useState(false);
+  const studentBulkAccount = useRef("");
+  const studentBulkLock = useRef(false);
+  const studentAuthorityVersion = useRef(0);
+  const [, setSelectedStudentIds] = useState<string[]>([]);
   const [archivedStudentsOpen, setArchivedStudentsOpen] = useState(false);
   const [deleteTeacherTarget, setDeleteTeacherTarget] = useState<Record<string, unknown> | null>(null);
   const [teacherFilter, setTeacherFilter] = useState<"active" | "inactive">("active");
@@ -2543,6 +2539,7 @@ export default function Home() {
       if (sequence !== loadSequence.current) return;
       hasAuthenticated.current = true;
       setSignInError("");
+      ++studentAuthorityVersion.current;
       setData(result);
       setUser(result.user);
       if (result.user.role === "TEACHER" && !result.user.zoomSchedulingEnabled) {
@@ -2650,22 +2647,7 @@ export default function Home() {
     const timer = window.setTimeout(() => setNotice(""), 2000);
     return () => window.clearTimeout(timer);
   }, [notice, noticeKind]);
-  useEffect(() => {
-    const accountId = user?.id;
-    if (!accountId) return;
-    const timer = window.setTimeout(() => {
-      try {
-        const pending = JSON.parse(sessionStorage.getItem(STUDENT_REMOVAL_PENDING_KEY) ?? "null");
-        if (pending?.accountId === accountId && typeof pending.operationId === "string" && Array.isArray(pending.studentIds)) {
-          setPendingStudentRemoval(pending);
-          setSelectedStudentIds(pending.studentIds);
-          setBulkPermanentRemoveOpen(true);
-          showNotice("A previous Student removal has no confirmed result. Check its result before another bulk action.", "error");
-        }
-      } catch { /* invalid local state does not authorize a request */ }
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [user?.id]);
+  useEffect(() => { studentBulkAccount.current = String(user?.id); }, [user?.id]);
   function showNotice(message: string, kind: "success" | "error" = "success") {
     setNoticeKind(kind);
     setNotice(message);
@@ -2738,6 +2720,49 @@ export default function Home() {
     const refreshStartedAt = performance.now();
     void load().then((refreshed) => console.info("brightpath_cancel_lesson_refresh_timing", { refresh_ms: Math.round(performance.now() - refreshStartedAt), refresh_succeeded: Boolean(refreshed) }));
   }
+  async function handleStudentBulk(run: Parameters<StudentBulkExecutor>[0], options: Parameters<StudentBulkExecutor>[1]) {
+    const accountId = String(user?.id);
+    if (run.accountId !== accountId) throw new Error("The signed-in account changed; select Students again.");
+    if(studentBulkLock.current)throw new Error("Student changes are already processing.");
+    studentBulkLock.current=true;
+    setStudentBulkBusy(true);
+    ++dataVersion.current;
+    try {
+      let authorityAdvanced=false;
+      const request=studentBulkAuthorityRequest(api,()=>studentAuthorityVersion.current);
+      const outcome = await runStudentBulk(request, run, { storage: sessionStorage, ...options, onConfirmed: (result, payload) => {
+        if (!hasAuthenticated.current || run.accountId !== studentBulkAccount.current) return;
+        if(result._studentAuthorityVersion!==studentAuthorityVersion.current){authorityAdvanced=true;return;}
+        ++dataVersion.current;
+        setData(current => current && String(current.user.id) === accountId ? applyStudentBatch(current, result, payload) : current);
+        const ids = new Set(result.studentIds as string[]);
+        setSelectedClass(current=>{
+          if(!current)return current;
+          const roster=(data?.classStudents??[]).filter(row=>String(row.class_id)===String(current.id)&&row.enrolment_status==="ACTIVE"&&row.student_status==="ACTIVE");
+          const matching=roster.filter(row=>ids.has(String(row.student_id))).length;
+          const delta=run.mode==="enrol"?(String(current.id)===run.classId?ids.size-matching:0):run.mode==="remove"&&String(current.id)!==run.classId?0:-matching;
+          const count=Math.max(0,Number(current.student_count??roster.length)+delta);
+          return {...current,student_count:count,active_enrolment_count:count};
+        });
+        if (run.mode === "permanent") {
+          setSelectedStudent(current => ids.has(String(current?.id)) ? null : current);
+          setEditStudent(current => ids.has(String(current?.id)) ? null : current);
+        }
+        const patch = (current: Record<string,unknown> | null) => current && Array.isArray(current.roster) && (run.mode === "permanent" || (run.mode === "archive" && current.status === "OPEN") || (run.mode === "remove" && String(current.class_id) === run.classId && current.status === "OPEN")) ? {...current,...(result.sessionCounts as Record<string,unknown>[]|undefined)?.find(row=>String(row.id)===String(current.id)),roster:current.roster.filter((row:Record<string,unknown>)=>!ids.has(String(row.student_id??row.id)))} : current;
+        setActiveSession(patch);setHistorySession(patch);
+        try { localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:bulk_students`); } catch { /* committed state remains authoritative */ }
+        options.onConfirmed?.(result,payload);
+      }});
+      if(outcome.complete)showNotice(authorityAdvanced||outcome.results.some(row=>row.reason)?"The operation was confirmed. Newer Student changes were preserved.":`${outcome.results.length} Student${outcome.results.length===1?"":"s"} ${run.mode==="enrol"?"enrolled":run.mode==="remove"?"removed from Class":run.mode==="archive"?"archived":"permanently removed"}.`);
+      return outcome;
+    } finally {
+      studentBulkLock.current=false;
+      setStudentBulkBusy(false);
+      // One background reconciliation after the run, not one full GET per batch.
+      const version = ++dataVersion.current;
+      void load(version).then(ok=>{if(ok===false)showNotice("The latest Student list could not be refreshed. Confirmed items remain saved; use Refresh.","error");});
+    }
+  };
   async function post(payload: Record<string, unknown>, refresh = true, onStage?: (stage: string) => void) {
     ++dataVersion.current;
     const clientStartedAt = performance.now();
@@ -3217,36 +3242,6 @@ export default function Home() {
       dashboardMutationLock.current = false;
     }
   }
-  async function applyBulkStudents(mode: "enrol" | "remove" | "archive", classId?: string) {
-    if (bulkStudentLock.current || pendingStudentRemoval || !selectedStudentIds.length) return;
-    bulkStudentLock.current = true;
-    setBulkStudentBusy(true);
-    try {
-      await post({ action: "bulk_students", mode, classId, studentIds: selectedStudentIds });
-      setSelectedStudentIds([]);
-      showNotice(`${mode === "archive" ? "Archived" : mode === "enrol" ? "Enrolled" : "Removed"} ${selectedStudentIds.length} Student${selectedStudentIds.length === 1 ? "" : "s"}.`);
-    } catch (err) { showNotice(err instanceof Error ? err.message : "Unable to update selected Students.", "error"); if (mode !== "archive") throw err; }
-    finally { setBulkStudentBusy(false); bulkStudentLock.current = false; }
-  }
-  async function permanentlyRemoveSelectedStudents() {
-    if (bulkStudentLock.current || (!pendingStudentRemoval && !selectedStudentIds.length)) return;
-    const pending = pendingStudentRemoval ?? { operationId: crypto.randomUUID(), studentIds: [...selectedStudentIds], accountId: String(user?.id) };
-    bulkStudentLock.current = true;
-    setBulkStudentBusy(true);
-    try {
-      // Must persist before dispatch: reloading cannot silently create a new operation.
-      sessionStorage.setItem(STUDENT_REMOVAL_PENDING_KEY, JSON.stringify(pending));
-      await post({ action: "bulk_permanent_remove_students", operationId: pending.operationId, studentIds: pending.studentIds, checkOnly: Boolean(pendingStudentRemoval) });
-      try { sessionStorage.removeItem(STUDENT_REMOVAL_PENDING_KEY); } catch { /* confirmed result remains authoritative */ }
-      setPendingStudentRemoval(null);
-      setSelectedStudentIds([]);
-    } catch (err) {
-      if (err && typeof err === "object" && "unconfirmed" in err) setPendingStudentRemoval(pending);
-      else { try { sessionStorage.removeItem(STUDENT_REMOVAL_PENDING_KEY); } catch { /* no dispatch or definite rollback */ } setPendingStudentRemoval(null); }
-      showNotice(err instanceof Error ? err.message : "Unable to permanently remove selected Students.", "error");
-      throw err;
-    } finally { setBulkStudentBusy(false); bulkStudentLock.current = false; }
-  }
   function clearHistoryFilters() {
     setHistoryClassFilter(null);
     setHistoryTeacherFilter("all");
@@ -3408,10 +3403,9 @@ export default function Home() {
           )}
           {view === "students" && (
             <section>
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div className="relative w-full max-w-sm"><Search className="absolute left-3 top-3 size-4 text-slate-400"/><Input value={search} onChange={(e)=>setSearch(e.target.value)} className="h-10 rounded-xl pl-9" placeholder="Search Student"/></div><Button onClick={()=>setDialog("student")}><UserRoundPlus/> Add Student</Button></div>
-              {selectedStudentIds.length > 0 && <div role="toolbar" aria-label="Selected Student actions" className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 p-3"><strong className="mr-2 text-sm text-sky-950">{selectedStudentIds.length} selected</strong><Button size="sm" variant="outline" disabled={bulkStudentBusy || Boolean(pendingStudentRemoval)} onClick={()=>setBulkStudentMode("enrol")}><Users/> Enrol to Class</Button><Button size="sm" variant="outline" disabled={bulkStudentBusy || Boolean(pendingStudentRemoval)} onClick={()=>setBulkStudentMode("remove")}><UserMinus/> Remove from Class</Button><Button size="sm" variant="outline" disabled={bulkStudentBusy || Boolean(pendingStudentRemoval)} onClick={()=>void applyBulkStudents("archive")}><Archive/> {bulkStudentBusy?"Working…":"Archive"}</Button><span aria-hidden="true" className="mx-1 h-6 w-px bg-rose-300"/><Button size="sm" variant="destructive" disabled={bulkStudentBusy} onClick={()=>setBulkPermanentRemoveOpen(true)}><Trash2/> {pendingStudentRemoval ? "Check removal result" : "Permanently Remove"}</Button></div>}
-              {filteredStudents.length ? <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm"><Table><TableHeader><TableRow><TableHead className="w-10"><Checkbox disabled={bulkStudentBusy || Boolean(pendingStudentRemoval)} aria-label="Select all Students" checked={filteredStudents.length>0&&filteredStudents.every((row)=>selectedStudentIds.includes(String(row.id)))} onCheckedChange={(checked)=>setSelectedStudentIds(checked?filteredStudents.map((row)=>String(row.id)):[])}/></TableHead><TableHead>Name</TableHead><TableHead>Level</TableHead><TableHead>Classes</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{filteredStudents.map((student)=><TableRow key={String(student.id)}><TableCell><Checkbox disabled={bulkStudentBusy || Boolean(pendingStudentRemoval)} aria-label={`Select ${String(student.english_full_name)}`} checked={selectedStudentIds.includes(String(student.id))} onCheckedChange={(checked)=>setSelectedStudentIds((current)=>checked?[...new Set([...current,String(student.id)])]:current.filter((id)=>id!==String(student.id)))}/></TableCell><TableCell className="font-medium">{String(student.english_full_name)}</TableCell><TableCell>{String(student.level??"—")}</TableCell><TableCell>{String(student.classes??"Not enrolled")}</TableCell><TableCell><StatusPill value={student.status}/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setSelectedStudent(student)}><Eye/> View</Button><Button size="sm" variant="ghost" aria-label="Edit Student" onClick={()=>setEditStudent(student)}><Pencil/> Edit</Button><DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More Actions for ${String(student.english_full_name)}`}><MoreVertical/></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={()=>setArchiveStudentTarget(student)}><Archive/> Archive Student</DropdownMenuItem><DropdownMenuSeparator/><DropdownMenuItem variant="destructive" onSelect={()=>setDeleteStudentTarget(student)}><Trash2/> Permanently Remove Student</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={Users} title="No students found" detail="Add a Student to get started."/>}
-              <div className="mt-6 rounded-2xl border bg-white"><button className="flex w-full items-center justify-between p-4 font-semibold" onClick={()=>setArchivedStudentsOpen((open)=>!open)}>Archived Students ({archivedStudents.length})<ChevronDown className={`transition ${archivedStudentsOpen?"rotate-180":""}`}/></button>{archivedStudentsOpen&&<div className="border-t p-3">{archivedStudents.length?archivedStudents.map((student)=><div key={String(student.id)} className="flex items-center justify-between border-b p-3 last:border-0"><div><strong>{String(student.english_full_name)}</strong><div className="mt-1"><StatusPill value="ARCHIVED"/></div></div><Button size="sm" variant="outline" onClick={()=>setRestoreStudentTarget(student)}><RotateCcw/> Restore Student</Button></div>):<p className="p-4 text-sm text-slate-500">No archived Students.</p>}</div>}</div>
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div className="relative w-full max-w-sm"><Search className="absolute left-3 top-3 size-4 text-slate-400"/><Input value={search} disabled={studentBulkBusy} onChange={(e)=>setSearch(e.target.value)} className="h-10 rounded-xl pl-9" placeholder="Search Student"/></div><Button onClick={()=>setDialog("student")}><UserRoundPlus/> Add Student</Button></div>
+              <StudentBulkList key={`${user.id}:${user.role}:${user.teacherId??""}:students:${search}`} accountId={String(user.id)} scope="students:active" showFilter={false} disabled={studentBulkBusy} students={filteredStudents} classes={data.classes} onExecute={handleStudentBulk} single={(student,working)=><><Button disabled={working} size="sm" variant="ghost" onClick={()=>setSelectedStudent(student)}><Eye/> View</Button><Button disabled={working} size="sm" variant="ghost" aria-label="Edit Student" onClick={()=>setEditStudent(student)}><Pencil/> Edit</Button><DropdownMenu><DropdownMenuTrigger asChild><Button disabled={working} size="icon" variant="ghost" aria-label={`More Actions for ${String(student.english_full_name)}`}><MoreVertical/></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={()=>setArchiveStudentTarget(student)}><Archive/> Archive Student</DropdownMenuItem><DropdownMenuSeparator/><DropdownMenuItem variant="destructive" onSelect={()=>setDeleteStudentTarget(student)}><Trash2/> Permanently Remove Student</DropdownMenuItem></DropdownMenuContent></DropdownMenu></>}/>
+              <div className="mt-6 rounded-2xl border bg-white"><button className="flex w-full items-center justify-between p-4 font-semibold" onClick={()=>setArchivedStudentsOpen(open=>!open)}>Archived Students ({archivedStudents.length})<ChevronDown className={`transition ${archivedStudentsOpen?"rotate-180":""}`}/></button>{archivedStudentsOpen&&<div className="border-t p-3"><StudentBulkList key={`${user.id}:${user.role}:${user.teacherId??""}:archived`} accountId={String(user.id)} scope="students:archive" disabled={studentBulkBusy} students={archivedStudents} modes={["permanent"]} onExecute={handleStudentBulk} single={(student,working)=><Button disabled={working} size="sm" variant="outline" onClick={()=>setRestoreStudentTarget(student)}><RotateCcw/> Restore Student</Button>}/></div>}</div>
             </section>
           )}
           {view === "teachers" && (
@@ -3729,6 +3723,7 @@ export default function Home() {
       )}
       {selectedClass && (
         <ClassDetail
+          onBulk={handleStudentBulk}
           classRow={selectedClass}
           data={data}
           post={post}
@@ -3856,8 +3851,7 @@ export default function Home() {
       {deleteStudentTarget && <PermanentDeleteStudentDialog student={deleteStudentTarget} submit={post} close={() => setDeleteStudentTarget(null)} />}
       {restoreStudentTarget && <ConfirmationDialog title="Restore Student?" description={<><strong>{String(restoreStudentTarget.english_full_name)}</strong><br />Returns to active Students; enrolments are not restored.</>} confirmLabel="Restore" workingLabel="Restoring…" icon={RotateCcw} tone="success" onConfirm={()=>post({action:"archive_student",studentId:restoreStudentTarget.id,status:"ACTIVE"}).then(()=>undefined)} close={()=>setRestoreStudentTarget(null)}/>}
       {archiveStudentTarget && <ConfirmationDialog title="Archive Student?" description={<><strong>{String(archiveStudentTarget.english_full_name)}</strong><br />Attendance History is kept; active enrolments end.</>} confirmLabel="Archive" workingLabel="Archiving…" icon={Archive} tone="warning" onConfirm={()=>post({action:"archive_student",studentId:archiveStudentTarget.id}).then(()=>undefined)} close={()=>setArchiveStudentTarget(null)}/>}
-      {bulkStudentMode && <BulkStudentsDialog mode={bulkStudentMode} count={selectedStudentIds.length} classes={data.classes} submit={(classId)=>applyBulkStudents(bulkStudentMode,classId)} close={()=>setBulkStudentMode(null)}/>}
-      {bulkPermanentRemoveOpen && <BulkPermanentlyRemoveStudentsDialog count={pendingStudentRemoval?.studentIds.length ?? selectedStudentIds.length} checking={Boolean(pendingStudentRemoval)} submit={permanentlyRemoveSelectedStudents} close={()=>setBulkPermanentRemoveOpen(false)}/>}
+
       {deleteTeacherTarget && <PermanentDeleteTeacherDialog key={String(deleteTeacherTarget.id)} teacher={deleteTeacherTarget} submit={post} close={() => setDeleteTeacherTarget(null)} />}
       {removeClassTarget && <RemoveClassDialog classRow={removeClassTarget} submit={post} close={(removed) => {
         const returnId = returnClassId;
@@ -3867,7 +3861,7 @@ export default function Home() {
       }} />}
       {restoreClassTarget && <RestoreClassDialog classRow={restoreClassTarget} submit={post} close={() => setRestoreClassTarget(null)} />}
       {deleteClassTarget && <PermanentDeleteClassDialog classRow={deleteClassTarget} submit={post} close={() => setDeleteClassTarget(null)} />}
-      {manageClass && <ManageEnrolmentDialog classRow={manageClass} data={data} post={post} addStudent={() => {
+      {manageClass && <ManageEnrolmentDialog onBulk={handleStudentBulk} classRow={manageClass} data={data} post={post} addStudent={() => {
         setManageClass(null);
         setDialog("student");
       }} close={() => {

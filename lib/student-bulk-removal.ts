@@ -1,10 +1,10 @@
 import type { ApplicationDatabase } from "@/lib/database";
 import { RECOVERY_RETENTION_DAYS } from "@/lib/recovery";
 
-type Actor = { id: string; role: string; teacherId?: string | null };
+type Actor = { id: string; role: string; actorRole?: string; teacherId?: string | null };
 type Row = Record<string, unknown>;
 export class StudentRemovalError extends Error {
-  constructor(message: string, public status: number, public code: string, public outcome = "UNCONFIRMED") { super(message); }
+  constructor(message: string, public status: number, public code: string, public outcome = "UNCONFIRMED", public splitSafe = false) { super(message); }
 }
 export function studentRemovalInput(operation: unknown, ids: unknown) {
   if (typeof operation !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(operation)) throw new StudentRemovalError("A valid removal operation ID is required.", 400, "INVALID_REMOVAL", "NOT_REMOVED");
@@ -46,7 +46,7 @@ async function readReceipt(db: ApplicationDatabase, actor: Actor, operationId: s
   return receipt;
 }
 
-export async function studentRemovalStatus(db: ApplicationDatabase, actor: Actor, operation: unknown, ids: unknown, postgres: boolean) {
+export async function studentRemovalStatus(db: ApplicationDatabase, actor: Actor, operation: unknown, ids: unknown, postgres: boolean, compact = false) {
   authorize(actor);
   const { operationId, studentIds } = studentRemovalInput(operation, ids);
   const receipt = await readReceipt(db, actor, operationId, studentIds, true);
@@ -55,31 +55,51 @@ export async function studentRemovalStatus(db: ApplicationDatabase, actor: Actor
     const present = await db.prepare(`SELECT id FROM students WHERE id IN (${jsonIds}) ORDER BY id`).bind(JSON.stringify(studentIds)).all<Row>();
     return { ok: true, operationId, outcome: "UNCONFIRMED", presentStudentIds: present.results.map(row => String(row.id)), error: "Removal is not yet confirmed. Check the result again; do not submit another deletion." };
   }
+  if (compact) {
+    const selectedIds = postgres ? "SELECT jsonb_array_elements_text(CAST(? AS jsonb))" : "SELECT value FROM json_each(?)";
+    const {stmt,affected}=statements(db,operationId,postgres);
+    const rows=await db.batch([
+      db.prepare(`SELECT id FROM students WHERE id IN (${selectedIds}) ORDER BY id`).bind(JSON.stringify(studentIds)),
+      stmt(`SELECT s.id,s.class_id,s.status,
+        (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=s.class_id AND e.status='ACTIVE' AND st.status='ACTIVE') AS roster_count,
+        COUNT(ar.id) AS total_count,SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
+        SUM(CASE WHEN ar.status IN ('ABSENT','LEAVE') THEN 1 ELSE 0 END) AS absent_count,SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,SUM(CASE WHEN ar.status='LATE' THEN 1 ELSE 0 END) AS late_count
+        FROM attendance_sessions s JOIN classes c ON c.id=s.class_id LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id
+        WHERE s.class_id IN (${affected}) AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))
+        GROUP BY s.id,s.class_id,s.status`).bind(operationId,actor.role,actor.teacherId??null,actor.teacherId??null),
+    ]);
+    return { ok: true, outcome: "COMPLETED", operationId, studentsPermanentlyRemoved: true,
+      studentIds: studentIds.filter(id => !rows[0].results.some(row => row.id === id)), restoredStudentIds: rows[0].results.map(row => String(row.id)), sessionCounts: rows[1].results,
+      timing: { snapshot_ms: Number(receipt.snapshot_ms), database_ms: Number(receipt.database_ms) } };
+  }
   const { stmt, affected, selected } = statements(db, operationId, postgres);
+  const classScope="(?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))";
+  const scoped=(sql:string)=>stmt(sql).bind(operationId,actor.role,actor.teacherId??null,actor.teacherId??null);
   const results = await db.batch([
-    stmt(`SELECT e.class_id,e.student_id,e.status AS enrolment_status,st.status AS student_status,st.english_full_name,st.preferred_name,st.level FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id IN (${affected}) AND e.status='ACTIVE' AND st.status='ACTIVE' ORDER BY e.class_id,st.english_full_name`),
-    stmt(`SELECT s.id,s.class_id,s.status,
+    scoped(`SELECT e.class_id,e.student_id,e.status AS enrolment_status,st.status AS student_status,st.english_full_name,st.preferred_name,st.level FROM enrolments e JOIN students st ON st.id=e.student_id JOIN classes c ON c.id=e.class_id WHERE e.class_id IN (${affected}) AND e.status='ACTIVE' AND st.status='ACTIVE' AND ${classScope} ORDER BY e.class_id,st.english_full_name`),
+    scoped(`SELECT s.id,s.class_id,s.status,
       (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=s.class_id AND e.status='ACTIVE' AND st.status='ACTIVE') AS roster_count,
       COUNT(ar.id) AS total_count,SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
       SUM(CASE WHEN ar.status IN ('ABSENT','LEAVE') THEN 1 ELSE 0 END) AS absent_count,SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,SUM(CASE WHEN ar.status='LATE' THEN 1 ELSE 0 END) AS late_count
-      FROM attendance_sessions s LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id WHERE s.class_id IN (${affected}) GROUP BY s.id,s.class_id,s.status`),
+      FROM attendance_sessions s JOIN classes c ON c.id=s.class_id LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id WHERE s.class_id IN (${affected}) AND ${classScope} GROUP BY s.id,s.class_id,s.status`),
     db.prepare("SELECT COUNT(*) AS count FROM students WHERE status='ACTIVE'"),
     db.prepare(`SELECT COUNT(*) AS total,SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id WHERE s.status='CLOSED' AND ar.status IN ('PRESENT','LATE','ABSENT','LEAVE') AND li.status NOT IN ('CANCELLED','REPLACED') AND li.lesson_date<=?${actor.role === "TEACHER" ? " AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))" : ""}`).bind(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),...(actor.role === "TEACHER" ? [actor.teacherId,actor.teacherId] : [])),
     stmt(`SELECT id FROM students WHERE id IN (${selected}) ORDER BY id`),
+    ...(actor.role==="TEACHER"?[scoped(`SELECT c.id FROM classes c WHERE c.id IN (${affected}) AND ${classScope} ORDER BY c.id`)]:[]),
   ]);
   const rate = results[3].results[0];
   return { ok: true, outcome: "COMPLETED", operationId, studentsPermanentlyRemoved: true, studentIds: studentIds.filter(id => !results[4].results.some(row => String(row.id) === id)), restoredStudentIds: results[4].results.map(row => String(row.id)),
-    affectedClassIds: parseIds(receipt.affected_class_ids), rosters: results[0].results, sessionCounts: results[1].results,
+    affectedClassIds: actor.role==="TEACHER"?results[5].results.map(row=>String(row.id)):parseIds(receipt.affected_class_ids), rosters: results[0].results, sessionCounts: results[1].results,
     activeStudentCount: Number(results[2].results[0].count), attendanceRate: Number(rate.total) ? Math.round(Number(rate.present) / Number(rate.total) * 100) : null,
     timing: { snapshot_ms: Number(receipt.snapshot_ms), database_ms: Number(receipt.database_ms) } };
 }
 
-export async function bulkPermanentlyRemoveStudents(db: ApplicationDatabase, actor: Actor, operation: unknown, ids: unknown, postgres: boolean) {
+export async function bulkPermanentlyRemoveStudents(db: ApplicationDatabase, actor: Actor, operation: unknown, ids: unknown, postgres: boolean, compact = false) {
   authorize(actor);
   const { operationId, studentIds } = studentRemovalInput(operation, ids);
   const started = performance.now();
   const receipt = await readReceipt(db, actor, operationId, studentIds);
-  if (Number(receipt?.completed)) return studentRemovalStatus(db, actor, operationId, studentIds, postgres);
+  if (Number(receipt?.completed)) return studentRemovalStatus(db, actor, operationId, studentIds, postgres, compact);
   const { stmt, selected, pending, clock, snapshot, classJson } = statements(db, operationId, postgres);
   const expires = new Date(Date.now() + RECOVERY_RETENTION_DAYS * 86400000).toISOString();
   try {
@@ -90,7 +110,7 @@ export async function bulkPermanentlyRemoveStudents(db: ApplicationDatabase, act
       stmt("UPDATE student_removal_operations SET id=id WHERE id=$op"),
       stmt(`UPDATE accounts SET id=id WHERE id=(SELECT requested_by_account_id FROM student_removal_operations WHERE id=$op) AND ${pending}`),
       stmt(`UPDATE students SET id=id WHERE id IN (${selected}) AND ${pending}`),
-      db.prepare(`UPDATE student_removal_operations SET validated_count=CASE WHEN requested_by_account_id=? AND student_ids=? AND EXISTS(SELECT 1 FROM accounts WHERE id=? AND role=? AND status='ACTIVE') AND (completed=1 OR (SELECT COUNT(*) FROM students WHERE id IN (${postgres ? "SELECT jsonb_array_elements_text(CAST(student_ids AS jsonb))" : "SELECT value FROM json_each(student_ids)"}))=student_count) THEN student_count ELSE -1 END WHERE id=?`).bind(actor.id, JSON.stringify(studentIds), actor.id, actor.role, operationId),
+      db.prepare(`UPDATE student_removal_operations SET validated_count=CASE WHEN requested_by_account_id=? AND student_ids=? AND EXISTS(SELECT 1 FROM accounts WHERE id=? AND role=? AND status='ACTIVE') AND (completed=1 OR (SELECT COUNT(*) FROM students WHERE id IN (${postgres ? "SELECT jsonb_array_elements_text(CAST(student_ids AS jsonb))" : "SELECT value FROM json_each(student_ids)"}))=student_count) THEN student_count ELSE -1 END WHERE id=?`).bind(actor.id, JSON.stringify(studentIds), actor.id, actor.actorRole ?? actor.role, operationId),
       stmt(`UPDATE enrolments SET id=id WHERE student_id IN (${selected}) AND ${pending}`),
       stmt(`UPDATE attendance_records SET id=id WHERE student_id IN (${selected}) AND ${pending}`),
       stmt(`UPDATE student_removal_operations SET affected_class_ids=${classJson},stage_started_ms=${clock} WHERE id=$op AND completed=0`),
@@ -99,6 +119,9 @@ export async function bulkPermanentlyRemoveStudents(db: ApplicationDatabase, act
         FROM students st JOIN student_removal_operations r ON r.id=$op JOIN accounts a ON a.id=r.requested_by_account_id WHERE st.id IN (${selected}) AND r.completed=0`),
       // A CHECK receipt makes a missing/ignored snapshot an atomic failure.
       stmt(`UPDATE student_removal_operations SET validated_count=CASE WHEN (SELECT COUNT(*) FROM recovery_snapshots s WHERE s.id LIKE ($op || ':%') AND s.restore_status='AVAILABLE')=student_count THEN student_count ELSE -1 END,snapshot_ms=${clock}-stage_started_ms,stage_started_ms=${clock} WHERE id=$op AND completed=0`),
+      stmt(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
+        SELECT $op || ':audit:' || st.id,r.requested_by_account_id,'STUDENT_PERMANENT_REMOVE','STUDENT',st.id,'{"operationId":"' || r.id || '","recoveryRetentionDays":90}'
+        FROM students st JOIN student_removal_operations r ON r.id=$op WHERE st.id IN (${selected}) AND ${pending}`),
       stmt(`DELETE FROM attendance_records WHERE student_id IN (${selected}) AND ${pending}`),
       stmt(`DELETE FROM enrolments WHERE student_id IN (${selected}) AND ${pending}`),
       stmt(`DELETE FROM students WHERE id IN (${selected}) AND ${pending}`),
@@ -108,16 +131,16 @@ export async function bulkPermanentlyRemoveStudents(db: ApplicationDatabase, act
     console.error("brightpath_student_removal_failure", { operation_id: operationId, transaction_ms: Math.round(performance.now() - started), reason: error instanceof Error ? error.message : "database failure" });
     // A lost COMMIT response is ambiguous. Read the receipt rather than claiming
     // rollback or encouraging a new operation against these Students.
-    try { const result = await studentRemovalStatus(db, actor, operationId, studentIds, postgres); if (result.outcome === "COMPLETED") return result; } catch { /* retain uncertainty */ }
+    try { const result = await studentRemovalStatus(db, actor, operationId, studentIds, postgres, compact); if (result.outcome === "COMPLETED") return result; } catch { /* retain uncertainty */ }
     const message = error instanceof Error ? error.message : "";
     const rollbackKnown = Boolean(error && typeof error === "object" && "transactionRolledBack" in error && error.transactionRolledBack) || /constraint|does not exist|no such table|no such column/i.test(message);
     if (rollbackKnown) {
       const reason = /foreign key/i.test(message) ? "A related Student dependency blocked removal." : /student_removal_complete_check/i.test(message) ? "The selection or account changed, or a recovery snapshot was incomplete." : "A recovery snapshot or database write failed.";
-      throw new StudentRemovalError(`${reason} The transaction was rolled back; no Students were removed by this operation.`, 503, "STUDENT_REMOVAL_ROLLED_BACK", "NOT_REMOVED");
+      throw new StudentRemovalError(`${reason} The transaction was rolled back; no Students were removed by this operation.`, 503, "STUDENT_REMOVAL_ROLLED_BACK", "NOT_REMOVED", /foreign key|student_removal_complete_check/i.test(message));
     }
     throw new StudentRemovalError("Removal could not be confirmed. A snapshot, dependency or database check failed, or the response was lost. Check the result before doing anything else; do not submit another deletion.", 503, "STUDENT_REMOVAL_UNCONFIRMED");
   }
-  const result = await studentRemovalStatus(db, actor, operationId, studentIds, postgres);
+  const result = await studentRemovalStatus(db, actor, operationId, studentIds, postgres, compact);
   console.info("brightpath_student_removal_timing", { operation_id: operationId, ...result.timing, transaction_and_projection_ms: Math.round(performance.now() - started) });
   return result;
 }

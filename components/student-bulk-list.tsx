@@ -1,0 +1,77 @@
+"use client";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { newStudentBulkRun, retryStudentBulk, savedStudentBulkRun, type BulkMode, type BulkResult, type BulkRun } from "@/lib/student-bulk-client.mjs";
+export type StudentBulkExecutor = (run: BulkRun, options: {checkOnly?:boolean;onProgress:(progress:{completed:number;total:number;results:BulkResult[]})=>void;onConfirmed?:(result:Record<string,unknown>,payload:Record<string,unknown>)=>void}) => Promise<{run:BulkRun;results:BulkResult[];complete:boolean}>;
+const labels:Record<BulkMode,string>={enrol:"Enrol to Class",remove:"Remove from Class",archive:"Archive",permanent:"Permanent Remove"};
+export function StudentBulkList({ students, accountId, scope, classes=[], classId="", modes=["enrol","remove","archive","permanent"], onExecute, single, onEnrol, showFilter=true, listLabel="Student list", disabled=false }: {students:Record<string,unknown>[];accountId:string;scope:string;classes?:Record<string,unknown>[];classId?:string;modes?:BulkMode[];onExecute:StudentBulkExecutor;single?:(student:Record<string,unknown>,busy:boolean)=>ReactNode;onEnrol?:(studentId:unknown)=>Promise<void>;showFilter?:boolean;listLabel?:string;disabled?:boolean}) {
+  const [query,setQuery]=useState("");const [page,setPage]=useState(0);const [selected,setSelected]=useState<string[]>([]);
+  const [processed,setProcessed]=useState<string[]>([]);const [confirm,setConfirm]=useState<BulkMode|null>(null);const [target,setTarget]=useState(classId);
+  const [busy,setBusy]=useState(false);const [progress,setProgress]=useState<{completed:number;total:number}|null>(null);
+  const [failures,setFailures]=useState<BulkResult[]>([]);const [error,setError]=useState("");const [retry,setRetry]=useState<BulkRun|null>(null);
+  const lock=useRef(false);
+  const identity=(row:Record<string,unknown>)=>String(row.student_id??row.id);
+  const filtered=students.filter(s=>!processed.includes(identity(s))&&`${s.english_full_name} ${s.preferred_name??""} ${s.phone??""}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const maxPage=Math.max(0,Math.ceil(filtered.length/25)-1),currentPage=Math.min(page,maxPage),visible=filtered.slice(currentPage*25,(currentPage+1)*25);
+  const unavailable=disabled||busy;
+  const unresolved=Boolean(retry?.batches.some(batch=>batch.state==="unconfirmed"||batch.state==="running"));
+  async function apply(run:BulkRun,checkOnly=false){
+    if(lock.current)return;lock.current=true;setBusy(true);setError("");setFailures([]);setProgress({completed:0,total:run.total});
+    try {
+      const outcome=await onExecute(run,{checkOnly,onProgress:setProgress,onConfirmed:(result)=>{const ids=result.studentIds as string[];setSelected(current=>current.filter(id=>!ids.includes(id)));setProcessed(current=>[...new Set([...current,...ids])]);}});
+      const incomplete=outcome.results.filter(r=>r.status!=="SUCCEEDED");setFailures(incomplete);setRetry(outcome.complete?null:outcome.run);
+      if(outcome.complete){setConfirm(null);setProgress(null);setSelected([]);}
+    }catch(err){setError(err instanceof Error?err.message:"Unable to update Students.");setRetry(run);}
+    finally{lock.current=false;setBusy(false);}
+  }
+  useEffect(()=>{
+    const timer=window.setTimeout(()=>{
+      try{
+        const saved=savedStudentBulkRun(sessionStorage,accountId,scope);
+        if(saved?.accountId===accountId&&saved.scope===scope&&Array.isArray(saved.batches)&&modes.includes(saved.mode)){
+          setRetry(saved);setTarget(saved.classId);void apply(saved,true);
+        }
+      }catch{setError("Saved operation could not be read. Do not repeat an unconfirmed Permanent Remove.");}
+    },0);
+    return()=>window.clearTimeout(timer);
+    // Scope/account are frozen by the parent's component key. Recovery only reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[]);
+  function choose(mode:BulkMode){if(unresolved)return;setRetry(null);setFailures([]);setTarget(classId);setConfirm(mode);setError("");}
+  function submit(){
+    if(!confirm||(!target&&["enrol","remove"].includes(confirm)))return;
+    void apply(newStudentBulkRun(accountId,scope,confirm,[...selected],target));
+  }
+  return <div role="group" aria-label={listLabel} className="min-w-0 space-y-3" aria-busy={busy}>
+    {showFilter&&<Input aria-label="Filter Student list" placeholder="Filter Students by name or phone" value={query} disabled={unavailable} onChange={e=>{setQuery(e.target.value);setSelected([]);setPage(0);setConfirm(null);}}/>}
+    {(selected.length>0||busy)&&<div role="toolbar" aria-label="Selected Student actions" className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3">
+      <strong className="w-full text-sm sm:w-auto">{selected.length} selected across this filtered list</strong>
+      {modes.map(mode=><Button key={mode} className="min-h-11" size="sm" variant={mode==="permanent"?"destructive":"outline"} disabled={unavailable||unresolved} onClick={()=>choose(mode)}>{labels[mode]}</Button>)}
+      <Button className="min-h-11" size="sm" variant="ghost" disabled={unavailable} onClick={()=>setSelected([])}>Clear selection</Button>
+    </div>}
+    {busy&&progress&&<p role="status" aria-live="polite" className="text-sm font-medium">Processing… Completed {progress.completed} / {progress.total}</p>}
+    {error&&<p role="alert" className="break-words text-sm text-rose-700">{error}</p>}
+    {failures.length>0&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm"><p className="font-medium">{failures.length} incomplete. Completed Students will not be submitted again.</p><ul className="mt-2 max-h-48 overflow-auto space-y-1">{failures.map(r=><li key={r.studentId}>{String(students.find(s=>identity(s)===r.studentId)?.english_full_name??r.studentId)}: {r.status==="UNCONFIRMED"?"Unconfirmed — ":""}{r.reason}</li>)}</ul></div>}
+    {retry&&!busy&&<Button className="min-h-11" variant="outline" onClick={()=>void apply(retryStudentBulk(retry))}>Retry incomplete Students</Button>}
+    {visible.length>0&&<label className="flex min-h-11 items-center gap-2 text-sm"><Checkbox disabled={unavailable||unresolved} aria-label="Select Students on this page" checked={visible.every(s=>selected.includes(identity(s)))} onCheckedChange={checked=>setSelected(current=>checked?[...new Set([...current,...visible.map(identity)])]:current.filter(id=>!visible.some(s=>identity(s)===id)))}/>Select this page ({visible.length})</label>}
+    <div className="space-y-2">{visible.map(student=><article key={identity(student)} className="flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3">
+      <Checkbox disabled={unavailable||unresolved} aria-label={`Select ${student.english_full_name}`} checked={selected.includes(identity(student))} onCheckedChange={checked=>setSelected(current=>checked?[...new Set([...current,identity(student)])]:current.filter(id=>id!==identity(student)))}/>
+      <div className="min-w-0 flex-1"><p className="break-words font-medium">{String(student.english_full_name)}</p><p className="break-words text-xs text-slate-500">{String(student.level??"—")}{student.classes?` · ${student.classes}`:""}</p></div>
+      {onEnrol&&<Button size="sm" disabled={unavailable} onClick={()=>void onEnrol(student.id)}>Enrol</Button>}
+      {single&&<div className="flex max-w-full flex-wrap items-center gap-1">{single(student,unavailable)}</div>}
+    </article>)}</div>
+    {!visible.length&&<p className="p-3 text-sm text-slate-500">No Students in this list.</p>}
+    {filtered.length>25&&<nav aria-label="Student list pages" className="flex flex-wrap items-center justify-between gap-2"><Button className="min-h-11" variant="outline" disabled={unavailable||currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous</Button><span className="text-sm">Page {currentPage+1} / {maxPage+1} · {selected.length} selected across pages</span><Button className="min-h-11" variant="outline" disabled={unavailable||currentPage===maxPage} onClick={()=>setPage(currentPage+1)}>Next</Button></nav>}
+    {confirm&&<AlertDialog open onOpenChange={open=>!open&&!busy&&setConfirm(null)}><AlertDialogContent className="max-h-[90vh] overflow-y-auto"><AlertDialogHeader><AlertDialogTitle>{labels[confirm]} {selected.length} Student{selected.length===1?"":"s"}?</AlertDialogTitle><AlertDialogDescription>{confirm==="permanent"?"Enrolments and Attendance are removed; Main Admin recovery lasts 90 days.":confirm==="archive"?"Archive the selected Students and end their active enrolments. Historical Attendance is preserved.":confirm==="remove"?"End active enrolment in this Class only. Student identities, other Classes and historical Attendance are preserved.":"Enrol the selected active Students. Existing enrolments will not be duplicated."}</AlertDialogDescription></AlertDialogHeader>
+      {["enrol","remove"].includes(confirm)&&<label className="text-sm">Class<Select value={target} onValueChange={setTarget} disabled={busy||Boolean(classId)}><SelectTrigger className="mt-2 min-h-11"><SelectValue placeholder="Select Class"/></SelectTrigger><SelectContent>{classes.map(c=><SelectItem key={String(c.id)} value={String(c.id)}>{String(c.name)}</SelectItem>)}</SelectContent></Select></label>}
+      {busy&&progress&&<p role="status">Processing… Completed {progress.completed} / {progress.total}</p>}
+      {failures.length>0&&<p role="alert">{failures.length} Students remain incomplete. Close this dialog to review their reasons.</p>}
+      {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
+      <AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel><Button className="min-h-11" variant={confirm==="permanent"?"destructive":"default"} disabled={busy||Boolean(retry)||(["enrol","remove"].includes(confirm)&&!target)} onClick={submit}>{busy?"Processing…":labels[confirm]}</Button></AlertDialogFooter>
+    </AlertDialogContent></AlertDialog>}
+  </div>;
+}

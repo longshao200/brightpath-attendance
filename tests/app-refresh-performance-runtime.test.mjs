@@ -10,7 +10,7 @@ const data=label=>({user:{id:label},classes:[],removedClasses:[],students:[],tea
 function harness(api) {
   const state={data:null,user:null,loading:true,unavailable:false,loadingChanges:[]};
   class ApiError extends Error{constructor(message,status){super(message);this.status=status;}}
-  const deps={api,ApiError,useCallback:fn=>fn,dataVersion:{current:0},loadSequence:{current:0},loadRequests:{current:new Map()},hasAuthenticated:{current:true},
+  const deps={studentAuthorityVersion:{current:0},api,ApiError,useCallback:fn=>fn,dataVersion:{current:0},loadSequence:{current:0},loadRequests:{current:new Map()},hasAuthenticated:{current:true},
     setData:value=>{state.data=value;},setUser:value=>{state.user=value;},setSignInError(){},setSelectedClass(){},setSelectedStudent(){},setSelectedTeacher(){},setBootstrapUnavailable:value=>{state.unavailable=value;},setLoading:value=>{state.loading=value;state.loadingChanges.push(value);}};
   return{state,deps,ApiError,load:week=>compile(source,{...deps,dashboardWeekStart:week},'return load;')};
 }

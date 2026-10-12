@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {component,elements,hooks,primitives,text} from './support/component-runtime.mjs';
+import {newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,runStudentBulk,applyStudentBatch,STUDENT_BULK_PENDING_KEY} from '../lib/student-bulk-client.mjs';
+const source=readFileSync(new URL('../components/student-bulk-list.tsx',import.meta.url),'utf8').replace(/^import .*;\n/gm,'');
+const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{promise,resolve,reject};};
+const flush=()=>new Promise(r=>setImmediate(r));
+const profiles=Array.from({length:63},(_,i)=>({id:`student-${i}`,english_full_name:`Student ${i}`,status:'ACTIVE'}));
+function harness(execute,scope='qa',options={}){
+ const state=hooks(),render=component(source,{...primitives(source),...state,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,STUDENT_BULK_PENDING_KEY},'StudentBulkList');
+ const draw=()=>{state.reset();return render({students:profiles,accountId:'qa',scope,classes:[{id:'class',name:'QA Class'}],onExecute:execute,...options});};
+ const find=(type,match)=>elements(draw()).find(row=>row.type===type&&match(row.props));
+ return{draw,find,state};
+}
+test('actual list selects across pages, unselects only current page, clears filters, hides empty toolbar and resets Class selection',()=>{
+ const h=harness(async()=>{});
+ assert.equal(elements(h.draw()).filter(r=>r.props.role==='toolbar').length,0);
+ h.find('Checkbox',p=>p['aria-label']==='Select Students on this page').props.onCheckedChange(true);
+ h.find('Button',p=>text({props:p})==='Next').props.onClick();
+ h.find('Checkbox',p=>p['aria-label']==='Select Students on this page').props.onCheckedChange(true);
+ assert.equal(h.state.values[2].length,50);
+ h.find('Checkbox',p=>p['aria-label']==='Select Students on this page').props.onCheckedChange(false);assert.equal(h.state.values[2].length,25);
+ h.find('Input',()=>true).props.onChange({target:{value:'Student 5'}});assert.deepEqual(h.state.values[2],[]);assert.equal(elements(h.draw()).filter(r=>r.props.role==='toolbar').length,0);
+ const newClass=harness(async()=>{},'class:other');assert.deepEqual(newClass.state.values[2]??[],[]);
+});
+test('actual four confirmations paint busy immediately, guard duplicate click, display confirmed progress and close automatically without result UI',async()=>{
+ for(const mode of ['enrol','remove','archive','permanent']){
+  const wait=deferred();let calls=0,options;
+  const h=harness(async(run,callbacks)=>{calls++;options=callbacks;return wait.promise;});
+  h.find('Checkbox',p=>p['aria-label']==='Select Students on this page').props.onCheckedChange(true);
+  const label={enrol:'Enrol to Class',remove:'Remove from Class',archive:'Archive',permanent:'Permanent Remove'}[mode];
+  h.find('Button',p=>text({props:p})===label).props.onClick();
+  if(['enrol','remove'].includes(mode))h.find('Select',()=>true).props.onValueChange('class');
+  const button=elements(h.draw()).filter(r=>r.type==='Button'&&text(r)===label).at(-1);const start=performance.now();button.props.onClick();button.props.onClick();
+  assert.equal(calls,1);assert.ok(elements(h.draw()).some(r=>r.props.role==='status'&&text(r).includes('Processing')));assert.ok(performance.now()-start<100);
+  options.onProgress({completed:12,total:25,results:[]});assert.ok(elements(h.draw()).some(r=>r.props.role==='status'&&r.props.children.includes(12)));
+  options.onConfirmed({studentIds:profiles.slice(0,25).map(s=>s.id)},{});wait.resolve({complete:true,results:[],run:{}});await flush();
+  assert.equal(elements(h.draw()).filter(r=>r.type==='AlertDialog').length,0);assert.equal(elements(h.draw()).filter(r=>r.props.role==='toolbar').length,0);assert.doesNotMatch(text(h.draw()),/Check result|previous result|previous request/);
+ }
+});
+test('two controlled workers report real batch progress; partial failure retry selection excludes confirmed Students',async()=>{
+ const pending=[],confirmed=[],progress=[];let active=0,max=0;
+ const run=newStudentBulkRun('qa','qa','enrol',profiles.map(s=>s.id),'class');
+ const promise=runStudentBulk(async(path,init)=>{const body=JSON.parse(init.body),wait=deferred();pending.push({body,wait});max=Math.max(max,++active);try{return await wait.promise;}finally{active--;}},run,{onProgress:p=>progress.push(p.completed),onConfirmed:r=>confirmed.push(...r.studentIds)});
+ await new Promise(r=>setTimeout(r,5));assert.equal(pending.length,2);assert.equal(max,2);
+ pending[0].wait.resolve({results:pending[0].body.studentIds.map(studentId=>({studentId,status:'SUCCEEDED',reason:''})),studentIds:pending[0].body.studentIds});await flush();assert.ok(progress.includes(32));
+ pending[1].wait.resolve({results:pending[1].body.studentIds.map((studentId,i)=>({studentId,status:i===0?'FAILED':'SUCCEEDED',reason:i===0?'Archived':''})),studentIds:pending[1].body.studentIds.slice(1)});
+ const outcome=await promise;assert.equal(confirmed.length,62);assert.equal(outcome.complete,false);const retry=retryStudentBulk(run);assert.equal(retry.total,1);assert.deepEqual(retry.batches[0].studentIds,[pending[1].body.studentIds[0]]);
+});
+test('Archive preserves CLOSED Attendance; Remove affects exact Class; confirmed permanent patch cannot revive students or duplicate counts',()=>{
+ const data={students:[{id:'a',status:'ACTIVE',active_enrolment_count:2},{id:'b',status:'ACTIVE'}],classes:[{id:'one',name:'One'},{id:'two',name:'Two'}],removedClasses:[],classStudents:[{student_id:'a',class_id:'one',enrolment_status:'ACTIVE',student_status:'ACTIVE'},{student_id:'a',class_id:'two',enrolment_status:'ACTIVE',student_status:'ACTIVE'},{student_id:'b',class_id:'one',enrolment_status:'ACTIVE',student_status:'ACTIVE'}],historyRecords:[{student_id:'a',session_id:'closed',status:'PRESENT'}],history:[{id:'closed',class_id:'one',status:'CLOSED',total_count:1,present_count:1,roster:[{student_id:'a'}]}],sessions:[],attendanceLessons:[],summary:{students:2}};
+ const remove=applyStudentBatch(data,{studentIds:['a']},{mode:'remove',classId:'one'});assert.equal(remove.classStudents.length,2);assert.equal(remove.historyRecords.length,1);assert.equal(remove.students.length,2);
+ const archive=applyStudentBatch(data,{studentIds:['a']},{mode:'archive'});assert.equal(archive.students[0].status,'ARCHIVED');assert.equal(archive.classStudents.length,1);assert.equal(archive.history[0].roster.length,1);
+ const deleted=applyStudentBatch(data,{studentIds:['a']},{mode:'permanent'});assert.equal(deleted.students.length,1);assert.equal(deleted.history[0].total_count,0);assert.equal(deleted.historyRecords.length,0);assert.equal(applyStudentBatch(deleted,{studentIds:['a']},{mode:'permanent'}).summary.students,1);
+});
+test('a delayed Enrol reply cannot revive a Student after a newer authoritative Archive',async()=>{
+ const {studentBulkAuthorityRequest}=await import('../lib/student-bulk-client.mjs');
+ let version=0;const old=deferred(),actions=[],confirmed=[];
+ const request=studentBulkAuthorityRequest(async(path,init)=>{
+  const body=JSON.parse(init.body);actions.push(body.action);
+  if(body.action==='bulk_students')return old.promise;
+  return{results:[{studentId:'a',status:'FAILED',reason:'Student is archived.'}],studentIds:[]};
+ },()=>version);
+ const run=newStudentBulkRun('qa','qa','enrol',['a'],'class');const resultPromise=runStudentBulk(request,run,{onConfirmed:r=>confirmed.push(r)});
+ await new Promise(r=>setTimeout(r,5));version++;
+ old.resolve({studentIds:['a'],results:[{studentId:'a',status:'SUCCEEDED',reason:''}]});
+ const result=await resultPromise;assert.equal(result.complete,true);assert.deepEqual(confirmed,[]);assert.deepEqual(actions,['bulk_students','student_bulk_status']);assert.match(result.results[0].reason,/newer Student change/);assert.equal(retryStudentBulk(result.run).total,0);
+});
+test('a delayed permanent reply is reconciled with a newer Restore instead of hiding/deleting the recovered identity',async()=>{
+ const {studentBulkAuthorityRequest}=await import('../lib/student-bulk-client.mjs');
+ let version=0;const old=deferred(),actions=[],confirmed=[];const run=newStudentBulkRun('qa','qa','permanent',['a']);
+ const request=studentBulkAuthorityRequest(async(path,init)=>{
+  const body=JSON.parse(init.body);actions.push(body.action);
+  if(body.action==='bulk_permanent_remove_students')return old.promise;
+  return{operationId:run.batches[0].operationId,outcome:'COMPLETED',studentsPermanentlyRemoved:true,studentIds:[],restoredStudentIds:['a']};
+ },()=>version);
+ const resultPromise=runStudentBulk(request,run,{onConfirmed:r=>confirmed.push(r)});await new Promise(r=>setTimeout(r,5));version++;
+ old.resolve({operationId:run.batches[0].operationId,outcome:'COMPLETED',studentsPermanentlyRemoved:true,studentIds:['a']});
+ const result=await resultPromise;assert.equal(result.complete,true);assert.deepEqual(confirmed,[]);assert.deepEqual(actions,['bulk_permanent_remove_students','student_removal_status']);assert.match(result.results[0].reason,/recovered/i);assert.equal(retryStudentBulk(result.run).total,0);
+});
