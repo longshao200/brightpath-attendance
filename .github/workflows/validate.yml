@@ -1,0 +1,52 @@
+name: Validate BrightPath
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Lint, build and test BrightPath
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out proposed changes
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Ensure SQLite test CLI is available
+        run: |
+          if ! command -v sqlite3 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y sqlite3
+          fi
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build Worker
+        run: npm run build
+
+      - name: Run automated tests
+        run: node --test tests/*.test.mjs
+
+      - name: Check diff and conflict markers
+        run: |
+          git diff --check
+          if git grep -n -E '^(<<<<<<< |=======|>>>>>>> )' -- app components lib db drizzle drizzle-postgres tests docs; then
+            echo '::error::Unresolved conflict markers found.'
+            exit 1
+          fi
