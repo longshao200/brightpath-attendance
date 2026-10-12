@@ -1,3 +1,4 @@
+import {reportDeps} from './support/report-runtime.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -41,7 +42,7 @@ const helpers = compile(page.slice(page.indexOf('function addIsoDays('), page.in
   getMalaysiaDefaults: () => ({ date: '2026-10-11' }),
 }, '({addIsoDays, weekForDate, formatWeekRange})');
 const teacherModel = compile(readFileSync(new URL('../lib/teacher-report-model.ts', import.meta.url), 'utf8'), {});
-const attendanceModel = compile(readFileSync(new URL('../lib/attendance-report-summary.ts', import.meta.url), 'utf8'), {});
+const attendanceModel = compile(readFileSync(new URL('../lib/attendance-report-summary.ts', import.meta.url), 'utf8').replace(/^import .*;\n/gm,''), reportDeps);
 const dateModel = compile(readFileSync(new URL('../lib/malaysia-date-time.ts', import.meta.url), 'utf8'), {});
 
 function harness(role = 'MAIN_ADMIN', today = '2026-10-11') {
@@ -54,10 +55,10 @@ function harness(role = 'MAIN_ADMIN', today = '2026-10-11') {
   const { ReportDateFilter } = dateExports;
   const requests = [], downloads = [], errors = [];
   const panel = compile(page.slice(page.indexOf('function ReportsPanel('), page.indexOf('function ReportTable(')), {
-    useState: panelState.useState, ...helpers, ...teacherModel, ...attendanceModel, ...dateModel,
+    ...reportDeps, useState: panelState.useState, ...helpers, ...teacherModel, ...attendanceModel, ...dateModel,
     getMalaysiaDefaults: () => ({ date: today }), ReportDateFilter,
     Button: 'button', Input: 'input', Select: 'select', SelectTrigger: 'trigger', SelectValue: 'value', SelectContent: 'content', SelectItem: 'option',
-    ReportTable: 'report-table', StatusPill: 'status', EmptyState: 'empty', Download: () => null, BarChart3: () => null,
+    ExportFileButton:'export-button',MonthlyAttendanceTable:'monthly-table',downloadReport:async url=>{requests.push(new URL(url,'https://example.test'));downloads.push('selected-report.pdf');},ReportTable: 'report-table', StatusPill: 'status', EmptyState: 'empty', Download: () => null, BarChart3: () => null,
     fetch: async url => { requests.push(new URL(url, 'https://example.test')); return new Response(new Blob(['%PDF-fixture'], { type: 'application/pdf' }), { headers: { 'content-disposition': 'attachment; filename="selected-report.pdf"' } }); },
     URL: { createObjectURL: () => 'blob:fixture', revokeObjectURL() {} },
     document: { createElement: () => ({ click() { downloads.push(this.download); }, remove() {} }), body: { appendChild() {} } },
@@ -68,7 +69,7 @@ function harness(role = 'MAIN_ADMIN', today = '2026-10-11') {
     user: { role, teacherId: 'alice' }, teachers: [{ id: 'alice', english_name: 'Alice', status: 'ACTIVE' }],
     classes: [{ id: 'math', name: 'Math', subject: 'Math', teacher_id: 'alice', teacher_name: 'Alice', start_date: '2026-01-01', weekly_day: 0, start_time: '10:00', end_time: '11:00' }],
     historyRecords: [row('2026-09-30'), row('2026-10-04'), row('2026-10-11', 'LATE'), row('2026-10-12'), row('2026-10-11', 'ABSENT', 'CANCELLED'), row('2026-10-11', 'ABSENT', 'REPLACED')],
-    upcoming: [], attendanceLessons: [], sessions: [], history: [],
+    students:[],upcoming: [], attendanceLessons: [], sessions: [], history: [],
     classStudents: [{ class_id: 'math', english_full_name: 'Current Student', level: 'S3', enrolment_status: 'ACTIVE', student_status: 'ACTIVE' }],
   };
   function render() { panelState.reset(); return panel({ data, openHistory() {}, openLesson: async () => {}, reportError: message => errors.push(message) }); }
@@ -79,7 +80,7 @@ function harness(role = 'MAIN_ADMIN', today = '2026-10-11') {
     click(label) { button(dates(), label).props.onClick(); },
     month(value) { find(dates(), node => node.type === 'input' && node.props.type === 'month').props.onChange({ target: { value } }); },
     period() { return find(render(), node => node.type === ReportDateFilter).props; },
-    async pdf() { await button(render(), 'Export PDF').props.onClick(); assert.deepEqual(errors, []); return requests.at(-1).searchParams; },
+    async pdf() { await find(render(),node=>node.type==='export-button').props.onExport(); assert.deepEqual(errors, []); return requests.at(-1).searchParams; },
   };
 }
 
@@ -119,7 +120,7 @@ test('Class Student List exposes only months, exports only month query, and pres
   h.month('2026-11'); const p = await h.pdf();
   assert.deepEqual(Object.fromEntries(p), { type: 'class_students', id: 'all', month: '2026-11' });
   const select = find(h.render(), node => node.type === 'select'); select.props.onValueChange('math');
-  const table = find(h.render(), node => node.type === 'report-table'); assert.deepEqual(table.props.rows, [['Current Student', 'S3']]);
+  const table = find(h.render(), node => node.type === 'report-table'); assert.deepEqual(table.props.rows, [['Current Student']]);
   assert.equal((await h.pdf()).get('id'), 'math');
   h.choose('Class'); assert.equal(h.period().period, 'week');
   h.choose('Class Student List'); h.click('This Month'); assert.equal(h.period().label, 'Oct 2026');
@@ -137,11 +138,10 @@ test('Teacher report permissions and entity scopes are unchanged, including effe
 
 test('date choices preserve report results: exclude future, cancelled and replaced attendance and keep Late counted as Present', () => {
   const h = harness();
-  const summary = () => find(h.render(), node => node.type === 'report-table').props.rows[0];
-  assert.equal(summary()[2], 2); assert.equal(summary()[3], 2); assert.equal(summary()[4], 0);
-  h.click('This Week'); assert.equal(summary()[2], 1); assert.equal(summary()[3], 1);
-  h.click('Today'); assert.equal(summary()[2], 1); assert.equal(summary()[3], 1);
-  h.click('Month'); h.month('2026-09'); assert.equal(summary()[2], 1); assert.equal(summary()[3], 1);
+  const rows = () => nodes(h.render()).filter(node=>node.type==='monthly-table').flatMap(node=>node.props.group.rows);
+  assert.equal(rows()[0].cells[3].value,'P'); assert.equal(rows()[0].cells[10].value,'P');assert.equal(rows()[0].cells[11].value,'');
+  h.click('Today'); const detail=find(h.render(),node=>node.type==='report-table');assert.equal(detail.props.rows.length,1);
+  h.click('Month');h.month('2026-09');assert.equal(rows()[0].cells[29].value,'P');
 });
 
 test('all report defaults follow the supplied Malaysia date across a month/year boundary', async () => {
@@ -163,6 +163,6 @@ for(const role of ['MAIN_ADMIN','TEACHER'])test(`${role}: inline week navigation
 for (const role of ['MAIN_ADMIN','TEACHER']) test(`${role}: All Classes preview includes every supplied authorized current roster and empty Class, deduplicated by identity`, () => {
  const h=harness(role);h.data.classes.push({...h.data.classes[0],id:'empty',name:'Empty Class'});
  h.data.classStudents[0].student_id='student';h.data.classStudents.push({...h.data.classStudents[0]});h.choose('Class Student List');
- const rosters=nodes(h.render()).filter(node=>node.props['aria-label']==='Current active Class roster');assert.equal(rosters.length,2);
- const ordered=[rosters.find(row=>text(row).includes('Math')),rosters.find(row=>text(row).includes('Empty Class'))];const tables=ordered.map(row=>find(row,node=>node.type==='report-table'));assert.equal(tables[0].props.rows.length,1);assert.deepEqual(tables[0].props.rows[0],['Current Student','S3']);assert.deepEqual(tables[1].props.rows,[]);
+ const rosters=nodes(h.render()).filter(node=>node.type==='article');assert.equal(rosters.length,2);
+ const ordered=[rosters.find(row=>text(row).includes('Math')),rosters.find(row=>text(row).includes('Empty Class'))];const tables=ordered.map(row=>find(row,node=>node.type==='report-table'));assert.equal(tables[0].props.rows.length,1);assert.deepEqual(tables[0].props.rows[0],['Current Student']);assert.deepEqual(tables[1].props.rows,[]);
 });

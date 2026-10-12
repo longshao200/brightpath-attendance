@@ -79,7 +79,7 @@ test("one opaque sticky toolbar contains filters and week navigation for applica
   assert.match(timetable, /data-timetable-toolbar className="sticky left-0 top-0 z-50/);
   assert.match(timetable, /bg-white/);
   assert.ok(timetable.indexOf('role === "MAIN_ADMIN"') < timetable.indexOf("Previous"));
-  for (const label of ["Previous", "Next", "Today", "Jump to date", "Export PDF"]) assert.match(timetable, new RegExp(label));
+  for (const label of ["Previous", "Next", "Today", "Jump to date", "ExportFileButton"]) assert.match(timetable, new RegExp(label));
   assert.match(timetable, /ResizeObserver/);
   assert.match(timetable, /--timetable-toolbar-height/);
 });

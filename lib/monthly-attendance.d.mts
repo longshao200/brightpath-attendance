@@ -1,0 +1,4 @@
+export type MonthlyGroup = {id:string;name:string;days:string[];rows:{id:string;name:string;cells:{value:string;detail:string}[]}[];notes:{date:string;note:string}[];times:string};
+export function effectiveAttendance(rows:Record<string,unknown>[],start:string,end:string,today:string):Record<string,unknown>[];
+export function monthlyAttendance(rows:Record<string,unknown>[],kind:string,month:string,today:string,entities?:{id:string;name:string}[],lessons?:Record<string,unknown>[]):MonthlyGroup[];
+export function monthlyPdfSections(groups:MonthlyGroup[],kind:string):{heading:string;headers:string[];widths:number[];rows:string[][];newPage?:boolean;meta?:string[]}[];

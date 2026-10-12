@@ -22,6 +22,7 @@ const model = compile('../lib/timetable.ts', { './timetable-geometry.mjs': geome
 const control = ({ children }) => createElement(Fragment, null, children);
 const { TeacherTimetable } = compile('../components/teacher-timetable.tsx', {
   '@/lib/timetable': model,
+  '@/components/export-file-button': {ExportFileButton:control},
   '@/lib/timetable-geometry.mjs': geometry,
   '@/components/ui/button': { Button: control },
   '@/components/ui/popover': { Popover: control, PopoverContent: control, PopoverTrigger: control },

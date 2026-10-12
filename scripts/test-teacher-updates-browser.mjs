@@ -59,7 +59,7 @@ try{
   const [a,b]=await Promise.all([call(pages[0],{action:'start_session',classId,occurrenceId,lessonDate:h.today}),call(pages[1],{action:'start_session',classId,occurrenceId,lessonDate:h.today})]);assert.equal(a.session.id,b.session.id);const sessionId=a.session.id;
   for(const page of pages){await page.goto(`${origin}/?live=${sessionId}`);await page.getByText('Lesson Note *',{exact:true}).waitFor();await page.waitForFunction(()=>window.qaEvents.some(e=>e.status==='connected'));}
   const sender=pages[i%2],receiver=pages[1-i%2],note=`QA collaborative saved Note ${i}`;
-  await measure('Manual attendance',sender,receiver,{action:'set_attendance',sessionId,studentIds:['qa-student-1'],status:'LEAVE'},`[...document.querySelectorAll('tr')].some(r=>r.innerText.includes('QA Student 1')&&r.querySelectorAll('td')[2]?.innerText==='LEAVE')`);
+  await measure('Manual attendance',sender,receiver,{action:'set_attendance',sessionId,studentIds:['qa-student-1'],status:'ABSENT'},`[...document.querySelectorAll('tr')].some(r=>r.innerText.includes('QA Student 1')&&r.querySelectorAll('td')[2]?.innerText==='ABSENT')`);
   await measure('Note',sender,receiver,{action:'save_lesson_note',sessionId,lessonNote:note,expectedLessonNote:''},`document.querySelector('textarea')?.value==='${note}'`);
   // Editing draft must survive a peer save, with explicit conflict review.
   const draft=`QA unfinished private draft ${i}`;await receiver.locator('textarea').fill(draft);await call(sender,{action:'save_lesson_note',sessionId,lessonNote:`${note} newer`,expectedLessonNote:note});await h.drain();await receiver.getByText('Keep my draft',{exact:true}).waitFor();assert.equal(await receiver.locator('textarea').inputValue(),draft);

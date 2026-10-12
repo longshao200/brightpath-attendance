@@ -20,7 +20,7 @@ test('History edits audit only changed QR rows, preserve note/status/source/time
   const h=fixture(t);const completion=await (await h.finalize(h.teacher('bob'),{sessionId:'qa-session',lessonNote:'QA final note'})).json();
   const original=records(h);
   const edited=await h.correct(h.teacher('alice'),{sessionId:'qa-session',lessonNote:'QA corrected note',records:[
-    {studentId:'qa-student',status:'LATE'},{studentId:'qa-untouched',status:'PRESENT'},{studentId:'qa-pending',status:'LEAVE'},
+    {studentId:'qa-student',status:'ABSENT'},{studentId:'qa-untouched',status:'PRESENT'},{studentId:'qa-pending',status:'PRESENT'},
   ]});assert.equal(edited.status,200);const response=await edited.json();
   assert.equal(response.session.lesson_instance_id,'qa-occurrence');assert.equal(response.session.lesson_note,'QA corrected note');
   assert.equal(attendanceMethodLabel(response.records.find(r=>r.student_id==='qa-student')),'Teacher Update (QR check-in)');
@@ -33,10 +33,10 @@ test('History edits audit only changed QR rows, preserve note/status/source/time
 });
 test('denied Live/History updates do not change attendance or record correction provenance',async(t)=>{
   const h=fixture(t),original=records(h);
-  assert.equal((await h.mark(h.teacher('outsider'),{sessionId:'qa-session',studentId:'qa-student',status:'LEAVE'})).status,404);
+  assert.equal((await h.mark(h.teacher('outsider'),{sessionId:'qa-session',studentId:'qa-student',status:'ABSENT'})).status,404);
   assert.deepEqual(records(h),original);assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS count FROM audit_logs').get().count,0);
   await h.finalize(h.teacher('bob'),{sessionId:'qa-session',lessonNote:'QA final note'});const closed=records(h);
-  await assert.rejects(h.correct(h.teacher('outsider'),{sessionId:'qa-session',records:[{studentId:'qa-student',status:'LEAVE'}]}),e=>e instanceof Response&&e.status===403);
+  await assert.rejects(h.correct(h.teacher('outsider'),{sessionId:'qa-session',records:[{studentId:'qa-student',status:'ABSENT'}]}),e=>e instanceof Response&&e.status===403);
   assert.deepEqual(records(h),closed);
 });
 test('Finalize returns authoritative session and roster snapshot; database failure rolls back and remains retryable',async(t)=>{
@@ -55,10 +55,10 @@ test('Finalize returns authoritative session and roster snapshot; database failu
 test('failed manual correction rolls back both status and provenance; retry produces one truthful correction',async(t)=>{
   const h=fixture(t),original=records(h),batch=h.db.batch;
   h.db.batch=async statements=>batch([...statements,h.db.prepare('INSERT INTO missing_qa_table VALUES (1)')]);
-  await assert.rejects(h.mark(h.teacher('bob'),{sessionId:'qa-session',studentId:'qa-student',status:'LEAVE'}),/missing_qa_table/);
+  await assert.rejects(h.mark(h.teacher('bob'),{sessionId:'qa-session',studentId:'qa-student',status:'ABSENT'}),/missing_qa_table/);
   assert.deepEqual(records(h),original);assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS count FROM audit_logs').get().count,0);
   h.db.batch=batch;
-  const saved=await (await h.mark(h.teacher('bob'),{sessionId:'qa-session',studentId:'qa-student',status:'LEAVE'})).json();
+  const saved=await (await h.mark(h.teacher('bob'),{sessionId:'qa-session',studentId:'qa-student',status:'ABSENT'})).json();
   assert.equal(attendanceMethodLabel(saved.roster.find(r=>r.id==='qa-student')),'Teacher Update (QR check-in)');
   assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS count FROM audit_logs').get().count,1);
 });

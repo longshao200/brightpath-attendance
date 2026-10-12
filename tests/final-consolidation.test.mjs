@@ -21,9 +21,4 @@ test("Teacher View has persistent identity and passwordless return controls", ()
   assert.match(page, /Return to Main Admin/);
   assert.match(page, /method: "DELETE"/);
 });
-
-test("PDF downloads validate bytes and MIME and always end loading", () => {
-  assert.match(page, /blob\.type!=="application\/pdf"\|\|blob\.size===0/);
-  assert.match(page, /reportError\(error instanceof Error/);
-  assert.match(page, /finally\{setDownloading\(false\)\}/);
-});
+// Superseded report/source assertion: verified by monthly-reports-runtime and report-date-filter-runtime.

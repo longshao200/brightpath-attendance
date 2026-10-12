@@ -1,0 +1,243 @@
+{
+  "environment": "LOCAL synthetic SQLite + native workerd DO + Chromium isolated contexts; loopback only; no staging/provider I/O",
+  "samples": [
+    {
+      "operation": "Edit slot",
+      "direction": "A→B",
+      "commit_to_visible_ms": 109,
+      "notification_ms": 42,
+      "authority_read_ms": 16,
+      "render_after_last_read_ms": 30,
+      "tool_wait_after_visible_ms": 2,
+      "request_and_tool_ms": 126
+    },
+    {
+      "operation": "Edit slot",
+      "direction": "B→A",
+      "commit_to_visible_ms": 90,
+      "notification_ms": 18,
+      "authority_read_ms": 20,
+      "render_after_last_read_ms": 32,
+      "tool_wait_after_visible_ms": 1,
+      "request_and_tool_ms": 103
+    },
+    {
+      "operation": "Edit slot",
+      "direction": "A→B",
+      "commit_to_visible_ms": 70,
+      "notification_ms": 11,
+      "authority_read_ms": 15,
+      "render_after_last_read_ms": 24,
+      "tool_wait_after_visible_ms": 2,
+      "request_and_tool_ms": 78
+    },
+    {
+      "operation": "Enrol",
+      "direction": "A→B",
+      "commit_to_visible_ms": 78,
+      "notification_ms": 11,
+      "authority_read_ms": 16,
+      "render_after_last_read_ms": 31,
+      "tool_wait_after_visible_ms": 1,
+      "request_and_tool_ms": 86
+    },
+    {
+      "operation": "Enrol",
+      "direction": "B→A",
+      "commit_to_visible_ms": 80,
+      "notification_ms": 11,
+      "authority_read_ms": 15,
+      "render_after_last_read_ms": 33,
+      "tool_wait_after_visible_ms": 1,
+      "request_and_tool_ms": 88
+    },
+    {
+      "operation": "Enrol",
+      "direction": "A→B",
+      "commit_to_visible_ms": 69,
+      "notification_ms": 12,
+      "authority_read_ms": 14,
+      "render_after_last_read_ms": 23,
+      "tool_wait_after_visible_ms": 2,
+      "request_and_tool_ms": 82
+    },
+    {
+      "operation": "Cancel",
+      "direction": "A→B",
+      "commit_to_visible_ms": 74,
+      "notification_ms": 12,
+      "authority_read_ms": 15,
+      "render_after_last_read_ms": 27,
+      "tool_wait_after_visible_ms": 1,
+      "request_and_tool_ms": 82
+    },
+    {
+      "operation": "Cancel",
+      "direction": "B→A",
+      "commit_to_visible_ms": 89,
+      "notification_ms": 19,
+      "authority_read_ms": 21,
+      "render_after_last_read_ms": 29,
+      "tool_wait_after_visible_ms": 2,
+      "request_and_tool_ms": 98
+    },
+    {
+      "operation": "Cancel",
+      "direction": "A→B",
+      "commit_to_visible_ms": 73,
+      "notification_ms": 9,
+      "authority_read_ms": 25,
+      "render_after_last_read_ms": 19,
+      "tool_wait_after_visible_ms": 1,
+      "request_and_tool_ms": 80
+    },
+    {
+      "operation": "Manual attendance",
+      "direction": "A→B",
+      "commit_to_visible_ms": 63,
+      "notification_ms": 12,
+      "authority_read_ms": 12,
+      "render_after_last_read_ms": 19,
+      "tool_wait_after_visible_ms": 2,
+      "request_and_tool_ms": 72
+    },
+    {
+      "operation": "Note",
+      "direction": "A→B",
+      "commit_to_visible_ms": 55,
+      "notification_ms": 8,
+      "authority_read_ms": 9,
+      "render_after_last_read_ms": 17,
+      "tool_wait_after_visible_ms": 1,
+      "request_and_tool_ms": 62
+    },
+    {
+      "operation": "Finalize",
+      "direction": "A→B",
+      "commit_to_visible_ms": 68,
+      "notification_ms": 10,
+      "authority_read_ms": 21,
+      "render_after_last_read_ms": 17,
+      "tool_wait_after_visible_ms": 1,
+      "request_and_tool_ms": 76
+    },
+    {
+      "operation": "Manual attendance",
+      "direction": "B→A",
+      "commit_to_visible_ms": 56,
+      "notification_ms": 6,
+      "authority_read_ms": 9,
+      "render_after_last_read_ms": 21,
+      "tool_wait_after_visible_ms": 2,
+      "request_and_tool_ms": 64
+    },
+    {
+      "operation": "Note",
+      "direction": "B→A",
+      "commit_to_visible_ms": 56,
+      "notification_ms": 8,
+      "authority_read_ms": 9,
+      "render_after_last_read_ms": 19,
+      "tool_wait_after_visible_ms": 2,
+      "request_and_tool_ms": 63
+    },
+    {
+      "operation": "Finalize",
+      "direction": "B→A",
+      "commit_to_visible_ms": 77,
+      "notification_ms": 5,
+      "authority_read_ms": 21,
+      "render_after_last_read_ms": 24,
+      "tool_wait_after_visible_ms": 1,
+      "request_and_tool_ms": 84
+    },
+    {
+      "operation": "Manual attendance",
+      "direction": "A→B",
+      "commit_to_visible_ms": 68,
+      "notification_ms": 11,
+      "authority_read_ms": 19,
+      "render_after_last_read_ms": 18,
+      "tool_wait_after_visible_ms": 1,
+      "request_and_tool_ms": 77
+    },
+    {
+      "operation": "Note",
+      "direction": "A→B",
+      "commit_to_visible_ms": 58,
+      "notification_ms": 6,
+      "authority_read_ms": 11,
+      "render_after_last_read_ms": 20,
+      "tool_wait_after_visible_ms": 1,
+      "request_and_tool_ms": 64
+    },
+    {
+      "operation": "Finalize",
+      "direction": "A→B",
+      "commit_to_visible_ms": 75,
+      "notification_ms": 9,
+      "authority_read_ms": 20,
+      "render_after_last_read_ms": 26,
+      "tool_wait_after_visible_ms": 2,
+      "request_and_tool_ms": 85
+    }
+  ],
+  "summary": {
+    "Edit slot": {
+      "samples_ms": [
+        70,
+        90,
+        109
+      ],
+      "median_ms": 90,
+      "max_ms": 109
+    },
+    "Enrol": {
+      "samples_ms": [
+        69,
+        78,
+        80
+      ],
+      "median_ms": 78,
+      "max_ms": 80
+    },
+    "Cancel": {
+      "samples_ms": [
+        73,
+        74,
+        89
+      ],
+      "median_ms": 74,
+      "max_ms": 89
+    },
+    "Manual attendance": {
+      "samples_ms": [
+        56,
+        63,
+        68
+      ],
+      "median_ms": 63,
+      "max_ms": 68
+    },
+    "Note": {
+      "samples_ms": [
+        55,
+        56,
+        58
+      ],
+      "median_ms": 56,
+      "max_ms": 58
+    },
+    "Finalize": {
+      "samples_ms": [
+        68,
+        75,
+        77
+      ],
+      "median_ms": 75,
+      "max_ms": 77
+    }
+  },
+  "staging": "BLOCKED: no safe staging login/session provided",
+  "errors": []
+}

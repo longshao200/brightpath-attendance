@@ -1,3 +1,4 @@
+import {classRosterStudents} from "../lib/class-roster-order.mjs";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import ts from 'typescript';
@@ -71,7 +72,7 @@ test('actual Enrol and Manual Attendance preserve effective roster and QR record
   const enrolMs = performance.now() - start;
   assert.equal(result.rosterCount, 3);
   const markStart = performance.now();
-  const marked = await (await h.mark(h.teacher('bob'), { sessionId: 'qa-session', studentIds: ['qa-student','qa-pending'], status: 'LATE' })).json();
+  const marked = await (await h.mark(h.teacher('bob'), { sessionId: 'qa-session', studentIds: ['qa-student','qa-pending'], status: 'PRESENT' })).json();
   const markMs = performance.now() - markStart;
   assert.equal(marked.roster.length, 3);
   const qr = h.sqlite.prepare("SELECT method,check_in_time FROM attendance_records WHERE student_id='qa-student'").get();
@@ -132,15 +133,15 @@ for (const status of ['SYNCING','SYNC_FAILED','CALENDAR_ON']) test(`rendered bad
 });
 
 test('actual selected-Class roster expression excludes inactive enrolments and students independent of selected month', () => {
-  const expression=page.match(/rows=\{(Array\.from\(new Map\(data\.classStudents\.filter[\s\S]*?)\}\/\>/)?.[1];
+  const expression=page.match(/rows=\{(classRosterStudents\(data\.classStudents\.filter[\s\S]*?)\}\/\>/)?.[1];
   assert.ok(expression);
-  const rows=compile('return '+expression,{data:{classStudents:[
+  const rows=compile('return '+expression,{classRosterStudents,data:{classStudents:[
     {class_id:'mine',english_full_name:'Current Student',enrolment_status:'ACTIVE',student_status:'ACTIVE',level:'F4'},
     {class_id:'mine',english_full_name:'Ended Enrolment',enrolment_status:'INACTIVE',student_status:'ACTIVE'},
     {class_id:'mine',english_full_name:'Archived Student',enrolment_status:'ACTIVE',student_status:'ARCHIVED'},
     {class_id:'other',english_full_name:'Other Class Student',enrolment_status:'ACTIVE',student_status:'ACTIVE'},
   ]},classRow:{id:'mine'}});
-  assert.deepEqual(rows,[['Current Student','F4']]);
+  assert.deepEqual(rows,[['Current Student']]);
 });
 
 test('actual Manual Attendance handler ignores concurrent repeat and releases lock on failure for retry', async () => {

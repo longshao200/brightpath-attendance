@@ -1,42 +1,12 @@
-import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import test from "node:test";
-
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
-const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-const pdf = await readFile(new URL("../app/api/reports/pdf/route.ts", import.meta.url), "utf8");
-
-test("Teacher Class reports default to an all-owned-Classes summary and retain particular views", () => {
-  assert.match(page, /useState\("all"\)/);
-  assert.match(page, /data\.user\.role==="TEACHER"\?"All My Classes":"All Classes"/);
-  assert.match(page, /data\.classes\.reduce/);
-  assert.match(page, /selectedId==="all"\?<ReportTable/);
-  assert.match(page, /classReportView==="summary"/);
-  assert.match(page, /classReportView==="monthly"/);
+import assert from 'node:assert/strict';import test from 'node:test';
+import {fixture} from './support/attendance-integrity-runtime.mjs';
+import {reportDeps} from './support/report-runtime.mjs';
+test('both owner and saved team share the current Class roster; unrelated Teacher cannot export it',async t=>{
+ const h=fixture(t);for(const teacher of ['alice','bob'])assert.equal((await reportDeps.classRosterReport(h.db,h.teacher(teacher),'all'))[0].students.length,3);
+ await assert.rejects(reportDeps.classRosterReport(h.db,h.teacher('outsider'),'qa-class'),e=>e instanceof Response&&e.status===403);
 });
-
-test("Teacher and effective Teacher View report data is scoped authoritatively", () => {
-  assert.match(api, /const teacherFilter = user\.role === "TEACHER"/);
-  assert.match(api, /class_teachers ct_access/);
-  assert.match(pdf, /class_teachers report_team WHERE report_team\.class_id=c\.id AND report_team\.teacher_id=\?/);
-  assert.doesNotMatch(pdf, /conditions\.push\("s\.teacher_id=\?"\)/);
-});
-
-test("manual and selected-row attendance corrections support Leave without regressing Present or Absent", () => {
-  const live = page.match(/function LiveSession[\s\S]*?function HistoryDetail/)?.[0] ?? "";
-  for (const status of ["PRESENT", "ABSENT", "LEAVE"]) {
-    assert.match(live, new RegExp(`mark\\("${status}"`));
-  }
-  assert.match(live, /mark\("LEAVE", \[String\(row\.id\)\]\)/);
-  assert.match(live, /mark\("LEAVE"\)\}>Leave/);
-  assert.match(api, /\["PRESENT", "ABSENT", "LEAVE", "LATE", "PENDING"\]/);
-  assert.match(api, /studentIds\.map\(String\)/);
-});
-
-test("Leave remains a distinct count in History, Class and Student reports, and PDF", () => {
-  assert.match(api, /ar\.status='LEAVE'/);
-  assert.match(page, /row\.status === "LEAVE"/);
-  assert.match(page, /Present","Absent","Leave/);
-  assert.match(pdf, /row\.status==="LEAVE"/);
-  assert.match(pdf, /headers:\["Student","Present","Absent","Leave"\]/);
+test('Live rejects Leave but legacy Leave continues as Absent without changing raw QR provenance',async t=>{
+ const h=fixture(t);h.sqlite.exec("UPDATE attendance_records SET status='LEAVE' WHERE id='qa-record'");
+ assert.equal((await h.mark(h.teacher('bob'),{sessionId:'qa-session',studentId:'qa-student',status:'LEAVE'})).status,400);
+ const row=h.sqlite.prepare("SELECT status,method,check_in_time FROM attendance_records WHERE id='qa-record'").get();assert.equal(row.status,'LEAVE');assert.equal(reportDeps.attendanceStatus(row.status),'ABSENT');assert.equal(row.method,'QR');assert.equal(row.check_in_time,'2026-10-08T12:01:00Z');
 });

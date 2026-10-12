@@ -1,3 +1,4 @@
+import {reportDeps} from './support/report-runtime.mjs';
 import assert from 'node:assert/strict';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -9,15 +10,15 @@ function harness(user=teacher('alice'),realPdf=false) {
   const {sqlite,db}=database();
   sqlite.exec("ALTER TABLE classes ADD COLUMN subject TEXT DEFAULT 'Math'; ALTER TABLE class_weekly_slots ADD COLUMN platform_type TEXT DEFAULT 'OTHER'; ALTER TABLE class_weekly_slots ADD COLUMN platform_other_name TEXT DEFAULT 'Classroom'; CREATE TABLE enrolments(class_id TEXT,student_id TEXT,status TEXT); CREATE TABLE students(id TEXT,english_full_name TEXT,status TEXT); INSERT INTO students VALUES('student','中文 Student','ACTIVE'); INSERT INTO enrolments VALUES('class','student','ACTIVE'); INSERT INTO class_weekly_slots(id,class_id,weekday,start_date,start_time,end_time,assignment_mode) VALUES('future','class',4,'2026-11-01','12:00','13:00','FIXED')");
   let rendered;
-  const get=compile(source,{requireUser:async()=>user,getDb:()=>db,Response,reportMonthWindow,slotOccursInReportMonth,reportSlug,makeReportPdf:(title,meta,sections)=>{rendered={title,meta,sections};return realPdf?makeReportPdf(title,meta,sections):new Uint8Array();}},'return GET;');
+  const get=compile(source,{...reportDeps,requireUser:async()=>user,getDb:()=>db,Response,reportMonthWindow,slotOccursInReportMonth,reportSlug,makeReportPdf:(title,meta,sections)=>{rendered={title,meta,sections};return realPdf?makeReportPdf(title,meta,sections):new Uint8Array();}},'return GET;');
   return {sqlite,get,rendered:()=>rendered};
 }
 test('selected PDF month bounds schedules, labels TEAM and preserves current CJK roster and renderer',async()=>{
   const h=harness();const response=await h.get(new Request('https://example.test/api/reports/pdf?type=class_students&id=class&month=2026-10'));
   assert.equal(response.status,200);assert.match(response.headers.get('Content-Disposition'),/2026-10\.pdf/);
   const pdf=h.rendered();assert.match(pdf.title,/Oct 2026/);assert.match(pdf.meta.join(' '),/Current roster/);
-  assert.match(pdf.sections[0].meta.join(' '),/20:00-21:00 · Teaching Team/);assert.doesNotMatch(pdf.sections[0].meta.join(' '),/12:00-13:00/);
-  assert.equal(pdf.sections[0].rows.length,1);assert.equal(pdf.sections[0].rows[0][2],'中文 Student');h.sqlite.close();
+  assert.equal(pdf.sections[0].meta,undefined);
+  assert.equal(pdf.sections[0].rows.length,1);assert.equal(pdf.sections[0].rows[0][0],'中文 Student');h.sqlite.close();
 });
 test('PDF month rejects malformed input and unauthorized Class access',async()=>{
   const h=harness();assert.equal((await h.get(new Request('https://example.test?type=class_students&id=class&month=2026-13'))).status,400);h.sqlite.close();
@@ -36,9 +37,8 @@ test('changing the schedule month updates PDF title and filename while keeping t
     assert.equal(october.headers.get('Content-Disposition'), 'attachment; filename="brightpath-class-student-list-class-2026-10.pdf"');
     assert.equal(november.headers.get('Content-Disposition'), 'attachment; filename="brightpath-class-student-list-class-2026-11.pdf"');
     assert.deepEqual(novemberReport.sections[0].rows, octoberReport.sections[0].rows);
-    assert.match(novemberReport.meta.join(' '), /Schedule month: Nov 2026 · Current roster/);
-    assert.match(novemberReport.sections[0].meta.join(' '), /12:00-13:00/);
-    assert.doesNotMatch(octoberReport.sections[0].meta.join(' '), /12:00-13:00/);
+    assert.match(novemberReport.meta.join(' '), /Current roster · Nov 2026/);
+    assert.equal(novemberReport.sections[0].meta, undefined);
   } finally { h.sqlite.close(); }
 });
 
@@ -49,7 +49,7 @@ for(const user of [{role:'MAIN_ADMIN'},teacher('bob')])test(`real ${user.role} A
  const response=await h.get(new Request('https://fake.test?type=class_students&id=all&month=2026-10'));assert.equal(response.status,200);
  const sections=h.rendered().sections;assert.equal(sections[0].rows.length,66);assert.ok(sections.find(row=>row.heading==='Empty Class').rows.flat().includes('No enrolled students'));
  assert.equal(sections.some(row=>row.heading==='Private Class'),user.role==='MAIN_ADMIN');
- const bytes=new Uint8Array(await response.arrayBuffer());const raw=new TextDecoder().decode(bytes);assert.match(raw,/^%PDF-/);assert.ok((raw.match(/\/Type \/Page\b/g)??[]).length>=3);assert.ok((raw.match(/Full Name/g)??[]).length>=3);assert.match(response.headers.get('content-disposition'),/2026-10.pdf/);
+ const bytes=new Uint8Array(await response.arrayBuffer());const raw=new TextDecoder().decode(bytes);assert.match(raw,/^%PDF-/);assert.ok((raw.match(/\/Type \/Page\b/g)??[]).length>=3);assert.ok((raw.match(/Student/g)??[]).length>=3);assert.match(response.headers.get('content-disposition'),/2026-10.pdf/);
  await mkdir(new URL('../work/system-bug-4/pdf/',import.meta.url),{recursive:true});await writeFile(new URL(`../work/system-bug-4/pdf/${user.role.toLowerCase()}-class-student-list.pdf`,import.meta.url),bytes);
  }finally{h.sqlite.close();}
 });

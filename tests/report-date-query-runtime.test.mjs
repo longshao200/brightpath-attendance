@@ -1,3 +1,4 @@
+import {reportDeps} from './support/report-runtime.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -6,7 +7,7 @@ import { reportMonthWindow, slotOccursInReportMonth } from '../lib/report-month.
 import { reportSlug } from '../lib/report-pdf-renderer.mjs';
 const load = path => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^import .*;\n/gm, '').replaceAll('export ', '');
 const teacherModel = compile(load('../lib/teacher-report-model.ts'), {}, 'return {buildTeacherReport};');
-const attendanceModel = compile(load('../lib/attendance-report-summary.ts'), {}, 'return {buildStudentAttendanceSummary,formatAttendanceRate};');
+const attendanceModel = compile(load('../lib/attendance-report-summary.ts'), reportDeps, 'return {buildStudentAttendanceSummary,formatAttendanceRate};');
 function harness(role) {
   const queries = [], reports = [];
   const db = { prepare(sql) {
@@ -14,6 +15,7 @@ function harness(role) {
     return { bind(...bindings) { query.bindings = bindings; return this; }, async first() { return {id:"selected"}; }, async all() { return { results: [] }; } };
   } };
   const get = compile(load('../app/api/reports/pdf/route.ts'), {
+    ...reportDeps,
     requireUser: async () => ({ role, teacherId: 'alice', actorRole: 'MAIN_ADMIN' }), getDb: () => db, Response,
     ...teacherModel, ...attendanceModel, reportMonthWindow, slotOccursInReportMonth, reportSlug,
     makeReportPdf: (title, meta) => { reports.push({ title, meta }); return new Uint8Array([37, 80, 68, 70]); },
