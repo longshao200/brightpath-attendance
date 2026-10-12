@@ -68,7 +68,7 @@ test("normal add_class validates account ownership, maps existing meeting, and s
   assert.match(add, /UPDATE class_slot_provider_mappings SET external_resource_id=\?,status='ACTIVE'/);
   assert.match(add, /const importingExistingZoomMeeting = usesImportedMeeting/);
   assert.match(add, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
-  assert.match(add, /const zoomSync = importingExistingZoomMeeting[\s\S]*meetingId: importedMeetingId/);
+  assert.match(add, /const zoomSync = importingExistingZoomMeeting[\s\S]*await syncZoomClassMeetingNames/);
   assert.match(add, /hasV2ZoomSlots[\s\S]*await reconcileZoomClassSlots/);
   assert.doesNotMatch(add, /zoomImportSource|rawImportSource/);
   assert.match(sync, /if \(current\?\.zoom_meeting_id && current\.reconciliation_state !== "PROVIDER_MISSING"\)[\s\S]*await updateZoomMeeting/);

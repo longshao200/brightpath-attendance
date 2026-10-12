@@ -38,7 +38,7 @@ test("create and retry preserve ordinary Zoom reconciliation without duplicating
   const add = appRoute.slice(appRoute.indexOf('case "add_class"'), appRoute.indexOf('case "edit_class"'));
   assert.ok(add.indexOf("await db.batch([insertClass, ...relationshipWrites, ...importWrites])") < add.lastIndexOf("await reconcileZoomClassSlots"));
   const retry = add.slice(add.indexOf("if (retried)"), add.indexOf("for (const slot of slots"));
-  assert.match(retry, /if \(importingExistingZoomMeeting\)[\s\S]*zoomSync: "MATCHED"/);
+  assert.match(retry, /if \(importingExistingZoomMeeting\)[\s\S]*await syncZoomClassMeetingNames[\s\S]*zoomSync: nameSync.status/);
   assert.doesNotMatch(retry.slice(0, retry.indexOf("const slotSync")), /reconcileZoomClassSlots|safeReconcileZoomClassMeeting/);
   assert.match(add, /hasV2ZoomSlots[\s\S]*await reconcileZoomClassSlots/);
 });

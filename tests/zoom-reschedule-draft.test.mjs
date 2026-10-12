@@ -123,7 +123,7 @@ test("ordinary booking has no reschedule source IDs; reschedule uses its own sou
   const component = await readFile(new URL("../components/zoom-schedule.tsx", import.meta.url), "utf8");
   const openSlot = component.slice(component.indexOf("function openSlot"), component.indexOf("function inspect"));
   const submit = component.slice(component.indexOf("async function submit"), component.indexOf("async function review"));
-  assert.match(openSlot, /originalLessonId: cameFromRescheduleDraft \? ""/);
+  assert.match(openSlot, /clearZoomReplacementSource\(current\)/);
   assert.doesNotMatch(submit, /zoomRescheduleSubmissionFields\(rescheduleDraft\)/);
 });
 

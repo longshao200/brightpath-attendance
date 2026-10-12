@@ -1,4 +1,4 @@
-export type ZoomScheduleUser = { role: "MAIN_ADMIN" | "TEACHER"; teacherId?: string | null };
+export type ZoomScheduleUser = { role: "MAIN_ADMIN" | "TEACHER"; teacherId?: string | null; zoomSchedulingEnabled?: boolean };
 export type ZoomSchedulePermissions = {
   roleKnown: boolean;
   canApprove: boolean;

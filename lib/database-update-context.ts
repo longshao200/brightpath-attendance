@@ -4,7 +4,7 @@ import type { ApplicationDatabase, DatabasePreparedStatement } from "@/lib/datab
 type CommitObserver = (committedAt: number) => void;
 const context = new AsyncLocalStorage<CommitObserver>();
 const originals = new WeakMap<DatabasePreparedStatement, { statement: DatabasePreparedStatement; sql: string }>();
-const modelWrite = (sql: string) => /\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:"?brightpath"?\.)?"?(?:classes|class_teachers|class_weekly_slots|class_slot_teachers|class_slot_provider_mappings|students|enrolments|lesson_instances|attendance_sessions|attendance_records|zoom_booking_requests|zoom_class_mappings)\b/i.test(sql);
+const modelWrite = (sql: string) => /\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:"?brightpath"?\.)?"?(?:teachers|classes|class_teachers|class_weekly_slots|class_slot_teachers|class_slot_provider_mappings|students|enrolments|lesson_instances|attendance_sessions|attendance_records|zoom_booking_requests|zoom_class_mappings)\b/i.test(sql);
 export const withDatabaseUpdates = <T>(observe: CommitObserver, run: () => T) => context.run(observe, run);
 
 /** Observe acknowledged commits; never changes SQL, transactions or results. */

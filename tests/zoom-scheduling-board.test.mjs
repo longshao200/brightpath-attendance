@@ -73,9 +73,10 @@ test("weekly board has seven days, empty plus affordance, drawer context, compac
   assert.match(ui, /accountBusy \? "Busy" : "Book"/);
   assert.match(ui, /SheetContent/);
   assert.match(ui, /initialContext/);
-  assert.match(ui, /classId: initialContext\?\.classId/);
+  assert.match(ui, /classId: initialContext\.classId/);
   assert.match(ui, /teacherId: ""/);
-  assert.match(ui, /type: cameFromRescheduleDraft \? "EXTRA" : initialContext\?\.type \?\? current\.type/);
+  assert.match(ui, /initialContext.type === "REPLACEMENT"/);
+  assert.match(ui, /clearZoomReplacementSource\(current\)/);
   assert.doesNotMatch(ui, /setActiveRescheduleDraft\(null\)/);
   assert.match(ui, /CANCELLED/);
   assert.match(ui, /PENDING/);
@@ -203,7 +204,7 @@ test("Class Detail routes Zoom scheduling while preserving the legacy non-Zoom d
   const page = await read("app/page.tsx");
   assert.match(page, /selectedClass\.platform_type === "ZOOM"/);
   assert.match(page, /setZoomContext\(\{ classId:/);
-  assert.match(page, /type: "REPLACEMENT", originalLessonId/);
+  assert.match(page, /setZoomContext\(zoomReplacementContext\(lesson, data.slotProviderMappings, reason\)\)/);
   assert.match(page, /setScheduleLessonTarget\(\{ classRow: selectedClass \}\)/);
   assert.match(page, /<ScheduleLessonDialog/);
   assert.match(page, /<ZoomSchedule/);

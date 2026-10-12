@@ -29,7 +29,7 @@ async function authorize(user: User) {
   if (user.role === "MAIN_ADMIN") return;
   if (!user.teacherId) throw new Response(JSON.stringify({ error: "Zoom Schedule access denied." }), { status: 403 });
   const teacher = await getDb().prepare("SELECT zoom_scheduling_enabled FROM teachers WHERE id=? AND status='ACTIVE' LIMIT 1").bind(user.teacherId).first<Row>();
-  if (!teacher) throw new Response(JSON.stringify({ error: "Zoom Schedule access denied." }), { status: 403 });
+  if (!teacher || Number(teacher.zoom_scheduling_enabled) !== 1) throw new Response(JSON.stringify({ error: "Zoom Schedule access denied." }), { status: 403 });
 }
 
 function weekBounds(request: Request) {
@@ -149,7 +149,10 @@ async function replacementSourceRows(user: User) {
       AND (?='MAIN_ADMIN' OR ${zoomBookingTeacherScope})
     ORDER BY li.lesson_date,li.start_time,li.id`).bind(today, windowEnd, user.role, user.teacherId, user.teacherId, user.teacherId).all<Row>();
   const eligible = eligibleZoomReplacementLessons(rows.results, today, windowEnd);
-  const verified = await Promise.all(eligible.map(async (row: Row) => await eligibleOriginalLesson(String(row.class_id), String(row.id)) ? row : null));
+  const verified = await Promise.all(eligible.map(async (row: Row) => {
+    const original = await eligibleOriginalLesson(String(row.class_id), String(row.id));
+    return original ? { ...row, ...original } : null;
+  }));
   return verified.filter(Boolean);
 }
 
@@ -157,15 +160,15 @@ async function eligibleOriginalLesson(classId: string, lessonId: string, ignored
   return getDb().prepare(`SELECT li.id,li.class_id,li.class_slot_id,li.lesson_date,li.start_time,li.end_time,li.status,
       source_m.provider_account_key AS original_provider_account_key,source_m.zoom_meeting_id AS original_zoom_meeting_id
     FROM lesson_instances li JOIN classes c ON c.id=li.class_id
-    JOIN zoom_class_mappings source_m ON source_m.class_id=c.id AND (source_m.class_slot_id=li.class_slot_id OR (source_m.class_slot_id IS NULL AND li.class_slot_id IS NULL)) AND source_m.disposition='LINKED'
+    JOIN zoom_class_mappings source_m ON source_m.class_id=c.id AND (source_m.class_slot_id=li.class_slot_id OR (source_m.class_slot_id IS NULL AND li.class_slot_id IS NULL)) AND source_m.disposition='LINKED' AND source_m.reconciliation_state!='PROVIDER_MISSING'
     WHERE li.id=? AND li.class_id=? AND li.type='REGULAR' AND li.status='ACTIVE'
       AND c.status='ACTIVE' AND ${zoomBookableClassScope} AND li.lesson_date>=?
       AND ((li.class_slot_id IS NULL AND NOT EXISTS (SELECT 1 FROM class_weekly_slots active_ws WHERE active_ws.class_id=c.id AND active_ws.status='ACTIVE')
         AND EXISTS (SELECT 1 FROM zoom_class_mappings m WHERE m.class_id=c.id AND m.class_slot_id IS NULL AND m.disposition='LINKED' AND m.reconciliation_state!='PROVIDER_MISSING'))
         OR EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
-          JOIN zoom_class_mappings m ON m.class_id=c.id AND m.class_slot_id=ws.id AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED' AND m.reconciliation_state!='PROVIDER_MISSING'
-          WHERE ws.id=li.class_slot_id AND ws.class_id=c.id AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'))
-      AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status='CLOSED')
+          JOIN zoom_class_mappings m ON m.class_id=c.id AND m.class_slot_id=ws.id AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED' AND m.reconciliation_state!='PROVIDER_MISSING' AND m.provider_account_key=source_m.provider_account_key AND m.zoom_meeting_id=source_m.zoom_meeting_id
+          WHERE (pm.external_resource_id IS NULL OR pm.external_resource_id=m.zoom_meeting_id) AND ws.id=li.class_slot_id AND ws.class_id=c.id AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'))
+      AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED'))
       AND NOT EXISTS (SELECT 1 FROM lesson_instances replacement WHERE replacement.class_id=li.class_id AND replacement.type='REPLACEMENT' AND replacement.status!='CANCELLED' AND (replacement.replaces_lesson_id=li.id OR (replacement.replaces_lesson_id IS NULL AND li.class_slot_id IS NULL AND replacement.class_slot_id IS NULL AND replacement.original_occurrence_date=li.lesson_date)))
       AND NOT EXISTS (SELECT 1 FROM zoom_booking_requests booking WHERE booking.class_id=li.class_id AND booking.lesson_type='REPLACEMENT' AND booking.original_occurrence_date=li.lesson_date AND booking.status IN ('PENDING','BOOKED') AND booking.id!=?)
     LIMIT 1`).bind(lessonId, classId, malaysiaToday(), ignoredBookingId).first<Row>();
@@ -312,6 +315,7 @@ export async function POST(request: Request) {
     if (body.action === "submit") {
       const classId = clean(body.classId), type = clean(body.type), lessonDate = clean(body.lessonDate), startTime = clean(body.startTime), endTime = clean(body.endTime), providerAccountKey = requestedAccount(body.providerAccountKey);
       validateZoomBookingInput({ type, lessonDate, startTime, endTime });
+      if (type === "EXTRA" && [body.originalLessonId, body.classSlotId, body.originalProviderAccountKey, body.originalMeetingId].some((value) => clean(value))) return Response.json({ error: "An Extra booking must not retain a Replacement source." }, { status: 400 });
       const classRow = await db.prepare(`SELECT c.* FROM classes c WHERE c.id=? AND c.status='ACTIVE' AND ${zoomBookableClassScope} LIMIT 1`).bind(classId).first<Row>();
       if (!classRow || (user.role === "TEACHER" && !(await bookingTeacherAuthorized(classId, user.teacherId ?? "")))) return Response.json({ error: "Zoom Class not found or access denied." }, { status: 403 });
       const teacherId = clean(body.teacherId);
@@ -346,6 +350,9 @@ export async function POST(request: Request) {
         const originalLessonId = clean(body.originalLessonId);
         const original = await eligibleOriginalLesson(classId, originalLessonId);
         if (!original) return Response.json({ error: "Select an eligible upcoming Regular lesson to replace." }, { status: 409 });
+        if ((body.classSlotId !== undefined && clean(body.classSlotId) !== String(original.class_slot_id ?? ""))
+          || (body.originalProviderAccountKey !== undefined && clean(body.originalProviderAccountKey) !== String(original.original_provider_account_key))
+          || (body.originalMeetingId !== undefined && clean(body.originalMeetingId) !== String(original.original_zoom_meeting_id))) return Response.json({ error: "The original lesson's Zoom slot or account changed. Refresh the Replacement source.", code: "REPLACEMENT_SOURCE_CHANGED" }, { status: 409 });
         originalDate = String(original.lesson_date);
         originalSlotId = original.class_slot_id ?? null;
         originalProviderAccountKey = original.original_provider_account_key;
@@ -379,7 +386,7 @@ export async function POST(request: Request) {
         const lessonId = crypto.randomUUID();
         const statements = [];
         if (type === "REPLACEMENT") {
-          const original = await eligibleOriginalLesson(classId, clean(body.originalLessonId), bookingId);
+          const original = await approvalOriginalLesson({ ...providerBooking, id: bookingId });
           if (!original) return Response.json({ error: "The original lesson is no longer eligible for replacement." }, { status: 409 });
           statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED',reason='Replacement scheduled',updated_at=CURRENT_TIMESTAMP WHERE id=? AND class_id=? AND status='ACTIVE'").bind(original.id, classId));
           statements.push(db.prepare("INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled) VALUES (?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,?)").bind(lessonId,classId,original.class_slot_id ?? null,teacherId,lessonDate,startTime,endTime,original.lesson_date,original.id,bookingNotes||null,calendarSyncEnabled));
@@ -438,6 +445,10 @@ export async function POST(request: Request) {
         return Response.json(safeProviderError(error), { status: 502 });
       }
       if (!await selectedBookingTeacherAuthorized(String(booking.class_id), String(booking.teacher_id))) return Response.json({error:"The selected Teacher is no longer in the active saved Teaching Team. Provider identity is retained for recovery."},{status:409});
+      if (booking.lesson_type === "REPLACEMENT") {
+        eligibleApprovalOriginal = await approvalOriginalLesson(booking);
+        if (!eligibleApprovalOriginal) return Response.json({ error: "The original lesson changed during provider verification. The booking remains recoverable." }, { status: 409 });
+      }
       const lessonId = crypto.randomUUID();
       const statements = [];
       if (booking.lesson_type === "REPLACEMENT") {

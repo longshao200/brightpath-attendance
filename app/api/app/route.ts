@@ -12,7 +12,7 @@ import { normalizePlatform } from "@/lib/platform.mjs";
 import { deterministicRegularLessonId } from "@/lib/regular-lesson-dates.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
-import { inspectZoomClassMeeting, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore } from "@/lib/zoom-class-sync";
+import { syncZoomClassMeetingNames, inspectZoomClassMeeting, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeFutureZoomClassBookings } from "@/lib/zoom-booking-archive";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
@@ -723,7 +723,7 @@ export async function GET(request: Request) {
       db.prepare(`SELECT s.id AS slot_id,'ZOOM' AS provider,
         COALESCE(pm.provider_account_key,zcm.provider_account_key) AS provider_account_key,
         COALESCE(pm.external_resource_id,zcm.zoom_meeting_id) AS external_resource_id,
-        COALESCE(pm.status,'ACTIVE') AS status
+        COALESCE(pm.status,'ACTIVE') AS status,zcm.zoom_topic_snapshot
       FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id
       LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=s.id AND pm.provider='ZOOM'
       LEFT JOIN zoom_class_mappings zcm ON zcm.class_id=s.class_id AND zcm.class_slot_id=s.id AND zcm.disposition='LINKED'
@@ -755,7 +755,7 @@ export async function GET(request: Request) {
       calendarConnections.results, calendarLinks.results)}));
     const upcoming = effectiveOccurrences.filter((row) => String(row.lesson_date) >= today);
     const attendanceLessons = buildAttendanceLessons(effectiveOccurrences, today, now, sessionRows, history.results as Record<string, unknown>[], selectedWeekStart, selectedWeekEnd);
-    const zoomAccess = user.role === "MAIN_ADMIN" ? true : Boolean(user.teacherId && (Number(teacherZoomAccess?.zoom_scheduling_enabled) === 1 || accessibleSlots.results.some((slot)=>slot.platform_type === "ZOOM") || classes.results.some((row)=>row.platform_type === "ZOOM")));
+    const zoomAccess = user.role === "MAIN_ADMIN" ? true : Boolean(user.teacherId && (Number(teacherZoomAccess?.zoom_scheduling_enabled) === 1));
     return Response.json(
       {
         user: { ...user, zoomSchedulingEnabled: zoomAccess },
@@ -1046,6 +1046,10 @@ export async function POST(request: Request) {
         const importedProviderAccountKey = importSource ? text(importSource.providerAccountKey) : "";
         const importedMeetingId = importSource ? text(importSource.meetingId) : "";
         if (importSource && user.role !== "MAIN_ADMIN" && (user.role !== "TEACHER" || !user.teacherId)) throw new Response(JSON.stringify({ error: "Zoom Import requires an active Teacher or Main Admin account." }), { status: 403 });
+        if (importSource && user.role === "TEACHER") {
+          const teacherAccess = await db.prepare("SELECT zoom_scheduling_enabled FROM teachers WHERE id=? AND status='ACTIVE' LIMIT 1").bind(user.teacherId).first<Record<string, unknown>>();
+          if (!teacherAccess || Number(teacherAccess.zoom_scheduling_enabled) !== 1) return Response.json({ error: "Zoom Schedule access denied." }, { status: 403 });
+        }
         const importedSlot = importSource ? slots?.find((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === importedProviderAccountKey) : null;
         if (importSource && (!importedSlot || !ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === importedProviderAccountKey) || !/^\d+$/.test(importedMeetingId))) {
           throw new Response(JSON.stringify({ error: "The imported Zoom meeting identity no longer matches an active Zoom Weekly Schedule. Review the Zoom Account and try again." }), { status: 400, headers: { "content-type": "application/json" } });
@@ -1058,7 +1062,11 @@ export async function POST(request: Request) {
         if (retried) {
           const existing = await ensureClassAccess(user, classId);
           if (importingExistingZoomMeeting) {
-            return Response.json({ ok: true, id: classId, class: { ...existing, zoom_meeting_id: importedMeetingId }, retried: true, zoomSync: "MATCHED" });
+            const linkedSource = await db.prepare("SELECT zoom_meeting_id FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND disposition='LINKED' LIMIT 1")
+              .bind(classId, importedProviderAccountKey, importedMeetingId).first<Record<string, unknown>>();
+            if (!linkedSource) return Response.json({ error: "This Class mutation ID belongs to a different imported Zoom meeting.", code: "ZOOM_IMPORT_SOURCE_CHANGED" }, { status: 409 });
+            const nameSync = await syncZoomClassMeetingNames(classId, user.id);
+            return Response.json({ ok: true, classSaved: true, id: classId, classId, class: { ...existing, zoom_meeting_id: importedMeetingId }, retried: true, zoomSync: nameSync.status });
           }
           const slotSync = await reconcileZoomClassSlots(classId, user.id);
           const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id, text(body.zoomHostId));
@@ -1103,7 +1111,7 @@ export async function POST(request: Request) {
         const hasV2ZoomSlots = Boolean(slots?.some((slot) => slot.platformType === "ZOOM"));
         const providerStartedAt = performance.now();
         const zoomSync = importingExistingZoomMeeting
-          ? { status: "MATCHED" as const, meetingId: importedMeetingId }
+          ? await syncZoomClassMeetingNames(classId, user.id)
           : hasV2ZoomSlots
           ? await reconcileZoomClassSlots(classId, user.id)
           : platform.platformType === "ZOOM"
@@ -1121,7 +1129,7 @@ export async function POST(request: Request) {
         const instanceRows = await db.prepare("SELECT * FROM lesson_instances WHERE class_id=? AND lesson_date>=? ORDER BY lesson_date").bind(classId, malaysia.date).all<Record<string, unknown>>();
         const occurrences = buildEffectiveOccurrences([createdClass], instanceRows.results, (slots ?? []).map((slot) => ({ ...slot, class_id: classId, start_date: slot.startDate, start_time: slot.startTime, end_time: slot.endTime, platform_type: slot.platformType, platform_other_name: slot.platformOtherName, teacher_id: slot.teacherIds[0] ?? assignedTeacherId })), malaysia.date, weekStart, weekEnd);
         const attendanceLessons = buildAttendanceLessons(occurrences, malaysia.date, Date.now(), [], [], weekStart, weekEnd);
-        const response = Response.json({ ok: true, id: classId, class: createdClass, occurrences, attendanceLessons, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED", zoomSync: zoomSync.status }, { status: 201 });
+        const response = Response.json({ ok: true, classSaved: true, classId, id: classId, class: createdClass, occurrences, attendanceLessons, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED", zoomSync: zoomSync.status }, { status: 201 });
         const responseCompletedAt = performance.now();
         console.info("brightpath_class_save_stages", { operation: "add_class", class_id: classId, db_ms: Math.round(dbCompletedAt - dbStartedAt), materialization_ms: Math.round(materializationCompletedAt - dbCompletedAt), response_lookup_ms: Math.round(providerStartedAt - materializationCompletedAt), provider_ms: Math.round(providerCompletedAt - providerStartedAt), response_ms: Math.round(responseCompletedAt - providerCompletedAt), total_ms: Math.round(responseCompletedAt - classSaveStartedAt), provider_requests: "providerRequests" in zoomSync ? zoomSync.providerRequests : null, zoom_status: zoomSync.status, calendar_deferred: calendarSyncEnabled });
         return response;
@@ -1163,11 +1171,10 @@ export async function POST(request: Request) {
           FROM class_weekly_slots ws LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
           WHERE ws.class_id=? AND ws.status='ACTIVE'`).bind(classId).all<Record<string, unknown>>()).results : [];
         const previousById = new Map(previousSlots.map((slot) => [String(slot.id), slot]));
-        const classTopicChanged = String(currentClass.name) !== required(body.name, "Class Name") || String(currentClass.subject) !== required(body.subject, "Subject");
         const changedZoomSlotIds = (slots ?? []).filter((slot) => {
           if (slot.status !== "ACTIVE" || slot.platformType !== "ZOOM") return false;
           const previous = previousById.get(slot.id);
-          return classTopicChanged || !previous
+          return !previous
             || Number(previous.weekday) !== slot.weekday
             || String(previous.start_date) !== slot.startDate
             || String(previous.start_time).slice(0, 5) !== slot.startTime.slice(0, 5)
@@ -1218,7 +1225,7 @@ export async function POST(request: Request) {
             ? await safeReconcileZoomClassMeeting(classId, user.id)
             : { status: "SKIPPED" as const };
         console.info("brightpath_class_projection_result", { operation: "sync_saved_class_zoom", class_id: classId, class_saved: true, zoom_status: zoomSync.status });
-        return Response.json({ ok: zoomSync.status !== "FAILED", classSaved: true, classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
+        return Response.json({ ok: zoomSync.status !== "FAILED", classSaved: true, classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...(zoomSync.status === "FAILED" ? { error: "Class saved. Zoom update is incomplete. Retry Zoom setup from Class details." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
       }
       case "retry_zoom_class_setup": {
         const classId = required(body.classId, "Class");
@@ -1227,9 +1234,9 @@ export async function POST(request: Request) {
         if (classRow.platform_type !== "ZOOM" && !hasZoomSlot) return Response.json({ error: "Only Classes with an active Zoom schedule can create a Zoom meeting." }, { status: 400 });
         const requestedHostId = text(body.zoomHostId);
         if (requestedHostId && user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can select a Zoom host." }, { status: 403 });
-        const slotSync = await reconcileZoomClassSlots(classId, user.id);
+        const slotSync = await reconcileZoomClassSlots(classId, user.id, []);
         const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id, requestedHostId);
-        return Response.json({ ok: zoomSync.status !== "FAILED", classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
+        return Response.json({ ok: zoomSync.status !== "FAILED", classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...(zoomSync.status === "FAILED" ? { error: "Class saved. Zoom update is incomplete. Retry Zoom setup from Class details." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
       }
       case "reconcile_zoom_class_provider": {
         const classId = required(body.classId, "Class");

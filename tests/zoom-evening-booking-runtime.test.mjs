@@ -14,6 +14,7 @@ import { ZOOM_PROVIDER_ACCOUNTS } from '../lib/zoom-provider-accounts.mjs';
 import { ZoomTokenCache } from '../lib/zoom-token-cache.mjs';
 import { attendanceSessionForOccurrence } from '../lib/attendance-occurrence.mjs';
 import { zoomAttendanceState } from '../lib/zoom-schedule-projection.mjs';
+import { clearZoomReplacementSource } from '../lib/zoom-replacement-context.mjs';
 import { zoomRescheduleSubmissionFields } from '../lib/zoom-reschedule-draft.mjs';
 const read = async path => (await readFile(new URL(path, import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 const [apiSource, providerSource, zoomSource, uiSource] = await Promise.all([
@@ -88,7 +89,7 @@ function uiBooking(h, items) {
   let drawer = false; const notifications = [];
   const common = { ...formatters, ...board, ...occupancy, START_HOUR: board.ZOOM_SCHEDULE_START_HOUR, END_HOUR: board.ZOOM_SCHEDULE_END_HOUR,
     timeValue: total => `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`,
-    activeItems: items, initialContext: null, activeRescheduleDraft: null, normalizeZoomRescheduleDraft: () => null,
+    clearZoomReplacementSource, clearContext() {}, activeItems: items, initialContext: null, activeRescheduleDraft: null, normalizeZoomRescheduleDraft: () => null,
     form, bookableClasses: [{ id: 'qa-class', teacher_id: 'alice' }], setActiveRescheduleDraft() {}, setSelected() {},
     setForm: update => Object.assign(form, update(form)), setDrawer: value => { drawer = value; },
   };
