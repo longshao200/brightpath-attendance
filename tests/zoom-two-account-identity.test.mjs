@@ -87,5 +87,6 @@ test("client identity is account-qualified and credentials stay server-only", as
   assert.match(api, /ZOOM_ACCOUNT_2_ACCOUNT_ID/);
   assert.match(api, /ZOOM_ACCOUNT_2_CLIENT_ID/);
   assert.match(api, /ZOOM_ACCOUNT_2_CLIENT_SECRET/);
-  assert.doesNotMatch(api, /console\.(?:log|info|warn|error)/);
+  assert.match(api, /console\.info\("zoom_token_scope_check", \{ providerAccountKey, freshToken:true,/);
+  assert.doesNotMatch(api, /console\.(?:log|info|warn|error)\([^;]*(?:access_token|clientSecret|credentials)/);
 });

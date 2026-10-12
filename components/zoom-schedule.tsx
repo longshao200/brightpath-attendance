@@ -59,12 +59,21 @@ function ZoomLessonStatus({ selected, meetingUrl, meetingUrlState }: { selected:
 
 async function request(url: string, init?: RequestInit) {
   const mutation = typeof window === "undefined" ? null : beginUpdateMutation(url, init);
+  const lifecycle = typeof init?.body === "string" && /"action"\s*:\s*"(?:cancel_lesson|restore_lesson)"/.test(init.body);
+  const controller = lifecycle ? new AbortController() : null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const response = await fetch(url, { ...init, cache: "no-store", credentials: "same-origin", headers: { "content-type": "application/json", ...(init?.headers ?? {}), ...(mutation ? { "x-brightpath-mutation-id": mutation.id } : {}) } });
+    const operation = async () => {
+    const response = await fetch(url, { ...init, ...(controller ? { signal: controller.signal } : {}), cache: "no-store", credentials: "same-origin", headers: { "content-type": "application/json", ...(init?.headers ?? {}), ...(mutation ? { "x-brightpath-mutation-id": mutation.id } : {}) } });
     const body = await response.json() as Row;
     if (!response.ok) throw new Error(String(body.error ?? "Unable to update Zoom Schedule."));
     return body;
-  } finally { mutation?.done(); }
+    };
+    if (!lifecycle) return await operation();
+    return await Promise.race([operation(),new Promise<never>((_,reject) => {
+      timer = setTimeout(() => { controller?.abort(); reject(new Error("Lesson request timed out; its final status is unconfirmed. Refresh Class Detail before retrying the exact lesson.")); },60_000);
+    })]);
+  } finally { clearTimeout(timer); mutation?.done(); }
 }
 
 const SCHEDULE_LOAD_LIMIT_MS = 20_000;
@@ -83,6 +92,23 @@ async function loadSchedule(url: string, signal?: AbortSignal) {
     window.clearTimeout(timeout);
     signal?.removeEventListener("abort",cancel);
   }
+}
+
+function applyScheduleResult(current: Row | null, result: Row, selected: Row) {
+  if (!current) return current;
+  let rows = (current.items as Row[] | undefined) ?? [];
+  const matches = (row: Row, target: Row) => String(row.occurrence_id ?? row.id ?? "") === String(target.occurrence_id ?? target.id ?? "")
+    || ["class_id","class_slot_id","lesson_date","start_time","end_time"].every(key => String(row[key] ?? "") === String(target[key] ?? ""));
+  const cancelled = result.cancelledOccurrence as Row | undefined;
+  const restored = result.reactivatedOccurrence as Row | undefined;
+  if (cancelled) rows = rows.filter(row => !matches(row,cancelled));
+  if (restored) {
+    const previous = rows.find(row => matches(row,restored));
+    rows = rows.filter(row => !matches(row,restored));
+    rows.push({...selected,...previous,...restored,id:restored.id ?? restored.occurrence_id,occurrence_id:restored.id ?? restored.occurrence_id,
+      type:"REGULAR",booking_type:"REGULAR",booking_id:null,status:"ACTIVE",attendance_state:"UPCOMING"});
+  }
+  return {...current,items:rows.filter(row => !["CANCELLED","REPLACED","REJECTED"].includes(String(row.status)))};
 }
 
 function ApprovalAccountSelector({ availability, value, onChange }: { availability: ReturnType<typeof zoomAccountAvailability>; value: string; onChange: (key: string) => void }) {
@@ -260,10 +286,13 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     if (!selected || selected.status !== "CANCELLED" || String(selected.booking_type ?? selected.type) !== "REGULAR" || !selected.occurrence_id || mutationInFlight.current) return;
     mutationInFlight.current = true; setBusy(true);
     try {
-      await request("/api/app", { method: "POST", body: JSON.stringify({ action: "restore_lesson", classId: selected.class_id, occurrenceId: selected.occurrence_id }) });
+      const result = await request("/api/app", { method: "POST", body: JSON.stringify({ action: "restore_lesson", classId: selected.class_id, occurrenceId: selected.occurrence_id }) });
+      ++loadVersion.current;
+      setData(current => applyScheduleResult(current,result,selected));
+      onOccurrenceCancelled?.(result);
       signalMutation("zoom-restore-lesson"); setDrawer(false); notify("Regular lesson restored. Zoom occurrence verified.");
-      await load();
-    } catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to verify and restore this occurrence. The lesson remains cancelled.", "error"); }
+      void load(true,true);
+    } catch (cause) { if (cause instanceof Error && cause.message.includes("timed out")) void load(true,true); notify(cause instanceof Error ? cause.message : "Unable to verify and restore this occurrence. The lesson remains cancelled.", "error"); }
     finally { mutationInFlight.current = false; setBusy(false); }
   }
 
@@ -271,7 +300,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     if (!selected || mutationInFlight.current) return;
     mutationInFlight.current = true; setBusy(true);
     try {
-      if (selected.status === "PENDING") await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action: "cancel", bookingId: selected.booking_id }) });
+      if (selected.status === "PENDING") { await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action: "cancel", bookingId: selected.booking_id }) }); ++loadVersion.current; setData(current => current ? {...current,items:(current.items as Row[]).filter(row => row.booking_id !== selected.booking_id)} : current); }
       else {
         const occurrence = await exactOccurrence(selected);
         if (choice === "replacement") {
@@ -280,17 +309,17 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
         const requestStartedAt = performance.now();
         const result = await request("/api/app", { method: "POST", body: JSON.stringify({ action: "cancel_lesson", classId: selected.class_id, occurrenceId: occurrence.occurrence_id, lessonDate: selected.lesson_date, reason: "Zoom lesson cancelled" }) });
         const requestCompletedAt = performance.now();
-        const cancelledId = String((result.cancelledOccurrence as Row | undefined)?.id ?? occurrence.occurrence_id);
+        ++loadVersion.current;
         onOccurrenceCancelled?.(result);
-        setData((current) => current ? { ...current, items: (current.items as Row[]).filter((row) => String(row.occurrence_id ?? row.id ?? "") !== cancelledId) } : current);
+        setData(current => applyScheduleResult(current,result,selected));
         signalMutation("zoom-cancel-lesson");
-        setCancelOpen(false); setDrawer(false); notify("Lesson cancelled.");
+        setCancelOpen(false); setDrawer(false); notify(String(result.originalRestoreWarning ?? (result.originalRestoreStatus === "RESTORED" ? "Replacement cancelled. Original Regular restored; Zoom occurrence verified." : "Lesson cancelled.")),result.originalRestoreWarning ? "error" : "success");
         const refreshStartedAt = performance.now();
         void load(true, true).then(() => console.info("brightpath_zoom_cancel_client_timing", { request_ms: Math.round(requestCompletedAt - requestStartedAt), refresh_ms: Math.round(performance.now() - refreshStartedAt) }));
         return;
       }
       setCancelOpen(false); setDrawer(false); notify(selected.status === "PENDING" ? "Zoom request cancelled." : "Lesson cancelled."); await load();
-    } catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to cancel Zoom lesson.", "error"); }
+    } catch (cause) { void load(true,true); notify(cause instanceof Error ? cause.message : "Unable to cancel Zoom lesson.", "error"); }
     finally { mutationInFlight.current = false; setBusy(false); }
   }
 

@@ -38,7 +38,7 @@ test("cancelled Zoom Extra and Replacement are terminal and release booked capac
   assert.match(cancel, /UPDATE zoom_booking_requests SET status='CANCELLED'/);
   assert.match(cancel, /removeZoomBookingMeeting/);
   assert.match(restore, /isZoom && occurrence\.type !== 'REGULAR'/);
-  assert.match(page, /state === "CANCELLED" && \(row\.type === "REGULAR" \|\| row\.platform_type !== "ZOOM"\)/);
+  assert.match(page, /\(state === "CANCELLED" \|\| \(state === "REPLACED" && !linkedReplacement\(row\)\)\) && \(row\.type === "REGULAR" \|\| row\.platform_type !== "ZOOM"\)/);
 });
 
 test("cancelling a future Replacement reactivates the same exact Regular identity only", async () => {
