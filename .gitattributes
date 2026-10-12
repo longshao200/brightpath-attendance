@@ -1,0 +1,3 @@
+
+# Generated PDF artifacts contain fixed-width xref records, not source text.
+docs/qa/report-design-integration/evidence/*.pdf binary

@@ -15,7 +15,7 @@ for(const postgres of [false,true])test(`${postgres?'PostgreSQL':'SQLite'}: auth
  const pdf=compile(strip(read('../app/api/reports/pdf/route.ts')),deps,'return GET;'),excel=compile(strip(read('../app/api/reports/excel/route.ts')),deps,'return GET;');
  const url=(type,id='all')=>`/api/reports/${type==='class_students'?'excel':'pdf'}?type=${type}&id=${id}&month=${month}&start=${window.start}&end=${window.end}&layout=monthly`;
  for(const actor of ['qa-admin','junwei','ngck']){
-  assert.equal((await pdf(h.request(actor,url('class')))).status,200);assert.equal(capture.at(-1)[2].filter(s=>s.headers[0]==='Student').length,2);assert.match(JSON.stringify(capture.at(-1)),/QA Student 2/);assert.ok(capture.at(-1)[2].some(s=>s.rows.some(r=>r.includes('A'))));
+  assert.equal((await pdf(h.request(actor,url('class')))).status,200);assert.equal(capture.at(-1)[2].filter(s=>s.headers[0]==='Student').length,2);assert.match(JSON.stringify(capture.at(-1)),/QA Student 2/);assert.ok(capture.at(-1)[2].some(s=>s.rows.some(r=>r.some(cell=>/^#\d+ A$/.test(cell)))));
   assert.equal((await pdf(h.request(actor,url('student','qa-student-2')))).status,200);assert.equal(capture.at(-1)[2][0].rows.length,2);
   const response=await excel(h.request(actor,url('class_students')));assert.equal(response.status,200);const book=new ExcelJS.Workbook();await book.xlsx.load(await response.arrayBuffer());assert.equal(book.worksheets.length,2);assert.ok(book.worksheets.every(sheet=>!Array.from({length:sheet.rowCount},(_,i)=>sheet.getCell(`A${i+1}`).value).includes('QA Student 2')));
  }

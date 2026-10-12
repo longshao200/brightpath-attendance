@@ -1,0 +1,61 @@
+{
+  "method": "ExcelJS opened actual exported OOXML; metadata checked and loaded cell/style preview rendered by Chromium. Native Excel/LibreOffice not run.",
+  "sheets": [
+    {
+      "file": "all-class-student-list.xlsx",
+      "sheet": "TEAM 综合课程 Science and English",
+      "className": "TEAM 综合课程 Science and English",
+      "rows": 68,
+      "students": 66,
+      "freeze": 2,
+      "width": 65,
+      "printArea": "A1:A68",
+      "printTitlesRow": "1:2",
+      "allNamesText": true,
+      "allRowsWrapped": true,
+      "screenshot": "all-class-student-list-sheet-1.png"
+    },
+    {
+      "file": "all-class-student-list.xlsx",
+      "sheet": "数学与科学 Mathematics — long Class ",
+      "className": "数学与科学 Mathematics — long Class name for mixed Chinese English layout",
+      "rows": 68,
+      "students": 66,
+      "freeze": 2,
+      "width": 65,
+      "printArea": "A1:A68",
+      "printTitlesRow": "1:2",
+      "allNamesText": true,
+      "allRowsWrapped": true,
+      "screenshot": "all-class-student-list-sheet-2.png"
+    },
+    {
+      "file": "all-class-student-list.xlsx",
+      "sheet": "空班 Empty Class",
+      "className": "空班 Empty Class",
+      "rows": 3,
+      "students": 0,
+      "freeze": 2,
+      "width": 65,
+      "printArea": "A1:A3",
+      "printTitlesRow": "1:2",
+      "allNamesText": true,
+      "allRowsWrapped": true,
+      "screenshot": "all-class-student-list-sheet-3.png"
+    },
+    {
+      "file": "single-class-student-list.xlsx",
+      "sheet": "数学与科学 Mathematics — long Class ",
+      "className": "数学与科学 Mathematics — long Class name for mixed Chinese English layout",
+      "rows": 68,
+      "students": 66,
+      "freeze": 2,
+      "width": 65,
+      "printArea": "A1:A68",
+      "printTitlesRow": "1:2",
+      "allNamesText": true,
+      "allRowsWrapped": true,
+      "screenshot": "single-class-student-list-sheet-1.png"
+    }
+  ]
+}
