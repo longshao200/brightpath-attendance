@@ -1,3 +1,4 @@
+import {beginUpdateMutation} from '../lib/teacher-update-client.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -88,7 +89,7 @@ test('actual Zoom drawer Regular Restore prevents duplicate submission, retains 
  const state=hooks(),calls=[],notices=[];let resolve;
  let failed=true;const pending=new Promise(r=>{resolve=r;});
  const fetch=async(url,init)=>{if(!init?.method)return Response.json({items:[],classes:[]});calls.push({url,body:JSON.parse(init.body)});await pending;return failed?Response.json({error:'Exact occurrence missing'},{status:502}):Response.json({ok:true,restored:true});};
- const render=component(zoomSource,{...primitives(zoomSource),...state,...board,END_HOUR:board.ZOOM_SCHEDULE_END_HOUR,START_HOUR:board.ZOOM_SCHEDULE_START_HOUR,HOUR_HEIGHT:board.ZOOM_SCHEDULE_HOUR_HEIGHT,lessonIdentity,zoomMeetingRequestKey,...formatters,...occupancy,zoomSchedulePermissions,ZOOM_PROVIDER_ACCOUNTS,malaysiaLessonTiming,normalizeZoomRescheduleDraft,zoomRescheduleStorageKey,lessonCalendarStatusLabel,localStorage:{setItem(){}},fetch,window:{dispatchEvent(){}},CustomEvent:class{}},'ZoomSchedule');
+ const render=component(zoomSource,{...primitives(zoomSource),...state,...board,END_HOUR:board.ZOOM_SCHEDULE_END_HOUR,START_HOUR:board.ZOOM_SCHEDULE_START_HOUR,HOUR_HEIGHT:board.ZOOM_SCHEDULE_HOUR_HEIGHT,lessonIdentity,zoomMeetingRequestKey,...formatters,...occupancy,zoomSchedulePermissions,ZOOM_PROVIDER_ACCOUNTS,malaysiaLessonTiming,normalizeZoomRescheduleDraft,zoomRescheduleStorageKey,lessonCalendarStatusLabel,beginUpdateMutation,localStorage:{setItem(){}},fetch,window:{dispatchEvent(){}},CustomEvent:class{}},'ZoomSchedule');
  const props={currentUser:{id:'alice',role:'TEACHER',teacherId:'alice'},clearContext(){},notify:(...args)=>notices.push(args)};state.reset();render(props);
  state.values[3]={teacherId:'alice',canApprove:false,classes:[],items:[],teachers:[],classTeachers:[]};state.values[6]=true;
  const selected={...lesson,status:'CANCELLED',type:'REGULAR',platform_type:'ZOOM',can_request_booking:1,provider_account_key:'ZOOM_ACCOUNT_2',zoom_meeting_id:'202'};state.values[8]=selected;

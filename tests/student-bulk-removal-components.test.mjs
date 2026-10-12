@@ -71,7 +71,7 @@ test('actual Home bulk handlers guard clicks before React render, persist pendin
 });
 
 test('reload recovery effect offers checking the saved operation without submitting a deletion',async()=>{
- const start=page.indexOf('  useEffect(() => {\n    const accountId = user?.id;');const source=page.slice(start,page.indexOf('  function showNotice(',start));
+ const start=page.indexOf('  useEffect(() => {\n    const accountId = user?.id;',page.indexOf('  function showNotice(')-1100);const source=page.slice(start,page.indexOf('  function showNotice(',start));
  const restored=[],pending={accountId:'qa',operationId:'qa-op',studentIds:['removed']};let timer;
  compile(source,{user:{id:'qa'},useEffect:fn=>fn(),window:{setTimeout:fn=>{timer=fn;return 1;},clearTimeout(){}},sessionStorage:{getItem:()=>JSON.stringify(pending)},STUDENT_REMOVAL_PENDING_KEY,setPendingStudentRemoval:v=>restored.push(v),setSelectedStudentIds:v=>restored.push(v),setBulkPermanentRemoveOpen:v=>restored.push(v),showNotice(){}},'');timer();assert.deepEqual(restored,[pending,['removed'],true]);
 });

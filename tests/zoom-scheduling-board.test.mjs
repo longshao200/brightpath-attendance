@@ -84,7 +84,7 @@ test("weekly board has seven days, empty plus affordance, drawer context, compac
   assert.match(ui, /const start = minutes\(row\.start_time\)/);
   assert.match(ui, /const end = minutes\(row\.end_time\)/);
   assert.match(ui, /const geometry = zoomScheduleGeometry\(start, end\)/);
-  assert.match(ui, /loadSchedule\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`\)/);
+  assert.match(ui, /loadSchedule\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`, signal\)/);
   assert.doesNotMatch(ui, />Available</);
 });
 
@@ -196,7 +196,7 @@ test("initial Zoom Schedule render succeeds and leaves the teacher API load reac
 
   const ui = await read("components/zoom-schedule.tsx");
   assert.match(ui, /useEffect\(\(\) => \{ const kickoff = window\.setTimeout\(\(\) => void load\(\), 0\)/);
-  assert.match(ui, /loadSchedule\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`\)/);
+  assert.match(ui, /loadSchedule\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`, signal\)/);
 });
 
 test("Class Detail routes Zoom scheduling while preserving the legacy non-Zoom dialog", async () => {

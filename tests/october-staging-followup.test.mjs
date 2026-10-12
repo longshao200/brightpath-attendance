@@ -18,8 +18,8 @@ test("displayed Zoom availability reserves pending work and permits exact adjace
 });
 
 test("same-account tabs receive targeted authoritative invalidation without polling", () => {
-  assert.match(page, /window\.addEventListener\("storage", reconcileOtherTab\)/);
-  assert.match(page, /event\.key === APP_MUTATION_SIGNAL[\s\S]*?void load\(\)/);
+  assert.match(page, /subscribeTeacherUpdates/);
+  assert.match(page, /createUpdateRefresh/);
   assert.match(page, /localStorage\.setItem\(APP_MUTATION_SIGNAL/);
   assert.match(board, /signalMutation\("zoom-submit"\)/);
   assert.doesNotMatch(page.match(/reconcileOtherTab[\s\S]*?\}, \[load\]\)/)?.[0] ?? "", /setInterval/);

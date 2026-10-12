@@ -80,7 +80,7 @@ test('Finalize failure preserves retryable OPEN state, dialog note and error; su
   });
   const original=h.data(),errors=[],busy=[];let closes=0;
   const source=page.slice(page.indexOf('  async function finish()'),page.indexOf('\n  return (',page.indexOf('  async function finish()')));
-  const finish=compile(source,{attendanceMutationLock:{current:false},post:h.post,session:{id:'qa-session'},note:'QA retryable note',setBusy:v=>busy.push(v),setError:v=>errors.push(v),close:()=>closes++},'return finish;');
+  const finish=compile(source,{isOpen:true,draft:{current:{save:async()=>{},state:()=>({value:'QA retryable note'})}},attendanceMutationLock:{current:false},post:h.post,session:{id:'qa-session'},note:'QA retryable note',setBusy:v=>busy.push(v),setError:v=>errors.push(v),close:()=>closes++},'return finish;');
   await finish();assert.equal(h.data(),original);assert.equal(closes,0);assert.match(errors.at(-1),/QA server rejected Finalize/);assert.deepEqual(busy,[true,false]);
   failing=false;await finish();assert.equal(closes,1);assert.equal(h.data().history[0].status,'CLOSED');
   assert.deepEqual(requests.map(r=>r.lessonNote),['QA retryable note','QA retryable note']);
@@ -92,7 +92,7 @@ test('actual Home LiveSession consumer routes Finalize through authoritative sta
  const source=`function consumer(){ return (${page.slice(start,end)}); }`;
  const delayed=defer();let reads=0,restoredData;
  const h=harness(async(url,options)=>options?.method==='POST'?completion:(reads++,delayed.promise));
- const render=component(source,{...primitives(source),activeSession:initial().sessions[0],post:h.post,api:()=>assert.fail('Finalize must not bypass Home mutation state'),setActiveSession(){},load:h.load,restoreClassContext(){restoredData=h.data();}},'consumer');
+ const render=component(source,{...primitives(source),acceptPeerSessionProjection(){},setHistorySession(){},activeSession:initial().sessions[0],post:h.post,api:()=>assert.fail('Finalize must not bypass Home mutation state'),setActiveSession(){},load:h.load,restoreClassContext(){restoredData=h.data();}},'consumer');
  const tree=render();await tree.props.post({action:'close_session',sessionId:'qa-session',lessonNote:'QA completed note'});tree.props.close();
  assert.equal(restoredData.sessions.length,0);assert.equal(restoredData.history[0].status,'CLOSED');assert.equal(restoredData.attendanceLessons[0].attendance_state,'CLOSED');
  assert.equal(reads,1);delayed.resolve(applyAttendanceFinalization(initial(),completion));await Promise.resolve();

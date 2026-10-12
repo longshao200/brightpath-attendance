@@ -37,6 +37,9 @@ import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { classDetailLessonAccess, isRetiredScheduleOccurrence } from "@/lib/class-detail-lessons.mjs";
 import { applyLessonCancellation } from "@/lib/lesson-cancellation-state.mjs";
 import { persistedClassZoomAccount } from "@/lib/class-zoom-account.mjs";
+import { createLiveNoteDraft } from "@/lib/live-note-draft.mjs";
+import { applySharedSessions } from "@/lib/shared-session-state.mjs";
+import { subscribeTeacherUpdates, beginUpdateMutation, createUpdateRefresh } from "@/lib/teacher-update-client.mjs";
 import { applyStudentBulkRemoval, resolveStudentRemoval, STUDENT_REMOVAL_PENDING_KEY } from "@/lib/student-bulk-removal-client.mjs";
 import { applyTeacherPermanentRemoval } from "@/lib/teacher-removal-state.mjs";
 import type { TeacherRemovalPreview } from "@/lib/teacher-permanent-removal";
@@ -223,15 +226,18 @@ class ApiError extends Error {
 }
 
 async function api(path: string, init?: RequestInit) {
-  const response = await fetch(path, {
-    ...init,
-    cache: init?.cache ?? "no-store",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(body.error || `BrightPath request failed (${response.status}). Please retry; if it continues, contact the Main Admin.`, body, response.status);
-  return body;
+  const mutation = typeof window === "undefined" ? null : beginUpdateMutation(path, init);
+  try {
+    const response = await fetch(path, {
+      ...init,
+      cache: init?.cache ?? "no-store",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", ...(init?.headers ?? {}), ...(mutation ? { "x-brightpath-mutation-id": mutation.id } : {}) },
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new ApiError(body.error || `BrightPath request failed (${response.status}). Please retry; if it continues, contact the Main Admin.`, body, response.status);
+    return body;
+  } finally { mutation?.done(); }
 }
 
 function StatusPill({ value }: { value: unknown }) {
@@ -283,7 +289,7 @@ function SystemRecovery() {
   </section>;
 }
 
-function RecoveryCenter({ refreshApp }: { refreshApp: () => Promise<boolean | undefined> }) {
+function RecoveryCenter({ refreshApp }: { refreshApp: () => Promise<unknown> }) {
   const [recoveryTab,setRecoveryTab]=useState<"deleted"|"system">("deleted");
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
@@ -664,7 +670,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
   );
 }
 
-function LiveSession({ session, close, post }: { session: Record<string, unknown>; close: () => void; post: (payload: Record<string, unknown>) => Promise<unknown> }) {
+function LiveSession({ session, close, post, onProjection, viewHistory }: { session: Record<string, unknown>; close: () => void; post: (payload: Record<string, unknown>) => Promise<unknown>; onProjection?: (result: Record<string, unknown>) => void; viewHistory?: () => void }) {
   const initialRoster = Array.isArray(session.roster) ? session.roster as Record<string, unknown>[] : null;
   const hasInitialRoster = initialRoster !== null;
   const [roster, setRoster] = useState<Record<string, unknown>[]>(initialRoster ?? []);
@@ -679,8 +685,24 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
   const attendanceMutationLock = useRef(false);
   const requestVersion = useRef(0);
   const appliedVersion = useRef(0);
-  const noteDirty = useRef(false);
-  const refresh = useCallback(async () => {
+  const [remoteNote, setRemoteNote] = useState<string | null>(null);
+  const [sessionStatus, setSessionStatus] = useState(String(session.status ?? "OPEN"));
+  const connected = useRef(false);
+  const lastRosterRead = useRef(0);
+  const draft = useRef(createLiveNoteDraft(session.lesson_note, {
+    onValue: setNote,
+    onConflict: setRemoteNote,
+    send: async (lessonNote, expectedLessonNote) => {
+      ++requestVersion.current;
+      const result = await api("/api/app", { method: "POST", body: JSON.stringify({ action: "save_lesson_note", sessionId: session.id, lessonNote, expectedLessonNote }) });
+      appliedVersion.current = ++requestVersion.current;
+      return result;
+    },
+  }));
+  const status = String(session.status) === "CLOSED" || String(session.status) === "UNAVAILABLE" ? String(session.status) : sessionStatus;
+  const isOpen = status === "OPEN";
+  useEffect(() => { draft.current.receive(session.lesson_note); }, [session.lesson_note]);
+  const refresh = useCallback(async (signal?: AbortSignal) => {
     const version = ++requestVersion.current;
     try {
       const result = await api("/api/app", {
@@ -688,25 +710,41 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
         body: JSON.stringify({
           action: "session_roster",
           sessionId: session.id,
-        }),
+        }), signal,
       });
       if (version >= appliedVersion.current) {
         appliedVersion.current = version;
         setRoster(result.roster);
+        lastRosterRead.current = Date.now();
         setRosterLoading(false);
-        if (!noteDirty.current && typeof result.lessonNote === "string") setNote(result.lessonNote);
+        draft.current.receive(result.lessonNote);
+        setSelected((current) => current.filter(id => (result.roster as Record<string, unknown>[]).some(row => String(row.id) === id)));
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Unable to refresh attendance.";
-      if (message.includes("Open session not found")) setSessionLive(false);
-      setError(message);
+      if (version < appliedVersion.current) return;
+      if (err instanceof ApiError && err.status === 404) {
+        try {
+          const projection = await api("/api/app", { method: "POST", body: JSON.stringify({ action: "refresh_shared_sessions", sessionIds: [session.id] }), signal });
+          if (version < appliedVersion.current) return;
+          const saved = (projection.sessions as Record<string, unknown>[]).find(row => String(row.id) === String(session.id));
+          setSessionStatus(String(saved?.status ?? "UNAVAILABLE"));
+          setSessionLive(false);
+          if (saved) { draft.current.receive(saved.lesson_note); onProjection?.(projection); }
+          else setRoster([]);
+          setError(draft.current.state().dirty ? "Attendance is no longer open. Your unsaved Note was kept locally; copy it before leaving." : "");
+          return;
+        } catch { /* retain the failed read instead of inventing CLOSED */ }
+      }
+      setError(err instanceof Error ? err.message : "Unable to refresh attendance.");
     }
-  }, [session.id]);
+  }, [session.id, onProjection]);
   useEffect(() => {
+    if (!isOpen) return;
     let stopped = false;
     let timer: number | undefined;
     const poll = async () => {
-      await refresh();
+      // Keep the existing QR check-in safety poll; peer writes arrive over WS.
+      if (document.visibilityState === "visible" && (!connected.current || Date.now() - lastRosterRead.current >= 5000)) await refresh();
       if (!stopped) timer = window.setTimeout(poll, 5000);
     };
     timer = window.setTimeout(poll, hasInitialRoster ? 5000 : 0);
@@ -714,15 +752,22 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [refresh, hasInitialRoster]);
+  }, [refresh, hasInitialRoster, isOpen]);
   useEffect(() => {
-    if (!noteDirty.current) return;
+    const updates = createUpdateRefresh(async (_scopes,event) => { await refresh(event?.signal); }, { invalidate: () => { appliedVersion.current = ++requestVersion.current; }, onError: () => setError("Unable to read the latest Attendance. Reconnecting will reconcile it.") });
+    const unsubscribe = subscribeTeacherUpdates((event) => {
+      if (event.type === "health") connected.current = event.status === "connected";
+      if (event.type === "invalidate" && event.scopes?.some(scope => scope === "app" || scope === "attendance")) updates.request(event);
+    });
+    return () => { unsubscribe(); updates.dispose(); };
+  }, [refresh]);
+  useEffect(() => {
+    if (!draft.current.state().dirty || draft.current.state().conflict || !isOpen) return;
     const timer = window.setTimeout(() => {
-      void api("/api/app", { method: "POST", body: JSON.stringify({ action: "save_lesson_note", sessionId: session.id, lessonNote: note }) })
-        .catch((err) => setError(err instanceof Error ? err.message : "Unable to save Lesson Note draft."));
+      void draft.current.save().catch((err) => setError(err instanceof Error ? err.message : "Unable to save Lesson Note draft."));
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [note, session.id]);
+  }, [note, session.id, isOpen, remoteNote]);
   useEffect(() => {
     const check = () => setQrTimeValid(malaysiaLessonTiming(String(session.lesson_date), String(session.start_time), String(session.end_time)).active);
     check();
@@ -730,12 +775,12 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
     return () => window.clearInterval(timer);
   }, [session.lesson_date, session.start_time, session.end_time]);
   const qrUrl = typeof window === "undefined" ? "" : `${window.location.origin}/qr?token=${session.qr_access_code}`;
-  const qrAvailable = Boolean(Number(session.qr_available ?? 1)) && sessionLive && qrTimeValid;
+  const qrAvailable = Boolean(Number(session.qr_available ?? 1)) && sessionLive && isOpen && qrTimeValid;
   const pendingCount = roster.filter((row) => (row.status === "PENDING" || row.status === "PENDING_ACTIVATION")).length;
   const qrCheckedInCount = roster.filter((row) => row.method === "QR" && row.check_in_time).length;
   const presentCount = roster.filter((row) => ["PRESENT", "LATE"].includes(String(row.status))).length;
   async function mark(status: string, ids = selected) {
-    if (!ids.length || attendanceMutationLock.current) return;
+    if (!isOpen || !ids.length || attendanceMutationLock.current) return;
     attendanceMutationLock.current = true;
     setBusy(true);
     try {
@@ -746,7 +791,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
         studentIds: ids,
         status,
       });
-      if (result && typeof result === "object" && "roster" in result && Array.isArray(result.roster)) {
+      if (version >= appliedVersion.current && result && typeof result === "object" && "roster" in result && Array.isArray(result.roster)) {
         appliedVersion.current = version;
         setRoster(result.roster as Record<string, unknown>[]);
       }
@@ -759,15 +804,17 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
     }
   }
   async function finish() {
-    if (attendanceMutationLock.current) return;
+    if (!isOpen || attendanceMutationLock.current) return;
     attendanceMutationLock.current = true;
     setBusy(true);
     setError("");
     try {
+      await draft.current.save();
       await post({
         action: "close_session",
         sessionId: session.id,
-        lessonNote: note,
+        lessonNote: draft.current.state().value,
+        preserveSavedLessonNote: true,
       });
       close();
     } catch (err) {
@@ -780,15 +827,16 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
   return (
     <Dialog open onOpenChange={(value) => {
       if (!value) {
-        if (noteDirty.current) void api("/api/app", { method: "POST", body: JSON.stringify({ action: "save_lesson_note", sessionId: session.id, lessonNote: note }) });
+        if (isOpen && draft.current.state().dirty) void draft.current.save().catch(() => undefined);
         close();
       }
     }}>
       <DialogContent className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-5xl">
         <DialogHeader>
-          <DialogTitle>{String(session.class_name || "Class")} · Live Attendance</DialogTitle>
+          <DialogTitle>{status === "UNAVAILABLE" ? "Attendance" : String(session.class_name || "Class")} · {status === "CLOSED" ? "CLOSED Attendance" : "Live Attendance"}</DialogTitle>
           <DialogDescription>{formatLessonDate(session.lesson_date)} · {String(session.start_time ?? "Time unavailable")}–{String(session.end_time ?? "Time unavailable")} · {String(session.type ?? "Lesson")}</DialogDescription>
         </DialogHeader>
+        {!isOpen && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{status === "CLOSED" ? "This Attendance was finalized. The old QR is no longer valid." : "Attendance access or state changed. The roster is no longer editable."} {draft.current.state().dirty && "Your unsaved Note was kept locally; copy it before leaving."}</p>}
         <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
           <div className="rounded-2xl bg-[#f2f8fb] p-5 text-center">
             {qrAvailable ? (
@@ -809,7 +857,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
               </div>
             )}
             <div className="mt-4">
-              <StatusPill value="OPEN" />
+              <StatusPill value={status} />
             </div>
             <p className="mt-3 text-sm font-semibold">{rosterLoading ? "Loading current roster…" : `Present ${presentCount}/${roster.length}`}</p>
             {!rosterLoading && <p className="mt-1 text-xs text-slate-500">{qrCheckedInCount} QR checked in · Teacher Update included in Present</p>}
@@ -827,13 +875,13 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
                 </p>
               </div>
             )}
-            {rosterLoading ? <div role="status" className="rounded-xl border border-sky-100 bg-sky-50 p-6 text-center text-sm text-sky-800">Loading current Class roster…</div> : <>{selected.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-sky-50 p-3" role="toolbar" aria-label="Selected Student attendance actions"><span className="mr-1 text-sm font-semibold text-sky-900">{selected.length} selected</span><Button size="sm" variant="outline" disabled={busy} onClick={() => mark("PRESENT")}>Present</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => mark("ABSENT")}>Absent</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => mark("LEAVE")}>Leave</Button></div>}
+            {rosterLoading ? <div role="status" className="rounded-xl border border-sky-100 bg-sky-50 p-6 text-center text-sm text-sky-800">Loading current Class roster…</div> : <>{selected.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-sky-50 p-3" role="toolbar" aria-label="Selected Student attendance actions"><span className="mr-1 text-sm font-semibold text-sky-900">{selected.length} selected</span><Button size="sm" variant="outline" disabled={busy || !isOpen} onClick={() => mark("PRESENT")}>Present</Button><Button size="sm" variant="outline" disabled={busy || !isOpen} onClick={() => mark("ABSENT")}>Absent</Button><Button size="sm" variant="outline" disabled={busy || !isOpen} onClick={() => mark("LEAVE")}>Leave</Button></div>}
             <div className="rounded-xl border">
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-10">
-                      <Checkbox checked={roster.length > 0 && selected.length === roster.length} onCheckedChange={(v) => setSelected(v ? roster.map((r) => String(r.id)) : [])} />
+                      <Checkbox disabled={!isOpen} checked={roster.length > 0 && selected.length === roster.length} onCheckedChange={(v) => setSelected(v ? roster.map((r) => String(r.id)) : [])} />
                     </TableHead>
                     <TableHead>Student</TableHead>
                     <TableHead>Status</TableHead>
@@ -845,7 +893,7 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
                   {roster.map((row) => (
                     <TableRow key={String(row.id)} className={(row.status === "PENDING" || row.status === "PENDING_ACTIVATION") ? "bg-amber-50/50" : ""}>
                       <TableCell>
-                        <Checkbox checked={selected.includes(String(row.id))} onCheckedChange={(v) => setSelected((current) => (v ? [...current, String(row.id)] : current.filter((id) => id !== String(row.id))))} />
+                        <Checkbox disabled={!isOpen} checked={selected.includes(String(row.id))} onCheckedChange={(v) => setSelected((current) => (v ? [...current, String(row.id)] : current.filter((id) => id !== String(row.id))))} />
                       </TableCell>
                       <TableCell className="font-medium">{String(row.english_full_name)}</TableCell>
                       <TableCell>
@@ -854,13 +902,13 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
                       <TableCell className="text-slate-500">{attendanceMethodLabel(row)}</TableCell>
                       <TableCell>
                         <div className="flex justify-end gap-1">
-                          <Button size="xs" variant="ghost" onClick={() => mark("PRESENT", [String(row.id)])}>
+                          <Button size="xs" variant="ghost" disabled={!isOpen} onClick={() => mark("PRESENT", [String(row.id)])}>
                             Present
                           </Button>
-                          <Button size="xs" variant="ghost" onClick={() => mark("ABSENT", [String(row.id)])}>
+                          <Button size="xs" variant="ghost" disabled={!isOpen} onClick={() => mark("ABSENT", [String(row.id)])}>
                             Absent
                           </Button>
-                          <Button size="xs" variant="ghost" onClick={() => mark("LEAVE", [String(row.id)])}>
+                          <Button size="xs" variant="ghost" disabled={!isOpen} onClick={() => mark("LEAVE", [String(row.id)])}>
                             Leave
                           </Button>
                         </div>
@@ -875,13 +923,12 @@ function LiveSession({ session, close, post }: { session: Record<string, unknown
         </div>
         <label className="block text-sm font-medium text-slate-700">
           Lesson Note *
-          <textarea value={note} onChange={(e) => { noteDirty.current = true; setNote(e.target.value); }} className="mt-2 min-h-24 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none focus:border-sky-500 focus:ring-3 focus:ring-sky-100" placeholder="What was covered in this lesson?" />
+          <textarea value={note} readOnly={!isOpen} onChange={(e) => draft.current.change(e.target.value)} className="mt-2 min-h-24 w-full rounded-xl border border-slate-200 p-3 text-sm outline-none focus:border-sky-500 focus:ring-3 focus:ring-sky-100" placeholder="What was covered in this lesson?" />
         </label>
+        {remoteNote !== null && <div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><p>Lesson Note changed elsewhere. Your draft was kept.</p><details><summary>Latest saved Note</summary><p className="whitespace-pre-wrap">{remoteNote}</p></details><div className="mt-2 flex gap-2"><Button size="sm" variant="outline" onClick={()=>draft.current.useRemote()}>Use latest saved Note</Button>{isOpen && <Button size="sm" variant="outline" onClick={()=>{draft.current.keepDraft();void draft.current.save().catch(err=>setError(err instanceof Error?err.message:"Note could not be saved."));}}>Keep my draft</Button>}</div></div>}
         {error && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
         <div className="flex justify-end">
-          <Button variant="destructive" disabled={busy} onClick={finish}>
-            Close Session & Finalize
-          </Button>
+          {status === "CLOSED" && viewHistory ? <Button onClick={viewHistory}><History/> View History</Button> : <Button variant="destructive" disabled={busy || !isOpen || remoteNote !== null} onClick={finish}>Close Session & Finalize</Button>}
         </div>
         <Dialog open={enlargedQr} onOpenChange={setEnlargedQr}>
           <DialogContent className="max-h-[96vh] overflow-y-auto rounded-2xl sm:max-w-3xl">
@@ -2445,7 +2492,13 @@ export default function Home() {
   const dataVersion = useRef(0);
   const loadSequence = useRef(0);
   const loadRequests = useRef(new Map<string, Promise<Data | false | undefined>>());
-  const load = useCallback(async (version = dataVersion.current) => {
+  const updateContext = useRef({ data, activeSession });
+  useEffect(() => { updateContext.current = { data, activeSession }; }, [data, activeSession]);
+  const acceptPeerSessionProjection = useCallback((result: Record<string, unknown>) => {
+    setData((current) => current ? applySharedSessions(current, result) : current);
+    setActiveSession((current) => current ? { ...current, ...(result.sessions as Record<string, unknown>[]).find(row => String(row.id) === String(current.id)) } : current);
+  }, []);
+  const load = useCallback(async (version = dataVersion.current, signal?: AbortSignal) => {
     if (version !== dataVersion.current) return;
     const key = `${version}:${dashboardWeekStart}`;
     const pending = loadRequests.current.get(key);
@@ -2455,7 +2508,7 @@ export default function Home() {
     const request = (async () => {
     const sequence = ++loadSequence.current;
     try {
-      const result = await api(`/api/app?weekStart=${encodeURIComponent(dashboardWeekStart)}`);
+      const result = await api(`/api/app?weekStart=${encodeURIComponent(dashboardWeekStart)}`, signal ? { signal } : undefined);
       if (version !== dataVersion.current) return;
       if (sequence !== loadSequence.current) return;
       hasAuthenticated.current = true;
@@ -2493,15 +2546,46 @@ export default function Home() {
     finally { if (loadRequests.current.get(key) === request) loadRequests.current.delete(key); }
   }, [dashboardWeekStart]);
   useEffect(() => {
+    const accountId = user?.id;
+    if (!accountId) return;
+    const refresh = createUpdateRefresh(async (scopes, event) => {
+      const started = performance.now();
+      const version = dataVersion.current;
+      if (scopes.includes("app")) {
+        const refreshed = await load(version, event?.signal);
+        if (refreshed) {
+          setActiveSession((current) => {
+            if (!current) return current;
+            const saved = [...refreshed.sessions, ...refreshed.history].find(row => String(row.id) === String(current.id));
+            return saved ? { ...current, ...saved } : { ...current, status: "UNAVAILABLE", qr_available: 0, qr_access_code: null };
+          });
+          setHistorySession((current) => current ? refreshed.history.find(row => String(row.id) === String(current.id)) ?? null : current);
+        } else if (refreshed === false) throw new Error("Authoritative refresh unavailable.");
+      } else if (scopes.includes("attendance")) {
+        const current = updateContext.current;
+        const ids = [...new Set([...(current.data?.sessions ?? []).map(row => String(row.id)), ...(current.activeSession?.id ? [String(current.activeSession.id)] : [])])];
+        if (!ids.length) await load(version, event?.signal);
+        else for (let offset = 0; offset < ids.length; offset += 64) {
+          const result = await api("/api/app", { method: "POST", body: JSON.stringify({ action: "refresh_shared_sessions", sessionIds: ids.slice(offset,offset+64) }), signal: event?.signal });
+          if (version !== dataVersion.current) return;
+          setData((data) => data ? applySharedSessions(data, result) : data);
+          setActiveSession((session) => session ? { ...session, ...(result.sessions as Record<string, unknown>[]).find(row => String(row.id) === String(session.id)) } : session);
+          setHistorySession((session) => session ? { ...session, ...(result.sessions as Record<string, unknown>[]).find(row => String(row.id) === String(session.id)) } : session);
+        }
+      }
+      console.info("brightpath_peer_update_read", { reason: event?.reason, scopes, notification_age_ms: event?.committedAt && event?.receivedAt ? event.receivedAt-event.committedAt : null, api_ms: Math.round(performance.now()-started) });
+    }, { invalidate: () => { ++dataVersion.current; }, onError: (error) => {
+      if (error instanceof ApiError && error.status === 401) { setSignInError("Your sign-in session is unavailable or expired. Please sign in again.");setUser(null);setData(null); }
+      else showNotice("Live changes could not be read. Reconnecting and Refresh will reconcile the page.", "error");
+    } });
+    const unsubscribe = subscribeTeacherUpdates((event) => {
+      if (event.type === "invalidate" && event.scopes?.some(scope => scope === "app" || scope === "attendance")) refresh.request(event);
+    });
+    return () => { unsubscribe(); refresh.dispose(); };
+  }, [user?.id, load]);
+  useEffect(() => {
     const kickoff = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(kickoff);
-  }, [load]);
-  useEffect(() => {
-    const reconcileOtherTab = (event: StorageEvent) => {
-      if (event.key === APP_MUTATION_SIGNAL && event.newValue) void load();
-    };
-    window.addEventListener("storage", reconcileOtherTab);
-    return () => window.removeEventListener("storage", reconcileOtherTab);
   }, [load]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -2527,21 +2611,6 @@ export default function Home() {
     if (!user || user.actorRole !== "TEACHER" || view !== "settings") return;
     void api("/api/google-calendar").then(setCalendarConnection).catch((error) => showNotice(error instanceof Error ? error.message : "Unable to load Google Calendar status.", "error"));
   }, [user, view]);
-  useEffect(() => {
-    let refreshTimer: number | undefined;
-    const refresh = () => {
-      if (document.visibilityState !== "visible") return;
-      window.clearTimeout(refreshTimer);
-      refreshTimer = window.setTimeout(() => void load(), 100);
-    };
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
-      window.clearTimeout(refreshTimer);
-    };
-  }, [load]);
   useEffect(() => {
     if (!notice || noticeKind !== "success") return;
     const timer = window.setTimeout(() => setNotice(""), 2000);
@@ -3494,7 +3563,10 @@ export default function Home() {
       {dialog === "teacher" && <TeacherAddDialog submit={post} close={() => setDialog(null)} viewTeacher={setSelectedTeacher} editTeacher={setEditTeacher} />}{" "}
       {activeSession && (
         <LiveSession
+          key={String(activeSession.id)}
           session={activeSession}
+          onProjection={acceptPeerSessionProjection}
+          viewHistory={() => { const saved = data.history.find(row => String(row.id) === String(activeSession.id)); if (saved) { setHistorySession(saved);setActiveSession(null); } }}
           post={(payload) => payload.action === "close_session" ? post(payload) : api("/api/app", { method: "POST", body: JSON.stringify(payload) })}
           close={() => {
             setActiveSession(null);

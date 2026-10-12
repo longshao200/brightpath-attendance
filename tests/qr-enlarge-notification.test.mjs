@@ -14,8 +14,8 @@ test("Live Attendance enlarges the same Session QR instead of copying a raw link
 });
 
 test("Enlarged QR reflects Session and lesson-time availability", () => {
-  assert.match(page, /sessionLive && qrTimeValid/);
-  assert.match(page, /Open session not found/);
+  assert.match(page, /sessionLive && isOpen && qrTimeValid/);
+  assert.match(page, /Attendance is no longer open/);
   assert.match(page, /Student QR is no longer available/);
   assert.match(qrApi, /status='OPEN'/);
 });

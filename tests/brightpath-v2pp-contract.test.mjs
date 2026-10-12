@@ -49,8 +49,8 @@ test("shared data refreshes intentionally while Live Attendance uses targeted po
   const liveAttendance = page.match(/function LiveSession[\s\S]*?function HistoryDetail/)?.[0] ?? "";
   assert.doesNotMatch(applicationLoading, /setInterval/);
   assert.match(applicationLoading, /setTimeout\(\(\) => void load\(\), 0\)/);
-  assert.match(applicationLoading, /window\.addEventListener\("focus", refresh\)/);
-  assert.match(applicationLoading, /document\.addEventListener\("visibilitychange", refresh\)/);
+  assert.match(applicationLoading, /subscribeTeacherUpdates/);
+  assert.match(applicationLoading, /createUpdateRefresh/);
   assert.match(page, /if \(version !== dataVersion\.current\) return/);
   assert.match(page, /targetedActions = new Set/);
   assert.match(liveAttendance, /action: "session_roster"/);
