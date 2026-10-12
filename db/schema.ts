@@ -344,3 +344,23 @@ export const lessonCalendarPolicyTransitions = sqliteTable("lesson_calendar_poli
   policyVersion: integer("policy_version").notNull(),
   reconciledAt: text("reconciled_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+// Student deletion receipt, separate from Teacher deletion semantics.
+export const studentRemovalOperations = sqliteTable("student_removal_operations", {
+  id: text("id").primaryKey().notNull(),
+  requestedByAccountId: text("requested_by_account_id"),
+  studentIds: text("student_ids").notNull(),
+  studentCount: integer("student_count").notNull(),
+  validatedCount: integer("validated_count").notNull(),
+  completed: integer("completed").notNull().default(0),
+  affectedClassIds: text("affected_class_ids").notNull().default("[]"),
+  stageStartedMs: integer("stage_started_ms"),
+  snapshotMs: integer("snapshot_ms").notNull().default(0),
+  databaseMs: integer("database_ms").notNull().default(0),
+  expiresAt: text("expires_at").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (row) => [
+  check("student_removal_complete_check", sql`${row.validatedCount} = ${row.studentCount}`),
+  check("student_removal_count_check", sql`${row.studentCount} BETWEEN 1 AND 200`),
+  check("student_removal_status_check", sql`${row.completed} IN (0,1)`),
+]);

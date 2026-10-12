@@ -99,6 +99,13 @@
       "when": 1791936000000,
       "tag": "0017_teacher_permanent_removals",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1791936000001,
+      "tag": "0018_student_removal_operations",
+      "breakpoints": true
     }
   ]
 }
