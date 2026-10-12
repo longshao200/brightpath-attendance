@@ -1,5 +1,6 @@
 "use client";
 
+import { subscribeTeacherUpdates, beginUpdateMutation, createUpdateRefresh } from "@/lib/teacher-update-client.mjs";
 import { LessonCalendarIndicator, LessonTeacherBadge } from "@/components/lesson-card-meta";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -57,15 +58,21 @@ function ZoomLessonStatus({ selected, meetingUrl, meetingUrlState }: { selected:
 }
 
 async function request(url: string, init?: RequestInit) {
-  const response = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
-  const body = await response.json() as Row;
-  if (!response.ok) throw new Error(String(body.error ?? "Unable to update Zoom Schedule."));
-  return body;
+  const mutation = typeof window === "undefined" ? null : beginUpdateMutation(url, init);
+  try {
+    const response = await fetch(url, { ...init, cache: "no-store", credentials: "same-origin", headers: { "content-type": "application/json", ...(init?.headers ?? {}), ...(mutation ? { "x-brightpath-mutation-id": mutation.id } : {}) } });
+    const body = await response.json() as Row;
+    if (!response.ok) throw new Error(String(body.error ?? "Unable to update Zoom Schedule."));
+    return body;
+  } finally { mutation?.done(); }
 }
 
 const SCHEDULE_LOAD_LIMIT_MS = 20_000;
-async function loadSchedule(url: string) {
+async function loadSchedule(url: string, signal?: AbortSignal) {
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  signal?.addEventListener("abort",cancel,{once:true});
   const timeout = window.setTimeout(() => controller.abort(), SCHEDULE_LOAD_LIMIT_MS);
   try {
     return await request(url, { signal: controller.signal });
@@ -74,6 +81,7 @@ async function loadSchedule(url: string) {
     throw cause;
   } finally {
     window.clearTimeout(timeout);
+    signal?.removeEventListener("abort",cancel);
   }
 }
 
@@ -98,7 +106,8 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   const [calendarRetrying,setCalendarRetrying]=useState(false);
   const loadVersion = useRef(0), mutationInFlight = useRef(false);
   const loadsInFlight = useRef(0);
-  const load = useCallback(async (silent = false, afterMutation = false) => {
+  const liveUpdatesConnected = useRef(false);
+  const load = useCallback(async (silent = false, afterMutation = false, signal?: AbortSignal) => {
     // Polling must never invalidate a slower initial request. In staging the
     // five-second timer repeatedly superseded an otherwise valid response,
     // leaving the board in its initial loading state indefinitely.
@@ -107,9 +116,16 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     loadsInFlight.current += 1;
     if (!silent) { setLoading(true); setError(""); }
     try {
-      const nextData = await loadSchedule(`/api/zoom-schedule?weekStart=${weekStart}`);
+      const nextData = await loadSchedule(`/api/zoom-schedule?weekStart=${weekStart}`, signal);
       if (version === loadVersion.current) {
         setData(nextData);
+        setSelected((current) => {
+          if (!current) return current;
+          const rows = (nextData.items as Row[] | undefined) ?? [];
+          const saved = rows.find(row => current.booking_id ? String(row.booking_id) === String(current.booking_id) : String(row.occurrence_id ?? row.id) === String(current.occurrence_id ?? current.id));
+          const materialized = saved ?? (String(current.type) === "REGULAR" ? rows.find(row => String(row.type) === "REGULAR" && ["class_id","class_slot_id","lesson_date","start_time","end_time"].every(key => String(row[key] ?? "") === String(current[key] ?? ""))) : undefined);
+          return materialized ? { ...current, ...materialized } : { ...current, status: "UNAVAILABLE", can_open_class_detail: 0, can_request_booking: 0 };
+        });
         setError("");
       }
     } catch (cause) {
@@ -134,11 +150,14 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   }, [currentUser?.id, initialContext]);
   useEffect(() => { const kickoff = window.setTimeout(() => void load(), 0); return () => { window.clearTimeout(kickoff); loadVersion.current += 1; }; }, [load]);
   useEffect(() => {
-    const refreshVisibleSchedule = () => { if (document.visibilityState === "visible" && !mutationInFlight.current) void load(true); };
+    const refreshVisibleSchedule = () => { if (document.visibilityState === "visible" && !mutationInFlight.current && !liveUpdatesConnected.current) void load(true); };
     const timer = window.setInterval(refreshVisibleSchedule, 5000);
-    window.addEventListener("focus", refreshVisibleSchedule);
-    document.addEventListener("visibilitychange", refreshVisibleSchedule);
-    return () => { window.clearInterval(timer); window.removeEventListener("focus", refreshVisibleSchedule); document.removeEventListener("visibilitychange", refreshVisibleSchedule); };
+    const updates = createUpdateRefresh(async (_scopes,event) => { await load(true,true,event?.signal); }, { invalidate: () => { ++loadVersion.current; }, onError: () => setError("Unable to read the latest schedule. Reconnecting will reconcile it.") });
+    const unsubscribe = subscribeTeacherUpdates(event => {
+      if (event.type === "health") liveUpdatesConnected.current = event.status === "connected";
+      if (event.type === "invalidate" && event.scopes?.includes("zoom")) updates.request(event);
+    });
+    return () => { window.clearInterval(timer);unsubscribe();updates.dispose(); };
   }, [load]);
   const classes = (data?.classes as Row[] | undefined) ?? [], items = (data?.items as Row[] | undefined) ?? [];
   const activeItems = items;

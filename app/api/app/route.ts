@@ -1,3 +1,4 @@
+import { sharedSessionProjection } from "@/lib/shared-session-projection";
 import { bulkPermanentlyRemoveStudents, studentRemovalStatus, StudentRemovalError } from "@/lib/student-bulk-removal";
 import { lessonCalendarState, classCalendarStatus } from "@/lib/lesson-calendar-state.mjs";
 import { getDb, normalizeStudentName, randomToken, requireUser, sha256 } from "@/lib/server-auth";
@@ -1968,6 +1969,10 @@ export async function POST(request: Request) {
         const sync = createLesson ? await syncLessonToGoogle(targetLessonId) : await syncLessonToGoogle(String(targetOccurrenceId));
         return Response.json({ ok: true, ...calendarSyncFeedback(sync), sessionId, qrTokenRegenerated: true });
       }
+      case "refresh_shared_sessions": {
+        const result = await sharedSessionProjection(db, user, body.sessionIds, env.BRIGHTPATH_DATABASE === "postgres");
+        return Response.json(result.body, { status: result.status });
+      }
       case "session_roster": {
         const sessionId = required(body.sessionId, "Session");
         const result = await sessionRosterStatement(db, user, sessionId).all<Record<string, unknown>>();
@@ -2014,11 +2019,20 @@ export async function POST(request: Request) {
       case "save_lesson_note": {
         const sessionId = required(body.sessionId, "Session");
         const note = text(body.lessonNote);
+        const compare = typeof body.expectedLessonNote === "string";
         const updated = await db.prepare(`UPDATE attendance_sessions SET lesson_note=?
           WHERE id=? AND status='OPEN' AND EXISTS (
             SELECT 1 FROM classes c WHERE c.id=attendance_sessions.class_id AND c.status='ACTIVE'
-            AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)))`).bind(note || null, sessionId, user.role, user.teacherId, user.teacherId).run();
-        if (!updated.meta.changes) return Response.json({ error: "Open session not found or access denied." }, { status: 404 });
+            AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)))
+          AND (?=0 OR COALESCE(lesson_note,'')=?)`).bind(note || null, sessionId, user.role, user.teacherId, user.teacherId, compare ? 1 : 0, compare ? body.expectedLessonNote : "").run();
+        if (!updated.meta.changes) {
+          const latest = await db.prepare(`SELECT s.status,s.lesson_note FROM attendance_sessions s JOIN classes c ON c.id=s.class_id WHERE s.id=? AND c.status='ACTIVE'
+            AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))`).bind(sessionId,user.role,user.teacherId,user.teacherId).first<Record<string,unknown>>();
+          if (!latest) return Response.json({ error: "Open session not found or access denied." }, { status: 404 });
+          if (latest.status !== "OPEN") return Response.json({ error: "Attendance has been finalized. Your unsaved Note was kept locally.", code: "SESSION_FINALIZED" }, { status: 409 });
+          if (String(latest.lesson_note ?? "") === note) return Response.json({ ok: true, lessonNote: note, unchanged: true });
+          return Response.json({ error: "Lesson Note changed elsewhere. Your draft was kept; review the latest saved Note.", code: "LESSON_NOTE_CONFLICT", lessonNote: latest.lesson_note ?? "" }, { status: 409 });
+        }
         await operationAudit(db,user,"LESSON_NOTE_SAVED",sessionId,{}).run();
         return Response.json({ ok: true, lessonNote: note });
       }
@@ -2055,11 +2069,11 @@ export async function POST(request: Request) {
             WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE'
             ON CONFLICT(attendance_session_id, student_id) DO NOTHING`).bind(sessionId, session.class_id, session.class_id),
           db.prepare("UPDATE attendance_records SET status='ABSENT', method=COALESCE(method, 'FINALIZED'), updated_at=CURRENT_TIMESTAMP WHERE attendance_session_id=? AND status='PENDING'").bind(sessionId),
-          db.prepare("UPDATE attendance_sessions SET lesson_note=?, status='CLOSED', closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='OPEN'").bind(note, sessionId),
+          db.prepare("UPDATE attendance_sessions SET lesson_note=CASE WHEN ?=1 AND LENGTH(TRIM(COALESCE(lesson_note,'')))>0 THEN lesson_note ELSE ? END, status='CLOSED', closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='OPEN'").bind(body.preserveSavedLessonNote === true ? 1 : 0, note, sessionId),
           db.prepare("UPDATE lesson_instances SET status='COMPLETED', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(session.lesson_instance_id),
           ...closedAttendanceProjection(db, sessionId),
         ]);
-        return Response.json({ ok: true, session: results[4].results[0], records: results[5].results, lessonNote: note });
+        return Response.json({ ok: true, session: results[4].results[0], records: results[5].results, lessonNote: results[4].results[0]?.lesson_note ?? note });
       }
       default:
         return Response.json({ error: "Unknown action." }, { status: 400 });

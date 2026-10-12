@@ -93,7 +93,7 @@ test('UI keeps preference semantics, truthful connection, mutation locks and cur
   assert.match(page, /useState\(Boolean\(calendarConnection\?\.calendarSyncDefaultEnabled\)\)/);
   assert.match(page, /Boolean\(classRow\.calendar_sync_enabled\)/);
   assert.match(page, /if \(mutationLock\.current\) return/);
-  assert.match(page, /if \(!ids\.length \|\| attendanceMutationLock\.current\) return/);
+  assert.match(page, /if \(!isOpen \|\| !ids\.length \|\| attendanceMutationLock\.current\) return/);
   assert.match(page, /row\.enrolment_status==="ACTIVE"&&row\.student_status==="ACTIVE"/);
   assert.match(page, /view === "attendance" && user\.role === "MAIN_ADMIN"/);
   assert.match(timetable, /aria-current=\{date === today \? "date" : undefined\}/);
@@ -148,7 +148,7 @@ test('actual Manual Attendance handler ignores concurrent repeat and releases lo
   const lock={current:false};let calls=0;let reject;
   const pending=new Promise((resolve,rejectPromise)=>{reject=rejectPromise});
   const busy=[],errors=[];
-  const mark=compile(source,{selected:['student'],attendanceMutationLock:lock,requestVersion:{current:0},appliedVersion:{current:0},session:{id:'session'},setBusy:v=>busy.push(v),setError:v=>errors.push(v),setRoster:()=>{},setSelected:()=>{},post:async()=>{calls++;if(calls===1)return pending;return {roster:[]}}},'return mark;');
+  const mark=compile(source,{isOpen:true,selected:['student'],attendanceMutationLock:lock,requestVersion:{current:0},appliedVersion:{current:0},session:{id:'session'},setBusy:v=>busy.push(v),setError:v=>errors.push(v),setRoster:()=>{},setSelected:()=>{},post:async()=>{calls++;if(calls===1)return pending;return {roster:[]}}},'return mark;');
   const first=mark('PRESENT');await mark('PRESENT');assert.equal(calls,1);assert.equal(lock.current,true);
   reject(new Error('QA rejected mutation'));await first;assert.equal(lock.current,false);assert.match(errors[0],/QA rejected mutation/);
   await mark('PRESENT');assert.equal(calls,2);assert.deepEqual(busy,[true,false,true,false]);

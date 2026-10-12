@@ -14,6 +14,8 @@ const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 const localBindingConfig = {
   main: "./worker/index.ts",
   compatibility_flags: ["nodejs_compat"],
+  durable_objects: { bindings: [{ name: "TEACHER_UPDATES", class_name: "TeacherUpdates" }] },
+  migrations: [{ tag: "teacher-updates-v1", new_sqlite_classes: ["TeacherUpdates"] }],
   d1_databases: d1
     ? [
         {

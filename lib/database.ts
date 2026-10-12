@@ -1,3 +1,4 @@
+import { observeDatabase } from "@/lib/database-update-context";
 import { env } from "cloudflare:workers";
 import { PostgresD1Database } from "@/lib/postgres-d1-adapter";
 
@@ -46,11 +47,11 @@ export function getDatabase(): ApplicationDatabase {
       postgresDatabase = new PostgresD1Database(connectionString);
       postgresConnectionString = connectionString;
     }
-    return postgresDatabase;
+    return observeDatabase(postgresDatabase);
   }
 
   if (!runtime.DB) {
     throw new Error("Database is not configured.");
   }
-  return runtime.DB as ApplicationDatabase;
+  return observeDatabase(runtime.DB as ApplicationDatabase);
 }

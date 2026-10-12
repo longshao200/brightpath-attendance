@@ -20,7 +20,7 @@ test("session roster is one scoped joined query and start returns its authoritat
 });
 
 test("Live polling is single-flight, delayed after an authoritative initial roster, and cleaned up", () => {
-  assert.match(page, /const poll = async \(\) => \{\s*await refresh\(\)/);
+  assert.match(page, /document.visibilityState === "visible" && \(!connected.current \|\| Date.now\(\) - lastRosterRead.current >= 5000\)/);
   assert.match(page, /window\.setTimeout\(poll, hasInitialRoster \? 5000 : 0\)/);
   assert.match(page, /stopped = true;\s*window\.clearTimeout\(timer\)/);
   assert.doesNotMatch(page, /window\.setInterval\(refresh/);
@@ -40,9 +40,9 @@ test("manual attendance and close use atomic batches rather than per-student awa
 
 test("Lesson Note drafts persist server-side without stale roster overwrite", () => {
   assert.match(action("save_lesson_note", "close_session"), /status='OPEN'/);
-  assert.match(page, /noteDirty\.current/);
+  assert.match(page, /draft\.current\.state\(\)\.dirty/);
   assert.match(page, /action: "save_lesson_note"/);
-  assert.match(page, /!noteDirty\.current && typeof result\.lessonNote/);
+  assert.match(page, /draft\.current\.receive\(result\.lessonNote\)/);
 });
 
 test("empty QR names show an accessible client error before fetch", () => {

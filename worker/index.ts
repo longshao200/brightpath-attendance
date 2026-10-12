@@ -1,14 +1,19 @@
+import type { D1Database, ScheduledController } from "@cloudflare/workers-types/index.ts";
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
+import { withDatabaseUpdates } from "../lib/database-update-context";
+import { getDb, requireUser } from "../lib/server-auth";
+import { captureUpdateRecipients, publishCommittedUpdate, updateScopes, type UpdatesEnvironment } from "../lib/teacher-update-publication";
+export { TeacherUpdates } from "../lib/teacher-updates-object";
 import { PostgresD1Database } from "../lib/postgres-d1-adapter";
 import { processDueReminders, stagingEmailConfiguration } from "../lib/email-notifications";
 import { maintainRegularLessonWindow } from "../lib/regular-lesson-materialization";
 import { currentMalaysiaDate } from "../lib/regular-lesson-dates.mjs";
 import { createSystemRecoveryPoint, type RecoveryBucket } from "../lib/system-recovery";
 
-interface Env {
-  ASSETS: Fetcher;
+interface Env extends UpdatesEnvironment {
+  ASSETS: { fetch(request: Request): Promise<Response> };
   DB?: D1Database;
   HYPERDRIVE?: {
     connectionString: string;
@@ -62,7 +67,45 @@ const worker = {
       }, allowedWidths);
     }
 
-    return handler.fetch(request, env, ctx);
+    if (url.pathname === "/api/updates") {
+      if (request.method !== "GET" || request.headers.get("upgrade")?.toLowerCase() !== "websocket") return Response.json({ error: "A WebSocket subscription is required." }, { status: 400 });
+      if (request.headers.get("origin") !== url.origin) return Response.json({ error: "Cross-origin subscription denied." }, { status: 403 });
+      if (!env.TEACHER_UPDATES) return Response.json({ error: "Live update binding is not configured." }, { status: 503 });
+      try {
+        const user = await requireUser(request);
+        return await env.TEACHER_UPDATES.getByName(user.id).fetch(new Request("https://private-updates/subscribe", { headers: { upgrade: "websocket", "x-brightpath-lease-until": String(Date.now() + 60000) } }));
+      } catch (error) { return error instanceof Response ? error : Response.json({ error: "Live update authentication unavailable." }, { status: 503 }); }
+    }
+    let body: Record<string, unknown> | null = null;
+    let capture: Awaited<ReturnType<typeof captureUpdateRecipients>> = null;
+    if (env.TEACHER_UPDATES && request.method === "POST" && ["/api/app", "/api/zoom-schedule"].includes(url.pathname)) {
+      try {
+        body = await request.clone().json() as Record<string, unknown>;
+        if (updateScopes(url.pathname, body.action).length) {
+          const actor = await requireUser(request);
+          capture = await captureUpdateRecipients(getDb(), url.pathname, body, env.BRIGHTPATH_DATABASE === "postgres", actor.id);
+        }
+      } catch { /* Notification preparation must not change mutation semantics. */ }
+    }
+    let observedCommit = false;
+    const baseDb = capture ? getDb() : null;
+    const publish = (result: Record<string, unknown>, committedAt: number) => {
+      if (!baseDb || !capture || !body) return;
+      ctx.waitUntil(publishCommittedUpdate(baseDb, env, capture, body, result, committedAt, request.headers.get("x-brightpath-mutation-id") ?? undefined)
+        .catch(() => console.error("brightpath_update_publication_failed", { path: url.pathname })));
+    };
+    // Bind observation to this request's async context. Publication follows the
+    // actual successful DB commit, including writes followed by provider I/O.
+    const response = capture ? await withDatabaseUpdates((committedAt) => {
+      observedCommit = true;
+      publish({ ok: true }, committedAt);
+    }, () => handler.fetch(request, env, ctx)) : await handler.fetch(request, env, ctx);
+    if (!observedCommit && capture && body && response.ok) {
+      const committedAt = Date.now();
+      ctx.waitUntil(response.clone().json().then(result => publish(result as Record<string, unknown>, committedAt))
+        .catch(() => console.error("brightpath_update_publication_failed", { path: url.pathname })));
+    }
+    return response;
   },
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (env.ENVIRONMENT !== "staging" || env.BRIGHTPATH_DATABASE !== "postgres" || !env.HYPERDRIVE?.connectionString) return;

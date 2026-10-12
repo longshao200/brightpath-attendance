@@ -59,8 +59,8 @@ test("Regular occurrence cancellation and restore are slot-qualified and provide
 test("Zoom Schedule polls only its targeted endpoint while visible and refreshes on focus", () => {
   assert.match(schedule, /window\.setInterval\(refreshVisibleSchedule, 5000\)/);
   assert.match(schedule, /document\.visibilityState === "visible"/);
-  assert.match(schedule, /window\.addEventListener\("focus", refreshVisibleSchedule\)/);
-  assert.match(schedule, /document\.addEventListener\("visibilitychange", refreshVisibleSchedule\)/);
+  assert.match(schedule, /subscribeTeacherUpdates/);
+  assert.match(schedule, /!liveUpdatesConnected\.current/);
   assert.match(schedule, /loadSchedule\(`\/api\/zoom-schedule\?weekStart=/);
   assert.match(schedule, /if \(silent && loadsInFlight\.current > 0 && !afterMutation\) return/);
   assert.doesNotMatch(schedule, /setInterval[\s\S]{0,300}\/api\/app/);

@@ -41,6 +41,8 @@
        "ZOOM_ACCOUNT_2_CLIENT_SECRET"
     ]
   },
+  "durable_objects": { "bindings": [{ "name": "TEACHER_UPDATES", "class_name": "TeacherUpdates" }] },
+  "migrations": [{ "tag": "teacher-updates-v1", "new_sqlite_classes": ["TeacherUpdates"] }],
   "triggers": {
     "crons": ["*/5 * * * *"]
   },
