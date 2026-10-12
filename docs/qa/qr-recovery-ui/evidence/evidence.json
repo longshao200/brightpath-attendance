@@ -1,0 +1,36 @@
+{
+  "source": "LOCAL actual QR/Home React; actual QR SQL with fixture token hash/timing; authenticated Main Admin fixture; Recovery reads/restore mocked only. No real actions or provider I/O.",
+  "checks": [
+    {
+      "kind": "qr",
+      "count": 3,
+      "collapsedPageHeight": 844,
+      "duplicates": 2
+    },
+    {
+      "kind": "qr",
+      "count": 63,
+      "collapsedPageHeight": 844,
+      "duplicates": 2
+    }
+  ],
+  "posts": [
+    {
+      "token": "token",
+      "englishFullName": "Other Person"
+    },
+    {
+      "token": "token",
+      "englishFullName": "Same Name"
+    },
+    {
+      "mockRecovery": {
+        "action": "restore",
+        "snapshotId": "student-a"
+      }
+    }
+  ],
+  "errors": [],
+  "keyboard": "Chromium keyboard + simulated visualViewport, not physical mobile keyboard",
+  "staging": "NOT RUN"
+}
