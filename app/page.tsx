@@ -1528,8 +1528,9 @@ function TeacherDetail({ teacher, data, close, edit, enterView, copyActivationLi
             <Pencil /> Edit Teacher
           </Button>
           {(teacher.status === "PENDING" || teacher.status === "PENDING_ACTIVATION") && (
-            <><Button variant="outline" disabled={activationLinkBusy} onClick={copyActivationLink}><Copy /> {activationLinkBusy ? "Working…" : "Copy / Regenerate Link"}</Button><Button variant="outline" disabled={activationLinkBusy} onClick={resendActivationEmail}>Resend Activation Email</Button></>
+            <><Button variant="outline" disabled={activationLinkBusy} onClick={copyActivationLink}><Copy /> {activationLinkBusy ? "Working…" : "Copy / Regenerate Link"}</Button></>
           )}
+          {!inactive && <Button variant="outline" disabled={activationLinkBusy} onClick={resendActivationEmail}>{activationLinkBusy ? "Sending…" : "Resend Email"}</Button>}
           {teacher.status === "ACTIVE" && (
             <Button variant="outline" disabled={passwordResetBusy} onClick={resetPassword}>
               <KeyRound /> {passwordResetBusy ? "Creating…" : "Reset Password"}
@@ -2384,6 +2385,7 @@ export default function Home() {
   const [dashboardBusy, setDashboardBusy] = useState("");
   const dashboardAttendanceLock = useRef("");
   const [activationLinkBusy, setActivationLinkBusy] = useState("");
+  const teacherEmailLock = useRef(false);
   const [passwordResetBusy, setPasswordResetBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState<"success" | "error">("success");
@@ -2577,6 +2579,7 @@ export default function Home() {
       // Class writes are mutation-idempotent. Do not abort a request after the
       // database may have committed and falsely present the save as uncommitted.
     });
+    if (payload.action === "resend_activation_email" && result.emailAccepted !== true) throw new Error(String(result.emailError ?? "Email delivery is unconfirmed. Check the provider before retrying."));
     const serverResponseAt = performance.now();
     if (payload.action === "edit_class" && result.classSaved === true) {
       showNotice(classSaveNotice(result));
@@ -2609,6 +2612,10 @@ export default function Home() {
     else if (result.calendarReconnectRequired) showNotice("Lesson saved, but Google Calendar permission is missing. Reconnect Google Calendar in Settings.", "error");
     else if (result.calendarSync === "FAILED") showNotice("Lesson saved, but Google Calendar sync failed.", "error");
     else if (result.calendarSync === "SYNCED") showNotice("Google Calendar synced");
+    else if (payload.action === "add_teacher" && result.emailAccepted !== true) showNotice(`Teacher created. ${String(result.emailError ?? "Email sending failed.")} Use Resend Email for this Teacher; do not create another account.`, "error");
+    else if (payload.action === "resend_activation_email") showNotice("Email accepted by the provider. Inbox delivery is not yet verified.");
+    else if (result.emailAccepted === true) showNotice("Teacher created. Email accepted by the provider; inbox delivery is not yet verified.");
+    else if (payload.action === "restore_teacher") showNotice(result.teacherStatus === "ACTIVE" ? "Teacher restored. Existing login and password retained." : "Teacher restored. Use Resend Email to send an activation invitation.");
     else if (copiedLink) {
       await navigator.clipboard.writeText(copiedLink);
       if (result.passwordResetUrl) showNotice("Teacher password reset link copied.");
@@ -2808,13 +2815,15 @@ export default function Home() {
     }
   }
   async function resendActivationEmail(teacher: Record<string, unknown>) {
+    if (teacherEmailLock.current) return;
+    teacherEmailLock.current = true;
     setActivationLinkBusy(String(teacher.id));
     try {
-      await post({ action: "resend_activation_email", teacherId: teacher.id });
-      showNotice("Activation email sent.");
+      await post({ action: "resend_activation_email", teacherId: teacher.id }, false);
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : "Unable to send the activation email.", "error");
+      showNotice(err instanceof Error ? err.message : "Unable to send the Teacher email.", "error");
     } finally {
+      teacherEmailLock.current = false;
       setActivationLinkBusy("");
     }
   }
@@ -3231,8 +3240,9 @@ export default function Home() {
                                   <Pencil /> Edit
                                 </Button>
                                 {(t.status === "PENDING" || t.status === "PENDING_ACTIVATION") && (
-                                  <><Button size="sm" variant="ghost" className="text-sky-700" aria-label="Copy Activation Link" disabled={activationLinkBusy === String(t.id)} onClick={() => void copyActivationLink(t)}><Copy /> {activationLinkBusy === String(t.id) ? "Working…" : "Copy / Regenerate Link"}</Button><Button size="sm" variant="ghost" className="text-sky-700" disabled={activationLinkBusy === String(t.id)} onClick={() => void resendActivationEmail(t)}>Resend Email</Button></>
+                                  <><Button size="sm" variant="ghost" className="text-sky-700" aria-label="Copy Activation Link" disabled={activationLinkBusy === String(t.id)} onClick={() => void copyActivationLink(t)}><Copy /> {activationLinkBusy === String(t.id) ? "Working…" : "Copy / Regenerate Link"}</Button></>
                                 )}
+                                {t.status !== "DISABLED" && <Button size="sm" variant="ghost" className="text-sky-700" disabled={Boolean(activationLinkBusy)} onClick={() => void resendActivationEmail(t)}>{activationLinkBusy === String(t.id) ? "Sending…" : "Resend Email"}</Button>}
                                 {t.status === "ACTIVE" && (
                                   <Button size="sm" variant="ghost" className="text-sky-700" aria-label="Reset Password" disabled={passwordResetBusy === String(t.id)} onClick={() => void resetTeacherPassword(t)}>
                                     <KeyRound /> {passwordResetBusy === String(t.id) ? "Creating…" : "Reset Password"}

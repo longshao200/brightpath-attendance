@@ -70,6 +70,18 @@ export const authSessions = brightpath.table("auth_sessions", {
   check("auth_sessions_version_check", sql`${table.sessionVersion} >= 1`),
 ]);
 
+export const teacherAccessEmailAttempts = brightpath.table("teacher_access_email_attempts", {
+  teacherId: text("teacher_id").primaryKey().references(() => teachers.id, { onDelete: "cascade" }),
+  attemptId: text("attempt_id").notNull(),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "string" }).notNull(),
+  status: text("status").notNull(),
+  emailType: text("email_type").notNull(),
+  recipientEmail: text("recipient_email").notNull(),
+  providerMessageId: text("provider_message_id"),
+  providerStatus: integer("provider_status"),
+  errorCode: text("error_code"),
+});
+
 export const activationTokens = brightpath.table("activation_tokens", {
   id: text("id").primaryKey(),
   teacherId: text("teacher_id").notNull().references(() => teachers.id),

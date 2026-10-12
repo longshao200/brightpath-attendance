@@ -9,23 +9,21 @@ export async function POST(request: Request) {
     if (!token || !username || password.length < 6) return Response.json({ error: "A valid link, username, and password of at least 6 characters are required." }, { status: 400 });
     const db = getDb();
     const record = await db.prepare(
-      `SELECT at.id, at.teacher_id FROM activation_tokens at
+      `SELECT at.id, at.teacher_id, at.expires_at FROM activation_tokens at
        JOIN teachers t ON t.id = at.teacher_id
-       WHERE at.token_hash = ? AND at.used_at IS NULL AND at.expires_at > CURRENT_TIMESTAMP AND t.status = 'PENDING_ACTIVATION' LIMIT 1`,
+       WHERE at.token_hash = ? AND at.used_at IS NULL AND at.expires_at > CURRENT_TIMESTAMP AND t.status IN ('PENDING_ACTIVATION', 'PENDING') LIMIT 1`,
     ).bind(await sha256(token)).first<Record<string, unknown>>();
-    if (!record) return Response.json({ error: "This activation link is invalid or expired." }, { status: 400 });
+    const expiresAt = record ? new Date(String(record.expires_at)).getTime() : NaN;
+    if (!record || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return Response.json({ error: "This activation link is invalid or expired." }, { status: 400 });
     const normalized = normalizeUsername(username);
     const usernameOwner = await db.prepare("SELECT id, teacher_id FROM accounts WHERE username_normalized = ? LIMIT 1").bind(normalized).first<Record<string, unknown>>();
     if (usernameOwner && usernameOwner.teacher_id !== record.teacher_id) {
       return Response.json({ error: "That username is already in use." }, { status: 409 });
     }
     const existingAccount = await db.prepare("SELECT id FROM accounts WHERE teacher_id = ? LIMIT 1").bind(record.teacher_id).first<Record<string, unknown>>();
+    if (existingAccount) return Response.json({ error: "This Teacher already has a login account. Sign in with your existing credentials; activation cannot reset your password." }, { status: 409 });
     const secured = await hashPassword(password);
-    const accountStatement = existingAccount
-      ? db.prepare(`UPDATE accounts SET username=?, username_normalized=?, password_hash=?, password_salt=?,
-          role='TEACHER', status='ACTIVE', teacher_id=?, session_version=session_version+1, updated_at=CURRENT_TIMESTAMP
-          WHERE id=?`).bind(username, normalized, secured.hash, secured.salt, record.teacher_id, existingAccount.id)
-      : db.prepare(`INSERT INTO accounts (id, username, username_normalized, password_hash, password_salt, role, status, teacher_id, session_version)
+    const accountStatement = db.prepare(`INSERT INTO accounts (id, username, username_normalized, password_hash, password_salt, role, status, teacher_id, session_version)
           VALUES (?, ?, ?, ?, ?, 'TEACHER', 'ACTIVE', ?, 1)`).bind(crypto.randomUUID(), username, normalized, secured.hash, secured.salt, record.teacher_id);
     await db.batch([
       accountStatement,

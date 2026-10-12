@@ -2,7 +2,8 @@ import { lessonCalendarState, classCalendarStatus } from "@/lib/lesson-calendar-
 import { getDb, normalizeStudentName, randomToken, requireUser, sha256 } from "@/lib/server-auth";
 import { addIsoDays as addDays, malaysiaLessonTiming, malaysiaLessonWindow } from "@/lib/lesson-time";
 import { env, waitUntil } from "cloudflare:workers";
-import { sendTeacherActivationEmail, stagingEmailConfiguration } from "@/lib/email-notifications";
+import { stagingEmailConfiguration } from "@/lib/email-notifications";
+import { restoreTeacherAccess, sendTeacherAccessEmail, TeacherEmailError } from "@/lib/teacher-access-email";
 import { deleteFutureRegularGoogleEvent, deleteOwnedFutureGoogleEvent, deleteOwnedGoogleEventMapping, syncLessonToGoogle, type SyncResult } from "@/lib/google-calendar-sync";
 import { normalizePlatform } from "@/lib/platform.mjs";
 import { deterministicRegularLessonId } from "@/lib/regular-lesson-dates.mjs";
@@ -954,19 +955,16 @@ export async function POST(request: Request) {
             { status: 409 },
           );
         const teacherId = id();
-        const token = randomToken();
-        const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-        await db.batch([db.prepare("INSERT INTO teachers (id, english_name, chinese_name, email, phone, status) VALUES (?, ?, ?, ?, ?, 'PENDING_ACTIVATION')").bind(teacherId, required(body.englishName, "English Name"), text(body.chineseName) || null, email, text(body.phone) || null), db.prepare("INSERT INTO activation_tokens (id, teacher_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(id(), teacherId, await sha256(token), expires)]);
-        const configuration = stagingEmailConfiguration(env as unknown as Record<string, unknown>);
-        const activationUrl = new URL(`/activate?token=${encodeURIComponent(token)}`, configuration.baseUrl).toString();
-        let activationEmailSent = true;
+        await db.prepare("INSERT INTO teachers (id, english_name, chinese_name, email, phone, status) VALUES (?, ?, ?, ?, ?, 'PENDING_ACTIVATION')").bind(teacherId, required(body.englishName, "English Name"), text(body.chineseName) || null, email, text(body.phone) || null).run();
         try {
-          await sendTeacherActivationEmail(configuration, { name: required(body.englishName, "English Name"), email }, activationUrl);
-        } catch {
-          // Creation is durable; Admin can safely use Copy Link or Resend Email without creating a duplicate identity.
-          activationEmailSent = false;
+          const delivery = await sendTeacherAccessEmail(db, env as unknown as Record<string, unknown>, teacherId);
+          return Response.json({ ...delivery, teacherId }, { status: 201 });
+        } catch (error) {
+          // Creation is durable. Retry the existing Teacher; never create another identity.
+          return Response.json({ ok: true, teacherId, activationEmailSent: false, emailAccepted: false,
+            emailError: error instanceof Error ? error.message : "Email sending failed.",
+            emailErrorCode: error instanceof TeacherEmailError ? error.code : "TEACHER_EMAIL_SEND_FAILED" }, { status: 201 });
         }
-        return Response.json({ ok: true, activationUrl, activationEmailSent }, { status: 201 });
       }
       case "copy_activation_link": {
         if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
@@ -974,31 +972,21 @@ export async function POST(request: Request) {
         const teacher = await db.prepare("SELECT id, status FROM teachers WHERE id=? LIMIT 1").bind(teacherId).first<Record<string, unknown>>();
         if (!teacher) return Response.json({ error: "Teacher not found." }, { status: 404 });
         if (teacher.status !== "PENDING_ACTIVATION" && teacher.status !== "PENDING") return Response.json({ error: "Activation links are available only for Teachers pending activation." }, { status: 409 });
+        const account = await db.prepare("SELECT id FROM accounts WHERE teacher_id=? LIMIT 1").bind(teacherId).first();
+        if (account) return Response.json({ error: "This Teacher already has a login account. Restore access instead of generating an activation link." }, { status: 409 });
+        const configuration = stagingEmailConfiguration(env as unknown as Record<string, unknown>);
         const token = randomToken();
         const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
         await db.batch([
           db.prepare("UPDATE activation_tokens SET used_at=CURRENT_TIMESTAMP WHERE teacher_id=? AND used_at IS NULL").bind(teacherId),
           db.prepare("INSERT INTO activation_tokens (id, teacher_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(id(), teacherId, await sha256(token), expires),
         ]);
-        const url = new URL(request.url);
-        return Response.json({ ok: true, activationUrl: `${url.origin}/activate?token=${token}`, activationRecovered: true });
+        return Response.json({ ok: true, activationUrl: new URL(`/activate?token=${encodeURIComponent(token)}`, configuration.baseUrl).href, activationRecovered: true });
       }
       case "resend_activation_email": {
         if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
         const teacherId = required(body.teacherId, "Teacher");
-        const teacher = await db.prepare("SELECT id, english_name, email, status FROM teachers WHERE id=? LIMIT 1").bind(teacherId).first<Record<string, unknown>>();
-        if (!teacher) return Response.json({ error: "Teacher not found." }, { status: 404 });
-        if (teacher.status !== "PENDING_ACTIVATION" && teacher.status !== "PENDING") return Response.json({ error: "Active Teachers cannot receive activation emails." }, { status: 409 });
-        const token = randomToken();
-        const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-        await db.batch([
-          db.prepare("UPDATE activation_tokens SET used_at=CURRENT_TIMESTAMP WHERE teacher_id=? AND used_at IS NULL").bind(teacherId),
-          db.prepare("INSERT INTO activation_tokens (id, teacher_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(id(), teacherId, await sha256(token), expires),
-        ]);
-        const configuration = stagingEmailConfiguration(env as unknown as Record<string, unknown>);
-        const activationUrl = new URL(`/activate?token=${encodeURIComponent(token)}`, configuration.baseUrl).toString();
-        await sendTeacherActivationEmail(configuration, { name: String(teacher.english_name), email: String(teacher.email) }, activationUrl);
-        return Response.json({ ok: true, activationEmailSent: true });
+        return Response.json(await sendTeacherAccessEmail(db, env as unknown as Record<string, unknown>, teacherId));
       }
       case "reset_teacher_password": {
         if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
@@ -1038,17 +1026,7 @@ export async function POST(request: Request) {
       case "restore_teacher": {
         if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
         const teacherId = required(body.teacherId, "Teacher");
-        const teacher = await db.prepare("SELECT id FROM teachers WHERE id=? AND status='DISABLED' LIMIT 1").bind(teacherId).first();
-        if (!teacher) return Response.json({ error: "Inactive teacher not found." }, { status: 404 });
-        const token = randomToken();
-        const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-        await db.batch([db.prepare("UPDATE teachers SET status='PENDING_ACTIVATION', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(teacherId), db.prepare("UPDATE activation_tokens SET used_at=CURRENT_TIMESTAMP WHERE teacher_id=? AND used_at IS NULL").bind(teacherId), db.prepare("INSERT INTO activation_tokens (id, teacher_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(id(), teacherId, await sha256(token), expires)]);
-        const url = new URL(request.url);
-        return Response.json({
-          ok: true,
-          activationUrl: `${url.origin}/activate?token=${token}`,
-          restored: true,
-        });
+        return Response.json(await restoreTeacherAccess(db, teacherId));
       }
       case "delete_teacher": // Legacy client compatibility. New clients use remove_teacher.
       case "remove_teacher": {
@@ -1064,7 +1042,7 @@ export async function POST(request: Request) {
             },
             { status: 409 },
           );
-        await db.batch([db.prepare("DELETE FROM auth_sessions WHERE account_id IN (SELECT id FROM accounts WHERE teacher_id=?)").bind(teacherId), db.prepare("UPDATE accounts SET status='DISABLED', session_version=session_version+1, updated_at=CURRENT_TIMESTAMP WHERE teacher_id=?").bind(teacherId), db.prepare("UPDATE teachers SET status='DISABLED', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(teacherId), db.prepare("UPDATE classes SET previous_teacher_id=teacher_id, teacher_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE teacher_id=? AND status='ACTIVE'").bind(teacherId)]);
+        await db.batch([db.prepare("UPDATE activation_tokens SET used_at=CURRENT_TIMESTAMP WHERE teacher_id=? AND used_at IS NULL").bind(teacherId), db.prepare("DELETE FROM auth_sessions WHERE account_id IN (SELECT id FROM accounts WHERE teacher_id=?)").bind(teacherId), db.prepare("UPDATE accounts SET status='DISABLED', session_version=session_version+1, updated_at=CURRENT_TIMESTAMP WHERE teacher_id=?").bind(teacherId), db.prepare("UPDATE teachers SET status='DISABLED', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(teacherId), db.prepare("UPDATE classes SET previous_teacher_id=teacher_id, teacher_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE teacher_id=? AND status='ACTIVE'").bind(teacherId)]);
         return Response.json({ ok: true, teacherRemoved: true });
       }
       case "permanent_delete_teacher": {
@@ -2142,6 +2120,7 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     if (error instanceof Response) return error;
+    if (["add_teacher", "restore_teacher", "resend_activation_email"].includes(operation) && error instanceof TeacherEmailError) return Response.json({ error: error.message, code: error.code, emailAccepted: false }, { status: error.status, headers: error.status === 429 ? { "Retry-After": "30" } : {} });
     const message = error instanceof Error ? error.message : "Unable to complete the action.";
     const safeMessage = /constraint|bind message|prepared statement|postgres|foreign key|syntax error/i.test(message)
       ? operation === "remove_class"
