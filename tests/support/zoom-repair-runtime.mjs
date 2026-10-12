@@ -1,3 +1,4 @@
+import * as classFeedback from '../../lib/class-lifecycle-feedback.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { crossAccountFixture, strip } from './cross-account-runtime.mjs';
@@ -63,9 +64,9 @@ export async function zoomRepairFixture(t, postgres = false) {
     throw new Error(`Unexpected fake Zoom call: ${method} ${target.pathname}`);
   };
   const zoom = compile(strip(zoomSource), {env:{ZOOM_ACCOUNT_ID:'account-1',ZOOM_CLIENT_ID:'qa-client',ZOOM_CLIENT_SECRET:'qa-secret',ZOOM_ACCOUNT_2_ACCOUNT_ID:'account-2',ZOOM_ACCOUNT_2_CLIENT_ID:'qa-client-2',ZOOM_ACCOUNT_2_CLIENT_SECRET:'qa-secret-2'},ZoomTokenCache,fetch}, 'return {getZoomAccessToken,getZoomMeeting,updateZoomMeeting,createZoomMeeting,deleteZoomMeeting,listZoomUsers,listZoomMeetings,ZOOM_ACCOUNT_1,ZOOM_ACCOUNT_2,ZoomApiError};');
-  const sync = compile(strip(syncSource), {...h.deps,...zoom,...recurrence,...lifecycle,shouldReconcileZoomSlot}, 'return {reconcileZoomClassSlots,syncZoomClassMeetingNames,safeReconcileZoomClassMeeting};');
+  const sync = compile(strip(syncSource), {...classFeedback,...h.deps,...zoom,...recurrence,...lifecycle,shouldReconcileZoomSlot}, 'return {reconcileZoomClassSlots,syncZoomClassMeetingNames,safeReconcileZoomClassMeeting};');
   const oneOff = compile(strip(oneOffSource), {...h.deps,...zoom}, 'return {createOrVerifyZoomBookingMeeting};');
-  const deps = {...h.deps,...auth,...zoom,...sync,...oneOff,...permissions,...scheduling,...replacement,...occupancy,...accounts,...projection,...importModel,mapWithConcurrency};
+  const deps = {...classFeedback,...h.deps,...auth,...zoom,...sync,...oneOff,...permissions,...scheduling,...replacement,...occupancy,...accounts,...projection,...importModel,mapWithConcurrency};
   const app = compile(strip(appSource), deps, 'return {POST,GET};');
   const scheduleDeps = { ...deps }; delete scheduleDeps.addDays;
   const schedule = compile(strip(scheduleSource), scheduleDeps, 'return {POST,GET};');

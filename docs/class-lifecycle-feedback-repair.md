@@ -1,0 +1,25 @@
+# Class lifecycle feedback repair
+
+Base: `c6cf57355a586685fbf60ed6f611e3c0fb89fbba` (successfully fetched `origin/main`). Branch: `repair/class-lifecycle-feedback`.
+
+Reviewed the latest Notion Current Requirements, QA Evidence Register, Development Progress and Teacher QA checklist, plus merged PRs #181 (retained Attendance/Recovery graph), #187 (original Zoom series verification), #191 (Archive cleanup), #206 (reviewed Teacher permanent removal), #208 (cross-account updates), #209 (exact Regular/Replacement recovery) and #211 (Zoom permissions/name/Replacement source). Existing fixes remain in place. `system bug (4).docx` was not available as an uploaded file reference or workspace file; the attachment itself could not be inspected. The supplied symptoms and available Notion evidence were used, without claiming an attachment or staging reproduction.
+
+## Causes and changes
+
+- `Home.post` displayed a committed Class result but awaited a full app GET before returning to the confirmation. A slow/stuck refresh kept Removing/Restoring visible. Class mutations now project confirmed state immediately and reconcile in the background. Existing version/sequence guards reject GETs begun before or during a mutation.
+- Class permanent removal lacked a synchronous click lock. Class dialogs now guard duplicate clicks/dismissal, always release busy, and offer **Check result** for uncertain outcomes. Bounded mutation/status requests and account-scoped pending state prevent automatic mutation retries, including after reopening/reloading the dialog. A permission-checked, read-only status action checks retained Recovery evidence and current Class state.
+- Calendar cleanup warnings occupied the error notice, obscuring deletion success. They now appear separately. Unexpected post-commit cleanup or diagnostic persistence errors also return the successful Class deletion with a warning. The existing targets, ownership, cleanup execution and 90-day Recovery rules are unchanged.
+- Restore already verified original Zoom identity and occurrences before setting ACTIVE. Its catch discarded provider reasons. Failure feedback now distinguishes missing permission/configuration, missing meeting, timeout and temporary verification failure, with specific next steps. Multiple account failures expand in Details. Verified ACTIVE state is not falsely described as ARCHIVED if subsequent timetable/Calendar feedback fails.
+- Class and Student confirmations keep object identity, a short necessary impact statement and clear buttons. Student Restore now uses the existing confirmation component and states that enrolments are not restored. Student permanent removal states its Attendance impact and 90-day recovery. Teacher permanent-removal implementation is unchanged.
+
+Main files: `app/page.tsx`, `app/api/app/route.ts`, `lib/class-lifecycle-client.mjs`, `lib/class-lifecycle-feedback.mjs`, `lib/zoom-class-sync.ts`. Behavior coverage: `tests/class-lifecycle-feedback-api.test.mjs`, `tests/class-lifecycle-feedback-components.test.mjs`, `tests/zoom-preserved-series-restore-runtime.test.mjs`, with existing fixture/copy assertions updated for the new feedback.
+
+## Verification boundary
+
+Actual authenticated API execution uses isolated SQLite and PostgreSQL/PGlite. Component tests execute the actual dialog and Home post/load implementations with controlled network promises; provider tests execute the existing verification implementation against fake Zoom meetings for two accounts and multiple slots. Coverage includes cleanup failure/rejection, genuine pre-commit failure, success/blocked Restore, all provider reason categories, retry identity preservation, duplicate clicks, busy termination, uncertain outcomes/status checks, browser storage failure and stale GETs.
+
+No real database deletion, migration, Zoom/Google Calendar operation, merge or deployment was executed. No new schema, binding or credential is required. Existing original-account Zoom configuration/meeting read access and Calendar configuration still govern provider verification/cleanup.
+
+Staging follow-up (not claimed PASS): supply/review the DOCX screenshots; confirm deployed head; reproduce confirmation closure/list/detail updates on explicitly disposable QA data; throttle/drop responses to test busy termination and Check result; verify two-account/multi-slot Restore reasons and recovery against approved QA provider fixtures; confirm mobile long-name readability and separate Calendar warning. Preserve existing history, Recovery and Teacher removal behavior. Real destructive/provider checks require separately authorized safe QA records.
+
+Final verification: full `npm test` **1202/1202 PASS** (includes the verified production build); separate `npm run build` PASS; `npm run lint` 0 errors, 3 pre-existing warnings; `git diff --check` and tracked-file conflict-marker scan PASS. The Teacher permanent-removal component exactly matches the fetched main version. The initial full run exposed only seven old wording/guard-shape assertions, which were updated without weakening the existing protection checks; the final complete run has no failures or skips.

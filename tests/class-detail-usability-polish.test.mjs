@@ -25,7 +25,7 @@ test("permanent removal uses short copy with authorized removal and retained rec
   const dialog = page.match(/function PermanentDeleteClassDialog[\s\S]*?function PermanentDeleteStudentDialog/)?.[0] ?? "";
   const action = api.match(/case "permanent_delete_class"[\s\S]*?case "enrol_student"/)?.[0] ?? "";
   assert.match(dialog, /Permanently Remove Class\?/);
-  assert.match(dialog, /A recovery copy will remain available to Main Admin for 90 days/);
+  assert.match(dialog, /Main Admin can recover this Class for 90 days; then removal is final/);
   assert.doesNotMatch(dialog, /normal Class Restore|BrightPath-mapped Google events|future Calendar behavior|system architecture/);
   assert.match(action, /ensureClassLifecycleAccess\(user, classId\)/);
   assert.match(action, /UPDATE classes SET status='ARCHIVED'.*WHERE id=\?/);

@@ -1,3 +1,4 @@
+import * as classFeedback from '../../lib/class-lifecycle-feedback.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile } from 'node:fs/promises';
 import { compile, required, teacher } from './route-runtime.mjs';
@@ -80,9 +81,9 @@ export function fixture(context) {
     },
   };
   let count = 0;
-  const deps = { getDb: () => db, db, required, text: v => String(v ?? '').trim(), id: () => `qa-generated-${++count}`, Response, normalizePlatform };
+  const deps = { ...classFeedback, getDb: () => db, db, required, text: v => String(v ?? '').trim(), id: () => `qa-generated-${++count}`, Response, normalizePlatform };
   Object.assign(deps, compile(between(route, 'async function ensureClassAccess(', 'async function lessonCancellationConflict('), deps,
-    'return {ensureClassAccess,ensureClassLifecycleAccess,ensureLessonAttendanceAccess,loadActiveClassRoster,studentMembershipStatement,sessionRosterStatement,projectSessionRoster,attendanceCorrectionAudit,closedAttendanceProjection};'));
+    'return {ensureClassAccess,ensureClassLifecycleAccess,ensureLessonAttendanceAccess,loadActiveClassRoster,studentMembershipStatement,sessionRosterStatement,projectSessionRoster,attendanceCorrectionAudit,closedAttendanceProjection,classDeletionMemberships};'));
   const recovery = compile(recoverySource.replace(/^import .*;\n/gm, '').replace(/^export /gm, ''), deps, 'return { createClassRecoverySnapshot, restoreSnapshot, markDeleteFailed };');
   Object.assign(deps, recovery, {
     removeFutureZoomClassBookings: async () => ({ status: 'SKIPPED', removed: 0, failed: 0, failures: [] }),

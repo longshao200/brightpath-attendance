@@ -1,3 +1,4 @@
+import * as classFeedback from '../lib/class-lifecycle-feedback.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
@@ -29,7 +30,7 @@ function harness(t,{slots=1}={}) {
     const dates=['2026-09-27','2026-10-04',...futureRegularDates({weekly_day:0,start_date:'2026-08-30'},'2026-10-09',8)];
     h.meetings.set(row.account,{id:101,host_id:'fake-host',type:8,timezone:'Asia/Kuala_Lumpur',recurrence:{type:2,repeat_interval:1,weekly_days:'1'},occurrences:dates.map(date=>({occurrence_id:`${row.account}:${date}`,start_time:new Date(`${date}T${row.hour}:00:00+08:00`).toISOString(),duration:60,status:'available'}))});
   }
-  const deps={...h.deps,...lifecycle,ZoomApiError,Date:Clock,futureRegularDates,validateZoomWeeklyMeeting,currentMalaysiaDate:()=> '2026-10-09',
+  const deps={...classFeedback,...h.deps,...lifecycle,ZoomApiError,Date:Clock,futureRegularDates,validateZoomWeeklyMeeting,currentMalaysiaDate:()=> '2026-10-09',
     removeFutureZoomOccurrences:options=>lifecycle.removeFutureZoomOccurrences({...options,now}),
     getZoomAccessToken:async account=>{h.calls.push({method:'TOKEN',account});return `fake-${account}`;},
     getZoomMeeting:async(account,token,id)=>{
@@ -113,4 +114,10 @@ test('a recovered original series repairs stale missing/disabled flags without c
   assert.deepEqual(h.mappingIdentity(),identity);assert.ok(h.calls.slice(count).every(row=>['GET','TOKEN'].includes(row.method)));
   assert.ok(h.sqlite.prepare('SELECT reconciliation_state FROM zoom_class_mappings').all().every(row=>row.reconciliation_state==='MATCHED'));
   assert.ok(h.sqlite.prepare('SELECT status FROM class_slot_provider_mappings').all().every(row=>row.status==='ACTIVE'));
+});
+
+for(const [error,reason,next] of [[new ZoomApiError(403,200),'PROVIDER_PERMISSION_REQUIRED',/permission.*Main Admin/],[new ZoomApiError(404),'ORIGINAL_MEETING_MISSING',/not found.*Recover/],[new ZoomApiError(504),'PROVIDER_TIMEOUT',/timed out.*Retry/],[new ZoomApiError(503),'RESTORE_VERIFICATION_FAILED',/temporarily.*Retry/],[new Error('zoom_not_configured'),'PROVIDER_NOT_CONFIGURED',/not configured.*Main Admin/]]) test(`actual two-account provider verification classifies ${reason}, keeps ARCHIVED and retries original identities`,async t=>{
+ const h=harness(t,{slots:2});h.sqlite.exec("UPDATE classes SET status='ARCHIVED' WHERE id='qa-class'");const identity=h.mappingIdentity();h.failure=account=>account==='ZOOM_ACCOUNT_2'?error:null;
+ const blocked=await h.call(h.restore);assert.notEqual(blocked.status,200);assert.equal(h.status(),'ARCHIVED');assert.match(blocked.body.error,next);assert.equal(blocked.body.zoomFailures[0].reason,reason);assert.equal(blocked.body.zoomFailures[0].providerAccountKey,'ZOOM_ACCOUNT_2');assert.deepEqual(h.mappingIdentity(),identity);
+ h.failure=null;assert.equal((await h.call(h.restore)).status,200);assert.equal(h.status(),'ACTIVE');assert.deepEqual(h.mappingIdentity(),identity);assert.ok(h.calls.every(call=>['TOKEN','GET'].includes(call.method)));
 });

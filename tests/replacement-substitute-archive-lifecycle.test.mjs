@@ -15,7 +15,7 @@ test("Archive and Restore dialogs are single-flight and cannot close while busy"
   assert.equal((dialogs.match(/if \(submitting\.current\) return/g) ?? []).length, 2);
   assert.match(dialogs, /Archiving…/);
   assert.match(dialogs, /Restoring…/);
-  assert.equal((dialogs.match(/!open && !busy && close/g) ?? []).length, 2);
+  assert.equal((dialogs.match(/!open && !busy && !submitting\.current && close/g) ?? []).length, 2);
 });
 
 test("multi-account Archive is concurrent, retryable and reports account-specific failure", () => {

@@ -1,3 +1,4 @@
+import { classRestoreFailureMessage } from "@/lib/class-lifecycle-feedback.mjs";
 import { sharedSessionProjection } from "@/lib/shared-session-projection";
 import { bulkPermanentlyRemoveStudents, studentRemovalStatus, StudentRemovalError } from "@/lib/student-bulk-removal";
 import { lessonCalendarState, classCalendarStatus } from "@/lib/lesson-calendar-state.mjs";
@@ -350,6 +351,19 @@ function closedAttendanceProjection(db: ReturnType<typeof getDb>, sessionId: str
       LEFT JOIN teachers t ON t.id=s.teacher_id
       WHERE ar.attendance_session_id=? ORDER BY ar.student_name_snapshot`).bind(sessionId),
   ];
+}
+
+async function classDeletionMemberships(snapshot: Record<string, unknown>) {
+  const students = [...new Set(((snapshot.enrolments ?? []) as Record<string,unknown>[]).map(row => String(row.student_id)))];
+  if (!students.length) return [];
+  const selector = typeof env !== "undefined" && env.BRIGHTPATH_DATABASE === "postgres" ? "SELECT jsonb_array_elements_text(CAST(? AS jsonb))" : "SELECT value FROM json_each(?)";
+  const rows = await getDb().prepare(`SELECT s.id,GROUP_CONCAT(DISTINCT c.name) AS classes,
+    (SELECT COUNT(*) FROM enrolments ae WHERE ae.student_id=s.id AND ae.status='ACTIVE') AS active_enrolment_count,
+    (SELECT COUNT(*) FROM enrolments ae WHERE ae.student_id=s.id) AS total_enrolment_count
+    FROM students s LEFT JOIN enrolments e ON e.student_id=s.id AND e.status='ACTIVE'
+    LEFT JOIN classes c ON c.id=e.class_id AND c.status='ACTIVE'
+    WHERE s.id IN (${selector}) GROUP BY s.id`).bind(JSON.stringify(students)).all<Record<string,unknown>>();
+  return rows.results;
 }
 
 async function lessonCancellationConflict(lessonInstanceId: string) {
@@ -1260,6 +1274,23 @@ export async function POST(request: Request) {
         await db.batch(statements);
         return Response.json({ ok: true, voidedSessions: openSessions.results.length });
       }
+      case "class_lifecycle_status": {
+        const classId = required(body.classId, "Class");
+        // Read-only reconciliation also accepts the retained Recovery anchor.
+        // Recheck current membership; the deleted Class is never made editable.
+        const row = await db.prepare(`SELECT * FROM classes c WHERE c.id=?
+          AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)) LIMIT 1`)
+          .bind(classId,user.role,user.teacherId,user.teacherId).first<Record<string,unknown>>();
+        if (!row) return Response.json({error:"Class not found or access denied."},{status:403});
+        const snapshot = await db.prepare(`SELECT id,calendar_cleanup_status,snapshot_json FROM recovery_snapshots WHERE entity_type='CLASS' AND entity_id=?
+          AND snapshot_version=3 AND restore_status IN ('AVAILABLE','RESTORING') ORDER BY expires_at DESC LIMIT 1`).bind(classId).first<Record<string,unknown>>();
+        if (body.lifecycleAction === "permanent_delete_class" && row.status === "ARCHIVED" && snapshot) return Response.json({ok:true,classId,permanentlyDeleted:true,recoverySnapshotId:snapshot.id,
+          calendarCleanupStatus:snapshot.calendar_cleanup_status, studentMemberships:await classDeletionMemberships(typeof snapshot.snapshot_json === "object" && snapshot.snapshot_json !== null ? snapshot.snapshot_json as Record<string,unknown> : JSON.parse(String(snapshot.snapshot_json))),
+          ...(snapshot.calendar_cleanup_status !== "NOT_REQUIRED" && snapshot.calendar_cleanup_status !== "SUCCESS" ? {calendarCleanupWarning:"Calendar cleanup is incomplete. Ask the Main Admin to review it."} : {})});
+        if (body.lifecycleAction === "restore_class" && row.status === "ACTIVE") return Response.json({ok:true,classId,restored:true});
+        if (body.lifecycleAction === "remove_class" && row.status === "ARCHIVED" && !snapshot) return Response.json({ok:true,classId,removed:true});
+        return Response.json({ok:false,classId,outcome:"UNCONFIRMED",classStatus:row.status});
+      }
       case "remove_class": {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
@@ -1293,25 +1324,27 @@ export async function POST(request: Request) {
         const zoomSync = hasZoomSlots || classRow.platform_type === "ZOOM" ? await verifyZoomClassRestore(classId, user.id) : { status: "SKIPPED" as const, failures: [] };
         if (zoomSync.status === "FAILED" || zoomSync.status === "BLOCKED") {
           const state = alreadyActive ? "active" : "archived";
-          return Response.json({ error: zoomSync.status === "BLOCKED"
-            ? `Restore blocked: future occurrences on the original Zoom series are not verified. The Class remains ${state}. Recover the original occurrences in Zoom or contact Zoom Support, then retry Restore. No new series was created.`
-            : `Could not verify the original Zoom series. The Class remains ${state}; please retry Restore.`,
+          return Response.json({ error: classRestoreFailureMessage(zoomSync.failures.slice(0,1), state), classMutationCommitted: false,
             code: zoomSync.status === "BLOCKED" ? "ZOOM_RESTORE_BLOCKED" : "ZOOM_RESTORE_INCOMPLETE", zoomSync: zoomSync.status, zoomFailures: zoomSync.failures }, { status: zoomSync.status === "BLOCKED" ? 409 : 502 });
         }
         if (!alreadyActive) await db.prepare("UPDATE classes SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('REMOVED','ARCHIVED')").bind(classId).run();
-        // Archived Classes are excluded from the rolling materializer. Rebuild
-        // their current window before selecting lessons for provider restore.
-        await materializeFutureRegularLessons(db, classId, malaysiaNow().date, 8);
-        const futureLessons = await db.prepare(`SELECT id FROM lesson_instances
-          WHERE class_id=? AND lesson_date>=? AND status='ACTIVE'
-            AND type IN ('REGULAR','EXTRA','REPLACEMENT') AND calendar_sync_enabled=1
-            AND (type!='REGULAR' OR ?=1)
-          ORDER BY lesson_date,id`).bind(classId, malaysiaNow().date, Number(Boolean(classRow.calendar_sync_enabled))).all<Record<string, unknown>>();
-        const lessonIds = futureLessons.results.map((row) => String(row.id));
-        if (!lessonIds.length) return Response.json({ok:true,restored:true,calendarSync:"SKIPPED",zoomSync:zoomSync.status,...(alreadyActive ? {unchanged:true} : {})});
-        const calendarFeedback = await lifecycleCalendarFeedback(lessonIds);
-        deferLifecycleCalendarSync(lessonIds, "restore_class");
-        return Response.json({ ok: true, restored: true, ...(alreadyActive ? { unchanged: true } : {}), ...calendarFeedback, zoomSync: zoomSync.status });
+        try {
+          // Archived Classes are excluded from the rolling materializer. Rebuild
+          // their current window before selecting lessons for provider restore.
+          await materializeFutureRegularLessons(db, classId, malaysiaNow().date, 8);
+          const futureLessons = await db.prepare(`SELECT id FROM lesson_instances
+            WHERE class_id=? AND lesson_date>=? AND status='ACTIVE'
+              AND type IN ('REGULAR','EXTRA','REPLACEMENT') AND calendar_sync_enabled=1
+              AND (type!='REGULAR' OR ?=1)
+            ORDER BY lesson_date,id`).bind(classId, malaysiaNow().date, Number(Boolean(classRow.calendar_sync_enabled))).all<Record<string, unknown>>();
+          const lessonIds = futureLessons.results.map((row) => String(row.id));
+          if (!lessonIds.length) return Response.json({ok:true,restored:true,calendarSync:"SKIPPED",zoomSync:zoomSync.status,...(alreadyActive ? {unchanged:true} : {})});
+          const calendarFeedback = await lifecycleCalendarFeedback(lessonIds);
+          deferLifecycleCalendarSync(lessonIds, "restore_class");
+          return Response.json({ ok: true, restored: true, ...(alreadyActive ? { unchanged: true } : {}), ...calendarFeedback, zoomSync: zoomSync.status });
+        } catch {
+          return Response.json({ok:true,restored:true,refreshWarning:"Class restored. Timetable or Calendar feedback could not be refreshed; use Refresh."});
+        }
       }
       case "set_lesson_calendar_sync": {
         const classId=required(body.classId,"Class");await ensureClassAccess(user,classId);
@@ -1355,15 +1388,15 @@ export async function POST(request: Request) {
         if (!["ACTIVE", "REMOVED", "ARCHIVED"].includes(String(classRow.status))) return Response.json({ error: "This Class cannot be permanently deleted from its current state." }, { status: 409 });
         let recovery: Awaited<ReturnType<typeof createClassRecoverySnapshot>>;
         try { recovery = await createClassRecoverySnapshot(classId, { id: user.id, role: user.role }); }
-        catch { return Response.json({ error: "Recovery snapshot creation failed. The Class was not deleted." }, { status: 503 }); }
+        catch { return Response.json({ error: "Recovery snapshot creation failed. The Class was not deleted.", classMutationCommitted: false }, { status: 503 }); }
         const derivedZoomBookings = await db.prepare(`SELECT id,class_id,provider_account_key,provider_meeting_id,provider_status
           FROM zoom_booking_requests WHERE class_id=? AND status='BOOKED' AND provider_meeting_id IS NOT NULL
           ORDER BY id`).bind(classId).all<Record<string, unknown>>();
         const derivedCleanup = await Promise.allSettled(derivedZoomBookings.results.map((booking) => removeZoomBookingMeeting(booking)));
         const failedDerivedCleanup = derivedCleanup.filter((result) => result.status === "rejected").length;
-        if (failedDerivedCleanup) return Response.json({ error: `Permanent Delete stopped because ${failedDerivedCleanup} derived Zoom meeting${failedDerivedCleanup === 1 ? "" : "s"} could not be removed. The Class and its provider identities remain available for a safe retry.`, code: "ZOOM_DERIVED_CLEANUP_FAILED", failed: failedDerivedCleanup }, { status: 503 });
+        if (failedDerivedCleanup) return Response.json({ error: `Permanent Delete stopped because ${failedDerivedCleanup} derived Zoom meeting${failedDerivedCleanup === 1 ? "" : "s"} could not be removed. The Class and its provider identities remain available for a safe retry.`, code: "ZOOM_DERIVED_CLEANUP_FAILED", classMutationCommitted: false, failed: failedDerivedCleanup }, { status: 503 });
         const zoomCleanup = await removeZoomClassMeeting(classId, "permanent_delete");
-        if (zoomCleanup.status === "FAILED") return Response.json({ error: "Zoom meeting cleanup failed. The Class was not permanently removed; retry safely." }, { status: 503 });
+        if (zoomCleanup.status === "FAILED") return Response.json({ error: "Zoom meeting cleanup failed. The Class was not permanently removed; retry safely.", classMutationCommitted: false }, { status: 503 });
         const ownedMappings = recovery.calendarMappings.filter((row) => row.google_event_id);
         try { await db.batch([
           db.prepare("DELETE FROM zoom_booking_requests WHERE class_id=?").bind(classId),
@@ -1377,7 +1410,7 @@ export async function POST(request: Request) {
           db.prepare("UPDATE classes SET status='ARCHIVED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(classId),
           db.prepare("UPDATE recovery_snapshots SET restore_status='AVAILABLE' WHERE id=? AND restore_status='DELETE_FAILED'").bind(recovery.snapshotId),
         ]); } catch (error) { await markDeleteFailed(recovery.snapshotId); throw error; }
-        const cleanup = await runBoundedCalendarCleanup(ownedMappings, deleteOwnedGoogleEventMapping);
+        const cleanup = await runBoundedCalendarCleanup(ownedMappings, deleteOwnedGoogleEventMapping).catch(() => ({results:[] as SyncResult[],failed:ownedMappings.length || 1,status:"FAILED"}));
         const diagnosticSnapshot = {
           ...recovery.snapshot,
           calendarCleanupResults: ownedMappings.map((mapping, index) => ({
@@ -1386,10 +1419,12 @@ export async function POST(request: Request) {
             errorCode: cleanup.results[index]?.errorCode ?? null,
           })),
         };
+        let diagnosticsSaved = true;
         await db.prepare("UPDATE recovery_snapshots SET calendar_cleanup_status=?, snapshot_json=? WHERE id=?")
-          .bind(cleanup.status, JSON.stringify(diagnosticSnapshot), recovery.snapshotId).run();
-        return Response.json({ ok: true, permanentlyDeleted: true, recoverySnapshotId: recovery.snapshotId, calendarCleanupStatus: cleanup.status,
-          ...(cleanup.failed ? { calendarCleanupWarning: "Class permanently removed. Some Google Calendar cleanup could not be completed." } : {}) });
+          .bind(cleanup.status, JSON.stringify(diagnosticSnapshot), recovery.snapshotId).run().catch(() => { diagnosticsSaved = false; });
+        const studentMemberships = await classDeletionMemberships(recovery.snapshot).catch(() => []);
+        return Response.json({ ok: true, permanentlyDeleted: true, studentMemberships, recoverySnapshotId: recovery.snapshotId, calendarCleanupStatus: cleanup.status,
+          ...(cleanup.failed || !diagnosticsSaved ? { calendarCleanupWarning: "Calendar cleanup is incomplete. Ask the Main Admin to review it." } : {}) });
       }
       case "enrol_student": {
         const stageStartedAt = performance.now();
