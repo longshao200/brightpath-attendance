@@ -61,10 +61,10 @@ export async function studentRemovalStatus(db: ApplicationDatabase, actor: Actor
     stmt(`SELECT s.id,s.class_id,s.status,
       (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=s.class_id AND e.status='ACTIVE' AND st.status='ACTIVE') AS roster_count,
       COUNT(ar.id) AS total_count,SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
-      SUM(CASE WHEN ar.status='ABSENT' THEN 1 ELSE 0 END) AS absent_count,SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,SUM(CASE WHEN ar.status='LATE' THEN 1 ELSE 0 END) AS late_count
+      SUM(CASE WHEN ar.status IN ('ABSENT','LEAVE') THEN 1 ELSE 0 END) AS absent_count,SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,SUM(CASE WHEN ar.status='LATE' THEN 1 ELSE 0 END) AS late_count
       FROM attendance_sessions s LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id WHERE s.class_id IN (${affected}) GROUP BY s.id,s.class_id,s.status`),
     db.prepare("SELECT COUNT(*) AS count FROM students WHERE status='ACTIVE'"),
-    db.prepare(`SELECT COUNT(*) AS total,SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.status='CLOSED'${actor.role === "TEACHER" ? " AND s.teacher_id=?" : ""}`).bind(...(actor.role === "TEACHER" ? [actor.teacherId] : [])),
+    db.prepare(`SELECT COUNT(*) AS total,SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id WHERE s.status='CLOSED' AND ar.status IN ('PRESENT','LATE','ABSENT','LEAVE') AND li.status NOT IN ('CANCELLED','REPLACED') AND li.lesson_date<=?${actor.role === "TEACHER" ? " AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))" : ""}`).bind(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),...(actor.role === "TEACHER" ? [actor.teacherId,actor.teacherId] : [])),
     stmt(`SELECT id FROM students WHERE id IN (${selected}) ORDER BY id`),
   ]);
   const rate = results[3].results[0];

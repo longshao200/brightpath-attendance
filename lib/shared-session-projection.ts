@@ -10,10 +10,10 @@ export async function sharedSessionProjection(db: ApplicationDatabase, user: Use
   const access = `NOT EXISTS(SELECT 1 FROM recovery_snapshots r WHERE r.entity_type='CLASS' AND r.entity_id=c.id AND r.snapshot_version=3 AND r.restore_status IN ('AVAILABLE','RESTORING') AND c.status='ARCHIVED') AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))`;
   const values = [JSON.stringify(selected), user.role, user.teacherId, user.teacherId];
   const sessions = await db.prepare(`SELECT s.id,s.class_id,s.lesson_instance_id,s.teacher_id,s.status,s.lesson_note,s.closed_at,s.qr_access_code,
-    li.class_slot_id,li.type,li.lesson_date,li.start_time,li.end_time,c.name AS class_name,t.english_name AS teacher_name,
+    li.id AS occurrence_id,li.status AS lesson_status,li.class_slot_id,li.type,li.lesson_date,li.start_time,li.end_time,c.name AS class_name,t.english_name AS teacher_name,
     (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=s.class_id AND e.status='ACTIVE' AND st.status='ACTIVE') AS roster_count,
     COUNT(ar.id) AS total_count,SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
-    SUM(CASE WHEN ar.status='ABSENT' THEN 1 ELSE 0 END) AS absent_count,SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,SUM(CASE WHEN ar.status='LATE' THEN 1 ELSE 0 END) AS late_count
+    SUM(CASE WHEN ar.status IN ('ABSENT','LEAVE') THEN 1 ELSE 0 END) AS absent_count,SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,SUM(CASE WHEN ar.status='LATE' THEN 1 ELSE 0 END) AS late_count
     FROM attendance_sessions s JOIN classes c ON c.id=s.class_id JOIN lesson_instances li ON li.id=s.lesson_instance_id
     LEFT JOIN teachers t ON t.id=s.teacher_id LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id
     WHERE s.id IN (${selection}) AND (c.status='ACTIVE' OR s.status='CLOSED') AND ${access}
@@ -24,13 +24,13 @@ export async function sharedSessionProjection(db: ApplicationDatabase, user: Use
   if (closedIds.length) {
     const results = await db.batch([
       db.prepare(`SELECT ar.id,ar.attendance_session_id AS session_id,ar.student_id,ar.student_name_snapshot AS student_name,
-        ar.status,ar.method,ar.check_in_time,ar.updated_at,s.class_id,s.teacher_id,s.lesson_note,
-        li.lesson_date,li.start_time,li.end_time,li.type,li.status AS lesson_status,c.name AS class_name,t.english_name AS teacher_name,
+        CASE WHEN ar.status='LEAVE' THEN 'ABSENT' WHEN ar.status='LATE' THEN 'PRESENT' ELSE ar.status END AS status,ar.status AS raw_status,ar.method,ar.check_in_time,ar.updated_at,s.class_id,s.teacher_id,s.lesson_note,
+        li.id AS occurrence_id,li.lesson_date,li.start_time,li.end_time,li.type,li.status AS lesson_status,c.name AS class_name,t.english_name AS teacher_name,
         EXISTS(SELECT 1 FROM audit_logs a WHERE a.entity_id=ar.id AND a.entity_type='ATTENDANCE_RECORD' AND a.action='ATTENDANCE_MANUAL_CORRECTION') AS manually_corrected
         FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN classes c ON c.id=s.class_id
         JOIN lesson_instances li ON li.id=s.lesson_instance_id LEFT JOIN teachers t ON t.id=s.teacher_id
         WHERE s.id IN (${selection}) AND s.status='CLOSED' AND ${access} ORDER BY ar.student_name_snapshot`).bind(JSON.stringify(closedIds), user.role, user.teacherId, user.teacherId),
-      db.prepare(`SELECT COUNT(*) AS total,SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.status='CLOSED'${user.role === "TEACHER" ? " AND s.teacher_id=?" : ""}`).bind(...(user.role === "TEACHER" ? [user.teacherId] : [])),
+      db.prepare(`SELECT COUNT(*) AS total,SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id WHERE s.status='CLOSED' AND ar.status IN ('PRESENT','LATE','ABSENT','LEAVE') AND li.status NOT IN ('CANCELLED','REPLACED') AND li.lesson_date<=?${user.role === "TEACHER" ? " AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))" : ""}`).bind(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),...(user.role === "TEACHER" ? [user.teacherId,user.teacherId] : [])),
     ]);
     records = results[0].results;
     const summary = results[1].results[0];

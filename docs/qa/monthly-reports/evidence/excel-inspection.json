@@ -1,0 +1,45 @@
+{
+  "method": "ExcelJS reopened actual downloaded XLSX; Chromium rendering of parsed rows/styles. Native Excel/LibreOffice unavailable and not claimed.",
+  "results": [
+    {
+      "file": "all-class-student-list.xlsx",
+      "sheet": "TEAM 综合课程 Science and English",
+      "rows": 70,
+      "columnWidth": 65,
+      "freeze": 4,
+      "printArea": "A1:A70",
+      "repeatRows": "1:4",
+      "wrap": true
+    },
+    {
+      "file": "all-class-student-list.xlsx",
+      "sheet": "数学与科学 Mathematics — long Class ",
+      "rows": 70,
+      "columnWidth": 65,
+      "freeze": 4,
+      "printArea": "A1:A70",
+      "repeatRows": "1:4",
+      "wrap": true
+    },
+    {
+      "file": "all-class-student-list.xlsx",
+      "sheet": "空班 Empty Class",
+      "rows": 5,
+      "columnWidth": 65,
+      "freeze": 4,
+      "printArea": "A1:A5",
+      "repeatRows": "1:4",
+      "wrap": true
+    },
+    {
+      "file": "single-class-student-list.xlsx",
+      "sheet": "数学与科学 Mathematics — long Class ",
+      "rows": 70,
+      "columnWidth": 65,
+      "freeze": 4,
+      "printArea": "A1:A70",
+      "repeatRows": "1:4",
+      "wrap": true
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+Focused runtime/API/component/native-worker/date/History/auth tests: 52/52 PASS
+Full npm test (includes build): 1198/1198 PASS, no skips
+Separate build: PASS
+Lint: 0 errors / 2 existing warnings
+Diff/conflict scan: PASS
+Standalone TypeScript: baseline 35 diagnostics, current 34; same existing diagnostic categories, no new report/export diagnostics. Not a typecheck PASS.
+Actual PDFs: 17 Class Attendance + 1 Student Attendance + 5 Class Student List = 23 pages; every rendered page inspected.
+Chromium local UI/actual download: PASS, 3 authenticated roles/contexts, desktop/mobile, no page-width overflow, sticky first column, keyboard focus.
+XLSX reopened and parsed/styled workbook rendering: PASS; native Excel/LibreOffice and physical print: NOT RUN.
+Cross-account native workerd DO + authenticated API + isolated Chromium: PASS, 18 local timing samples; not staging metrics.
+Staging deployment and real staging QA: NOT RUN.

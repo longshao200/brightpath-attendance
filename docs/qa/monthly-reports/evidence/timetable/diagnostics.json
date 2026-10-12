@@ -1,0 +1,1218 @@
+[
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "clone",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 924
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toCanvas",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 924
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 924
+    },
+    "canvas": {
+      "width": 3600,
+      "height": 1848
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 924
+    },
+    "canvas": {
+      "width": 3600,
+      "height": 1848
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "save",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 924
+    },
+    "canvas": {
+      "width": 3600,
+      "height": 1848
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "clone",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 2108,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 2108,
+      "height": 924
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toCanvas",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 2108,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 2108,
+      "height": 924
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 2108,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 2108,
+      "height": 924
+    },
+    "canvas": {
+      "width": 4216,
+      "height": 1848
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 2108,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 2108,
+      "height": 924
+    },
+    "canvas": {
+      "width": 4216,
+      "height": 1848
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "save",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 2108,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 2108,
+      "height": 924
+    },
+    "canvas": {
+      "width": 4216,
+      "height": 1848
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "clone",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toCanvas",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "save",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 7119,
+      "scrollHeight": 7119,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 10395
+    },
+    "canvas": {
+      "width": 2837,
+      "height": 16384
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "clone",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 2996
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toCanvas",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 2996
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 2996
+    },
+    "canvas": {
+      "width": 3600,
+      "height": 5992
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 2996
+    },
+    "canvas": {
+      "width": 3600,
+      "height": 5992
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 2996
+    },
+    "canvas": {
+      "width": 3600,
+      "height": 5992
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 2996
+    },
+    "canvas": {
+      "width": 3600,
+      "height": 5992
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 2996
+    },
+    "canvas": {
+      "width": 3600,
+      "height": 5992
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 2996
+    },
+    "canvas": {
+      "width": 3600,
+      "height": 5992
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "toDataURL",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 2996
+    },
+    "canvas": {
+      "width": 3600,
+      "height": 5992
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "addImage",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 2996
+    },
+    "canvas": {
+      "width": 3600,
+      "height": 5992
+    }
+  },
+  {
+    "role": "TEACHER",
+    "selectedTeacher": "qa",
+    "platformFilter": "ALL",
+    "teacherName": "QA Teacher",
+    "stage": "save",
+    "source": {
+      "offsetWidth": 388,
+      "scrollWidth": 1668,
+      "offsetHeight": 665,
+      "scrollHeight": 665,
+      "display": "block",
+      "visibility": "visible",
+      "hidden": false,
+      "childCount": 1
+    },
+    "ok": true,
+    "clone": {
+      "width": 1800,
+      "height": 2996
+    },
+    "canvas": {
+      "width": 3600,
+      "height": 5992
+    }
+  }
+]

@@ -1,8 +1,11 @@
+import { classRosterReport } from "@/lib/class-roster-report";
+import { effectiveAttendance, monthlyAttendance, monthlyPdfSections } from "@/lib/monthly-attendance.mjs";
+import { attendanceStatus } from "@/lib/attendance-status.mjs";
 import { getDb, requireUser } from "@/lib/server-auth";
 import { buildTeacherReport, type TeacherReportClass, type TeacherReportInstance, type TeacherReportSession } from "@/lib/teacher-report-model";
 import { buildStudentAttendanceSummary, formatAttendanceRate } from "@/lib/attendance-report-summary";
 import { makeReportPdf, reportSlug } from "@/lib/report-pdf-renderer.mjs";
-import { reportMonthWindow, slotOccursInReportMonth } from "@/lib/report-month.mjs";
+import { reportMonthWindow } from "@/lib/report-month.mjs";
 
 type AttendanceRow = { session_id:string; class_id:string; student_id:string; lesson_date:string; start_time:string; end_time:string; lesson_note:string|null; class_name:string; teacher_name:string|null; student_name:string; status:string };
 type Section = { heading:string; headers:string[]; rows:string[][]; widths:number[]; newPage?:boolean; meta?:string[] };
@@ -16,22 +19,10 @@ export async function GET(request:Request) {
 
     if(type==="class_students"){
       const monthWindow=reportMonthWindow(month);if(!monthWindow)return Response.json({error:"Invalid report month."},{status:400});
-      const {start:monthStart,end:monthEnd,label:selectedMonthLabel}=monthWindow;
-      const access=user.role==="MAIN_ADMIN"?"":` AND (c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers access_team WHERE access_team.class_id=c.id AND access_team.teacher_id=?) OR EXISTS (SELECT 1 FROM class_teachers access_team2 WHERE access_team2.class_id=c.id AND access_team2.teacher_id=?))`;
-      const accessValues=user.role==="MAIN_ADMIN"?[]:[user.teacherId,user.teacherId,user.teacherId];
-      const selected=id==="all"?"":" AND c.id=?";
-      const classes=await db.prepare(`SELECT c.id,c.name,c.subject FROM classes c WHERE c.status='ACTIVE'${access}${selected} ORDER BY c.name,c.id`).bind(...accessValues,...(id==="all"?[]:[id])).all<Record<string,unknown>>();
-      if(id!=="all"&&!classes.results.length)return Response.json({error:"Class not found or access denied."},{status:403});
-      const classIds=classes.results.map(row=>String(row.id));
-      const details=classIds.length?await Promise.all([
-        db.prepare(`SELECT ct.class_id,t.english_name FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id IN (${classIds.map(()=>"?").join(",")}) ORDER BY ct.class_id,t.english_name`).bind(...classIds).all<Record<string,unknown>>(),
-        db.prepare(`SELECT ws.id,ws.class_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,ws.assignment_mode,ws.platform_type,ws.platform_other_name,t.english_name AS teacher_name FROM class_weekly_slots ws LEFT JOIN class_slot_teachers cst ON cst.slot_id=ws.id LEFT JOIN teachers t ON t.id=cst.teacher_id WHERE ws.status='ACTIVE' AND ws.start_date<=? AND ws.class_id IN (${classIds.map(()=>"?").join(",")}) ORDER BY ws.class_id,ws.weekday,ws.start_time,ws.id`).bind(monthEnd,...classIds).all<Record<string,unknown>>(),
-        db.prepare(`SELECT e.class_id,s.id,s.english_full_name FROM enrolments e JOIN students s ON s.id=e.student_id WHERE e.status='ACTIVE' AND s.status='ACTIVE' AND e.class_id IN (${classIds.map(()=>"?").join(",")}) ORDER BY e.class_id,s.english_full_name,s.id`).bind(...classIds).all<Record<string,unknown>>(),
-      ]):[{results:[]},{results:[]},{results:[]}];
-      const [teams,slots,enrolments]=details;const days=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];const exported=malaysiaNow();
-      const sections=classes.results.map((classRow,index):Section=>{const classId=String(classRow.id);const team=teams.results.filter(row=>String(row.class_id)===classId).map(row=>String(row.english_name));const schedules=slots.results.filter(row=>String(row.class_id)===classId&&slotOccursInReportMonth(row,monthStart,monthEnd)).map(row=>`${days[Number(row.weekday)]} ${String(row.start_time).slice(0,5)}-${String(row.end_time).slice(0,5)} · ${row.assignment_mode==="TEAM"?"Teaching Team":String(row.teacher_name??"Unassigned")} · ${String(row.platform_type)==="OTHER"?String(row.platform_other_name??"Other"):String(row.platform_type).replaceAll("_"," ")}`);const uniqueStudents=Array.from(new Map(enrolments.results.filter(row=>String(row.class_id)===classId).map(row=>[String(row.id),row])).values());return{heading:String(classRow.name),meta:[`Subject: ${String(classRow.subject)}`,`Teaching Team: ${team.join(", ")||"Unassigned"}`,`Weekly Schedules (${selectedMonthLabel}): ${schedules.join("; ")||"No active Weekly Schedules"}`,`Active students: ${uniqueStudents.length}`],headers:["No.","Student Number","Full Name"],rows:uniqueStudents.length?uniqueStudents.map((student,studentIndex)=>[String(studentIndex+1),"-",String(student.english_full_name)]):[["","","No enrolled students"]],widths:[42,110,359],newPage:index>0}});
-      const subject=id==="all"?(user.role==="TEACHER"?"All My Classes":"All Classes"):String(classes.results[0]?.name??"Class");
-      const pdf=makeReportPdf(`Class Student List · ${selectedMonthLabel}`,[`Scope: ${subject}`,`Schedule month: ${selectedMonthLabel} · Current roster · Exported in Malaysia: ${exported.date} ${exported.time}`],sections.length?sections:[{heading:"No active Classes",headers:["No.","Student Number","Full Name"],rows:[],widths:[42,110,359]}]);
+      const classes=await classRosterReport(db,user,id);
+      const sections=classes.map((row,index):Section=>({heading:row.name,headers:["Student"],rows:row.students.length?row.students.map(student=>[student.name]):[["No enrolled students"]],widths:[511],newPage:index>0}));
+      const subject=id==="all"?(user.role==="TEACHER"?"All My Classes":"All Classes"):classes[0].name;
+      const pdf=makeReportPdf(`Class Student List · ${monthWindow.label}`,[`Current roster · ${monthWindow.label}`],sections.length?sections:[{heading:"No active Classes",headers:["Student"],rows:[],widths:[511]}]);
       return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="brightpath-class-student-list-${reportSlug(subject)}-${month}.pdf"`,"Cache-Control":"private, no-store"}});
     }
     if(!start||!end||!/^\d{4}-\d{2}-\d{2}$/.test(start)||start>end)return Response.json({error:"Invalid report request."},{status:400});
@@ -62,15 +53,46 @@ export async function GET(request:Request) {
     // effective Teacher View. Do not rely on the historical session snapshot.
     if(user.role==="TEACHER"){conditions.push("(c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers report_team WHERE report_team.class_id=c.id AND report_team.teacher_id=?))");values.push(String(user.teacherId),String(user.teacherId))}
     if(id!=="all"){conditions.push(type==="class"?"s.class_id=?":"ar.student_id=?");values.push(id)}
-    const result=await db.prepare(`SELECT s.id session_id,s.class_id,ar.student_id,li.lesson_date,li.start_time,li.end_time,s.lesson_note,c.name class_name,t.english_name teacher_name,ar.student_name_snapshot student_name,ar.status FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id LEFT JOIN teachers t ON t.id=s.teacher_id WHERE ${conditions.join(" AND ")} ORDER BY c.name,ar.student_name_snapshot,li.lesson_date`).bind(...values).all<AttendanceRow>();
-    const rows=result.results, sections:Section[]=[];
+    const result=await db.prepare(`SELECT s.id session_id,s.class_id,ar.student_id,li.lesson_date,li.start_time,li.end_time,s.lesson_note,c.name class_name,t.english_name teacher_name,ar.student_name_snapshot student_name,ar.status,li.id occurrence_id,li.status lesson_status,s.status session_status FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id LEFT JOIN teachers t ON t.id=s.teacher_id WHERE ${conditions.join(" AND ")} ORDER BY c.name,ar.student_name_snapshot,li.lesson_date`).bind(...values).all<AttendanceRow>();
+    const rows=effectiveAttendance(result.results,start,end,today).map(row=>({...row,status:attendanceStatus(row.status)})) as AttendanceRow[], sections:Section[]=[];
+    if(type==="student" && id!=="all" && user.role==="TEACHER" && !rows.length){
+      const allowed=await db.prepare("SELECT e.id FROM enrolments e JOIN classes c ON c.id=e.class_id WHERE e.student_id=? AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)) LIMIT 1").bind(id,user.teacherId,user.teacherId).first();
+      if(!allowed)return Response.json({error:"Student not found or access denied."},{status:403});
+    }
+    const window=reportMonthWindow(start.slice(0,7));
+    const monthly=p.get("layout")==="monthly" && window?.start===start && window?.end===end;
+    if(monthly){
+      let entities:{id:string;name:string}[]=[],lessons:Record<string,unknown>[]=[];
+      if(type==="class"){
+        const access=user.role==="MAIN_ADMIN"?"":" AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))";
+        const values=user.role==="MAIN_ADMIN"?[]:[user.teacherId,user.teacherId];
+        entities=(await db.prepare(`SELECT c.id,c.name FROM classes c WHERE c.status='ACTIVE'${access}${id==="all"?"":" AND c.id=?"} ORDER BY c.name,c.id`).bind(...values,...(id==="all"?[]:[id])).all<{id:string;name:string}>()).results;
+      }
+      if(type==="student"){
+        const access=user.role==="MAIN_ADMIN"?"":" AND EXISTS(SELECT 1 FROM enrolments e JOIN classes c ON c.id=e.class_id WHERE e.student_id=st.id AND e.status='ACTIVE' AND c.status='ACTIVE' AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)))";
+        entities=(await db.prepare(`SELECT st.id,st.english_full_name AS name FROM students st WHERE st.status='ACTIVE'${access}${id==="all"?"":" AND st.id=?"} ORDER BY st.english_full_name,st.id`).bind(...(user.role==="MAIN_ADMIN"?[]:[user.teacherId,user.teacherId]),...(id==="all"?[]:[id])).all<{id:string;name:string}>()).results;
+      }
+      if(type==="class"){
+        const conditions=["s.status='CLOSED'","li.status NOT IN ('CANCELLED','REPLACED')","li.lesson_date>=?","li.lesson_date<=?","li.lesson_date<=?"],values:unknown[]=[start,end,today];
+        if(user.role==="TEACHER"){conditions.push("(c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))");values.push(user.teacherId,user.teacherId);}
+        if(id!=="all"){conditions.push("c.id=?");values.push(id);}
+        lessons=(await db.prepare(`SELECT s.id,s.status,s.class_id,s.lesson_note,c.name class_name,li.id occurrence_id,li.status lesson_status,li.lesson_date,li.start_time,li.end_time FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id WHERE ${conditions.join(" AND ")}`).bind(...values).all<Record<string,unknown>>()).results;
+      }
+      const groups=monthlyAttendance(rows,type,start.slice(0,7),today,entities,lessons);
+      const subject=id==="all"?`All ${type==="class"?"Classes":"Students"}`:groups[0]?.name??"No records";
+      const pdf=makeReportPdf(`${type==="class"?"Class":"Student"} Attendance Report`,[window!.label],monthlyPdfSections(groups,type),{landscape:true});
+      return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="brightpath-${type}-${reportSlug(subject)}-${start.slice(0,7)}.pdf"`,"Cache-Control":"private, no-store"}});
+    }
     if(type==="class"){
       const groups=id==="all"?Array.from(new Map(rows.map(row=>[row.class_id,{name:row.class_name,teacher:row.teacher_name,rows:rows.filter(item=>item.class_id===row.class_id)}])).values()):[{name:rows[0]?.class_name??"Class",teacher:rows[0]?.teacher_name,rows}];
-      groups.forEach((group,index)=>{const summary=Array.from(group.rows.reduce((map,row)=>{const value=map.get(row.student_id)??[row.student_name,"0","0","0"];if(["PRESENT","LATE"].includes(row.status))value[1]=String(+value[1]+1);else if(row.status==="ABSENT")value[2]=String(+value[2]+1);else if(row.status==="LEAVE")value[3]=String(+value[3]+1);map.set(row.student_id,value);return map},new Map<string,string[]>()).values());sections.push({heading:`${group.name} - ${group.teacher??"Unassigned"}`,headers:["Student","Present","Absent","Leave"],rows:summary,widths:[300,70,70,71],newPage:index>0});const lessons=Array.from(new Map(group.rows.map(row=>[row.session_id,row])).values());sections.push({heading:"Attendance by Lesson",headers:["Date","P","A","L","Lesson Note"],rows:lessons.map(lesson=>{const own=group.rows.filter(row=>row.session_id===lesson.session_id);return[lesson.lesson_date,String(own.filter(row=>["PRESENT","LATE"].includes(row.status)).length),String(own.filter(row=>row.status==="ABSENT").length),String(own.filter(row=>row.status==="LEAVE").length),lesson.lesson_note??"-"]}),widths:[75,35,35,35,331]})});
+      groups.forEach((group,index)=>{const summary=Array.from(group.rows.reduce((map,row)=>{const value=map.get(row.student_id)??[row.student_name,"0","0","0"];if(["PRESENT","LATE"].includes(row.status))value[1]=String(+value[1]+1);else if(row.status==="ABSENT")value[2]=String(+value[2]+1);else if(row.status==="LEAVE")value[3]=String(+value[3]+1);map.set(row.student_id,value);return map},new Map<string,string[]>()).values());sections.push({heading:`${group.name} - ${group.teacher??"Unassigned"}`,headers:["Student","Present","Absent"],rows:summary.map(row=>row.slice(0,3)),widths:[351,80,80],newPage:index>0});const lessons=Array.from(new Map(group.rows.map(row=>[row.session_id,row])).values());sections.push({heading:"Attendance by Lesson",headers:["Date","P","A","Lesson Note"],rows:lessons.map(lesson=>{const own=group.rows.filter(row=>row.session_id===lesson.session_id);return[lesson.lesson_date,String(own.filter(row=>["PRESENT","LATE"].includes(row.status)).length),String(own.filter(row=>row.status==="ABSENT").length),lesson.lesson_note??"-"]}),widths:[75,35,35,366]})});
     } else {
-      const summary=buildStudentAttendanceSummary(rows);
-      sections.push({heading:"ATTENDANCE SUMMARY",headers:["Student","Total Lessons","Present","Absent","Leave","Attendance Rate"],rows:summary.map(row=>[row.name,String(row.totalLessons),String(row.present),String(row.absent),String(row.leave),formatAttendanceRate(row.attendanceRate)]),widths:[181,72,55,52,45,106]});
-      sections.push({heading:"DETAILED ATTENDANCE",headers:["Student","Date","Class","Status"],rows:rows.map(row=>[row.student_name,row.lesson_date,row.class_name,row.status]),widths:[140,80,211,80]});
+      const groups=Array.from(new Map(rows.map(row=>[row.student_id,{id:row.student_id,name:row.student_name}])).values()).sort((a,b)=>a.name.localeCompare(b.name,"en")||a.id.localeCompare(b.id,"en"));
+      groups.forEach((student,index)=>{
+        const own=rows.filter(row=>row.student_id===student.id),summary=buildStudentAttendanceSummary(own);
+        sections.push({heading:student.name,newPage:index>0,headers:["Total Lessons","Present","Absent","Attendance Rate"],rows:summary.map(row=>[String(row.totalLessons),String(row.present),String(row.absent),formatAttendanceRate(row.attendanceRate)]),widths:[150,100,100,161]});
+        sections.push({heading:`${student.name} · Detailed attendance`,headers:["Date","Class","Status"],rows:own.map(row=>[row.lesson_date,row.class_name,row.status]),widths:[100,310,101]});
+      });
     }
     const subject=id==="all"?`All ${type[0].toUpperCase()+type.slice(1)}s`:type==="class"?rows[0]?.class_name:rows[0]?.student_name; const title=`${type[0].toUpperCase()+type.slice(1)} Attendance Report`;
     const pdf=makeReportPdf(title,[`${type[0].toUpperCase()+type.slice(1)}: ${subject??"No records"}`,`Period: ${start} - ${end}`],sections.length?sections:[{heading:"No attendance records",headers:type==="student"&&id==="all"?["Student","Date","Class","Status"]:["Date","Class","Status"],rows:[],widths:type==="student"&&id==="all"?[140,80,211,80]:[100,310,101]}]);

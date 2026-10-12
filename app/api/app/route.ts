@@ -285,7 +285,7 @@ function loadAuthorizedOccurrenceRoster(db: ReturnType<typeof getDb>, classId: s
 
 const sessionRosterSql = `SELECT s.id AS session_id, s.class_id, s.lesson_note,
   st.id AS student_id, st.english_full_name,
-  ar.status AS attendance_status, ar.method, ar.check_in_time,
+  CASE WHEN ar.status='LEAVE' THEN 'ABSENT' WHEN ar.status='LATE' THEN 'PRESENT' ELSE ar.status END AS attendance_status, ar.status AS raw_status, ar.method, ar.check_in_time,
   EXISTS(SELECT 1 FROM audit_logs correction WHERE correction.entity_id=ar.id
     AND correction.entity_type='ATTENDANCE_RECORD' AND correction.action='ATTENDANCE_MANUAL_CORRECTION') AS manually_corrected
   FROM attendance_sessions s
@@ -331,9 +331,9 @@ function attendanceCorrectionAudit(db: ReturnType<typeof getDb>, user: Awaited<R
 function closedAttendanceProjection(db: ReturnType<typeof getDb>, sessionId: string) {
   return [
     db.prepare(`SELECT s.id, s.class_id, s.lesson_instance_id, s.teacher_id, s.status, s.lesson_note, s.closed_at,
-      li.class_slot_id, li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name, t.english_name AS teacher_name,
+      li.id AS occurrence_id, li.status AS lesson_status, li.class_slot_id, li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name, t.english_name AS teacher_name,
       SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
-      SUM(CASE WHEN ar.status='ABSENT' THEN 1 ELSE 0 END) AS absent_count,
+      SUM(CASE WHEN ar.status IN ('ABSENT','LEAVE') THEN 1 ELSE 0 END) AS absent_count,
       SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,
       SUM(CASE WHEN ar.status='LATE' THEN 1 ELSE 0 END) AS late_count,
       COUNT(ar.id) AS total_count
@@ -342,8 +342,8 @@ function closedAttendanceProjection(db: ReturnType<typeof getDb>, sessionId: str
       LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id
       WHERE s.id=? GROUP BY s.id,li.id,c.id,t.id`).bind(sessionId),
     db.prepare(`SELECT ar.id,ar.attendance_session_id AS session_id,ar.student_id,ar.student_name_snapshot AS student_name,
-      ar.status,ar.method,ar.check_in_time,ar.updated_at,s.class_id,s.teacher_id,s.lesson_note,
-      li.lesson_date,li.start_time,li.end_time,li.type,li.status AS lesson_status,c.name AS class_name,t.english_name AS teacher_name,
+      CASE WHEN ar.status='LEAVE' THEN 'ABSENT' WHEN ar.status='LATE' THEN 'PRESENT' ELSE ar.status END AS status,ar.status AS raw_status,ar.method,ar.check_in_time,ar.updated_at,s.class_id,s.teacher_id,s.lesson_note,
+      li.id AS occurrence_id,li.lesson_date,li.start_time,li.end_time,li.type,li.status AS lesson_status,c.name AS class_name,t.english_name AS teacher_name,
       EXISTS(SELECT 1 FROM audit_logs correction WHERE correction.entity_id=ar.id
         AND correction.entity_type='ATTENDANCE_RECORD' AND correction.action='ATTENDANCE_MANUAL_CORRECTION') AS manually_corrected
       FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id
@@ -549,8 +549,10 @@ export async function GET(request: Request) {
         .bind(...accessBind)
         .first<Record<string, unknown>>(),
       db
-        .prepare(user.role === "MAIN_ADMIN" ? "SELECT SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present, COUNT(*) AS total FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.status='CLOSED'" : "SELECT SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present, COUNT(*) AS total FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.status='CLOSED' AND s.teacher_id=?")
-        .bind(...(user.role === "TEACHER" ? [user.teacherId] : []))
+        .prepare(`SELECT SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present, COUNT(*) AS total
+          FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id
+          WHERE s.status='CLOSED' AND ar.status IN ('PRESENT','LATE','ABSENT','LEAVE') AND li.status NOT IN ('CANCELLED','REPLACED') AND li.lesson_date<=?${user.role === "TEACHER" ? " AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))" : ""}`)
+        .bind(today,...(user.role === "TEACHER" ? [user.teacherId,user.teacherId] : []))
         .first<Record<string, unknown>>(),
       user.role === "MAIN_ADMIN" ? db.prepare(`SELECT t.id, t.english_name, t.chinese_name, t.email, t.phone, t.status, t.created_at, t.zoom_scheduling_enabled,
         t.last_login_at,
@@ -652,16 +654,16 @@ export async function GET(request: Request) {
         .all(),
       db
         .prepare(
-          `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.closed_at, s.lesson_note, li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name, t.english_name AS teacher_name,
+          `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.closed_at, s.lesson_note, li.id AS occurrence_id, li.status AS lesson_status, li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name, t.english_name AS teacher_name,
         SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
-        SUM(CASE WHEN ar.status='ABSENT' THEN 1 ELSE 0 END) AS absent_count,
+        SUM(CASE WHEN ar.status IN ('ABSENT','LEAVE') THEN 1 ELSE 0 END) AS absent_count,
         SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,
         SUM(CASE WHEN ar.status='LATE' THEN 1 ELSE 0 END) AS late_count,
         COUNT(ar.id) AS total_count
         FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id
         LEFT JOIN teachers t ON t.id=s.teacher_id LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id
         WHERE s.status='CLOSED'${sessionTeacherFilter}
-        GROUP BY s.id, li.type, li.lesson_date, li.start_time, li.end_time, c.name, t.english_name
+        GROUP BY s.id, li.id, li.type, li.lesson_date, li.start_time, li.end_time, c.name, t.english_name
         ORDER BY s.closed_at DESC`,
         )
         .bind(...sessionAccessBind)
@@ -669,10 +671,10 @@ export async function GET(request: Request) {
       db
         .prepare(
           `SELECT ar.id, ar.attendance_session_id AS session_id, ar.student_id, ar.student_name_snapshot AS student_name,
-        ar.status, ar.method, ar.check_in_time, ar.updated_at, s.class_id, s.teacher_id, s.lesson_note,
+        CASE WHEN ar.status='LEAVE' THEN 'ABSENT' WHEN ar.status='LATE' THEN 'PRESENT' ELSE ar.status END AS status, ar.status AS raw_status, ar.method, ar.check_in_time, ar.updated_at, s.class_id, s.teacher_id, s.lesson_note,
         EXISTS(SELECT 1 FROM audit_logs correction WHERE correction.entity_id=ar.id
           AND correction.entity_type='ATTENDANCE_RECORD' AND correction.action='ATTENDANCE_MANUAL_CORRECTION') AS manually_corrected,
-        li.lesson_date, li.start_time, li.end_time, li.type, li.status AS lesson_status, c.name AS class_name, t.english_name AS teacher_name
+        li.id AS occurrence_id, li.lesson_date, li.start_time, li.end_time, li.type, li.status AS lesson_status, c.name AS class_name, t.english_name AS teacher_name
         FROM attendance_records ar
         JOIN attendance_sessions s ON s.id=ar.attendance_session_id
         JOIN lesson_instances li ON li.id=s.lesson_instance_id
@@ -2103,7 +2105,8 @@ export async function POST(request: Request) {
           return response;
         };
         const sessionId = required(body.sessionId, "Session");
-        const status = ["PRESENT", "ABSENT", "LEAVE", "LATE", "PENDING"].includes(String(body.status)) ? String(body.status) : "PENDING";
+        const status = String(body.status);
+        if (!["PRESENT", "ABSENT"].includes(status)) return Response.json({ error: "Choose Present or Absent." }, { status: 400 });
         const studentIds = Array.isArray(body.studentIds) ? body.studentIds.map(String) : [required(body.studentId, "Student")];
         const statements = studentIds.flatMap((studentId) => [attendanceCorrectionAudit(db, user, sessionId, studentId, status), db.prepare(
           `INSERT INTO attendance_records (id, attendance_session_id, student_id, class_id, student_name_snapshot, status, method, check_in_time)
@@ -2154,8 +2157,8 @@ export async function POST(request: Request) {
         if (!session || session.status !== "CLOSED") return Response.json({ error: "Finalized Attendance was not found." }, { status: 404 });
         await ensureClassLifecycleAccess(user, String(session.class_id));
         const updates = Array.isArray(body.records) ? body.records as Record<string, unknown>[] : [];
-        if (!updates.length) return Response.json({ error: "At least one Student attendance status is required." }, { status: 400 });
-        const validStatuses = new Set(["PRESENT", "ABSENT", "LEAVE", "LATE"]);
+        if (!Array.isArray(body.records)) return Response.json({ error: "Attendance records are required." }, { status: 400 });
+        const validStatuses = new Set(["PRESENT", "ABSENT"]);
         if (updates.some((row) => !text(row.studentId) || !validStatuses.has(String(row.status)))) return Response.json({ error: "A Student attendance status is invalid." }, { status: 400 });
         const statements = updates.flatMap((row) => [
           attendanceCorrectionAudit(db, user, sessionId, String(row.studentId), String(row.status)),
@@ -2178,9 +2181,9 @@ export async function POST(request: Request) {
           db.prepare(`INSERT INTO attendance_records (id, attendance_session_id, student_id, class_id, student_name_snapshot, status, method)
             SELECT lower(hex(randomblob(16))), ?, st.id, ?, st.english_full_name, 'ABSENT', 'FINALIZED'
             FROM students st JOIN enrolments e ON e.student_id=st.id
-            WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE'
-            ON CONFLICT(attendance_session_id, student_id) DO NOTHING`).bind(sessionId, session.class_id, session.class_id),
-          db.prepare("UPDATE attendance_records SET status='ABSENT', method=COALESCE(method, 'FINALIZED'), updated_at=CURRENT_TIMESTAMP WHERE attendance_session_id=? AND status='PENDING'").bind(sessionId),
+            WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' AND EXISTS(SELECT 1 FROM attendance_sessions finalize_guard WHERE finalize_guard.id=? AND finalize_guard.status='OPEN')
+            ON CONFLICT(attendance_session_id, student_id) DO NOTHING`).bind(sessionId, session.class_id, session.class_id, sessionId),
+          db.prepare("UPDATE attendance_records SET status='ABSENT', method=COALESCE(method, 'FINALIZED'), updated_at=CURRENT_TIMESTAMP WHERE attendance_session_id=? AND status='PENDING' AND EXISTS(SELECT 1 FROM attendance_sessions finalize_guard WHERE finalize_guard.id=? AND finalize_guard.status='OPEN')").bind(sessionId,sessionId),
           db.prepare("UPDATE attendance_sessions SET lesson_note=CASE WHEN ?=1 AND LENGTH(TRIM(COALESCE(lesson_note,'')))>0 THEN lesson_note ELSE ? END, status='CLOSED', closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='OPEN'").bind(body.preserveSavedLessonNote === true ? 1 : 0, note, sessionId),
           db.prepare("UPDATE lesson_instances SET status='COMPLETED', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(session.lesson_instance_id),
           ...closedAttendanceProjection(db, sessionId),
