@@ -70,6 +70,14 @@ export const authSessions = brightpath.table("auth_sessions", {
   check("auth_sessions_version_check", sql`${table.sessionVersion} >= 1`),
 ]);
 
+// Deliberately no Teacher FK: a completed removal keeps only its opaque identity receipt.
+export const teacherPermanentRemovals = brightpath.table("teacher_permanent_removals", {
+  teacherId: text("teacher_id").primaryKey(),
+  operationId: text("operation_id").notNull(),
+  confirmedStatus: text("confirmed_status").notNull(),
+  removedAt: timestamp("removed_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [check("teacher_permanent_removals_status_check", sql`${table.confirmedStatus} = 'DISABLED'`)]);
+
 export const teacherAccessEmailAttempts = brightpath.table("teacher_access_email_attempts", {
   teacherId: text("teacher_id").primaryKey().references(() => teachers.id, { onDelete: "cascade" }),
   attemptId: text("attempt_id").notNull(),
