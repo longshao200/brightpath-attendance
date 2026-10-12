@@ -13,7 +13,8 @@ test("scheduling mutations use one authoritative dependency-aware refresh path",
   assert.match(post, /payload\.action === "cancel_lesson"[\s\S]*?applyLessonCancellation\(current, result\)/);
   assert.match(post, /payload\.action === "cancel_lesson"[\s\S]*?void load\(version\)\.then/);
   assert.match(zoom, /onOccurrenceCancelled\?\.\(result\)/);
-  assert.match(zoom, /setData\(\(current\) => current \? \{ \.\.\.current, items: \(current\.items as Row\[\]\)\.filter/);
+  assert.match(zoom, /setData\(current => applyScheduleResult\(current,result,selected\)\)/);
+  assert.match(zoom, /\+\+loadVersion\.current/);
   const load = page.slice(page.indexOf("const load = useCallback"), page.indexOf("useEffect", page.indexOf("const load = useCallback")));
   assert.match(load, /if \(version !== dataVersion\.current\) return/);
   assert.match(load, /if \(sequence !== loadSequence\.current\) return/);

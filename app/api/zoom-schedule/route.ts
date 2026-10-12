@@ -128,7 +128,7 @@ async function scheduleRows(start: string, end: string, user: User) {
   const links=authorizedIds.length ? await db.prepare(`SELECT l.* FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id
     WHERE li.class_id IN (${authorizedIds.map(()=>"?").join(",")})`).bind(...authorizedIds).all<Row>() : {results:[]};
   const connections=await db.prepare("SELECT teacher_id,calendar_id,calendar_sync_default_enabled FROM teacher_calendar_connections WHERE provider='GOOGLE'").all<Row>();
-  const calendarItems=items.map((item)=>{
+  const calendarItems=items.filter(item => !["CANCELLED","REPLACED","REJECTED"].includes(String(item.status))).map((item)=>{
     const rule=classes.results.find((row)=>row.id===item.class_id && String(row.class_slot_id??"")===String(item.class_slot_id??"")) ?? classes.results.find((row)=>row.id===item.class_id);
     if(!rule?.can_request_booking)return item;
     return {...item,...lessonCalendarState(item,rule,{assignment_mode:rule.assignment_mode},classTeachers.results.map((member)=>({...member,teacher_status:"ACTIVE"})),connections.results,links.results)};

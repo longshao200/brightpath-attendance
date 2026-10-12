@@ -98,3 +98,29 @@ test('actual Zoom drawer Regular Restore prevents duplicate submission, retains 
  assert.equal(state.values[6],true);assert.equal(state.values[8].status,'CANCELLED');assert.match(notices.at(-1)[0],/Exact occurrence missing/);assert.equal(notices.at(-1)[1],'error');
  failed=false;await button().props.onClick();await new Promise(r=>setImmediate(r));assert.equal(state.values[6],false);assert.deepEqual(calls[1],{url:'/api/app',body:{action:'restore_lesson',classId:lesson.class_id,occurrenceId:lesson.occurrence_id}});
 });
+
+for(const operation of ['cancel','restore'])test(`actual Zoom ${operation} handlers immediately reconcile board/drawer and discard pre-mutation GET`,async()=>{
+ const state=hooks(),calls=[],notices=[];let releaseOld,releaseFresh;
+ const old=new Promise(resolve=>{releaseOld=resolve;});const fresh=new Promise(resolve=>{releaseFresh=resolve;});let reads=0;
+ const selected={...lesson,id:'exact',status:operation==='restore'?'CANCELLED':'ACTIVE',class_slot_id:'slot',provider_account_key:'ZOOM_ACCOUNT_2',can_request_booking:1};
+ const restored={...selected,id:operation==='restore'?'exact':'original',occurrence_id:operation==='restore'?'exact':'original',type:'REGULAR',lesson_date:'2026-10-10',status:'ACTIVE'};
+ const result={ok:true,...(operation==='cancel'?{cancelledOccurrence:{...selected,status:'CANCELLED'},originalRestoreStatus:'RESTORED'}:{}),reactivatedOccurrence:restored};
+ const fetch=async(url,init)=>{if(!init?.method){reads++;return reads===1?old:fresh;}calls.push(JSON.parse(init.body));return Response.json(result);};
+ const instrumented=zoomSource.replace('  if (!permissions.roleKnown) return','  return {load,cancelSelected,restoreSelected};\n  if (!permissions.roleKnown) return');
+ const render=component(instrumented,{...primitives(zoomSource),...state,...board,END_HOUR:board.ZOOM_SCHEDULE_END_HOUR,START_HOUR:board.ZOOM_SCHEDULE_START_HOUR,HOUR_HEIGHT:board.ZOOM_SCHEDULE_HOUR_HEIGHT,lessonIdentity,zoomMeetingRequestKey,...formatters,...occupancy,zoomSchedulePermissions,ZOOM_PROVIDER_ACCOUNTS,malaysiaLessonTiming,normalizeZoomRescheduleDraft,zoomRescheduleStorageKey,lessonCalendarStatusLabel,beginUpdateMutation,localStorage:{setItem(){}},fetch,window:{setTimeout,clearTimeout}},'ZoomSchedule');
+ const props={currentUser:{id:'alice',role:'TEACHER',teacherId:'alice'},clearContext(){},notify:(...args)=>notices.push(args)};const draw=()=>{state.reset();return render(props);};draw();
+ state.values[3]={classes:[],items:[selected,{id:'sibling',class_id:'sibling-class',status:'ACTIVE'}]};state.values[6]=true;state.values[8]=selected;
+ const handlers=draw();const pending=handlers.load(true);await (operation==='cancel'?handlers.cancelSelected():handlers.restoreSelected());
+ assert.equal(state.values[6],false);assert.equal(state.values[7],false);
+ assert.deepEqual(state.values[3].items.map(row=>row.id),['sibling',restored.id]);assert.equal(state.values[3].items[1].status,'ACTIVE');
+ releaseOld(Response.json({items:[selected],classes:[]}));await pending;assert.deepEqual(state.values[3].items.map(row=>row.id),['sibling',restored.id]);
+ releaseFresh(Response.json({items:[restored,{id:'sibling',status:'ACTIVE'}],classes:[]}));await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(state.values[3].items.some(row=>row.status==='CANCELLED'),false);assert.equal(calls.length,1);
+});
+
+test('actual Class Detail links same-date Replacement by source identity and does not hide sibling Restore',()=>{
+ const source=page.slice(page.indexOf('  function linkedReplacement('),page.indexOf('  function lessonActions('));
+ const replacement={id:'replacement',type:'REPLACEMENT',original_occurrence_date:lesson.lesson_date,replaces_lesson_id:'source-a',class_slot_id:'slot-a',status:'ACTIVE'};
+ const find=component(source,{rowsByOccurrence:new Map([['replacement',replacement]])},'linkedReplacement');
+ assert.equal(find({...lesson,occurrence_id:'source-a',class_slot_id:'slot-a'}),replacement);assert.equal(find({...lesson,occurrence_id:'source-b',class_slot_id:'slot-b'}),undefined);
+});

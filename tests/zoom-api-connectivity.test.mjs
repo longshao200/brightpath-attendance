@@ -17,7 +17,8 @@ test("Zoom OAuth uses account credentials without leaking its token", () => {
   assert.match(helper, /grant_type: "account_credentials"/);
   assert.match(helper, /account_id: accountId/);
   assert.match(helper, /authorization: `Basic \$\{credentials\}`/);
-  assert.doesNotMatch(helper, /console\.(?:log|info|warn|error)/);
+  assert.match(helper, /console\.info\("zoom_token_scope_check", \{ providerAccountKey, freshToken:true,/);
+  assert.doesNotMatch(helper, /console\.(?:log|info|warn|error)\([^;]*(?:access_token|clientSecret|credentials)/);
   assert.doesNotMatch(helper, /INSERT\s+INTO|localStorage|sessionStorage/i);
   assert.match(helper, /return \{ status: response\.status, token: payload\.access_token \}/);
 });

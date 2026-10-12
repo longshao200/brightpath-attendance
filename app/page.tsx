@@ -227,9 +227,13 @@ class ApiError extends Error {
 
 async function api(path: string, init?: RequestInit) {
   const mutation = typeof window === "undefined" ? null : beginUpdateMutation(path, init);
+  const lifecycle = typeof init?.body === "string" && /"action"\s*:\s*"(?:cancel_lesson|restore_lesson)"/.test(init.body);
+  const controller = lifecycle ? new AbortController() : null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    const operation = async () => {
     const response = await fetch(path, {
-      ...init,
+      ...init, ...(controller ? { signal: controller.signal } : {}),
       cache: init?.cache ?? "no-store",
       credentials: "same-origin",
       headers: { "content-type": "application/json", ...(init?.headers ?? {}), ...(mutation ? { "x-brightpath-mutation-id": mutation.id } : {}) },
@@ -237,7 +241,12 @@ async function api(path: string, init?: RequestInit) {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new ApiError(body.error || `BrightPath request failed (${response.status}). Please retry; if it continues, contact the Main Admin.`, body, response.status);
     return body;
-  } finally { mutation?.done(); }
+    };
+    if (!lifecycle) return await operation();
+    return await Promise.race([operation(),new Promise<never>((_,reject) => {
+      timer = setTimeout(() => { controller?.abort(); reject(new Error("Lesson request timed out; its final status is unconfirmed. Refresh Class Detail before retrying the exact lesson.")); },60_000);
+    })]);
+  } finally { clearTimeout(timer); mutation?.done(); }
 }
 
 function StatusPill({ value }: { value: unknown }) {
@@ -2271,14 +2280,19 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     }
   }
   async function restoreLesson(row: Record<string, unknown>) {
+    if (classAttendanceLock.current) return;
+    classAttendanceLock.current = true;
     setBusy(String(row.occurrence_key));
     setError("");
     try { await post({ action: "restore_lesson", classId: classRow.id, occurrenceId: row.occurrence_id }); }
     catch (err) { setError(err instanceof Error ? err.message : "Unable to restore Lesson."); }
-    finally { setBusy(""); }
+    finally { classAttendanceLock.current = false; setBusy(""); }
   }
   function linkedReplacement(row: Record<string, unknown>) {
-    return [...rowsByOccurrence.values()].find((candidate) => candidate.type === "REPLACEMENT" && String(candidate.original_occurrence_date) === String(row.lesson_date) && String(candidate.occurrence_status ?? candidate.status) !== "CANCELLED");
+    return [...rowsByOccurrence.values()].find((candidate) => candidate.type === "REPLACEMENT"
+      && String(candidate.occurrence_status ?? candidate.status) !== "CANCELLED"
+      && (candidate.replaces_lesson_id ? String(candidate.replaces_lesson_id) === String(row.occurrence_id ?? row.id)
+        : !candidate.class_slot_id && !row.class_slot_id && String(candidate.original_occurrence_date) === String(row.lesson_date)));
   }
   function lessonActions(row: Record<string, unknown>, state: string, session?: Record<string, unknown>) {
     const access = lessonAccess(row);
@@ -2287,7 +2301,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button><Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></>;
     if (state === "UPCOMING") return <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>;
     if (state === "OPEN" && session) return <Button size="sm" onClick={()=>{close();openLive(session);}}><Eye/> Continue Attendance</Button>;
-    if (state === "CANCELLED" && (row.type === "REGULAR" || row.platform_type !== "ZOOM")) return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
+    if ((state === "CANCELLED" || (state === "REPLACED" && !linkedReplacement(row))) && (row.type === "REGULAR" || row.platform_type !== "ZOOM")) return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
     if (state === "REPLACED") { const replacement=linkedReplacement(row); return replacement ? <Button size="sm" variant="outline" onClick={()=>setReplacedLessonTarget({original:row,replacement})}><Eye/> View Replacement</Button> : <span className="px-2 py-1 text-sm text-slate-500">Replacement unavailable</span>; }
     if (state === "CANCELLED") return <span className="px-2 py-1 text-sm text-slate-500">No Attendance action</span>;
     return <span className="px-2 py-1 text-sm text-slate-400">No action yet</span>;
@@ -2697,6 +2711,7 @@ export default function Home() {
     setSelectedClass((current) => current && String(current.id) === classId ? { ...current, student_count: roster.length, active_enrolment_count: roster.length } : current);
   }
   function applyZoomCancellation(response: Record<string, unknown>) {
+    ++dataVersion.current;
     setData((current) => current ? applyLessonCancellation(current, response) : current);
     const refreshStartedAt = performance.now();
     void load().then((refreshed) => console.info("brightpath_cancel_lesson_refresh_timing", { refresh_ms: Math.round(performance.now() - refreshStartedAt), refresh_succeeded: Boolean(refreshed) }));
@@ -2734,11 +2749,12 @@ export default function Home() {
       setEditTeacher((current) => String(current?.id ?? "") === String(result.teacherId) ? null : current);
       setActiveSession((current) => (result.removedSessionIds as string[] | undefined)?.includes(String(current?.id)) ? null : current);
     }
-    if (payload.action === "cancel_lesson") setData((current) => current ? applyLessonCancellation(current, result) : current);
+    if (payload.action === "cancel_lesson" || payload.action === "restore_lesson") setData((current) => current ? applyLessonCancellation(current, result) : current);
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const lifecycleNotice = ["restore_class","cancel_lesson","retry_calendar_sync"].includes(String(payload.action)) ? calendarLifecycleNotice(payload.action, result) : null;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
     if (payload.action === "edit_class" && result.classSaved === true) showNotice(classSaveNotice(result), result.zoomSync === "FAILED" || result.calendarSync === "FAILED" ? "error" : "success");
+    else if (result.originalRestoreWarning) showNotice(String(result.originalRestoreWarning), "error");
     else if (lifecycleNotice && !result.zoomCleanupWarning && result.zoomSync !== "FAILED") showNotice(lifecycleNotice, ["FAILED","PARTIAL_FAILED"].includes(String(result.calendarSync)) || result.calendarNotConnected || result.calendarCleanupWarning ? "error" : "success");
     else if (result.zoomCleanupWarning) showNotice(String(result.zoomCleanupWarning), "error");
     else if (result.zoomSync === "FAILED" && payload.action === "add_class") showNotice("Class created. Zoom setup failed. Retry from Class details.", "error");
@@ -2852,11 +2868,11 @@ export default function Home() {
       if (refresh) void load(version).then((refreshed) => {
         if (refreshed === false) showNotice("Attendance saved. Latest data could not be refreshed yet. Retry Refresh when convenient.", "error");
       });
-    } else if (refresh && payload.action === "cancel_lesson") {
+    } else if (refresh && (payload.action === "cancel_lesson" || payload.action === "restore_lesson")) {
       const refreshStartedAt = performance.now();
       void load(version).then((refreshed) => {
         console.info("brightpath_cancel_lesson_client_timing", { request_ms: Math.round(serverResponseAt - requestStartedAt), refresh_ms: Math.round(performance.now() - refreshStartedAt), total_to_refresh_ms: Math.round(performance.now() - clientStartedAt), refresh_succeeded: Boolean(refreshed) });
-        if (!refreshed) showNotice("Lesson cancelled. Latest data could not be refreshed yet.", "error");
+        if (!refreshed) showNotice("Lesson change saved. Latest data could not be refreshed yet.", "error");
       });
     } else if (refresh && (schedulingActions.has(String(payload.action)) || !targetedActions.has(String(payload.action)))) {
       if (["add_class", "edit_class"].includes(String(payload.action))) onStage?.("Refreshing saved Class and timetable data…");

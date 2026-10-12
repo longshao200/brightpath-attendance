@@ -128,6 +128,7 @@ export async function createOrVerifyZoomBookingMeeting(booking: Row) {
 export async function removeZoomBookingMeeting(booking: Row) {
   const meetingId = String(booking.provider_meeting_id ?? "").trim();
   if (!meetingId) return { status: "SKIPPED" as const };
+  if (booking.provider_status === "CANCELLED") return { status: "REMOVED" as const, meetingId };
   const providerAccountKey = accountKey(booking.provider_account_key);
   try {
     const token = await getZoomAccessToken(providerAccountKey);

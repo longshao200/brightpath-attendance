@@ -1584,6 +1584,61 @@ export async function POST(request: Request) {
           if(!existing) await db.prepare(`INSERT INTO lesson_instances(id,class_id,teacher_id,type,status,lesson_date,start_time,end_time)
             VALUES(?,?,?,'REGULAR','ACTIVE',?,?,?) ON CONFLICT(id) DO NOTHING`).bind(occurrenceId,classId,classRow.teacher_id,lessonDate,classRow.start_time,classRow.end_time).run();
         }
+        // Cancellation commits independently. A failed source verification must
+        // never turn a successfully cancelled Replacement back into ACTIVE.
+        async function recoverZoomReplacementSource(replacement: Record<string, unknown>) {
+          if (replacement.type !== "REPLACEMENT" || !replacement.replaces_lesson_id) return {};
+          const original = await db.prepare(`SELECT li.*,COALESCE(ws.platform_type,c.platform_type) AS platform_type,
+            ot.english_name AS teacher_name,c.name AS class_name,c.subject,ws.id AS owned_slot_id,ws.status AS slot_status,COALESCE(ws.start_date,c.start_date) AS schedule_start_date,
+            COALESCE(ws.weekday,c.weekly_day) AS schedule_weekday,COALESCE(ws.start_time,c.start_time) AS schedule_start_time,
+            COALESCE(ws.end_time,c.end_time) AS schedule_end_time FROM lesson_instances li JOIN classes c ON c.id=li.class_id
+            LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=c.id
+            LEFT JOIN teachers ot ON ot.id=li.teacher_id
+            WHERE li.id=? AND li.class_id=? AND li.type='REGULAR'`).bind(replacement.replaces_lesson_id,classId).first<Record<string,unknown>>();
+          if (original?.platform_type !== "ZOOM") return {};
+          let failure = "The original Regular no longer matches an eligible future slot. Review Class Detail before retrying Restore.";
+          const conflict = await lessonCancellationConflict(String(original.id));
+          const eligible = ["REPLACED","ACTIVE"].includes(String(original.status))
+            && (!original.class_slot_id || (original.owned_slot_id && original.slot_status === "ACTIVE"))
+            && String(original.lesson_date) >= String(original.schedule_start_date)
+            && weekdayFromCalendarDate(String(original.lesson_date)) === Number(original.schedule_weekday)
+            && String(original.start_time).slice(0,5) === String(original.schedule_start_time).slice(0,5)
+            && String(original.end_time).slice(0,5) === String(original.schedule_end_time).slice(0,5)
+            && !malaysiaLessonTiming(String(original.lesson_date),String(original.start_time),String(original.end_time)).ended
+            && !(conflict && "error" in conflict);
+          let verified = false;
+          let providerIdentity: Record<string,unknown> = {};
+          if (eligible) {
+            const result = await restoreZoomClassOccurrence(classId,String(original.lesson_date),String(original.start_time),text(original.class_slot_id)||undefined,String(original.end_time));
+            verified = result.status === "MATCHED";
+            if (result.status === "MATCHED" && "providerAccountKey" in result) providerIdentity = {provider_account_key:result.providerAccountKey,zoom_meeting_id:result.zoomMeetingId,zoom_host_id:result.zoomHostId};
+            failure = ("error" in result ? result.error : undefined) ?? "Zoom could not verify the original Regular. Retry Restore from Class Detail after checking the original occurrence.";
+          }
+          if (verified) {
+            await db.prepare(`UPDATE lesson_instances SET status='ACTIVE',reason=NULL,updated_at=CURRENT_TIMESTAMP
+              WHERE id=? AND class_id=? AND status='REPLACED' AND COALESCE(teacher_id,'')=? AND lesson_date=? AND start_time=? AND end_time=?
+              AND EXISTS(SELECT 1 FROM lesson_instances target WHERE target.id=? AND target.status='CANCELLED' AND target.replaces_lesson_id=lesson_instances.id)
+              AND EXISTS(SELECT 1 FROM classes c WHERE c.id=lesson_instances.class_id AND c.status='ACTIVE')
+              AND (class_slot_id IS NULL OR EXISTS(SELECT 1 FROM class_weekly_slots ws WHERE ws.id=lesson_instances.class_slot_id AND ws.class_id=lesson_instances.class_id AND ws.status='ACTIVE'
+                AND ws.start_time=lesson_instances.start_time AND ws.end_time=lesson_instances.end_time AND ws.start_date<=lesson_instances.lesson_date AND ws.weekday=?))
+              AND NOT EXISTS(SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=lesson_instances.id AND status IN ('OPEN','CLOSED'))
+              AND NOT EXISTS(SELECT 1 FROM lesson_instances competing WHERE competing.replaces_lesson_id=lesson_instances.id AND competing.status!='CANCELLED')`)
+              .bind(original.id,classId,original.teacher_id??"",original.lesson_date,original.start_time,original.end_time,replacement.id,weekdayFromCalendarDate(String(original.lesson_date))).run();
+            const current = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=?").bind(original.id,classId).first<Record<string,unknown>>();
+            const currentConflict = await lessonCancellationConflict(String(original.id));
+            if (current?.status === "ACTIVE" && !(currentConflict && "error" in currentConflict)
+              && ["class_slot_id","teacher_id","lesson_date","start_time","end_time"].every(key => String(current[key]??"") === String(original[key]??""))) {
+              await db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'REPLACEMENT_SOURCE_RESTORED','LESSON_INSTANCE',?,?)")
+                .bind(id(),user.id,original.id,JSON.stringify({replacementId:replacement.id,scheduledTeacherId:original.teacher_id,providerVerified:true})).run();
+              deferLifecycleCalendarSync([String(original.id)],"restore_lesson");
+              return {originalRestoreStatus:"RESTORED",reactivatedOccurrence:{...original,...current,...providerIdentity,occurrence_id:current.id}};
+            }
+            failure = "The original Regular changed during recovery. Refresh Class Detail before retrying Restore.";
+          }
+          await db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'REPLACEMENT_SOURCE_RESTORE_BLOCKED','LESSON_INSTANCE',?,?)")
+            .bind(id(),user.id,original.id,JSON.stringify({replacementId:replacement.id,providerVerified:verified,reason:failure})).run();
+          return {originalRestoreStatus:"BLOCKED",originalRestoreWarning:`Replacement cancelled. Original Regular recovery blocked: ${failure}`,originalLessonId:original.id,reactivatedOccurrence:null};
+        }
         const requestedOccurrence = occurrenceId ? await db.prepare("SELECT id,class_id,class_slot_id,teacher_id,substitute_teacher_id,type,status,lesson_date,start_time,end_time,replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string,unknown>>() : null;
         if (occurrenceId) {
           if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user,occurrenceId);
@@ -1608,7 +1663,8 @@ export async function POST(request: Request) {
             const restoreIds = restoredOriginal && !malaysiaLessonTiming(String(restoredOriginal.lesson_date),String(restoredOriginal.start_time),String(restoredOriginal.end_time)).ended ? [String(restoredOriginal.id)] : [];
             const calendarFeedback = restoreIds.length ? await lifecycleCalendarFeedback(restoreIds) : {};
             if (restoreIds.length) deferLifecycleCalendarSync(restoreIds, "restore_lesson");
-            return Response.json({ ok: zoomOccurrenceCleanup.status !== "FAILED" && cleanup.status !== "FAILED", unchanged: true, ...calendarFeedback, calendarRestoredLessonId: restoreIds[0] ?? null, cancelledOccurrence: { ...occurrence, status: "CANCELLED" }, zoomCleanupStatus: zoomOccurrenceCleanup.status, ...calendarCleanupFeedback(cleanup, "Lesson remains cancelled, but its Google Calendar event could not be removed.") }, { status: zoomOccurrenceCleanup.status === "FAILED" || cleanup.status === "FAILED" ? 502 : 200 });
+            const originalRecovery = await recoverZoomReplacementSource(occurrence).catch(() => ({originalRestoreStatus:"UNCONFIRMED",originalRestoreWarning:"Replacement cancelled. Original Regular recovery could not finish; refresh Class Detail and retry Restore. Cancellation evidence is retained."}));
+            return Response.json({ ok: zoomOccurrenceCleanup.status !== "FAILED" && cleanup.status !== "FAILED", unchanged: true, ...calendarFeedback, ...originalRecovery, cancellationStatus: "CANCELLED", calendarRestoredLessonId: restoreIds[0] ?? null, cancelledOccurrence: { ...occurrence, status: "CANCELLED" }, zoomCleanupStatus: zoomOccurrenceCleanup.status, ...calendarCleanupFeedback(cleanup, "Lesson remains cancelled, but its Google Calendar event could not be removed.") }, { status: zoomOccurrenceCleanup.status === "FAILED" || cleanup.status === "FAILED" ? 502 : 200 });
           }
           if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Lesson has ended and can no longer be cancelled. Record or finalize Attendance instead.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
           const attendanceConflict = await lessonCancellationConflict(occurrenceId);
@@ -1656,7 +1712,8 @@ export async function POST(request: Request) {
           console.info("brightpath_cancel_lesson_provider_timing", { occurrence_id: occurrenceId, provider_ms: Math.round(providerRequestMs), status: zoomOccurrenceCleanup.status });
           const calendarFeedback = reactivateOriginal ? await lifecycleCalendarFeedback([String(occurrence.replaces_lesson_id)]) : {};
           if (reactivateOriginal) deferLifecycleCalendarSync([String(occurrence.replaces_lesson_id)], "restore_lesson");
-          return Response.json({ ok: true, ...calendarFeedback, cancelledOccurrence: { ...occurrence, status: "CANCELLED", reason }, reactivatedOccurrence: reactivateOriginal ? { ...originalToReactivate, status: "ACTIVE", ...(clearOriginalZoomReason ? { reason: null } : {}) } : null, zoomCleanupStatus: zoomOccurrenceCleanup.status, ...(zoomOccurrenceCleanup.status === "FAILED" ? { zoomCleanupWarning: "Lesson cancelled, but the exact Zoom occurrence could not be removed." } : {}), ...calendarCleanupFeedback(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed.") });
+          const originalRecovery = await recoverZoomReplacementSource(occurrence).catch(() => ({originalRestoreStatus:"UNCONFIRMED",originalRestoreWarning:"Replacement cancelled. Original Regular recovery could not finish; refresh Class Detail and retry Restore. Cancellation evidence is retained."}));
+          return Response.json({ ok: true, ...calendarFeedback, cancelledOccurrence: { ...occurrence, status: "CANCELLED", reason }, reactivatedOccurrence: reactivateOriginal ? { ...originalToReactivate, status: "ACTIVE", ...(clearOriginalZoomReason ? { reason: null } : {}) } : null, ...originalRecovery, cancellationStatus: "CANCELLED", zoomCleanupStatus: zoomOccurrenceCleanup.status, ...(zoomOccurrenceCleanup.status === "FAILED" ? { zoomCleanupWarning: "Lesson cancelled, but the exact Zoom occurrence could not be removed." } : {}), ...calendarCleanupFeedback(cleanup, "Lesson cancelled, but its Google Calendar event could not be removed.") });
         }
       }
       case "restore_lesson": {
@@ -1664,15 +1721,20 @@ export async function POST(request: Request) {
         const classRow = await ensureClassAccess(user, classId);
         const occurrenceId = required(body.occurrenceId, "Lesson occurrence");
         if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user,occurrenceId);
-        const occurrence = await db.prepare("SELECT id, class_id, class_slot_id, type, status, lesson_date, start_time, end_time, calendar_sync_enabled, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
+        const occurrence = await db.prepare("SELECT id, class_id, class_slot_id, type, status, lesson_date, start_time, end_time, teacher_id, calendar_sync_enabled, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
         if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
         const platform = await db.prepare(`SELECT COALESCE(ws.platform_type,c.platform_type) AS platform_type, ws.id AS class_slot_id FROM lesson_instances li
           JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=c.id WHERE li.id=?`).bind(occurrenceId).first<Record<string, unknown>>();
         if (occurrence.class_slot_id && !platform?.class_slot_id) return Response.json({error:"The lesson slot does not belong to this Class.",code:"LESSON_SLOT_MISMATCH"},{status:409});
         const isZoom = platform?.platform_type === "ZOOM";
         if (isZoom && occurrence.type !== 'REGULAR') return Response.json({ error: "Cancelled Zoom Extra and Replacement lessons require a new booking.", code: "MANUAL_ZOOM_BOOKING_REQUIRED" }, { status: 409 });
-        if (!['ACTIVE', 'CANCELLED'].includes(String(occurrence.status))) return Response.json({ error: "Only a CANCELLED Lesson can be restored." }, { status: 409 });
+        if (!['ACTIVE', 'CANCELLED'].includes(String(occurrence.status)) && !(isZoom && occurrence.type === 'REGULAR' && occurrence.status === 'REPLACED')) return Response.json({ error: "Only a CANCELLED Lesson can be restored." }, { status: 409 });
         const alreadyActive = occurrence.status === "ACTIVE";
+        if (alreadyActive) {
+          const conflict = await lessonCancellationConflict(occurrenceId);
+          if (conflict && "error" in conflict) return Response.json(conflict,{status:409});
+        }
+        let verifiedProviderIdentity: Record<string,unknown> = {};
         if (occurrence.type === "REGULAR") {
           const replacement = await db.prepare("SELECT id, lesson_date, start_time, end_time FROM lesson_instances WHERE class_id=? AND type='REPLACEMENT' AND status!='CANCELLED' AND (replaces_lesson_id=? OR (replaces_lesson_id IS NULL AND class_slot_id IS NULL AND ? IS NULL AND original_occurrence_date=?)) LIMIT 1").bind(classId, occurrenceId, occurrence.class_slot_id, occurrence.lesson_date).first<Record<string, unknown>>();
           if (replacement) return Response.json({ error: "This lesson already has a Replacement Lesson.", code: "LESSON_HAS_REPLACEMENT", replacement }, { status: 409 });
@@ -1697,24 +1759,32 @@ export async function POST(request: Request) {
             || String(schedule.start_time).slice(0,5) !== String(occurrence.start_time).slice(0,5) || String(schedule.end_time).slice(0,5) !== String(occurrence.end_time).slice(0,5)
             || malaysiaLessonTiming(String(occurrence.lesson_date),String(occurrence.start_time),String(occurrence.end_time)).ended) return Response.json({error:"This cancelled occurrence no longer matches an eligible future Zoom schedule.",code:"ZOOM_RESTORE_SCHEDULE_MISMATCH"},{status:409});
           const zoomRestore = await restoreZoomClassOccurrence(classId, String(occurrence.lesson_date), String(occurrence.start_time), text(occurrence.class_slot_id) || undefined, String(occurrence.end_time));
+          if (zoomRestore.status === "MATCHED" && "providerAccountKey" in zoomRestore) verifiedProviderIdentity = {provider_account_key:zoomRestore.providerAccountKey,zoom_meeting_id:zoomRestore.zoomMeetingId,zoom_host_id:zoomRestore.zoomHostId};
           if (zoomRestore.status !== "MATCHED") return Response.json({ error: zoomRestore.error ?? "Zoom could not verify this exact occurrence. The lesson remains cancelled; verify the original resource before retrying.", code: "ZOOM_OCCURRENCE_RESTORE_FAILED" }, { status: 502 });
         }
         if (!alreadyActive) {
-          restoreStatements.unshift(db.prepare(`UPDATE lesson_instances SET status='ACTIVE', reason=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='CANCELLED'
+          restoreStatements.unshift(db.prepare(`UPDATE lesson_instances SET status='ACTIVE', reason=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND (status='CANCELLED' OR (type='REGULAR' AND status='REPLACED'))
+            AND COALESCE(teacher_id,'')=? AND lesson_date=? AND start_time=? AND end_time=?
+            AND EXISTS(SELECT 1 FROM classes c WHERE c.id=lesson_instances.class_id AND c.status='ACTIVE')
+            AND (type!='REGULAR' OR class_slot_id IS NULL OR EXISTS(SELECT 1 FROM class_weekly_slots ws WHERE ws.id=lesson_instances.class_slot_id AND ws.class_id=lesson_instances.class_id AND ws.status='ACTIVE' AND ws.start_time=lesson_instances.start_time AND ws.end_time=lesson_instances.end_time AND ws.start_date<=lesson_instances.lesson_date))
             AND NOT EXISTS (SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=? AND status IN ('OPEN','CLOSED'))
             AND (type!='REGULAR' OR NOT EXISTS (SELECT 1 FROM lesson_instances replacement WHERE replacement.class_id=lesson_instances.class_id AND replacement.type='REPLACEMENT' AND replacement.status!='CANCELLED' AND (replacement.replaces_lesson_id=lesson_instances.id OR (replacement.replaces_lesson_id IS NULL AND replacement.class_slot_id IS NULL AND lesson_instances.class_slot_id IS NULL AND replacement.original_occurrence_date=lesson_instances.lesson_date))))
             AND (type!='REPLACEMENT' OR (EXISTS (SELECT 1 FROM lesson_instances original WHERE original.id=lesson_instances.replaces_lesson_id AND original.class_id=lesson_instances.class_id AND original.type='REGULAR' AND original.status='ACTIVE')
               AND NOT EXISTS (SELECT 1 FROM lesson_instances competing WHERE competing.replaces_lesson_id=lesson_instances.replaces_lesson_id AND competing.id!=lesson_instances.id AND competing.status!='CANCELLED')
-              AND NOT EXISTS (SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=lesson_instances.replaces_lesson_id AND status IN ('OPEN','CLOSED'))))`).bind(occurrenceId,occurrenceId));
+              AND NOT EXISTS (SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=lesson_instances.replaces_lesson_id AND status IN ('OPEN','CLOSED'))))`).bind(occurrenceId,occurrence.teacher_id ?? "",occurrence.lesson_date,occurrence.start_time,occurrence.end_time,occurrenceId));
           await db.batch(restoreStatements);
           const restored = await db.prepare("SELECT status FROM lesson_instances WHERE id=? AND class_id=?").bind(occurrenceId,classId).first<Record<string,unknown>>();
           if (restored?.status !== "ACTIVE") return Response.json({error:"The lesson changed during Restore. Refresh before retrying.",code:"LESSON_RESTORE_CONFLICT"},{status:409});
         }
+        const currentRestore = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=?").bind(occurrenceId,classId).first<Record<string,unknown>>();
+        const currentConflict = await lessonCancellationConflict(occurrenceId);
+        if (currentRestore?.status !== "ACTIVE" || (currentConflict && "error" in currentConflict)
+          || ["class_slot_id","teacher_id","lesson_date","start_time","end_time"].some(key => String(currentRestore[key]??"") !== String(occurrence[key]??""))) return Response.json({error:"The lesson changed during Restore. Refresh before retrying.",code:"LESSON_RESTORE_CONFLICT"},{status:409});
         const calendarEligible = String(occurrence.lesson_date) >= malaysiaNow().date
           && Boolean(occurrence.calendar_sync_enabled)
           && (occurrence.type !== "REGULAR" || Boolean(classRow.calendar_sync_enabled));
         if (calendarEligible) deferLifecycleCalendarSync([occurrenceId], "restore_lesson");
-        return Response.json({ ok: true, restored: true, ...(alreadyActive ? { unchanged: true } : {}), calendarSync: calendarEligible ? "PENDING" : "SKIPPED" });
+        return Response.json({ ok: true, restored: true, ...(alreadyActive ? { unchanged: true } : {}), reactivatedOccurrence: { ...currentRestore, ...verifiedProviderIdentity, occurrence_id: occurrenceId, status: "ACTIVE", reason: null }, calendarSync: calendarEligible ? "PENDING" : "SKIPPED" });
       }
       case "start_session": {
         const stageStartedAt = performance.now();

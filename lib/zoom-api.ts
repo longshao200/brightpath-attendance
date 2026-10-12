@@ -20,6 +20,7 @@ export type ZoomEnvironment = {
 type ZoomTokenResponse = {
   access_token?: unknown;
   expires_in?: unknown;
+  scope?: unknown;
 };
 
 export type ZoomUser = {
@@ -100,17 +101,27 @@ async function safeZoomError(response: Response) {
 }
 
 async function zoomRequest<T>(providerAccountKey: ZoomProviderAccountKey, path: string, token: string, init: RequestInit = {}): Promise<{ status: number; data: T }> {
-  const response = await fetch(`${ZOOM_API_URL}${path}`, {
-    ...init,
-    headers: {
-      "content-type": "application/json",
-      ...init.headers,
-      authorization: `Bearer ${token}`,
-    },
+  return boundedZoomOperation(async (signal) => {
+    const response = await fetch(`${ZOOM_API_URL}${path}`, {
+      ...init, signal,
+      headers: { "content-type": "application/json", ...init.headers, authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) throw new ZoomApiError(response.status, await safeZoomError(response));
+    const data = response.status === 204 ? undefined as T : await response.json() as T;
+    return { status: response.status, data };
   });
-  if (!response.ok) throw new ZoomApiError(response.status, await safeZoomError(response));
-  const data = response.status === 204 ? undefined as T : await response.json() as T;
-  return { status: response.status, data };
+}
+
+// Include response-body parsing in the deadline; an aborted/hung fetch must not
+// leave Restore busy indefinitely. Errors never carry headers or provider text.
+async function boundedZoomOperation<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([operation(controller.signal), new Promise<never>((_,reject) => {
+      timer = setTimeout(() => { controller.abort(); reject(new ZoomApiError(504)); },8_000);
+    })]);
+  } finally { clearTimeout(timer); }
 }
 
 export async function getZoomAccessTokenResult(providerAccountKey: ZoomProviderAccountKey, runtime?: ZoomEnvironment): Promise<{ status: number; token: string }> {
@@ -119,7 +130,9 @@ export async function getZoomAccessTokenResult(providerAccountKey: ZoomProviderA
   const { accountId, clientId, clientSecret } = zoomConfig(providerAccountKey, runtime);
   const credentials = btoa(`${clientId}:${clientSecret}`);
   const body = new URLSearchParams({ grant_type: "account_credentials", account_id: accountId });
+  return boundedZoomOperation(async (signal) => {
   const response = await fetch(ZOOM_OAUTH_URL, {
+    signal,
     method: "POST",
     headers: {
       authorization: `Basic ${credentials}`,
@@ -131,8 +144,14 @@ export async function getZoomAccessTokenResult(providerAccountKey: ZoomProviderA
   const payload = await response.json() as ZoomTokenResponse;
   if (typeof payload.access_token !== "string" || !payload.access_token) throw new ZoomApiError(502);
   const expiresIn = typeof payload.expires_in === "number" && payload.expires_in > 0 ? payload.expires_in : 3600;
+  // OAuth scopes belong to this account's freshly issued token. Do not decode
+  // credentials or assume changing App scopes changed a previously cached token.
+  const scopes = typeof payload.scope === "string" ? payload.scope.split(/\s+/) : null;
+  console.info("zoom_token_scope_check", { providerAccountKey, freshToken:true,
+    recoverScopePresent:scopes ? scopes.includes("meeting:update:status:admin") : null });
   tokenCache.set(providerAccountKey, payload.access_token, Date.now() + expiresIn * 1000);
   return { status: response.status, token: payload.access_token };
+  });
 }
 
 export async function getZoomAccessToken(providerAccountKey: ZoomProviderAccountKey, runtime?: ZoomEnvironment): Promise<string> {
