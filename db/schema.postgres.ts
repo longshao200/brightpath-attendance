@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  bigint,
   date,
   index,
   integer,
@@ -428,3 +429,23 @@ export const lessonCalendarPolicyTransitions = brightpath.table("lesson_calendar
   policyVersion: integer("policy_version").notNull(),
   reconciledAt: timestamp("reconciled_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 });
+
+// Student deletion receipt, separate from Teacher deletion semantics.
+export const studentRemovalOperations = brightpath.table("student_removal_operations", {
+  id: text("id").primaryKey().notNull(),
+  requestedByAccountId: text("requested_by_account_id"),
+  studentIds: text("student_ids").notNull(),
+  studentCount: integer("student_count").notNull(),
+  validatedCount: integer("validated_count").notNull(),
+  completed: integer("completed").notNull().default(0),
+  affectedClassIds: text("affected_class_ids").notNull().default("[]"),
+  stageStartedMs: bigint("stage_started_ms", { mode: "number" }),
+  snapshotMs: bigint("snapshot_ms", { mode: "number" }).notNull().default(0),
+  databaseMs: bigint("database_ms", { mode: "number" }).notNull().default(0),
+  expiresAt: text("expires_at").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (row) => [
+  check("student_removal_complete_check", sql`${row.validatedCount} = ${row.studentCount}`),
+  check("student_removal_count_check", sql`${row.studentCount} BETWEEN 1 AND 200`),
+  check("student_removal_status_check", sql`${row.completed} IN (0,1)`),
+]);

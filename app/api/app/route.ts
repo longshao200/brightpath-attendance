@@ -1,3 +1,4 @@
+import { bulkPermanentlyRemoveStudents, studentRemovalStatus, StudentRemovalError } from "@/lib/student-bulk-removal";
 import { lessonCalendarState, classCalendarStatus } from "@/lib/lesson-calendar-state.mjs";
 import { getDb, normalizeStudentName, randomToken, requireUser, sha256 } from "@/lib/server-auth";
 import { addIsoDays as addDays, malaysiaLessonTiming, malaysiaLessonWindow } from "@/lib/lesson-time";
@@ -852,15 +853,15 @@ export async function POST(request: Request) {
           if (!classId) return Response.json({ error: "Select a Class." }, { status: 400 });
           await ensureClassAccess(user, classId);
         }
-        const placeholders = studentIds.map(() => "?").join(",");
-        const allowed = await db.prepare(`SELECT id FROM students WHERE id IN (${placeholders}) AND status='ACTIVE'`).bind(...studentIds).all<Record<string, unknown>>();
+        const placeholders = typeof env !== "undefined" && env.BRIGHTPATH_DATABASE === "postgres" ? "SELECT jsonb_array_elements_text(CAST(? AS jsonb))" : "SELECT value FROM json_each(?)";
+        const allowed = await db.prepare(`SELECT id FROM students WHERE id IN (${placeholders}) AND status='ACTIVE'`).bind(JSON.stringify(studentIds)).all<Record<string, unknown>>();
         const allowedIds = allowed.results.map((row) => String(row.id));
         if (!allowedIds.length) return Response.json({ error: "No eligible active Students were selected." }, { status: 409 });
         if (mode === "archive") {
           await db.batch([
-            db.prepare(`UPDATE students SET status='ARCHIVED', updated_at=CURRENT_TIMESTAMP WHERE id IN (${allowedIds.map(() => "?").join(",")})`).bind(...allowedIds),
-            db.prepare(`UPDATE enrolments SET status='INACTIVE', ended_at=COALESCE(ended_at,CURRENT_TIMESTAMP) WHERE student_id IN (${allowedIds.map(() => "?").join(",")}) AND status='ACTIVE'`).bind(...allowedIds),
-            db.prepare(`DELETE FROM attendance_records WHERE student_id IN (${allowedIds.map(() => "?").join(",")}) AND status='PENDING' AND method IS NULL AND check_in_time IS NULL AND attendance_session_id IN (SELECT id FROM attendance_sessions WHERE status='OPEN')`).bind(...allowedIds),
+            db.prepare(`UPDATE students SET status='ARCHIVED', updated_at=CURRENT_TIMESTAMP WHERE id IN (${placeholders})`).bind(JSON.stringify(allowedIds)),
+            db.prepare(`UPDATE enrolments SET status='INACTIVE', ended_at=COALESCE(ended_at,CURRENT_TIMESTAMP) WHERE student_id IN (${placeholders}) AND status='ACTIVE'`).bind(JSON.stringify(allowedIds)),
+            db.prepare(`DELETE FROM attendance_records WHERE student_id IN (${placeholders}) AND status='PENDING' AND method IS NULL AND check_in_time IS NULL AND attendance_session_id IN (SELECT id FROM attendance_sessions WHERE status='OPEN')`).bind(JSON.stringify(allowedIds)),
           ]);
           return Response.json({ ok: true, mode, studentIds: allowedIds, status: "ARCHIVED" });
         }
@@ -873,42 +874,10 @@ export async function POST(request: Request) {
         return Response.json({ ok: true, mode, classId, studentIds: allowedIds, roster, rosterCount: roster.length });
       }
       case "bulk_permanent_remove_students": {
-        if (user.role !== "MAIN_ADMIN" && user.role !== "TEACHER") {
-          return Response.json({ error: "You are not allowed to permanently remove Students." }, { status: 403 });
-        }
-        const studentIds = Array.isArray(body.studentIds) ? [...new Set(body.studentIds.map(String).filter(Boolean))] : [];
-        if (!studentIds.length) return Response.json({ error: "Select at least one Student." }, { status: 400 });
-        if (studentIds.length > 200) return Response.json({ error: "Select no more than 200 Students at once." }, { status: 400 });
-
-        const placeholders = studentIds.map(() => "?").join(",");
-        // Access is deliberately role-based rather than creator- or Class-based: both
-        // Main Admins and Teachers may permanently remove any selected Student.
-        const existing = await db.prepare(`SELECT id FROM students WHERE id IN (${placeholders})`).bind(...studentIds).all<Record<string, unknown>>();
-        if (existing.results.length !== studentIds.length) {
-          return Response.json({ error: "One or more selected Students no longer exist. Nothing was removed." }, { status: 409 });
-        }
-        const recoveryIds: string[] = [];
-        try {
-          for (const studentId of studentIds) recoveryIds.push((await createStudentRecoverySnapshot(studentId, { id: user.id, role: user.role })).snapshotId);
-        } catch {
-          return Response.json({ error: "Recovery snapshot creation failed. No Students were removed." }, { status: 503 });
-        }
-        const affectedClasses = await db.prepare(`SELECT DISTINCT class_id FROM enrolments WHERE student_id IN (${placeholders})`).bind(...studentIds).all<Record<string, unknown>>();
-        const statements = [
-          db.prepare(`DELETE FROM attendance_records WHERE student_id IN (${placeholders})`).bind(...studentIds),
-          db.prepare(`DELETE FROM enrolments WHERE student_id IN (${placeholders})`).bind(...studentIds),
-          db.prepare(`DELETE FROM students WHERE id IN (${placeholders})`).bind(...studentIds),
-        ];
-        // D1 batch and the PostgreSQL adapter execute this dependency cleanup as one
-        // transaction, so a failure rolls back every selected Student and reference.
-        try { await db.batch(statements); }
-        catch (error) { await Promise.all(recoveryIds.map(markDeleteFailed)); throw error; }
-        return Response.json({
-          ok: true,
-          studentsPermanentlyRemoved: true,
-          studentIds,
-          affectedClassIds: affectedClasses.results.map((row) => String(row.class_id)),
-        });
+        return Response.json(await bulkPermanentlyRemoveStudents(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres"));
+      }
+      case "student_removal_status": {
+        return Response.json(await studentRemovalStatus(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres"));
       }
       case "permanent_delete_student": {
         const studentId = required(body.studentId, "Student");
@@ -2097,6 +2066,7 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     if (error instanceof Response) return error;
+    if (["bulk_permanent_remove_students", "student_removal_status"].includes(operation) && error instanceof StudentRemovalError) return Response.json({ error: error.message, code: error.code, outcome: error.outcome }, { status: error.status });
     if (["preview_permanent_delete_teacher", "permanent_delete_teacher"].includes(operation) && error instanceof TeacherRemovalError) return Response.json({ error: error.message, code: error.code, preview: error.preview }, { status: error.status });
     if (["add_teacher", "restore_teacher", "resend_activation_email"].includes(operation) && error instanceof TeacherEmailError) return Response.json({ error: error.message, code: error.code, emailAccepted: false }, { status: error.status, headers: error.status === 429 ? { "Retry-After": "30" } : {} });
     const message = error instanceof Error ? error.message : "Unable to complete the action.";
@@ -2114,7 +2084,7 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   } finally {
-    const measured = new Set(["add_student", "edit_student", "archive_student", "bulk_students", "enrol_student", "remove_enrolment", "add_class", "edit_class", "add_extra_lesson", "start_session", "session_roster", "qr_checkin", "set_attendance", "save_lesson_note", "close_session", "edit_closed_attendance"]);
+    const measured = new Set(["add_student", "edit_student", "archive_student", "bulk_students", "bulk_permanent_remove_students", "student_removal_status", "enrol_student", "remove_enrolment", "add_class", "edit_class", "add_extra_lesson", "start_session", "session_roster", "qr_checkin", "set_attendance", "save_lesson_note", "close_session", "edit_closed_attendance"]);
     if (measured.has(operation)) console.info("brightpath_operation_timing", { operation, auth_ms: Math.round(authMs), total_ms: Math.round(performance.now() - startedAt) });
   }
 }
