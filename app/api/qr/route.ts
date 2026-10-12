@@ -32,7 +32,17 @@ export async function GET(request: Request) {
         { status: 410 },
       );
     if (session.status !== "OPEN" || new Date(String(session.expires_at)).getTime() < Date.now()) return Response.json({ error: "This attendance session is closed or expired." }, { status: 410 });
+    const students = await getDb()
+      .prepare(
+        `SELECT st.english_full_name FROM students st
+        JOIN enrolments e ON e.student_id=st.id
+        WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE'
+        ORDER BY st.english_full_name, st.id`,
+      )
+      .bind(session.class_id)
+      .all<{ english_full_name: string }>();
     return Response.json({
+      students: students.results.map((student) => ({ englishFullName: student.english_full_name })),
       session: {
         className: session.class_name,
         subject: session.subject,

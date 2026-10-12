@@ -45,11 +45,11 @@ test("Lesson Note drafts persist server-side without stale roster overwrite", ()
   assert.match(page, /draft\.current\.receive\(result\.lessonNote\)/);
 });
 
-test("empty QR names show an accessible client error before fetch", () => {
+test("unselected QR names show an accessible client error before fetch", () => {
   const validation = qr.indexOf('if (!name.trim())');
   const request = qr.indexOf('fetch("/api/qr"');
   assert.ok(validation > -1 && validation < request);
-  assert.match(qr, /English Full Name is required\./);
+  assert.match(qr, /Please select your name\./);
   assert.match(qr, /role="alert" aria-live="polite"/);
   assert.match(qr, /noValidate/);
 });
