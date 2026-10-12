@@ -22,11 +22,11 @@ test('SQLite additive migration preserves legacy event identity and accepts mult
 test('embedded PostgreSQL reconstructs the documented legacy baseline and executes journal migrations and validates recipient uniqueness/defaults without a live database',async()=>{
  const db=new PGlite();try{
   await db.exec("CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;");
-  const plan=await loadMigrationPlan();assert.equal(plan.at(-1).tag,'0019_calendar_recipients');
+  const plan=(await loadMigrationPlan()).filter(migration=>migration.tag<='0019_calendar_recipients');assert.equal(plan.at(-1).tag,'0019_calendar_recipients');
   // Legacy-untracked artifacts represent already-baselined staging prerequisites.
   // Replay only in this empty in-memory fixture; never use this as a staging runner.
   const files=(await readdir(new URL('../drizzle-postgres/',import.meta.url))).filter(name=>name.endsWith('.sql')).sort();
-  for(const name of files.filter(name=>name!=='0019_calendar_recipients.sql'))await db.exec(await read(`drizzle-postgres/${name}`));
+  for(const name of files.filter(name=>name<'0019_calendar_recipients.sql'))await db.exec(await read(`drizzle-postgres/${name}`));
   await db.exec(`INSERT INTO brightpath.teachers(id,english_name,email,status)VALUES('alice','Alice','a@fake.test','ACTIVE'),('bob','Bob','b@fake.test','ACTIVE');
     INSERT INTO brightpath.classes(id,name,subject,teacher_id,weekly_day,start_date,start_time,end_time,location)VALUES('class','Class','Math','alice',0,'2026-10-11','10:00','11:00','Room');
     INSERT INTO brightpath.lesson_instances(id,class_id,teacher_id,type,lesson_date,start_time,end_time)VALUES('lesson','class','alice','REGULAR','2026-10-11','10:00','11:00');

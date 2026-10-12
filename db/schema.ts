@@ -45,6 +45,18 @@ export const authSessions = sqliteTable("auth_sessions", {
   index("auth_sessions_account_idx").on(table.accountId),
 ]);
 
+export const teacherAccessEmailAttempts = sqliteTable("teacher_access_email_attempts", {
+  teacherId: text("teacher_id").primaryKey().references(() => teachers.id, { onDelete: "cascade" }),
+  attemptId: text("attempt_id").notNull(),
+  lastAttemptAt: text("last_attempt_at").notNull(),
+  status: text("status").notNull(),
+  emailType: text("email_type").notNull(),
+  recipientEmail: text("recipient_email").notNull(),
+  providerMessageId: text("provider_message_id"),
+  providerStatus: integer("provider_status"),
+  errorCode: text("error_code"),
+});
+
 export const activationTokens = sqliteTable("activation_tokens", {
   id: text("id").primaryKey(),
   teacherId: text("teacher_id").notNull().references(() => teachers.id),
