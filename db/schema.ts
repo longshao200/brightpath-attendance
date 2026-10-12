@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const timestamps = {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -44,6 +44,14 @@ export const authSessions = sqliteTable("auth_sessions", {
   uniqueIndex("auth_sessions_token_unique").on(table.tokenHash),
   index("auth_sessions_account_idx").on(table.accountId),
 ]);
+
+// Deliberately no Teacher FK: a completed removal keeps only its opaque identity receipt.
+export const teacherPermanentRemovals = sqliteTable("teacher_permanent_removals", {
+  teacherId: text("teacher_id").primaryKey(),
+  operationId: text("operation_id").notNull(),
+  confirmedStatus: text("confirmed_status").notNull(),
+  removedAt: text("removed_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [check("teacher_permanent_removals_status_check", sql`${table.confirmedStatus} = 'DISABLED'`)]);
 
 export const teacherAccessEmailAttempts = sqliteTable("teacher_access_email_attempts", {
   teacherId: text("teacher_id").primaryKey().references(() => teachers.id, { onDelete: "cascade" }),

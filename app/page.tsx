@@ -37,6 +37,8 @@ import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { classDetailLessonAccess, isRetiredScheduleOccurrence } from "@/lib/class-detail-lessons.mjs";
 import { applyLessonCancellation } from "@/lib/lesson-cancellation-state.mjs";
 import { persistedClassZoomAccount } from "@/lib/class-zoom-account.mjs";
+import { applyTeacherPermanentRemoval } from "@/lib/teacher-removal-state.mjs";
+import type { TeacherRemovalPreview } from "@/lib/teacher-permanent-removal";
 import { applyAttendanceFinalization, attendanceMethodLabel } from "@/lib/attendance-occurrence.mjs";
 import type { ZoomClassPrefill } from "@/components/zoom-import";
 import { queueZoomClassReview } from "@/lib/zoom-import-prefill.mjs";
@@ -97,14 +99,15 @@ const PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["MICROSOFT_TEAMS", "Microsoft Teams
 const APP_MUTATION_SIGNAL = "brightpath:authoritative-mutation";
 
 function TeacherPicker({ label, selected, teachers, onChange, lockedTeacherId }: { label: string; selected: string[]; teachers: Record<string, unknown>[]; onChange: (ids: string[]) => void; lockedTeacherId?: string | null }) {
+  const existingSelected = selected.filter((id) => teachers.some((teacher) => String(teacher.id) === id));
   const available = teachers.filter((teacher) => teacher.status === "ACTIVE" && !selected.includes(String(teacher.id)));
   return <section className="space-y-2">
     <p className="sr-only">{label}</p>
     <div className="flex flex-wrap items-center gap-2">
-      {selected.map((teacherId) => { const teacher = teachers.find((row) => String(row.id) === teacherId); const name = String(teacher?.english_name ?? "Teacher"); const initials = name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase(); return <span key={teacherId} className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pl-1 pr-2 text-sm font-medium text-slate-700"><span className="grid size-7 place-items-center rounded-full bg-sky-100 text-[10px] font-bold text-sky-800">{initials}</span>{name}{teacherId !== lockedTeacherId && <button type="button" aria-label={`Remove ${name}`} onClick={() => onChange(selected.filter((id) => id !== teacherId))} className="rounded-full text-slate-400 transition hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"><XCircle className="size-4" /></button>}</span>; })}
-      {!selected.length && <span className="text-sm text-slate-500">No Teachers selected yet.</span>}
+      {existingSelected.map((teacherId) => { const teacher = teachers.find((row) => String(row.id) === teacherId); const name = String(teacher?.english_name ?? "Teacher"); const initials = name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase(); return <span key={teacherId} className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pl-1 pr-2 text-sm font-medium text-slate-700"><span className="grid size-7 place-items-center rounded-full bg-sky-100 text-[10px] font-bold text-sky-800">{initials}</span>{name}{teacherId !== lockedTeacherId && <button type="button" aria-label={`Remove ${name}`} onClick={() => onChange(existingSelected.filter((id) => id !== teacherId))} className="rounded-full text-slate-400 transition hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"><XCircle className="size-4" /></button>}</span>; })}
+      {!existingSelected.length && <span className="text-sm text-slate-500">No Teachers selected yet.</span>}
     </div>
-    {available.length > 0 && <Select value="" onValueChange={(id) => onChange([...selected, id])}><SelectTrigger className="h-10 w-full rounded-xl border-dashed sm:w-52"><SelectValue placeholder="+ Add Teacher" /></SelectTrigger><SelectContent>{available.map((teacher) => <SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select>}
+    {available.length > 0 && <Select value="" onValueChange={(id) => onChange([...existingSelected, id])}><SelectTrigger className="h-10 w-full rounded-xl border-dashed sm:w-52"><SelectValue placeholder="+ Add Teacher" /></SelectTrigger><SelectContent>{available.map((teacher) => <SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select>}
   </section>;
 }
 
@@ -1478,33 +1481,69 @@ function PermanentDeleteStudentDialog({ student, submit, close }: { student: Rec
   );
 }
 
+function TeacherPermanentRemovalMenu({ teacher, role, onRemove }: { teacher: Record<string, unknown>; role: string; onRemove: (teacher: Record<string, unknown>) => void }) {
+  if (role !== "MAIN_ADMIN" || teacher.status !== "DISABLED") return null;
+  return <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More Actions for ${String(teacher.english_name)}`} title="More Actions"><MoreVertical /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem variant="destructive" onSelect={() => onRemove(teacher)}><Trash2 /> Permanently Remove</DropdownMenuItem></DropdownMenuContent></DropdownMenu>;
+}
+
 function PermanentDeleteTeacherDialog({ teacher, submit, close }: { teacher: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [preview, setPreview] = useState<TeacherRemovalPreview | null>(null);
   const [error, setError] = useState("");
+  const inFlight = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
+    api("/api/app", { method: "POST", body: JSON.stringify({ action: "preview_permanent_delete_teacher", teacherId: teacher.id }) })
+      .then((result) => { if (!cancelled) setPreview(result.preview as TeacherRemovalPreview); })
+      .catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : "Unable to load the removal impact. Try again later."); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [teacher.id]);
   async function removePermanently() {
+    if (inFlight.current || !acknowledged || !preview?.previewToken || preview.blockers.length) return;
+    inFlight.current = true;
     setBusy(true);
     setError("");
     try {
-      await submit({ action: "permanent_delete_teacher", teacherId: teacher.id });
+      await submit({ action: "permanent_delete_teacher", teacherId: teacher.id, confirmed: true, previewToken: preview.previewToken });
       close();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to permanently delete this Teacher.");
+      setError(err instanceof Error ? err.message : "Unable to permanently remove this Teacher.");
+      if (err instanceof ApiError && err.data.preview) setPreview(err.data.preview as TeacherRemovalPreview);
+      setAcknowledged(false);
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
   return (
     <AlertDialog open onOpenChange={(open) => !open && !busy && close()}>
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-rose-100 text-rose-700"><TriangleAlert className="size-6" /></div>
-          <AlertDialogTitle>Permanent Delete Teacher?</AlertDialogTitle>
-          <AlertDialogDescription className="leading-6"><strong>{String(teacher.english_name)}</strong><br />This action cannot be undone.</AlertDialogDescription>
+          <AlertDialogTitle>Permanently Remove Teacher?</AlertDialogTitle>
+          <AlertDialogDescription asChild><div className="space-y-2 text-sm leading-6 text-slate-600">
+            <strong className="text-slate-900">{String(teacher.english_name)}</strong>
+            <p>This Teacher’s account and profile will be permanently removed from BrightPath.</p>
+            <p>Their Attendance history, Lesson Notes and personal records will be deleted. Corresponding Reports data will decrease.</p>
+            <p>Classes, Students, enrolments and other Teachers’ history will be retained.</p>
+            <p>If needed again, this Teacher must register again with a new Teacher identity. This action cannot be undone and cannot Restore the old Teacher.</p>
+          </div></AlertDialogDescription>
         </AlertDialogHeader>
+        {loading && <p role="status" className="text-sm">Checking removal impact…</p>}
+        {preview && <>
+          <dl aria-label="Teacher removal impact" className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 rounded-xl bg-slate-50 p-3 text-sm">
+            {Object.entries(preview.impact).map(([key,value]) => <div key={key} className="contents"><dt>{preview.labels[key]}</dt><dd className="font-semibold">{value}</dd></div>)}
+          </dl>
+          {preview.blockers.length > 0 && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm"><strong>Resolve these dependencies before removal:</strong><ul className="mt-2 space-y-2">{preview.blockers.map((blocker,index) => <li key={`${blocker.kind}:${blocker.id}:${index}`}><strong>{blocker.label}</strong> — {blocker.reason}</li>)}</ul></div>}
+          {!preview.blockers.length && <label className="flex items-start gap-2 text-sm"><Checkbox checked={acknowledged} disabled={busy} onCheckedChange={(checked) => setAcknowledged(checked === true)} aria-label="Confirm irreversible Teacher removal"/><span>I have reviewed the impact and confirm irreversible permanent removal.</span></label>}
+        </>}
         {error && <p role="alert" className="whitespace-pre-line rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <Button disabled={busy} onClick={removePermanently} variant="destructive"><Trash2 /> {busy ? "Deleting…" : "Permanent Delete"}</Button>
+          <Button disabled={busy || loading || !acknowledged || !preview?.previewToken || Boolean(preview?.blockers.length)} onClick={removePermanently} variant="destructive"><Trash2 /> {busy ? "Removing…" : "Permanently Remove"}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -2590,6 +2629,12 @@ export default function Home() {
     // A GET started while this write was in flight may still contain OPEN.
     const version = ++dataVersion.current;
     localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`);
+    if (result.teacherPermanentlyDeleted) {
+      setData((current) => current ? applyTeacherPermanentRemoval(current, result) : current);
+      setSelectedTeacher((current) => String(current?.id ?? "") === String(result.teacherId) ? null : current);
+      setEditTeacher((current) => String(current?.id ?? "") === String(result.teacherId) ? null : current);
+      setActiveSession((current) => (result.removedSessionIds as string[] | undefined)?.includes(String(current?.id)) ? null : current);
+    }
     if (payload.action === "cancel_lesson") setData((current) => current ? applyLessonCancellation(current, result) : current);
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const lifecycleNotice = ["restore_class","cancel_lesson","retry_calendar_sync"].includes(String(payload.action)) ? calendarLifecycleNotice(payload.action, result) : null;
@@ -2626,7 +2671,7 @@ export default function Home() {
     else if (result.permanentlyDeleted) showNotice("Class was permanently deleted.");
     else if (result.studentPermanentlyDeleted) showNotice("Student was permanently deleted.");
     else if (result.studentsPermanentlyRemoved) showNotice(`${(result.studentIds as unknown[]).length} Student${(result.studentIds as unknown[]).length === 1 ? "" : "s"} permanently removed.`);
-    else if (result.teacherPermanentlyDeleted) showNotice("Teacher was permanently deleted.");
+    else if (result.teacherPermanentlyDeleted) showNotice("Teacher permanently removed. Their Attendance history and Lesson Notes were deleted; shared Class and Student data were retained.");
     else if (Number(result.voidedSessions ?? 0)) showNotice(`${Number(result.voidedSessions)} empty Attendance Session${Number(result.voidedSessions) === 1 ? " was" : "s were"} voided. You can retry the Class action now.`);
     else if (result.existing) showNotice("Existing Attendance Session opened. No duplicate was created.");
     else showNotice("Saved successfully.");
@@ -3253,7 +3298,7 @@ export default function Home() {
                                     <Button size="sm" variant="ghost" className="text-emerald-700" onClick={() => setTeacherActionTarget({ teacher: t, action: "restore" })}>
                                       <RotateCcw /> Restore
                                     </Button>
-                                    <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More Actions for ${String(t.english_name)}`} title="More Actions"><MoreVertical /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem variant="destructive" onSelect={() => setDeleteTeacherTarget(t)}><Trash2 /> Permanent Delete</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+                                    <TeacherPermanentRemovalMenu teacher={t} role={user.role} onRemove={setDeleteTeacherTarget} />
                                   </>
                                 ) : (
                                   <Button size="sm" variant="ghost" className="text-amber-700" aria-label="Remove Teacher" onClick={() => setTeacherActionTarget({ teacher: t, action: "remove" })}>
@@ -3296,7 +3341,7 @@ export default function Home() {
                             <DropdownMenuContent align="end" className="w-48">
                               <DropdownMenuItem disabled={removed} onSelect={()=>{setReturnClassId(null);setEditClass(c);setSelectedClass(null);}}><Pencil /> Edit Class</DropdownMenuItem>
                               {removed ? <DropdownMenuItem onSelect={()=>{setReturnClassId(null);setRestoreClassTarget(c);}}><RotateCcw /> Restore Class</DropdownMenuItem> : <DropdownMenuItem onSelect={()=>{setReturnClassId(null);setRemoveClassTarget(c);}}><Archive /> Archive Class</DropdownMenuItem>}
-                              <><DropdownMenuSeparator/><DropdownMenuItem variant="destructive" onSelect={()=>setDeleteClassTarget(c)}><Trash2 /> Permanent Delete</DropdownMenuItem></>
+                              <><DropdownMenuSeparator/><DropdownMenuItem variant="destructive" onSelect={()=>setDeleteClassTarget(c)}><Trash2 /> Permanently Remove</DropdownMenuItem></>
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
@@ -3622,7 +3667,7 @@ export default function Home() {
       {archiveStudentTarget && <ConfirmationDialog title="Archive Student?" description={<><strong>{String(archiveStudentTarget.english_full_name)}</strong><br />Identity, Attendance History, Reports and historical Class records will be preserved.</>} confirmLabel="Archive Student" workingLabel="Archiving…" icon={Archive} tone="warning" onConfirm={()=>post({action:"archive_student",studentId:archiveStudentTarget.id}).then(()=>undefined)} close={()=>setArchiveStudentTarget(null)}/>}
       {bulkStudentMode && <BulkStudentsDialog mode={bulkStudentMode} count={selectedStudentIds.length} classes={data.classes} submit={(classId)=>applyBulkStudents(bulkStudentMode,classId)} close={()=>setBulkStudentMode(null)}/>}
       {bulkPermanentRemoveOpen && <BulkPermanentlyRemoveStudentsDialog count={selectedStudentIds.length} submit={permanentlyRemoveSelectedStudents} close={()=>setBulkPermanentRemoveOpen(false)}/>}
-      {deleteTeacherTarget && <PermanentDeleteTeacherDialog teacher={deleteTeacherTarget} submit={post} close={() => setDeleteTeacherTarget(null)} />}
+      {deleteTeacherTarget && <PermanentDeleteTeacherDialog key={String(deleteTeacherTarget.id)} teacher={deleteTeacherTarget} submit={post} close={() => setDeleteTeacherTarget(null)} />}
       {removeClassTarget && <RemoveClassDialog classRow={removeClassTarget} submit={post} close={(removed) => {
         const returnId = returnClassId;
         setRemoveClassTarget(null);

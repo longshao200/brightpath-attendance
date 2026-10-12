@@ -3,6 +3,7 @@ import { getDb, normalizeStudentName, randomToken, requireUser, sha256 } from "@
 import { addIsoDays as addDays, malaysiaLessonTiming, malaysiaLessonWindow } from "@/lib/lesson-time";
 import { env, waitUntil } from "cloudflare:workers";
 import { stagingEmailConfiguration } from "@/lib/email-notifications";
+import { previewTeacherRemoval, permanentlyRemoveTeacher, TeacherRemovalError } from "@/lib/teacher-permanent-removal";
 import { restoreTeacherAccess, sendTeacherAccessEmail, TeacherEmailError } from "@/lib/teacher-access-email";
 import { deleteFutureRegularGoogleEvent, deleteOwnedFutureGoogleEvent, deleteOwnedGoogleEventMapping, syncLessonToGoogle, type SyncResult } from "@/lib/google-calendar-sync";
 import { normalizePlatform } from "@/lib/platform.mjs";
@@ -1045,39 +1046,15 @@ export async function POST(request: Request) {
         await db.batch([db.prepare("UPDATE activation_tokens SET used_at=CURRENT_TIMESTAMP WHERE teacher_id=? AND used_at IS NULL").bind(teacherId), db.prepare("DELETE FROM auth_sessions WHERE account_id IN (SELECT id FROM accounts WHERE teacher_id=?)").bind(teacherId), db.prepare("UPDATE accounts SET status='DISABLED', session_version=session_version+1, updated_at=CURRENT_TIMESTAMP WHERE teacher_id=?").bind(teacherId), db.prepare("UPDATE teachers SET status='DISABLED', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(teacherId), db.prepare("UPDATE classes SET previous_teacher_id=teacher_id, teacher_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE teacher_id=? AND status='ACTIVE'").bind(teacherId)]);
         return Response.json({ ok: true, teacherRemoved: true });
       }
+      case "preview_permanent_delete_teacher": {
+        if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
+        const teacherId = required(body.teacherId, "Teacher");
+        return Response.json({ ok: true, preview: await previewTeacherRemoval(db, teacherId, env.BRIGHTPATH_DATABASE === "postgres") });
+      }
       case "permanent_delete_teacher": {
         if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
         const teacherId = required(body.teacherId, "Teacher");
-        const teacher = await db.prepare("SELECT id, english_name, status FROM teachers WHERE id=? LIMIT 1").bind(teacherId).first<Record<string, unknown>>();
-        if (!teacher) return Response.json({ error: "Teacher not found." }, { status: 404 });
-        if (teacher.status !== "DISABLED") return Response.json({ error: "Cannot permanently delete this Teacher.\nReason: This Teacher is still active.\nRemove this Teacher first." }, { status: 409 });
-        const dependencies = await db.prepare(`SELECT
-          (SELECT COUNT(*) FROM classes WHERE teacher_id=? OR previous_teacher_id=?) AS classes,
-          (SELECT COUNT(*) FROM attendance_sessions WHERE teacher_id=?) AS sessions,
-          (SELECT COUNT(*) FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.teacher_id=?) AS records,
-          (SELECT COUNT(*) FROM lesson_instances WHERE teacher_id=?) AS lessons`)
-          .bind(teacherId, teacherId, teacherId, teacherId, teacherId)
-          .first<Record<string, unknown>>();
-        const classCount = Number(dependencies?.classes ?? 0);
-        const sessionCount = Number(dependencies?.sessions ?? 0);
-        const recordCount = Number(dependencies?.records ?? 0);
-        const lessonCount = Number(dependencies?.lessons ?? 0);
-        if (classCount || sessionCount || recordCount || lessonCount) {
-          return Response.json({
-            error: "Cannot permanently delete this Teacher.\nReason: This Teacher has related Classes or Attendance History.\nKeep the Teacher removed instead.",
-            dependencies: { classes: classCount, sessions: sessionCount, records: recordCount, lessons: lessonCount },
-          }, { status: 409 });
-        }
-
-        await db.batch([
-          db.prepare("DELETE FROM auth_sessions WHERE account_id IN (SELECT id FROM accounts WHERE teacher_id=?)").bind(teacherId),
-          db.prepare("DELETE FROM audit_logs WHERE account_id IN (SELECT id FROM accounts WHERE teacher_id=?)").bind(teacherId),
-          db.prepare("UPDATE students SET created_by_account_id=NULL WHERE created_by_account_id IN (SELECT id FROM accounts WHERE teacher_id=?)").bind(teacherId),
-          db.prepare("DELETE FROM accounts WHERE teacher_id=?").bind(teacherId),
-          db.prepare("DELETE FROM activation_tokens WHERE teacher_id=?").bind(teacherId),
-          db.prepare("DELETE FROM teachers WHERE id=?").bind(teacherId),
-        ]);
-        return Response.json({ ok: true, teacherPermanentlyDeleted: true });
+        return Response.json(await permanentlyRemoveTeacher(db, teacherId, body.confirmed === true, text(body.previewToken), env.BRIGHTPATH_DATABASE === "postgres"));
       }
       case "add_class": {
         const classSaveStartedAt = performance.now();
@@ -2120,6 +2097,7 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     if (error instanceof Response) return error;
+    if (["preview_permanent_delete_teacher", "permanent_delete_teacher"].includes(operation) && error instanceof TeacherRemovalError) return Response.json({ error: error.message, code: error.code, preview: error.preview }, { status: error.status });
     if (["add_teacher", "restore_teacher", "resend_activation_email"].includes(operation) && error instanceof TeacherEmailError) return Response.json({ error: error.message, code: error.code, emailAccepted: false }, { status: error.status, headers: error.status === 429 ? { "Retry-After": "30" } : {} });
     const message = error instanceof Error ? error.message : "Unable to complete the action.";
     const safeMessage = /constraint|bind message|prepared statement|postgres|foreign key|syntax error/i.test(message)

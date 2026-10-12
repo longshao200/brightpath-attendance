@@ -92,6 +92,13 @@
       "when": 1791849600000,
       "tag": "0016_teacher_access_email_attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1791936000000,
+      "tag": "0017_teacher_permanent_removals",
+      "breakpoints": true
     }
   ]
 }

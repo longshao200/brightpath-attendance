@@ -26,7 +26,7 @@ test("all Permanent Delete flows use one modal button and backend relationship c
   assert.doesNotMatch(api, /Type DELETE to confirm|confirmationText/);
   assert.doesNotMatch(page, /Type <strong>\{expected\}<\/strong>|confirmationText|const expected = "DELETE"/);
   assert.match(page, /Permanently Remove Student\?/);
-  assert.match(page, /Permanent Delete Teacher\?/);
+  assert.match(page, /Permanently Remove Teacher\?/);
   assert.match(page, /Permanently Remove Class\?/);
   assert.match(page, /This action cannot be undone/);
 });
