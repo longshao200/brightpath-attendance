@@ -3,6 +3,8 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { compile } from './support/route-runtime.mjs';
+import { component, hooks, elements, primitives, text } from './support/component-runtime.mjs';
+const pageSource = (await readFile(new URL('../app/qr/page.tsx', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '').replace('export default ', '');
 const source=(await readFile(new URL('../app/api/qr/route.ts',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 function harness(t) {
   const sqlite=new DatabaseSync(':memory:');t.after(()=>sqlite.close());
@@ -20,10 +22,10 @@ function harness(t) {
   const call=async body=>{const response=await POST(new Request('https://fake.test/api/qr',{method:'POST',body:JSON.stringify({token:'token',englishFullName:'Same Name',...body})}));return {status:response.status,body:await response.json()};};
   return {sqlite,call,get:()=>GET(new Request('https://fake.test/api/qr?token=token'))};
 }
-test('same-name QR asks for self-supplied school/level without revealing matches or roster; selects only exact enrolled identity',async t=>{
+test('same-name QR asks for self-supplied school/level without revealing matching identity details; selects only exact enrolled identity',async t=>{
   const h=harness(t);const ambiguous=await h.call({});assert.equal(ambiguous.status,409);assert.equal(ambiguous.body.code,'NAME_DETAILS_REQUIRED');
   assert.doesNotMatch(JSON.stringify(ambiguous.body),/School A|School B|Other Person|Secret school|studentId|candidates/);
-  assert.doesNotMatch(JSON.stringify(await (await h.get()).json()),/Same Name|Other Person|school|students/);
+  assert.doesNotMatch(JSON.stringify(await (await h.get()).json()), /School A|School B|Secret school|studentId/);
   assert.equal((await h.call({school:'School X',level:'F4',studentId:'a'})).status,409);
   assert.equal((await h.call({school:' school b ',level:'f4'})).status,201);
   assert.equal(h.sqlite.prepare('SELECT student_id FROM attendance_records').get().student_id,'b');
@@ -44,4 +46,78 @@ test('QR may fill an untouched PENDING placeholder, while enrolment and student 
  assert.equal((await h.call({school:'School A',level:'F4'})).status,201);assert.equal(h.sqlite.prepare("SELECT method FROM attendance_records WHERE id='pending'").get().method,'QR');
  h.sqlite.exec("UPDATE enrolments SET status='INACTIVE' WHERE student_id='b'");assert.equal((await h.call({school:'School B',level:'F4'})).status,409);
  h.sqlite.exec("UPDATE students SET status='ARCHIVED' WHERE id='a'");assert.equal((await h.call({school:'School A',level:'F4'})).status,404);
+});
+
+
+test('QR GET lists only current active enrolled names and selection uses the existing check-in workflow', async t => {
+  const h = harness(t);
+  h.sqlite.exec("UPDATE enrolments SET status='INACTIVE' WHERE student_id='b'; INSERT INTO enrolments VALUES('other-class','not-enrolled','ACTIVE'); UPDATE students SET status='ARCHIVED' WHERE id='other'");
+  const response = await h.get();
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.students, [{ englishFullName: 'Same Name' }]);
+  assert.equal((await h.call({ englishFullName: body.students[0].englishFullName })).status, 201);
+  h.sqlite.exec("UPDATE enrolments SET status='INACTIVE' WHERE student_id='a'");
+  assert.deepEqual((await (await h.get()).json()).students, []);
+  assert.equal((await h.call({ englishFullName: body.students[0].englishFullName })).status, 404);
+});
+
+test('closed, expired and invalid QR links do not expose enrolled names', async t => {
+  const h = harness(t);
+  for (const sql of ["UPDATE attendance_sessions SET status='CLOSED'", "UPDATE attendance_sessions SET status='OPEN', expires_at='2000-01-01'", "DELETE FROM attendance_sessions"]) {
+    h.sqlite.exec(sql);
+    const response = await h.get();
+    assert.ok([404, 410].includes(response.status));
+    assert.equal((await response.json()).students, undefined);
+  }
+});
+
+test('actual QR page loads enrolled names, requires explicit choice, and confirms with only the selected name', async t => {
+  const h = harness(t);
+  const longName = 'Alexandra Elizabeth Montgomery A Very Long Fully Registered English Student Name';
+  h.sqlite.prepare("UPDATE students SET english_full_name=?, normalized_english_name=? WHERE id='other'").run(longName, longName.toLowerCase());
+  const state = hooks();
+  let effect;
+  const requests = [];
+  const render = component(pageSource, {
+    ...primitives(pageSource), ...state,
+    useEffect: callback => { effect ??= callback; },
+    window: { location: { search: '?token=token' }, setTimeout: callback => { callback(); return 1; }, clearTimeout() {} },
+    fetch: async (url, options) => {
+      if (!options) return h.get();
+      const body = JSON.parse(options.body);
+      requests.push(body);
+      const result = await h.call(body);
+      return { ok: result.status < 400, json: async () => result.body };
+    },
+    FormData: class { constructor(form) { this.form = form; } get() { return this.form.name ?? ''; } },
+    formatMalaysiaDate: () => '10/10/2026', formatMalaysiaTime: () => '18:01',
+  }, 'QrAttendancePage');
+  const draw = () => { state.reset(); return render(); };
+  draw(); effect();
+  await new Promise(resolve => setImmediate(resolve));
+  let tree = draw();
+  const radios = elements(tree).filter(node => node.type === 'input');
+  assert.equal(radios.length, 3);
+  assert.ok(radios.every(node => node.props.type === 'radio' && node.props.checked === false));
+  assert.equal(elements(tree).filter(node => node.props.name === 'school' || node.props.name === 'level').length, 0);
+  const longLabel = elements(tree).find(node => node.type === 'span' && text(node) === longName);
+  assert.match(longLabel.props.className, /whitespace-normal break-words/);
+  const submit = async name => elements(tree).find(node => node.type === 'form').props.onSubmit({ preventDefault() {}, currentTarget: { name } });
+  await submit('');
+  tree = draw();
+  assert.match(text(tree), /Please select your name/);
+  assert.equal(requests.length, 0);
+  radios.find(node => node.props.value === longName).props.onChange();
+  tree = draw();
+  assert.equal(elements(tree).filter(node => node.type === 'input' && node.props.checked).length, 1);
+  await submit(longName);
+  tree = draw();
+  assert.match(text(tree), /Attendance Recorded/);
+  assert.match(text(tree), /You are marked present/);
+  assert.deepEqual(requests, [{ token: 'token', englishFullName: longName }]);
+  assert.equal(h.sqlite.prepare('SELECT student_id, method, status FROM attendance_records').get().student_id, 'other');
+  const saved = h.sqlite.prepare('SELECT * FROM attendance_records').get();
+  assert.equal(saved.method, 'QR');
+  assert.equal(saved.status, 'PRESENT');
 });
