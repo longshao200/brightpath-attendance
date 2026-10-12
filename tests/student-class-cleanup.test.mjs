@@ -32,7 +32,7 @@ test("Class dependency summaries separate current operation from history", () =>
   assert.match(api, /AS open_session_count/);
   const dialog = page.match(/function PermanentDeleteClassDialog[\s\S]*?function PermanentDeleteStudentDialog/)?.[0] ?? "";
   assert.doesNotMatch(dialog, /Current Students|Active Enrolments|Historical Student relationships|Open Sessions/);
-  assert.match(dialog, /A recovery copy will remain available to Main Admin for 90 days/);
+  assert.match(dialog, /Main Admin can recover this Class for 90 days; then removal is final/);
   assert.doesNotMatch(dialog, /OPEN Attendance will also be permanently removed/);
 });
 

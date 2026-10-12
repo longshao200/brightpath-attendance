@@ -1,3 +1,4 @@
+import { zoomRestoreFailureReason } from "@/lib/class-lifecycle-feedback.mjs";
 import { getDb } from "@/lib/server-auth";
 import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZoomAccessToken, getZoomMeeting, listZoomUsers, updateZoomMeeting, ZOOM_ACCOUNT_1, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
 import { validateZoomWeeklyMeeting, zoomWeeklyRecurrence } from "@/lib/zoom-recurrence.mjs";
@@ -286,9 +287,10 @@ export async function verifyZoomClassRestore(classId: string, actedByAccountId: 
       console.info("zoom_class_provider_response", { operation: "verify_restore", classId, ...identity, providerStatus: response.status, reconciliationResult: "MATCHED" });
       return { ...identity, status: "MATCHED" as const };
     } catch (error) {
-      if (error instanceof ZoomApiError && error.zoomCode === 3001) return blocked("ORIGINAL_MEETING_MISSING");
+      const reason = zoomRestoreFailureReason(error);
+      if (reason === "ORIGINAL_MEETING_MISSING") return blocked(reason);
       safeLog("verify_restore", classId, error);
-      return { ...identity, status: "FAILED" as const, reason: "RESTORE_VERIFICATION_FAILED", ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : {}) };
+      return { ...identity, status: "FAILED" as const, reason, ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : {}) };
     }
   }));
   const failures = results.filter((result) => result.status !== "MATCHED");

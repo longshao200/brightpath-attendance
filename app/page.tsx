@@ -1,5 +1,7 @@
 "use client";
 
+import { classRestoreFailureMessage } from "@/lib/class-lifecycle-feedback.mjs";
+import { applyClassLifecycle, resolveClassLifecycle } from "@/lib/class-lifecycle-client.mjs";
 import { zoomReplacementContext } from "@/lib/zoom-replacement-context.mjs";
 
 import { LessonCalendarIndicator, LessonTeacherBadge } from "@/components/lesson-card-meta";
@@ -422,10 +424,13 @@ function ConfirmationDialog({
   onConfirm: () => Promise<void>;
   close: () => void;
 }) {
+  const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const toneClass = tone === "success" ? "bg-emerald-50 text-emerald-700" : tone === "warning" ? "bg-amber-50 text-amber-700" : "bg-rose-100 text-rose-700";
   async function confirm() {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -434,11 +439,12 @@ function ConfirmationDialog({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to complete this action.");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
   return (
-    <AlertDialog open onOpenChange={(open) => !open && !busy && close()}>
+    <AlertDialog open onOpenChange={(open) => !open && !busy && !submitting.current && close()}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <div className={`mb-2 grid size-12 place-items-center rounded-xl ${toneClass}`}><Icon className="size-6" /></div>
@@ -1386,50 +1392,38 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
 function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: (removed?: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
-  const [voiding, setVoiding] = useState(false);
   const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
   async function remove() {
     if (submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setError("");
     try {
-      await submit({ action: "remove_class", classId: classRow.id });
+      await submit({ action: "remove_class", classId: classRow.id, checkOnly: checking });
       close(true);
     } catch (err) {
+      setChecking(Boolean((err as Error & {unconfirmed?: boolean})?.unconfirmed));
       setError(err instanceof Error ? err.message : "Unable to remove this Class.");
     } finally {
       submitting.current = false;
       setBusy(false);
     }
   }
-  async function voidEmptySessions() {
-    setVoiding(true);
-    setError("");
-    try {
-      await submit({ action: "void_empty_class_sessions", classId: classRow.id });
-      close(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to void the empty Attendance Session.");
-    } finally {
-      setVoiding(false);
-    }
-  }
   const openSessions = Number(classRow.open_session_count ?? 0);
-  const canVoid = openSessions > 0 && Number(classRow.student_count ?? 0) === 0 && Number(classRow.active_enrolment_count ?? 0) === 0;
   return (
-    <AlertDialog open onOpenChange={(open) => !open && !busy && close(false)}>
+    <AlertDialog open onOpenChange={(open) => !open && !busy && !submitting.current && close(false)}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-amber-50 text-amber-700"><Archive className="size-6" /></div>
           <AlertDialogTitle>Archive Class?</AlertDialogTitle>
-          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />This Class can be restored later.</AlertDialogDescription>
+          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />Future lessons will be archived; Attendance History is kept.</AlertDialogDescription>
         </AlertDialogHeader>
-        {openSessions > 0 && <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-900"><strong>OPEN Attendance is preserved while this Class is archived.</strong></div>}
+        {openSessions > 0 && <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-900">OPEN Attendance is kept.</div>}
         {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <Button disabled={busy || voiding} onClick={remove} className="bg-amber-600 text-white hover:bg-amber-700"><Archive /> {busy ? "Archiving…" : "Archive Class"}</Button>
+          <Button disabled={busy} onClick={remove} className="bg-amber-600 text-white hover:bg-amber-700"><Archive /> {busy ? checking ? "Checking…" : "Archiving…" : checking ? "Check result" : "Archive"}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -1440,15 +1434,21 @@ function RestoreClassDialog({ classRow, submit, close }: { classRow: Record<stri
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const [error, setError] = useState("");
+  const [details, setDetails] = useState<string[]>([]);
+  const [checking, setChecking] = useState(false);
   async function restore() {
     if (submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setError("");
+    setDetails([]);
     try {
-      await submit({ action: "restore_class", classId: classRow.id });
+      await submit({ action: "restore_class", classId: classRow.id, checkOnly: checking });
       close();
     } catch (err) {
+      const failures = (err as ApiError)?.data?.zoomFailures;
+      if (Array.isArray(failures) && failures.length > 1) setDetails([...new Set(failures.map(failure => classRestoreFailureMessage([failure])))]);
+      setChecking(Boolean((err as Error & {unconfirmed?: boolean})?.unconfirmed));
       setError(err instanceof Error ? err.message : "Unable to restore this Class.");
     } finally {
       submitting.current = false;
@@ -1456,17 +1456,18 @@ function RestoreClassDialog({ classRow, submit, close }: { classRow: Record<stri
     }
   }
   return (
-    <AlertDialog open onOpenChange={(open) => !open && !busy && close()}>
+    <AlertDialog open onOpenChange={(open) => !open && !busy && !submitting.current && close()}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><RotateCcw className="size-6" /></div>
           <AlertDialogTitle>Restore Class?</AlertDialogTitle>
-          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />This Class will return to active Classes.</AlertDialogDescription>
+          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />Returns to active Classes after provider verification.</AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+        {details.length > 0 && <details className="text-sm text-slate-600"><summary className="cursor-pointer font-medium">Verification details</summary><ul className="mt-2 space-y-2">{details.map(detail => <li key={detail}>{detail}</li>)}</ul></details>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <Button disabled={busy} onClick={restore} className="bg-emerald-700 text-white hover:bg-emerald-800"><RotateCcw /> {busy ? "Restoring…" : "Restore"}</Button>
+          <Button disabled={busy} onClick={restore} className="bg-emerald-700 text-white hover:bg-emerald-800"><RotateCcw /> {busy ? checking ? "Checking…" : "Restoring…" : checking ? "Check result" : "Restore"}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -1475,31 +1476,37 @@ function RestoreClassDialog({ classRow, submit, close }: { classRow: Record<stri
 
 function PermanentDeleteClassDialog({ classRow, submit, close }: { classRow: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
   async function removePermanently() {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
-      await submit({ action: "permanent_delete_class", classId: classRow.id });
+      await submit({ action: "permanent_delete_class", classId: classRow.id, checkOnly: checking });
       close();
     } catch (err) {
+      setChecking(Boolean((err as Error & {unconfirmed?: boolean})?.unconfirmed));
       setError(err instanceof Error ? err.message : "Unable to permanently delete this Class.");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
   return (
-    <AlertDialog open onOpenChange={(open) => !open && close()}>
+    <AlertDialog open onOpenChange={(open) => !open && !busy && !submitting.current && close()}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-rose-100 text-rose-700"><TriangleAlert className="size-6" /></div>
           <AlertDialogTitle>Permanently Remove Class?</AlertDialogTitle>
-          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />A recovery copy will remain available to Main Admin for 90 days.</AlertDialogDescription>
+          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />Main Admin can recover this Class for 90 days; then removal is final.</AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p role="alert" className="whitespace-pre-line rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <Button disabled={busy} onClick={removePermanently} variant="destructive"><Trash2 /> {busy ? "Removing…" : "Permanently Remove"}</Button>
+          <Button disabled={busy} onClick={removePermanently} variant="destructive"><Trash2 /> {busy ? checking ? "Checking…" : "Removing…" : checking ? "Check result" : "Remove"}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -1507,9 +1514,12 @@ function PermanentDeleteClassDialog({ classRow, submit, close }: { classRow: Rec
 }
 
 function PermanentDeleteStudentDialog({ student, submit, close }: { student: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
+  const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function removePermanently() {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -1518,21 +1528,22 @@ function PermanentDeleteStudentDialog({ student, submit, close }: { student: Rec
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to permanently delete this Student.");
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
   return (
-    <AlertDialog open onOpenChange={(open) => !open && !busy && close()}>
+    <AlertDialog open onOpenChange={(open) => !open && !busy && !submitting.current && close()}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-rose-100 text-rose-700"><TriangleAlert className="size-6" /></div>
           <AlertDialogTitle>Permanently Remove Student?</AlertDialogTitle>
-          <AlertDialogDescription className="leading-6"><strong>{String(student.english_full_name)}</strong><br />The Student will disappear from normal BrightPath. A recovery snapshot will remain available to Main Admin for 90 days.</AlertDialogDescription>
+          <AlertDialogDescription className="leading-6"><strong>{String(student.english_full_name)}</strong><br />Enrolments and Attendance are removed; Main Admin recovery lasts 90 days.</AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p role="alert" className="whitespace-pre-line rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <Button disabled={busy} onClick={removePermanently} variant="destructive"><Trash2 /> {busy ? "Removing…" : "Permanently Remove Student"}</Button>
+          <Button disabled={busy} onClick={removePermanently} variant="destructive"><Trash2 /> {busy ? "Removing…" : "Remove"}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -2433,7 +2444,7 @@ function BulkPermanentlyRemoveStudentsDialog({ count, submit, close, checking = 
     catch (err) { setError(err instanceof Error ? err.message : "Unable to permanently remove the selected Students."); }
     finally { setBusy(false); lock.current = false; }
   }
-  return <AlertDialog open onOpenChange={(open) => !open && !busy && close()}><AlertDialogContent><AlertDialogHeader><div className="mb-2 grid size-12 place-items-center rounded-xl bg-rose-100 text-rose-700"><TriangleAlert className="size-6" /></div><AlertDialogTitle>Permanently Remove {count} Student{count === 1 ? "" : "s"}?</AlertDialogTitle><AlertDialogDescription className="leading-6">The selected Student identities, enrolments and Attendance records will be removed. Main Admin can recover the existing Student snapshot for 90 days.</AlertDialogDescription></AlertDialogHeader>{checking && <p role="status">The previous request has no confirmed result. This button checks its status and does not send another deletion.</p>}{error && <p role="alert" className="whitespace-pre-line rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel><Button disabled={busy} onClick={()=>void removePermanently()} variant="destructive"><Trash2 /> {busy ? checking ? "Checking result…" : "Permanently Removing…" : checking ? "Check result" : "Permanently Remove"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>;
+  return <AlertDialog open onOpenChange={(open) => !open && !busy && close()}><AlertDialogContent><AlertDialogHeader><div className="mb-2 grid size-12 place-items-center rounded-xl bg-rose-100 text-rose-700"><TriangleAlert className="size-6" /></div><AlertDialogTitle>Permanently Remove {count} Student{count === 1 ? "" : "s"}?</AlertDialogTitle><AlertDialogDescription className="leading-6">Enrolments and Attendance are removed; Main Admin recovery lasts 90 days.</AlertDialogDescription></AlertDialogHeader>{checking && <p role="status">The previous request has no confirmed result. This button checks its status and does not send another deletion.</p>}{error && <p role="alert" className="whitespace-pre-line rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel><Button disabled={busy} onClick={()=>void removePermanently()} variant="destructive"><Trash2 /> {busy ? checking ? "Checking…" : "Removing…" : checking ? "Check result" : "Remove"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>;
 }
 
 export default function Home() {
@@ -2459,6 +2470,7 @@ export default function Home() {
   const [editStudent, setEditStudent] = useState<Record<string, unknown> | null>(null);
   const [returnStudentId, setReturnStudentId] = useState<string | null>(null);
   const [deleteStudentTarget, setDeleteStudentTarget] = useState<Record<string, unknown> | null>(null);
+  const [restoreStudentTarget, setRestoreStudentTarget] = useState<Record<string, unknown> | null>(null);
   const [archiveStudentTarget, setArchiveStudentTarget] = useState<Record<string, unknown> | null>(null);
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [bulkStudentMode, setBulkStudentMode] = useState<"enrol" | "remove" | null>(null);
@@ -2498,6 +2510,7 @@ export default function Home() {
   const teacherEmailLock = useRef(false);
   const [passwordResetBusy, setPasswordResetBusy] = useState("");
   const [notice, setNotice] = useState("");
+  const [classCleanupWarning, setClassCleanupWarning] = useState("");
   const [noticeKind, setNoticeKind] = useState<"success" | "error">("success");
   const [calendarConnection, setCalendarConnection] = useState<Record<string, unknown> | null>(null);
   const [calendarBusy, setCalendarBusy] = useState(false);
@@ -2728,7 +2741,10 @@ export default function Home() {
     const clientStartedAt = performance.now();
     const requestStartedAt = performance.now();
     if (["add_class", "edit_class"].includes(String(payload.action))) onStage?.(payload.action === "edit_class" ? "Saving Class and Weekly Slots…" : "Saving Class and reconciling required Zoom changes…");
-    const request = payload.action === "bulk_permanent_remove_students"
+    const classLifecycle = ["remove_class", "restore_class", "permanent_delete_class"].includes(String(payload.action));
+    const request = classLifecycle
+      ? resolveClassLifecycle(api, payload, {accountId:user?.id ?? "", storage: typeof sessionStorage === "undefined" ? undefined : sessionStorage})
+      : payload.action === "bulk_permanent_remove_students"
       ? resolveStudentRemoval(api, payload, { checkOnly: Boolean(payload.checkOnly) })
       : api("/api/app", {
       method: "POST",
@@ -2747,9 +2763,20 @@ export default function Home() {
 
     // A GET started while this write was in flight may still contain OPEN.
     const version = ++dataVersion.current;
-    if (["bulk_students", "bulk_permanent_remove_students"].includes(String(payload.action))) {
-      try { localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`); } catch { /* storage failure must not hide a committed bulk Student mutation */ }
+    if (classLifecycle || ["bulk_students", "bulk_permanent_remove_students"].includes(String(payload.action))) {
+      try { localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`); } catch { /* storage failure must not hide a committed mutation */ }
     } else localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`);
+    if (classLifecycle) {
+      setData((current) => current ? applyClassLifecycle(current, result, String(payload.action)) : current);
+      setSelectedClass((current) => String(current?.id) === String(payload.classId) ? payload.action === "permanent_delete_class" ? null : {...current,status:payload.action === "restore_class" ? "ACTIVE" : "ARCHIVED"} : current);
+      if (payload.action === "permanent_delete_class") {
+        setSelectedStudent((current) => current ? {...current,...(result.studentMemberships as Record<string,unknown>[] | undefined)?.find(row => String(row.id) === String(current.id))} : current);
+        setEditClass((current) => String(current?.id) === String(payload.classId) ? null : current);
+        setScheduleLessonTarget((current) => String(current?.classRow.id) === String(payload.classId) ? null : current);
+        setActiveSession((current) => String(current?.class_id) === String(payload.classId) ? null : current);
+      }
+      setClassCleanupWarning(result.calendarCleanupWarning ? String(result.calendarCleanupWarning) : "");
+    }
     if (result.teacherPermanentlyDeleted) {
       setData((current) => current ? applyTeacherPermanentRemoval(current, result) : current);
       setSelectedTeacher((current) => String(current?.id ?? "") === String(result.teacherId) ? null : current);
@@ -2761,6 +2788,7 @@ export default function Home() {
     const lifecycleNotice = ["restore_class","cancel_lesson","retry_calendar_sync"].includes(String(payload.action)) ? calendarLifecycleNotice(payload.action, result) : null;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
     if (payload.action === "edit_class" && result.classSaved === true) showNotice(classSaveNotice(result), result.zoomSync === "FAILED" || result.calendarSync === "FAILED" ? "error" : "success");
+    else if (result.refreshWarning) showNotice(String(result.refreshWarning), "error");
     else if (result.originalRestoreWarning) showNotice(String(result.originalRestoreWarning), "error");
     else if (lifecycleNotice && !result.zoomCleanupWarning && result.zoomSync !== "FAILED") showNotice(lifecycleNotice, ["FAILED","PARTIAL_FAILED"].includes(String(result.calendarSync)) || result.calendarNotConnected || result.calendarCleanupWarning ? "error" : "success");
     else if (result.zoomCleanupWarning) showNotice(String(result.zoomCleanupWarning), "error");
@@ -2770,7 +2798,7 @@ export default function Home() {
     else if (result.zoomSync === "FAILED" && payload.action === "restore_class") showNotice("Class restored. Zoom setup failed; retry from Class details.", "error");
     else if (result.zoomSync === "UPDATED" && payload.action === "retry_zoom_class_setup") showNotice("Zoom meeting updated.");
     else if (result.zoomSync === "CREATED" && payload.action === "retry_zoom_class_setup") showNotice("Zoom meeting created.");
-    else if (result.calendarCleanupWarning) showNotice(String(result.calendarCleanupWarning), "error");
+    else if (result.calendarCleanupWarning && !classLifecycle) showNotice(String(result.calendarCleanupWarning), "error");
     else if (payload.action === "restore_class" && result.calendarReconnectRequired) showNotice("Class restored. Reconnect Google Calendar to restore Calendar events.", "error");
     else if (payload.action === "restore_class" && result.calendarSync === "FAILED") showNotice("Class restored, but some Google Calendar events could not be recreated.", "error");
     else if (payload.action === "restore_class") showNotice("Class restored.");
@@ -2874,6 +2902,11 @@ export default function Home() {
       setData((current) => current ? applyAttendanceFinalization(current, result) : current);
       if (refresh) void load(version).then((refreshed) => {
         if (refreshed === false) showNotice("Attendance saved. Latest data could not be refreshed yet. Retry Refresh when convenient.", "error");
+      });
+    } else if (refresh && classLifecycle) {
+      // The dialog resolves from the committed result, independently of this GET.
+      void load(version).then((refreshed) => {
+        if (refreshed === false) showNotice("Class change saved. Latest data could not be refreshed; use Refresh.", "error");
       });
     } else if (refresh && (payload.action === "cancel_lesson" || payload.action === "restore_lesson")) {
       const refreshStartedAt = performance.now();
@@ -3272,6 +3305,7 @@ export default function Home() {
           {(view === "dashboard" || (view === "attendance" && user.role === "MAIN_ADMIN")) && actions}
         </header>
         <div className={`mx-auto p-5 md:p-8 ${view === "dashboard" && user.role === "TEACHER" ? "max-w-[1440px]" : "max-w-7xl"}`}>
+          {classCleanupWarning && <div role="status" className="mb-3 flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span><strong>Calendar warning:</strong> {classCleanupWarning}</span><Button variant="ghost" size="icon" aria-label="Dismiss Calendar warning" onClick={() => setClassCleanupWarning("")}><XCircle /></Button></div>}
           {notice && (
             <div className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${noticeKind==="success"?"border-emerald-200 bg-emerald-50 text-emerald-800":"border-rose-200 bg-rose-50 text-rose-800"}`}>
               <span className="flex items-center gap-2">
@@ -3375,7 +3409,7 @@ export default function Home() {
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div className="relative w-full max-w-sm"><Search className="absolute left-3 top-3 size-4 text-slate-400"/><Input value={search} onChange={(e)=>setSearch(e.target.value)} className="h-10 rounded-xl pl-9" placeholder="Search Student"/></div><Button onClick={()=>setDialog("student")}><UserRoundPlus/> Add Student</Button></div>
               {selectedStudentIds.length > 0 && <div role="toolbar" aria-label="Selected Student actions" className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 p-3"><strong className="mr-2 text-sm text-sky-950">{selectedStudentIds.length} selected</strong><Button size="sm" variant="outline" disabled={bulkStudentBusy || Boolean(pendingStudentRemoval)} onClick={()=>setBulkStudentMode("enrol")}><Users/> Enrol to Class</Button><Button size="sm" variant="outline" disabled={bulkStudentBusy || Boolean(pendingStudentRemoval)} onClick={()=>setBulkStudentMode("remove")}><UserMinus/> Remove from Class</Button><Button size="sm" variant="outline" disabled={bulkStudentBusy || Boolean(pendingStudentRemoval)} onClick={()=>void applyBulkStudents("archive")}><Archive/> {bulkStudentBusy?"Working…":"Archive"}</Button><span aria-hidden="true" className="mx-1 h-6 w-px bg-rose-300"/><Button size="sm" variant="destructive" disabled={bulkStudentBusy} onClick={()=>setBulkPermanentRemoveOpen(true)}><Trash2/> {pendingStudentRemoval ? "Check removal result" : "Permanently Remove"}</Button></div>}
               {filteredStudents.length ? <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm"><Table><TableHeader><TableRow><TableHead className="w-10"><Checkbox disabled={bulkStudentBusy || Boolean(pendingStudentRemoval)} aria-label="Select all Students" checked={filteredStudents.length>0&&filteredStudents.every((row)=>selectedStudentIds.includes(String(row.id)))} onCheckedChange={(checked)=>setSelectedStudentIds(checked?filteredStudents.map((row)=>String(row.id)):[])}/></TableHead><TableHead>Name</TableHead><TableHead>Level</TableHead><TableHead>Classes</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{filteredStudents.map((student)=><TableRow key={String(student.id)}><TableCell><Checkbox disabled={bulkStudentBusy || Boolean(pendingStudentRemoval)} aria-label={`Select ${String(student.english_full_name)}`} checked={selectedStudentIds.includes(String(student.id))} onCheckedChange={(checked)=>setSelectedStudentIds((current)=>checked?[...new Set([...current,String(student.id)])]:current.filter((id)=>id!==String(student.id)))}/></TableCell><TableCell className="font-medium">{String(student.english_full_name)}</TableCell><TableCell>{String(student.level??"—")}</TableCell><TableCell>{String(student.classes??"Not enrolled")}</TableCell><TableCell><StatusPill value={student.status}/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setSelectedStudent(student)}><Eye/> View</Button><Button size="sm" variant="ghost" aria-label="Edit Student" onClick={()=>setEditStudent(student)}><Pencil/> Edit</Button><DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More Actions for ${String(student.english_full_name)}`}><MoreVertical/></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={()=>setArchiveStudentTarget(student)}><Archive/> Archive Student</DropdownMenuItem><DropdownMenuSeparator/><DropdownMenuItem variant="destructive" onSelect={()=>setDeleteStudentTarget(student)}><Trash2/> Permanently Remove Student</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={Users} title="No students found" detail="Add a Student to get started."/>}
-              <div className="mt-6 rounded-2xl border bg-white"><button className="flex w-full items-center justify-between p-4 font-semibold" onClick={()=>setArchivedStudentsOpen((open)=>!open)}>Archived Students ({archivedStudents.length})<ChevronDown className={`transition ${archivedStudentsOpen?"rotate-180":""}`}/></button>{archivedStudentsOpen&&<div className="border-t p-3">{archivedStudents.length?archivedStudents.map((student)=><div key={String(student.id)} className="flex items-center justify-between border-b p-3 last:border-0"><div><strong>{String(student.english_full_name)}</strong><div className="mt-1"><StatusPill value="ARCHIVED"/></div></div><Button size="sm" variant="outline" onClick={()=>void post({action:"archive_student",studentId:student.id,status:"ACTIVE"})}><RotateCcw/> Restore Student</Button></div>):<p className="p-4 text-sm text-slate-500">No archived Students.</p>}</div>}</div>
+              <div className="mt-6 rounded-2xl border bg-white"><button className="flex w-full items-center justify-between p-4 font-semibold" onClick={()=>setArchivedStudentsOpen((open)=>!open)}>Archived Students ({archivedStudents.length})<ChevronDown className={`transition ${archivedStudentsOpen?"rotate-180":""}`}/></button>{archivedStudentsOpen&&<div className="border-t p-3">{archivedStudents.length?archivedStudents.map((student)=><div key={String(student.id)} className="flex items-center justify-between border-b p-3 last:border-0"><div><strong>{String(student.english_full_name)}</strong><div className="mt-1"><StatusPill value="ARCHIVED"/></div></div><Button size="sm" variant="outline" onClick={()=>setRestoreStudentTarget(student)}><RotateCcw/> Restore Student</Button></div>):<p className="p-4 text-sm text-slate-500">No archived Students.</p>}</div>}</div>
             </section>
           )}
           {view === "teachers" && (
@@ -3818,7 +3852,8 @@ export default function Home() {
         />;
       })()}
       {deleteStudentTarget && <PermanentDeleteStudentDialog student={deleteStudentTarget} submit={post} close={() => setDeleteStudentTarget(null)} />}
-      {archiveStudentTarget && <ConfirmationDialog title="Archive Student?" description={<><strong>{String(archiveStudentTarget.english_full_name)}</strong><br />Identity, Attendance History, Reports and historical Class records will be preserved.</>} confirmLabel="Archive Student" workingLabel="Archiving…" icon={Archive} tone="warning" onConfirm={()=>post({action:"archive_student",studentId:archiveStudentTarget.id}).then(()=>undefined)} close={()=>setArchiveStudentTarget(null)}/>}
+      {restoreStudentTarget && <ConfirmationDialog title="Restore Student?" description={<><strong>{String(restoreStudentTarget.english_full_name)}</strong><br />Returns to active Students; enrolments are not restored.</>} confirmLabel="Restore" workingLabel="Restoring…" icon={RotateCcw} tone="success" onConfirm={()=>post({action:"archive_student",studentId:restoreStudentTarget.id,status:"ACTIVE"}).then(()=>undefined)} close={()=>setRestoreStudentTarget(null)}/>}
+      {archiveStudentTarget && <ConfirmationDialog title="Archive Student?" description={<><strong>{String(archiveStudentTarget.english_full_name)}</strong><br />Attendance History is kept; active enrolments end.</>} confirmLabel="Archive" workingLabel="Archiving…" icon={Archive} tone="warning" onConfirm={()=>post({action:"archive_student",studentId:archiveStudentTarget.id}).then(()=>undefined)} close={()=>setArchiveStudentTarget(null)}/>}
       {bulkStudentMode && <BulkStudentsDialog mode={bulkStudentMode} count={selectedStudentIds.length} classes={data.classes} submit={(classId)=>applyBulkStudents(bulkStudentMode,classId)} close={()=>setBulkStudentMode(null)}/>}
       {bulkPermanentRemoveOpen && <BulkPermanentlyRemoveStudentsDialog count={pendingStudentRemoval?.studentIds.length ?? selectedStudentIds.length} checking={Boolean(pendingStudentRemoval)} submit={permanentlyRemoveSelectedStudents} close={()=>setBulkPermanentRemoveOpen(false)}/>}
       {deleteTeacherTarget && <PermanentDeleteTeacherDialog key={String(deleteTeacherTarget.id)} teacher={deleteTeacherTarget} submit={post} close={() => setDeleteTeacherTarget(null)} />}

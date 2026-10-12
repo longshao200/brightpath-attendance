@@ -24,7 +24,7 @@ test("Teacher and Main Admin can restore authorized removed Classes", () => {
   assert.match(action, /status IN \('REMOVED','ARCHIVED'\)/);
   assert.match(page, /RestoreClassDialog/);
   assert.match(page, /Restore Class/);
-  assert.match(page, /This Class will return to active Classes/);
+  assert.match(page, /Returns to active Classes after provider verification/);
 });
 
 test("removed Classes are excluded from active operation and retained for history", () => {
@@ -43,7 +43,7 @@ test("Permanent Delete supports managed Classes with one clear confirmation", ()
   assert.match(action, /\["ACTIVE", "REMOVED", "ARCHIVED"\]/);
   assert.doesNotMatch(action, /confirmationText|const expected = "DELETE"/);
   assert.match(dialog, /Permanently Remove Class\?/);
-  assert.match(dialog, /A recovery copy will remain available to Main Admin for 90 days/);
+  assert.match(dialog, /Main Admin can recover this Class for 90 days; then removal is final/);
   assert.doesNotMatch(dialog, /normal Class Restore|BrightPath-mapped Google events|system architecture|This action cannot be undone/);
   assert.doesNotMatch(dialog, /Type <strong>|confirmationText|const expected = "DELETE"/);
   assert.doesNotMatch(dialog, /Current Students|Active Enrolments|Historical Student relationships/);
