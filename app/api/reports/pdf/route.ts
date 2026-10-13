@@ -1,5 +1,5 @@
 import { classRosterReport } from "@/lib/class-roster-report";
-import { effectiveAttendance, monthlyAttendance, monthlyPdfSections } from "@/lib/monthly-attendance.mjs";
+import { effectiveAttendance, monthlyPdfSections, attendanceDateGrid, reportNameMatches, reportRangeLabel } from "@/lib/monthly-attendance.mjs";
 import { attendanceStatus } from "@/lib/attendance-status.mjs";
 import { getDb, requireUser } from "@/lib/server-auth";
 import { buildTeacherReport, type TeacherReportClass, type TeacherReportInstance, type TeacherReportSession } from "@/lib/teacher-report-model";
@@ -19,9 +19,10 @@ export async function GET(request:Request) {
 
     if(type==="class_students"){
       const monthWindow=reportMonthWindow(month);if(!monthWindow)return Response.json({error:"Invalid report month."},{status:400});
-      const classes=await classRosterReport(db,user,id);
+      const authorizedClasses=await classRosterReport(db,user,id);
+      const classes=authorizedClasses.filter(row=>reportNameMatches(row.name,p.get("q")??""));
       const sections=classes.map((row,index):Section=>({heading:row.name,headers:["Student"],rows:row.students.length?row.students.map(student=>[student.name]):[["No enrolled students"]],widths:[511],newPage:index>0}));
-      const subject=id==="all"?(user.role==="TEACHER"?"All My Classes":"All Classes"):classes[0].name;
+      const subject=id==="all"?(user.role==="TEACHER"?"All My Classes":"All Classes"):authorizedClasses[0]?.name??"No records";
       const pdf=makeReportPdf(`Class Student List · ${monthWindow.label}`,[`Current roster · ${monthWindow.label}`],sections.length?sections:[{heading:"No active Classes",headers:["Student"],rows:[],widths:[511]}]);
       return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="brightpath-class-student-list-${reportSlug(subject)}-${month}.pdf"`,"Cache-Control":"private, no-store"}});
     }
@@ -61,7 +62,10 @@ export async function GET(request:Request) {
     }
     const window=reportMonthWindow(start.slice(0,7));
     const monthly=p.get("layout")==="monthly" && window?.start===start && window?.end===end;
-    if(monthly){
+    const weekly=p.get("layout")==="weekly" && new Date(`${start}T00:00:00Z`).getUTCDay()===1 && Date.parse(`${end}T00:00:00Z`)-Date.parse(`${start}T00:00:00Z`)===6*86400000;
+    if(p.get("layout")==="monthly"&&!monthly)return Response.json({error:"Select a complete report month."},{status:400});
+    if(p.get("layout")==="weekly"&&!weekly)return Response.json({error:"Select a Monday–Sunday week."},{status:400});
+    if(monthly||weekly){
       let entities:{id:string;name:string}[]=[],lessons:Record<string,unknown>[]=[];
       if(type==="class"){
         const access=user.role==="MAIN_ADMIN"?"":" AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))";
@@ -78,9 +82,9 @@ export async function GET(request:Request) {
         if(id!=="all"){conditions.push("c.id=?");values.push(id);}
         lessons=(await db.prepare(`SELECT s.id,s.status,s.class_id,s.lesson_note,c.name class_name,li.id occurrence_id,li.status lesson_status,li.lesson_date,li.start_time,li.end_time FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id WHERE ${conditions.join(" AND ")}`).bind(...values).all<Record<string,unknown>>()).results;
       }
-      const groups=monthlyAttendance(rows,type,start.slice(0,7),today,entities,lessons);
+      const groups=attendanceDateGrid(rows,type,start,end,today,entities,lessons,weekly).filter(group=>reportNameMatches(group.name,p.get("q")??""));
       const subject=id==="all"?`All ${type==="class"?"Classes":"Students"}`:groups[0]?.name??"No records";
-      const pdf=makeReportPdf(`${type==="class"?"Class":"Student"} Attendance Report`,[window!.label],monthlyPdfSections(groups,type),{landscape:true,format:"a3"});
+      const pdf=makeReportPdf(`${type==="class"?"Class":"Student"} Attendance Report`,[weekly?reportRangeLabel(start,end):window!.label],monthlyPdfSections(groups,type),{landscape:true,format:"a3"});
       return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="brightpath-${type}-${reportSlug(subject)}-${start.slice(0,7)}.pdf"`,"Cache-Control":"private, no-store"}});
     }
     if(type==="class"){

@@ -1,0 +1,52 @@
+{
+  "source": "LOCAL synthetic SQLite migrations + actual authenticated API handlers + actual Home/Reports React + Chromium. Calendar/Zoom mocked. No staging access.",
+  "month": "2026-10",
+  "saved": [
+    "student-attendance.pdf",
+    "student-search-month.pdf",
+    "student-attendance-week.pdf",
+    "class-search-month.pdf",
+    "class-attendance-week.pdf",
+    "class-student-list.pdf",
+    "all-class-student-list.xlsx",
+    "single-class-student-list.xlsx",
+    "class-attendance.pdf"
+  ],
+  "checks": [
+    {
+      "actor": "qa-admin",
+      "monthLengths": [
+        28,
+        29,
+        30,
+        31
+      ],
+      "lessonPopover": true,
+      "collapsedCalendar": true
+    },
+    {
+      "actor": "junwei",
+      "monthLengths": [
+        28,
+        29,
+        30,
+        31
+      ],
+      "lessonPopover": true,
+      "collapsedCalendar": true
+    },
+    {
+      "actor": "ngck",
+      "monthLengths": [
+        28,
+        29,
+        30,
+        31
+      ],
+      "lessonPopover": true,
+      "collapsedCalendar": true
+    }
+  ],
+  "errors": [],
+  "staging": "NOT DEPLOYED / NOT VERIFIED"
+}

@@ -1,0 +1,359 @@
+{
+  "base_count": 35,
+  "head_count": 35,
+  "same_diagnostics_ignoring_line_offsets_and_union_display_order": true,
+  "base": [
+    {
+      "file": "app/api/app/route.ts",
+      "code": "TS2339",
+      "message": "Property 'meetingId' does not exist on type '{ meetingIds: string[]; status: \"FAILED\" | \"MATCHED\"; meetingId: string | undefined; providerRequests?: undefined; failures?: undefined; } | { status: \"FAILED\" | \"SKIPPED\" | \"MATCHED\"; meetingId: string; meetingIds: string[]; providerRequests: number; failures: { ...; }[]; } | { ...; } | { ...; } | { ...; } | { ...; }'."
+    },
+    {
+      "file": "app/api/app/route.ts",
+      "code": "TS2339",
+      "message": "Property 'meetingId' does not exist on type '{ status: \"FAILED\" | \"MATCHED\"; meetingId: string | undefined; } | { status: \"FAILED\" | \"SKIPPED\" | \"MATCHED\"; meetingId: string; meetingIds: string[]; providerRequests: number; failures: { ...; }[]; } | { ...; } | { ...; } | { ...; } | { ...; }'."
+    },
+    {
+      "file": "app/api/app/route.ts",
+      "code": "TS2339",
+      "message": "Property 'meetingId' does not exist on type '{ meetingIds: string[]; status: \"FAILED\" | \"MATCHED\"; meetingId: string | undefined; providerRequests?: undefined; failures?: undefined; } | { status: \"FAILED\" | \"SKIPPED\" | \"MATCHED\"; meetingId: string; meetingIds: string[]; providerRequests: number; failures: { ...; }[]; } | { ...; } | { ...; } | { ...; } | { ...; }'."
+    },
+    {
+      "file": "app/api/app/route.ts",
+      "code": "TS2339",
+      "message": "Property 'meetingId' does not exist on type '{ meetingIds: string[]; status: \"FAILED\" | \"MATCHED\"; meetingId: string | undefined; providerRequests?: undefined; failures?: undefined; } | { status: \"FAILED\" | \"SKIPPED\" | \"MATCHED\"; meetingId: string; meetingIds: string[]; providerRequests: number; failures: { ...; }[]; } | { ...; } | { ...; } | { ...; } | { ...; }'."
+    },
+    {
+      "file": "app/api/zoom-import/route.ts",
+      "code": "TS7006",
+      "message": "Parameter 'host' implicitly has an 'any' type."
+    },
+    {
+      "file": "app/api/zoom-import/route.ts",
+      "code": "TS7006",
+      "message": "Parameter 'hostIndex' implicitly has an 'any' type."
+    },
+    {
+      "file": "app/api/zoom-import/route.ts",
+      "code": "TS7006",
+      "message": "Parameter 'meeting' implicitly has an 'any' type."
+    },
+    {
+      "file": "app/api/zoom-import/route.ts",
+      "code": "TS7031",
+      "message": "Binding element 'host' implicitly has an 'any' type."
+    },
+    {
+      "file": "app/api/zoom-import/route.ts",
+      "code": "TS7031",
+      "message": "Binding element 'hostIndex' implicitly has an 'any' type."
+    },
+    {
+      "file": "app/api/zoom-import/route.ts",
+      "code": "TS7031",
+      "message": "Binding element 'listedMeeting' implicitly has an 'any' type."
+    },
+    {
+      "file": "app/page.tsx",
+      "code": "TS2345",
+      "message": "Argument of type '{ type: string; classId: string; originalLessonId: string; classSlotId: string; originalProviderAccountKey: string; originalMeetingId: string; providerAccountKey: string; originalLessonDate: string; originalStartTime: string; originalEndTime: string; notes: string; }' is not assignable to parameter of type 'SetStateAction<ZoomBookingContext>'."
+    },
+    {
+      "file": "app/page.tsx",
+      "code": "TS2353",
+      "message": "Object literal may only specify known properties, and 'storage' does not exist in type '{ accountId?: string | undefined; timeoutMs?: number | undefined; statusTimeoutMs?: number | undefined; }'."
+    },
+    {
+      "file": "app/page.tsx",
+      "code": "TS2345",
+      "message": "Argument of type '{ type: string; classId: string; originalLessonId: string; classSlotId: string; originalProviderAccountKey: string; originalMeetingId: string; providerAccountKey: string; originalLessonDate: string; originalStartTime: string; originalEndTime: string; notes: string; }' is not assignable to parameter of type 'SetStateAction<ZoomBookingContext>'."
+    },
+    {
+      "file": "components/report-pdf-preview.tsx",
+      "code": "TS2307",
+      "message": "Cannot find module 'pdfjs-dist/build/pdf.worker.min.mjs?url' or its corresponding type declarations."
+    },
+    {
+      "file": "components/zoom-import.tsx",
+      "code": "TS2322",
+      "message": "Type 'unknown' is not assignable to type 'ReactNode'."
+    },
+    {
+      "file": "components/zoom-import.tsx",
+      "code": "TS2322",
+      "message": "Type 'unknown' is not assignable to type 'ReactNode'."
+    },
+    {
+      "file": "examples/d1/app/api/notes/route.ts",
+      "code": "TS2339",
+      "message": "Property 'select' does not exist on type 'ApplicationDatabase'."
+    },
+    {
+      "file": "examples/d1/app/api/notes/route.ts",
+      "code": "TS2339",
+      "message": "Property 'insert' does not exist on type 'ApplicationDatabase'."
+    },
+    {
+      "file": "lib/google-calendar-sync.ts",
+      "code": "TS2345",
+      "message": "Argument of type 'string | null' is not assignable to parameter of type 'null | undefined'."
+    },
+    {
+      "file": "lib/postgres-d1-adapter.ts",
+      "code": "TS2344",
+      "message": "Type 'T' does not satisfy the constraint 'DatabaseRow'."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS2345",
+      "message": "Argument of type '{ topic: string; startTime: string; duration: number; timezone: string; recurrence: { type: number; repeatInterval: number; weeklyDays: string; endTimes: number; }; }' is not assignable to parameter of type 'Partial<CreateZoomMeetingInput>'."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS2345",
+      "message": "Argument of type '{ topic: string; startTime: string; duration: number; timezone: string; recurrence: { type: number; repeatInterval: number; weeklyDays: string; endTimes: number; }; }' is not assignable to parameter of type 'CreateZoomMeetingInput'."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS2345",
+      "message": "Argument of type '{ topic: string; startTime: string; duration: number; timezone: string; recurrence: { type: number; repeatInterval: number; weeklyDays: string; endTimes: number; }; }' is not assignable to parameter of type 'Partial<CreateZoomMeetingInput>'."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS2345",
+      "message": "Argument of type '{ topic: string; startTime: string; duration: number; timezone: string; recurrence: { type: number; repeatInterval: number; weeklyDays: string; endTimes: number; }; }' is not assignable to parameter of type 'CreateZoomMeetingInput'."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'existing' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'existing' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'existing' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'existing' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'error' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'resource' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'error' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'existing' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'occurrenceId' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'error' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-one-off-booking.ts",
+      "code": "TS2345",
+      "message": "Argument of type 'unknown' is not assignable to parameter of type 'string'."
+    }
+  ],
+  "head": [
+    {
+      "file": "app/api/app/route.ts",
+      "code": "TS2339",
+      "message": "Property 'meetingId' does not exist on type '{ meetingIds: string[]; status: \"FAILED\" | \"MATCHED\"; meetingId: string | undefined; providerRequests?: undefined; failures?: undefined; } | { status: \"FAILED\" | \"MATCHED\" | \"SKIPPED\"; meetingId: string; meetingIds: string[]; providerRequests: number; failures: { ...; }[]; } | { ...; } | { ...; } | { ...; } | { ...; }'."
+    },
+    {
+      "file": "app/api/app/route.ts",
+      "code": "TS2339",
+      "message": "Property 'meetingId' does not exist on type '{ status: \"FAILED\" | \"MATCHED\"; meetingId: string | undefined; } | { status: \"FAILED\" | \"MATCHED\" | \"SKIPPED\"; meetingId: string; meetingIds: string[]; providerRequests: number; failures: { ...; }[]; } | { ...; } | { ...; } | { ...; } | { ...; }'."
+    },
+    {
+      "file": "app/api/app/route.ts",
+      "code": "TS2339",
+      "message": "Property 'meetingId' does not exist on type '{ meetingIds: string[]; status: \"FAILED\" | \"MATCHED\"; meetingId: string | undefined; providerRequests?: undefined; failures?: undefined; } | { status: \"FAILED\" | \"MATCHED\" | \"SKIPPED\"; meetingId: string; meetingIds: string[]; providerRequests: number; failures: { ...; }[]; } | { ...; } | { ...; } | { ...; } | { ...; }'."
+    },
+    {
+      "file": "app/api/app/route.ts",
+      "code": "TS2339",
+      "message": "Property 'meetingId' does not exist on type '{ meetingIds: string[]; status: \"FAILED\" | \"MATCHED\"; meetingId: string | undefined; providerRequests?: undefined; failures?: undefined; } | { status: \"FAILED\" | \"MATCHED\" | \"SKIPPED\"; meetingId: string; meetingIds: string[]; providerRequests: number; failures: { ...; }[]; } | { ...; } | { ...; } | { ...; } | { ...; }'."
+    },
+    {
+      "file": "app/api/zoom-import/route.ts",
+      "code": "TS7006",
+      "message": "Parameter 'host' implicitly has an 'any' type."
+    },
+    {
+      "file": "app/api/zoom-import/route.ts",
+      "code": "TS7006",
+      "message": "Parameter 'hostIndex' implicitly has an 'any' type."
+    },
+    {
+      "file": "app/api/zoom-import/route.ts",
+      "code": "TS7006",
+      "message": "Parameter 'meeting' implicitly has an 'any' type."
+    },
+    {
+      "file": "app/api/zoom-import/route.ts",
+      "code": "TS7031",
+      "message": "Binding element 'host' implicitly has an 'any' type."
+    },
+    {
+      "file": "app/api/zoom-import/route.ts",
+      "code": "TS7031",
+      "message": "Binding element 'hostIndex' implicitly has an 'any' type."
+    },
+    {
+      "file": "app/api/zoom-import/route.ts",
+      "code": "TS7031",
+      "message": "Binding element 'listedMeeting' implicitly has an 'any' type."
+    },
+    {
+      "file": "app/page.tsx",
+      "code": "TS2345",
+      "message": "Argument of type '{ type: string; classId: string; originalLessonId: string; classSlotId: string; originalProviderAccountKey: string; originalMeetingId: string; providerAccountKey: string; originalLessonDate: string; originalStartTime: string; originalEndTime: string; notes: string; }' is not assignable to parameter of type 'SetStateAction<ZoomBookingContext>'."
+    },
+    {
+      "file": "app/page.tsx",
+      "code": "TS2353",
+      "message": "Object literal may only specify known properties, and 'storage' does not exist in type '{ accountId?: string | undefined; timeoutMs?: number | undefined; statusTimeoutMs?: number | undefined; }'."
+    },
+    {
+      "file": "app/page.tsx",
+      "code": "TS2345",
+      "message": "Argument of type '{ type: string; classId: string; originalLessonId: string; classSlotId: string; originalProviderAccountKey: string; originalMeetingId: string; providerAccountKey: string; originalLessonDate: string; originalStartTime: string; originalEndTime: string; notes: string; }' is not assignable to parameter of type 'SetStateAction<ZoomBookingContext>'."
+    },
+    {
+      "file": "components/report-pdf-preview.tsx",
+      "code": "TS2307",
+      "message": "Cannot find module 'pdfjs-dist/build/pdf.worker.min.mjs?url' or its corresponding type declarations."
+    },
+    {
+      "file": "components/zoom-import.tsx",
+      "code": "TS2322",
+      "message": "Type 'unknown' is not assignable to type 'ReactNode'."
+    },
+    {
+      "file": "components/zoom-import.tsx",
+      "code": "TS2322",
+      "message": "Type 'unknown' is not assignable to type 'ReactNode'."
+    },
+    {
+      "file": "examples/d1/app/api/notes/route.ts",
+      "code": "TS2339",
+      "message": "Property 'select' does not exist on type 'ApplicationDatabase'."
+    },
+    {
+      "file": "examples/d1/app/api/notes/route.ts",
+      "code": "TS2339",
+      "message": "Property 'insert' does not exist on type 'ApplicationDatabase'."
+    },
+    {
+      "file": "lib/google-calendar-sync.ts",
+      "code": "TS2345",
+      "message": "Argument of type 'string | null' is not assignable to parameter of type 'null | undefined'."
+    },
+    {
+      "file": "lib/postgres-d1-adapter.ts",
+      "code": "TS2344",
+      "message": "Type 'T' does not satisfy the constraint 'DatabaseRow'."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS2345",
+      "message": "Argument of type '{ topic: string; startTime: string; duration: number; timezone: string; recurrence: { type: number; repeatInterval: number; weeklyDays: string; endTimes: number; }; }' is not assignable to parameter of type 'Partial<CreateZoomMeetingInput>'."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS2345",
+      "message": "Argument of type '{ topic: string; startTime: string; duration: number; timezone: string; recurrence: { type: number; repeatInterval: number; weeklyDays: string; endTimes: number; }; }' is not assignable to parameter of type 'CreateZoomMeetingInput'."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS2345",
+      "message": "Argument of type '{ topic: string; startTime: string; duration: number; timezone: string; recurrence: { type: number; repeatInterval: number; weeklyDays: string; endTimes: number; }; }' is not assignable to parameter of type 'Partial<CreateZoomMeetingInput>'."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS2345",
+      "message": "Argument of type '{ topic: string; startTime: string; duration: number; timezone: string; recurrence: { type: number; repeatInterval: number; weeklyDays: string; endTimes: number; }; }' is not assignable to parameter of type 'CreateZoomMeetingInput'."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'existing' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'existing' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'existing' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'existing' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'error' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'resource' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'error' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'existing' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'occurrenceId' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-class-sync.ts",
+      "code": "TS7006",
+      "message": "Parameter 'error' implicitly has an 'any' type."
+    },
+    {
+      "file": "lib/zoom-one-off-booking.ts",
+      "code": "TS2345",
+      "message": "Argument of type 'unknown' is not assignable to parameter of type 'string'."
+    }
+  ]
+}

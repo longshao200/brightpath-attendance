@@ -58,7 +58,7 @@ function harness(role = 'MAIN_ADMIN', today = '2026-10-11') {
     ...reportDeps, useState: panelState.useState, ...helpers, ...teacherModel, ...attendanceModel, ...dateModel,
     getMalaysiaDefaults: () => ({ date: today }), ReportDateFilter,
     Button: 'button', Input: 'input', Select: 'select', SelectTrigger: 'trigger', SelectValue: 'value', SelectContent: 'content', SelectItem: 'option',
-    ExportFileButton:'export-button',MonthlyAttendanceTable:'monthly-table',downloadReport:async url=>{requests.push(new URL(url,'https://example.test'));downloads.push('selected-report.pdf');},ReportTable: 'report-table', StatusPill: 'status', EmptyState: 'empty', Download: () => null, BarChart3: () => null,
+    ExportFileButton:'export-button',MonthlyAttendanceTable:'monthly-table',downloadReport:async url=>{requests.push(new URL(url,'https://example.test'));downloads.push('selected-report.pdf');},ReportTable: 'report-table', StatusPill: 'status', EmptyState: 'empty', Download: () => null, BarChart3: () => null, Search:()=>null,
     fetch: async url => { requests.push(new URL(url, 'https://example.test')); return new Response(new Blob(['%PDF-fixture'], { type: 'application/pdf' }), { headers: { 'content-disposition': 'attachment; filename="selected-report.pdf"' } }); },
     URL: { createObjectURL: () => 'blob:fixture', revokeObjectURL() {} },
     document: { createElement: () => ({ click() { downloads.push(this.download); }, remove() {} }), body: { appendChild() {} } },
@@ -84,7 +84,7 @@ function harness(role = 'MAIN_ADMIN', today = '2026-10-11') {
   };
 }
 
-for (const mode of ['Class', 'Teacher', 'Student']) {
+for (const mode of ['Teacher']) {
   test(`${mode}: current-month default, quick selections and existing custom ranges reach the PDF unchanged`, async () => {
     const h = harness(); h.choose(mode);
     assert.equal(h.period().label, 'Oct 2026'); assert.equal(h.period().period, 'month');
@@ -113,12 +113,12 @@ test('Week/Month changes retain the selected month; calendar navigation handles 
 });
 
 test('Class Student List exposes only months, exports only month query, and preserves the current roster and other reports period', async () => {
-  const h = harness(); h.click('This Week'); h.choose('Class Student List');
+  const h = harness(); h.click('Week'); h.choose('Class Student List');
   assert.equal(h.period().monthOnly, true); assert.equal(h.period().label, 'Oct 2026');
   const visible = nodes(h.dates()).filter(node => node.type === 'button').map(text);
   assert.ok(visible.includes('This Month')); for (const label of ['Today', 'This Week', 'Week', 'Month', 'Custom']) assert.ok(!visible.includes(label));
   h.month('2026-11'); const p = await h.pdf();
-  assert.deepEqual(Object.fromEntries(p), { type: 'class_students', id: 'all', month: '2026-11' });
+  assert.deepEqual(Object.fromEntries(p), { type: 'class_students', id: 'all', month: '2026-11',q:'' });
   const select = find(h.render(), node => node.type === 'select'); select.props.onValueChange('math');
   const table = find(h.render(), node => node.type === 'report-table'); assert.deepEqual(table.props.rows, [['Current Student']]);
   assert.equal((await h.pdf()).get('id'), 'math');
@@ -140,7 +140,7 @@ test('date choices preserve report results: exclude future, cancelled and replac
   const h = harness();
   const rows = () => nodes(h.render()).filter(node=>node.type==='monthly-table').flatMap(node=>node.props.group.rows);
   assert.equal(rows()[0].cells[3].value,'P'); assert.equal(rows()[0].cells[10].value,'P');assert.equal(rows()[0].cells[11].value,'');
-  h.click('Today'); const detail=find(h.render(),node=>node.type==='report-table');assert.equal(detail.props.rows.length,1);
+  h.click('Week');assert.equal(rows()[0].cells.length,7);assert.equal(rows()[0].cells[6].value,'P');
   h.click('Month');h.month('2026-09');assert.equal(rows()[0].cells[29].value,'P');
 });
 
@@ -148,16 +148,15 @@ test('all report defaults follow the supplied Malaysia date across a month/year 
   const h = harness('MAIN_ADMIN', '2027-01-01');
   assert.equal(h.period().label, 'Jan 2027');
   assert.equal((await h.pdf()).get('end'), '2027-01-31');
-  h.click('This Week'); const p = await h.pdf(); assert.equal(p.get('start'), '2026-12-28'); assert.equal(p.get('end'), '2027-01-03');
+  h.click('Week'); const p = await h.pdf(); assert.equal(p.get('start'), '2026-12-28'); assert.equal(p.get('end'), '2027-01-03');
   h.choose('Class Student List'); assert.equal((await h.pdf()).get('month'), '2027-01');
 });
 
-for(const role of ['MAIN_ADMIN','TEACHER'])test(`${role}: inline week navigation/picker exports the selected inclusive week and Today resets correctly`,async()=>{
+for(const role of ['MAIN_ADMIN','TEACHER'])test(`${role}: inline week navigation/picker exports the selected inclusive week and switching Week resets to current week`,async()=>{
  const h=harness(role);h.click('Week');h.click('Previous report week');let p=await h.pdf();assert.equal(p.get('start'),'2026-09-28');assert.equal(p.get('end'),'2026-10-04');
  h.click('Next report week');p=await h.pdf();assert.equal(p.get('start'),'2026-10-05');assert.equal(p.get('end'),'2026-10-11');
  find(h.dates(),node=>node.type==='input'&&node.props['aria-label']==='Choose report week').props.onChange({target:{value:'2026-12-31'}});p=await h.pdf();assert.equal(p.get('start'),'2026-12-28');assert.equal(p.get('end'),'2027-01-03');
- h.click('Today');p=await h.pdf();assert.equal(p.get('start'),'2026-10-11');assert.equal(p.get('end'),'2026-10-11');h.click('Previous report period');p=await h.pdf();assert.equal(p.get('start'),'2026-10-10');assert.equal(p.get('end'),'2026-10-10');
- h.click('This Week');p=await h.pdf();assert.equal(p.get('start'),'2026-10-05');assert.equal(p.get('end'),'2026-10-11');
+ h.click('Month');h.click('Week');p=await h.pdf();assert.equal(p.get('start'),'2026-10-05');assert.equal(p.get('end'),'2026-10-11');
 });
 
 for (const role of ['MAIN_ADMIN','TEACHER']) test(`${role}: All Classes preview includes every supplied authorized current roster and empty Class, deduplicated by identity`, () => {
@@ -165,4 +164,13 @@ for (const role of ['MAIN_ADMIN','TEACHER']) test(`${role}: All Classes preview 
  h.data.classStudents[0].student_id='student';h.data.classStudents.push({...h.data.classStudents[0]});h.choose('Class Student List');
  const rosters=nodes(h.render()).filter(node=>node.type==='article');assert.equal(rosters.length,2);
  const ordered=[rosters.find(row=>text(row).includes('Math')),rosters.find(row=>text(row).includes('Empty Class'))];const tables=ordered.map(row=>find(row,node=>node.type==='report-table'));assert.equal(tables[0].props.rows.length,1);assert.deepEqual(tables[0].props.rows[0],['Current Student']);assert.deepEqual(tables[1].props.rows,[]);
+});
+
+for(const mode of ['Class','Student'])test(`${mode}: only Month/Week and shared grid, substring search/highlight preserve period and target`,async()=>{
+ const h=harness();h.choose(mode);assert.equal(h.period().attendanceOnly,true);const buttons=nodes(h.dates()).filter(node=>node.type==='button').map(text);for(const label of ['Today','Custom','This Week','This Month'])assert.ok(!buttons.includes(label));assert.ok(buttons.includes('Week')&&buttons.includes('Month'));
+ find(h.render(),node=>node.type==='select').props.onValueChange(mode==='Class'?'math':'student');const before=await h.pdf();h.choose(mode==='Class'?'Search Classes':'Search Students');
+ const input=()=>find(h.render(),node=>node.type==='input'&&node.props['aria-label']===`Search ${mode==='Class'?'Class names':'Student names'}`);
+ input().props.onChange({target:{value:mode==='Class'?'aTh':'sTu'}});assert.equal(nodes(h.render()).filter(node=>node.type==='article').length,1);assert.equal(text(find(h.render(),node=>node.type==='mark')),mode==='Class'?'ath':'Stu');
+ let p=await h.pdf();assert.equal(p.get('start'),before.get('start'));assert.equal(p.get('id'),before.get('id'));assert.equal(p.get('q'),mode==='Class'?'aTh':'sTu');h.click('Week');assert.equal(input().props.value,mode==='Class'?'aTh':'sTu');assert.equal(find(h.render(),node=>node.type==='monthly-table').props.group.days.length,7);
+ input().props.onChange({target:{value:mode==='Class'?'Student':'Math'}});assert.equal(nodes(h.render()).filter(node=>node.type==='article').length,0);assert.match(text(h.render()),/No matching/);h.choose('Clear report search');assert.equal(input().props.value,'');assert.equal((await h.pdf()).get('id'),before.get('id'));
 });

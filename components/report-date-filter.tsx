@@ -20,9 +20,10 @@ function dateWeek(value: string) {
   return { start, end: shiftDate(start, 6) };
 }
 
-export function ReportDateFilter({ monthOnly, today, label, period, month, start, end, onPeriodChange, onMonthChange, onStartChange, onEndChange, context = "report", onClearDates, onQuickDateChange, onRangeChange, compact = false }: {
+export function ReportDateFilter({ monthOnly, today, label, period, month, start, end, onPeriodChange, onMonthChange, onStartChange, onEndChange, context = "report", onClearDates, onQuickDateChange, onRangeChange, compact = false, attendanceOnly = false }: {
   context?: "report" | "history";
   compact?: boolean;
+  attendanceOnly?: boolean;
   onClearDates?: () => void;
   onQuickDateChange?: (choice: "today" | "week" | "month") => void;
   onRangeChange?: (start: string, end: string) => void;
@@ -58,7 +59,7 @@ export function ReportDateFilter({ monthOnly, today, label, period, month, start
   }
   return <div data-date-filter={context} className={compact?"flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto":"grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 sm:flex sm:w-auto sm:flex-wrap"}>
     {compact&&<p className="w-full text-xs font-medium text-slate-500">{context==='history'?'History date range':selectedPeriod==='month'?'Report month':'Report period'} · MYT</p>}
-    {(!compact||monthOnly)&&<Button className="min-h-11" size="sm" variant="outline" aria-pressed={monthOnly ? month === today.slice(0, 7) : start === today && end === today} onClick={() => quick(monthOnly ? "month" : "today")}>{monthOnly ? "This Month" : "Today"}</Button>}
+    {(!attendanceOnly&&(!compact||monthOnly))&&<Button className="min-h-11" size="sm" variant="outline" aria-pressed={monthOnly ? month === today.slice(0, 7) : start === today && end === today} onClick={() => quick(monthOnly ? "month" : "today")}>{monthOnly ? "This Month" : "Today"}</Button>}
     <div className="flex min-w-0 flex-1 items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 sm:flex-none">
       <Button size="icon" className="min-h-11 min-w-11" variant="ghost" aria-label={`Previous ${context} ${selectedPeriod === "custom" ? "period" : selectedPeriod}`} disabled={!navigable} onClick={() => navigate(-1)}><ChevronLeft className="size-4"/></Button>
       <Popover open={open} onOpenChange={setOpen}>
@@ -68,7 +69,7 @@ export function ReportDateFilter({ monthOnly, today, label, period, month, start
         <PopoverContent align="end" style={{maxHeight:"min(75vh, var(--radix-popover-content-available-height))"}} className="max-h-[75vh] w-[min(23rem,calc(100vw-2rem))] overflow-y-auto border-slate-200 bg-white p-3">
           {compact&&<p className="mb-3 text-sm font-semibold">{context==='history'?'History date range':selectedPeriod==='month'?'Report month':'Report period'} · Malaysia (MYT)</p>}
           <div className={compact?"space-y-3":"flex gap-3"}>
-            {!monthOnly && <div className={compact?"flex flex-wrap gap-1":"flex shrink-0 flex-col items-start gap-1 border-r pr-2"} aria-label={`Quick ${context} dates`}>
+            {!monthOnly && !attendanceOnly && <div className={compact?"flex flex-wrap gap-1":"flex shrink-0 flex-col items-start gap-1 border-r pr-2"} aria-label={`Quick ${context} dates`}>
               {compact&&<Button className="min-h-11" size="sm" variant="ghost" onClick={() => quick("today")}>Today</Button>}
               <Button className="min-h-11" size="sm" variant="ghost" onClick={() => quick("week")}>This Week</Button>
               <Button className={compact?"min-h-11":undefined} size="sm" variant="ghost" onClick={() => quick("month")}>This Month</Button>

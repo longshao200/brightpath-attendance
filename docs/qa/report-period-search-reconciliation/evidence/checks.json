@@ -1,0 +1,75 @@
+{
+  "base_sha": "216e562f387c675265ed68b417f9761fd1de9a2b",
+  "source": "Synthetic local SQL and actual source/handlers/components. No staging/real QA.",
+  "focused": {
+    "tests": 110,
+    "pass": 110,
+    "fail": 0,
+    "skipped": 0
+  },
+  "full": {
+    "tests": 1262,
+    "pass": 1262,
+    "fail": 0,
+    "skipped": 0,
+    "test_duration_ms": 80985.673751,
+    "includes_verified_build": true
+  },
+  "lint": {
+    "errors": 0,
+    "inherited_warnings": 2
+  },
+  "pdf": {
+    "files": 7,
+    "rendered_pages": 40,
+    "out_of_bounds_pages": 0,
+    "visually_reviewed_all_pages": true
+  },
+  "browser": {
+    "reports": "PASS",
+    "bulk_isolated": "PASS",
+    "feedback_samples": 24,
+    "feedback_min_ms": 10.4,
+    "feedback_max_ms": 21.1,
+    "prior_contended_run": {
+      "competing_with_full_suite": true,
+      "failed_goal_sample": "TEACHER Enrol",
+      "feedback_ms": 110.8,
+      "isolated_rerun": "PASS"
+    },
+    "background_after_leave": [
+      {
+        "role": "MAIN_ADMIN",
+        "mode": "archive",
+        "n": 63,
+        "background_after_list_unmount": "PASS",
+        "statusReads": 7,
+        "posts": 1
+      }
+    ]
+  },
+  "standalone_typecheck": {
+    "pass": false,
+    "base_diagnostics": 35,
+    "head_diagnostics": 35,
+    "same_normalized_diagnostics": true
+  },
+  "staging_deployment": "NOT PERFORMED BY THIS AGENT / NOT VERIFIED",
+  "real_QA": "NOT RUN",
+  "standalone_build": "PASS",
+  "diff_check": "PASS",
+  "conflict_markers": 0,
+  "performance": {
+    "before_happy_samples": 96,
+    "after_happy_samples": 96,
+    "lost_response_samples": 32,
+    "all_sizes": [
+      1,
+      5,
+      25,
+      63
+    ],
+    "injected_query_delay_ms": 0,
+    "benchmarks_isolated": true
+  }
+}

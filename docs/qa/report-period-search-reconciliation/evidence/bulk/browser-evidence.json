@@ -1,0 +1,576 @@
+{
+  "environment": "LOCAL Node/SQLite actual API + Home React + Chromium; 200/350ms artificial response delay exposes processing UI and is excluded from api_ms. No staging or provider I/O.",
+  "samples": [
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "enrol",
+      "list": "enrol",
+      "n": 32,
+      "api_ms": 7.36
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "enrol",
+      "list": "enrol",
+      "n": 31,
+      "api_ms": 1.54
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "enrol",
+      "list": "enrol",
+      "n": 63,
+      "feedback_to_next_paint_ms": 17.7,
+      "posts": 2,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 32 / 63",
+        "Processing… Completed 32 / 63"
+      ]
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "remove",
+      "list": "remove",
+      "n": 32,
+      "api_ms": 7.26
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "remove",
+      "list": "remove",
+      "n": 31,
+      "api_ms": 1.36
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "remove",
+      "list": "remove",
+      "n": 63,
+      "feedback_to_next_paint_ms": 18,
+      "posts": 2,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 32 / 63",
+        "Processing… Completed 32 / 63"
+      ]
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "archive",
+      "list": "archive",
+      "n": 63,
+      "api_ms": 2.07
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "archive",
+      "n": 63,
+      "background_after_list_unmount": "PASS",
+      "statusReads": 7,
+      "posts": 1
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "archive",
+      "list": "archive",
+      "n": 63,
+      "feedback_to_next_paint_ms": 17.8,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63"
+      ]
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "permanent",
+      "list": "permanent",
+      "n": 63,
+      "api_ms": 3.99
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "permanent",
+      "list": "permanent",
+      "n": 63,
+      "feedback_to_next_paint_ms": 15.8,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63"
+      ]
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "permanent",
+      "list": "permanent",
+      "n": 63,
+      "reload_read_only_recovery": "PASS",
+      "new_destructive_requests": 0
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "enrol",
+      "list": "enrol-list",
+      "n": 32,
+      "api_ms": 2.49
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "enrol",
+      "list": "enrol-list",
+      "n": 31,
+      "api_ms": 2.63
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "enrol",
+      "list": "enrol-list",
+      "n": 63,
+      "feedback_to_next_paint_ms": 15.3,
+      "posts": 2,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 32 / 63",
+        "Processing… Completed 32 / 63"
+      ]
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "remove",
+      "list": "class-list",
+      "n": 32,
+      "api_ms": 2.04
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "remove",
+      "list": "class-list",
+      "n": 31,
+      "api_ms": 1.05
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "remove",
+      "list": "class-list",
+      "n": 63,
+      "feedback_to_next_paint_ms": 20.3,
+      "posts": 2,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 32 / 63",
+        "Processing… Completed 32 / 63"
+      ]
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "permanent",
+      "list": "archive-list",
+      "n": 63,
+      "api_ms": 4.76
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "permanent",
+      "list": "archive-list",
+      "n": 63,
+      "feedback_to_next_paint_ms": 12.2,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63"
+      ]
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "remove",
+      "list": "manage-roster",
+      "n": 32,
+      "api_ms": 1.82
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "remove",
+      "list": "manage-roster",
+      "n": 31,
+      "api_ms": 1.1
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "remove",
+      "list": "manage-roster",
+      "n": 63,
+      "feedback_to_next_paint_ms": 13.8,
+      "posts": 2,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 32 / 63",
+        "Processing… Completed 32 / 63"
+      ]
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "enrol",
+      "list": "enrol",
+      "n": 1,
+      "api_ms": 1.37
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "enrol",
+      "list": "enrol",
+      "n": 1,
+      "feedback_to_next_paint_ms": 11.9,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 1",
+        "Processing… Completed 0 / 1"
+      ]
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "remove",
+      "list": "remove",
+      "n": 1,
+      "api_ms": 1.25
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "remove",
+      "list": "remove",
+      "n": 1,
+      "feedback_to_next_paint_ms": 11.9,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 1",
+        "Processing… Completed 0 / 1"
+      ]
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "archive",
+      "list": "archive",
+      "n": 1,
+      "api_ms": 1.51
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "archive",
+      "list": "archive",
+      "n": 1,
+      "feedback_to_next_paint_ms": 11.2,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 1",
+        "Processing… Completed 0 / 1"
+      ]
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "permanent",
+      "list": "permanent",
+      "n": 1,
+      "api_ms": 2.24
+    },
+    {
+      "role": "MAIN_ADMIN",
+      "mode": "permanent",
+      "list": "permanent",
+      "n": 1,
+      "feedback_to_next_paint_ms": 10.6,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 1",
+        "Processing… Completed 0 / 1"
+      ]
+    },
+    {
+      "role": "TEACHER",
+      "mode": "enrol",
+      "list": "enrol",
+      "n": 32,
+      "api_ms": 1.76
+    },
+    {
+      "role": "TEACHER",
+      "mode": "enrol",
+      "list": "enrol",
+      "n": 31,
+      "api_ms": 1.33
+    },
+    {
+      "role": "TEACHER",
+      "mode": "enrol",
+      "list": "enrol",
+      "n": 63,
+      "feedback_to_next_paint_ms": 19.3,
+      "posts": 2,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 32 / 63",
+        "Processing… Completed 32 / 63"
+      ]
+    },
+    {
+      "role": "TEACHER",
+      "mode": "remove",
+      "list": "remove",
+      "n": 32,
+      "api_ms": 1.71
+    },
+    {
+      "role": "TEACHER",
+      "mode": "remove",
+      "list": "remove",
+      "n": 31,
+      "api_ms": 1.21
+    },
+    {
+      "role": "TEACHER",
+      "mode": "remove",
+      "list": "remove",
+      "n": 63,
+      "feedback_to_next_paint_ms": 15.9,
+      "posts": 2,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 32 / 63",
+        "Processing… Completed 32 / 63"
+      ]
+    },
+    {
+      "role": "TEACHER",
+      "mode": "archive",
+      "list": "archive",
+      "n": 63,
+      "api_ms": 2.19
+    },
+    {
+      "role": "TEACHER",
+      "mode": "archive",
+      "list": "archive",
+      "n": 63,
+      "feedback_to_next_paint_ms": 15.4,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63"
+      ]
+    },
+    {
+      "role": "TEACHER",
+      "mode": "permanent",
+      "list": "permanent",
+      "n": 63,
+      "api_ms": 9.26
+    },
+    {
+      "role": "TEACHER",
+      "mode": "permanent",
+      "list": "permanent",
+      "n": 63,
+      "feedback_to_next_paint_ms": 17.6,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63"
+      ]
+    },
+    {
+      "role": "TEACHER",
+      "mode": "permanent",
+      "list": "permanent",
+      "n": 63,
+      "reload_read_only_recovery": "PASS",
+      "new_destructive_requests": 0
+    },
+    {
+      "role": "TEACHER",
+      "mode": "enrol",
+      "list": "enrol-list",
+      "n": 32,
+      "api_ms": 2.75
+    },
+    {
+      "role": "TEACHER",
+      "mode": "enrol",
+      "list": "enrol-list",
+      "n": 31,
+      "api_ms": 2.17
+    },
+    {
+      "role": "TEACHER",
+      "mode": "enrol",
+      "list": "enrol-list",
+      "n": 63,
+      "feedback_to_next_paint_ms": 14.5,
+      "posts": 2,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 32 / 63",
+        "Processing… Completed 32 / 63"
+      ]
+    },
+    {
+      "role": "TEACHER",
+      "mode": "remove",
+      "list": "class-list",
+      "n": 32,
+      "api_ms": 1.95
+    },
+    {
+      "role": "TEACHER",
+      "mode": "remove",
+      "list": "class-list",
+      "n": 31,
+      "api_ms": 1.14
+    },
+    {
+      "role": "TEACHER",
+      "mode": "remove",
+      "list": "class-list",
+      "n": 63,
+      "feedback_to_next_paint_ms": 21.1,
+      "posts": 2,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 32 / 63",
+        "Processing… Completed 32 / 63"
+      ]
+    },
+    {
+      "role": "TEACHER",
+      "mode": "permanent",
+      "list": "archive-list",
+      "n": 63,
+      "api_ms": 4
+    },
+    {
+      "role": "TEACHER",
+      "mode": "permanent",
+      "list": "archive-list",
+      "n": 63,
+      "feedback_to_next_paint_ms": 15.1,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63"
+      ]
+    },
+    {
+      "role": "TEACHER",
+      "mode": "remove",
+      "list": "manage-roster",
+      "n": 32,
+      "api_ms": 1.99
+    },
+    {
+      "role": "TEACHER",
+      "mode": "remove",
+      "list": "manage-roster",
+      "n": 31,
+      "api_ms": 0.95
+    },
+    {
+      "role": "TEACHER",
+      "mode": "remove",
+      "list": "manage-roster",
+      "n": 63,
+      "feedback_to_next_paint_ms": 13.2,
+      "posts": 2,
+      "progress": [
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 0 / 63",
+        "Processing… Completed 32 / 63",
+        "Processing… Completed 32 / 63"
+      ]
+    },
+    {
+      "role": "TEACHER",
+      "mode": "enrol",
+      "list": "enrol",
+      "n": 1,
+      "api_ms": 1.38
+    },
+    {
+      "role": "TEACHER",
+      "mode": "enrol",
+      "list": "enrol",
+      "n": 1,
+      "feedback_to_next_paint_ms": 11.3,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 1",
+        "Processing… Completed 0 / 1"
+      ]
+    },
+    {
+      "role": "TEACHER",
+      "mode": "remove",
+      "list": "remove",
+      "n": 1,
+      "api_ms": 1.41
+    },
+    {
+      "role": "TEACHER",
+      "mode": "remove",
+      "list": "remove",
+      "n": 1,
+      "feedback_to_next_paint_ms": 10.9,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 1",
+        "Processing… Completed 0 / 1"
+      ]
+    },
+    {
+      "role": "TEACHER",
+      "mode": "archive",
+      "list": "archive",
+      "n": 1,
+      "api_ms": 1.35
+    },
+    {
+      "role": "TEACHER",
+      "mode": "archive",
+      "list": "archive",
+      "n": 1,
+      "feedback_to_next_paint_ms": 10.8,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 1",
+        "Processing… Completed 0 / 1"
+      ]
+    },
+    {
+      "role": "TEACHER",
+      "mode": "permanent",
+      "list": "permanent",
+      "n": 1,
+      "api_ms": 2.15
+    },
+    {
+      "role": "TEACHER",
+      "mode": "permanent",
+      "list": "permanent",
+      "n": 1,
+      "feedback_to_next_paint_ms": 10.4,
+      "posts": 1,
+      "progress": [
+        "Processing… Completed 0 / 1",
+        "Processing… Completed 0 / 1"
+      ]
+    }
+  ],
+  "errors": []
+}

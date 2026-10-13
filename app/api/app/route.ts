@@ -819,6 +819,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const startedAt = performance.now();
   let operation = "unknown";
+  let studentOperationId: string | undefined;
   let authMs = 0;
   try {
     const authStartedAt = performance.now();
@@ -826,6 +827,7 @@ export async function POST(request: Request) {
     authMs = performance.now() - authStartedAt;
     const body = (await request.json()) as Payload;
     operation = String(body.action ?? "unknown");
+    studentOperationId=typeof body.operationId==="string"?body.operationId.slice(0,64):undefined;
     const db = getDb();
     switch (body.action) {
       case "add_student": {
@@ -862,13 +864,21 @@ export async function POST(request: Request) {
       }
       case "bulk_students":
       case "student_bulk_status": {
-        return Response.json(await studentBulkOperation(db, user, body, env.BRIGHTPATH_DATABASE === "postgres", body.action === "student_bulk_status"));
+        const work=studentBulkOperation(db, user, body, env.BRIGHTPATH_DATABASE === "postgres", body.action === "student_bulk_status");
+        if(typeof waitUntil==="function")waitUntil(work.then(()=>undefined,()=>undefined));
+        const result=await work;
+        if(body.action==="student_bulk_status"&&"accepted" in result&&result.accepted&&typeof waitUntil==="function")waitUntil(studentBulkOperation(db,user,body,env.BRIGHTPATH_DATABASE==="postgres",false).then(()=>undefined,()=>undefined));
+        return Response.json(result);
       }
       case "bulk_permanent_remove_students": {
-        return Response.json(await bulkPermanentlyRemoveStudents(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres", body.compact === true));
+        const work=bulkPermanentlyRemoveStudents(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres", body.compact === true);
+        if(typeof waitUntil==="function")waitUntil(work.then(()=>undefined,()=>undefined));
+        return Response.json(await work);
       }
       case "student_removal_status": {
-        return Response.json(await studentRemovalStatus(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres", body.compact === true));
+        const work=studentRemovalStatus(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres", body.compact === true, body.receiptVersion === 1);
+        if(typeof waitUntil==="function")waitUntil(work.then(()=>undefined,()=>undefined));
+        return Response.json(await work);
       }
       case "permanent_delete_student": {
         const studentId = required(body.studentId, "Student");
@@ -2169,6 +2179,7 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     if (error instanceof Response) return error;
+    if (["bulk_students","student_bulk_status"].includes(operation)) {console.error("brightpath_student_bulk_failure",{operation,operation_id:studentOperationId,reason:error instanceof Error?error.message:"Database failure"});return Response.json({error:"Student operation status is temporarily unavailable. Automatic verification continues.",code:"STUDENT_BULK_UNCONFIRMED",outcome:"UNCONFIRMED"},{status:503});}
     if (["bulk_permanent_remove_students", "student_removal_status"].includes(operation) && error instanceof StudentRemovalError) return Response.json({ error: error.message, code: error.code, outcome: error.outcome, splitSafe: error.splitSafe }, { status: error.status });
     if (["preview_permanent_delete_teacher", "permanent_delete_teacher"].includes(operation) && error instanceof TeacherRemovalError) return Response.json({ error: error.message, code: error.code, preview: error.preview }, { status: error.status });
     if (["add_teacher", "restore_teacher", "resend_activation_email"].includes(operation) && error instanceof TeacherEmailError) return Response.json({ error: error.message, code: error.code, emailAccepted: false }, { status: error.status, headers: error.status === 429 ? { "Retry-After": "30" } : {} });
@@ -2187,7 +2198,7 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   } finally {
-    const measured = new Set(["add_student", "edit_student", "archive_student", "bulk_students", "bulk_permanent_remove_students", "student_removal_status", "enrol_student", "remove_enrolment", "add_class", "edit_class", "add_extra_lesson", "start_session", "session_roster", "qr_checkin", "set_attendance", "save_lesson_note", "close_session", "edit_closed_attendance"]);
+    const measured = new Set(["add_student", "edit_student", "archive_student", "bulk_students", "student_bulk_status", "bulk_permanent_remove_students", "student_removal_status", "enrol_student", "remove_enrolment", "add_class", "edit_class", "add_extra_lesson", "start_session", "session_roster", "qr_checkin", "set_attendance", "save_lesson_note", "close_session", "edit_closed_attendance"]);
     if (measured.has(operation)) console.info("brightpath_operation_timing", { operation, auth_ms: Math.round(authMs), total_ms: Math.round(performance.now() - startedAt) });
   }
 }
