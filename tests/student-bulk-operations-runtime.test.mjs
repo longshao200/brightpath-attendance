@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {studentFixture} from './support/student-removal-runtime.mjs';
-import {runStudentBulk,newStudentBulkRun,retryStudentBulk} from '../lib/student-bulk-client.mjs';
+import {runStudentBulk,newStudentBulkRun,retryStudentBulk,savedStudentBulkHistory} from '../lib/student-bulk-client.mjs';
 function storage(){const map=new Map();return{getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};}
 function request(h){return async(path,init)=>{const response=await h.call(JSON.parse(init.body));if(response.status>=400)throw Object.assign(new Error(response.body.error),{body:response.body,status:response.status});return response.body;};}
 for(const pg of [false,true]){
@@ -43,12 +43,13 @@ for(const pg of [false,true]){
   assert.equal((await runStudentBulk(request(h),retry,{storage:store})).complete,true);assert.equal((await h.exec('SELECT COUNT(*) n FROM recovery_snapshots')).results[0].n,5);
  });
 }
-test('bounded request timeout never accepts a late response; an uncertain deletion survives reload and forbids a new operation',async()=>{
+test('bounded request timeout never accepts a late response; an uncertain deletion survives reload and forbids same-identity resubmission while unrelated operations work',async()=>{
  const store=storage(),run=newStudentBulkRun('qa','qa','permanent',['a']);let mutate=0;
  const api=async(path,init)=>{const b=JSON.parse(init.body);if(b.action==='bulk_permanent_remove_students'){mutate++;return new Promise(()=>{});}return{outcome:'UNCONFIRMED',presentStudentIds:['a']};};
  const outcome=await runStudentBulk(api,run,{storage:store,timeoutMs:2});assert.equal(outcome.results[0].status,'UNCONFIRMED');assert.equal(mutate,1);
- await assert.rejects(runStudentBulk(api,newStudentBulkRun('qa','other','permanent',['b']),{storage:store}),/unconfirmed/);
- const reloaded=JSON.parse(store.getItem('brightpath:student-bulk-operation-v2:qa'));await runStudentBulk(api,reloaded,{storage:store,checkOnly:true,timeoutMs:2});assert.equal(mutate,1);
+ await assert.rejects(runStudentBulk(api,newStudentBulkRun('qa','other','permanent',['a']),{storage:store}),/unconfirmed/);
+ const other=await runStudentBulk(async(_,init)=>{const p=JSON.parse(init.body);assert.equal(p.action,'bulk_students');return {studentIds:p.studentIds,results:p.studentIds.map(studentId=>({studentId,status:'SUCCEEDED',reason:''}))};},newStudentBulkRun('qa','other','archive',['b']),{storage:store});assert.equal(other.complete,true);
+ const reloaded=savedStudentBulkHistory(store,'qa')[0];await runStudentBulk(api,reloaded,{storage:store,checkOnly:true,timeoutMs:2});assert.equal(mutate,1);
 });
 for(const pg of [false,true])test(`${pg?'PostgreSQL':'SQLite'}: Archive atomically cleans only unmarked OPEN rows and preserves checked/CLOSED records; late cleanup failures roll back`,async t=>{
  const h=await studentFixture(t,pg),ids=await h.seed(2,true);

@@ -53,12 +53,14 @@ async function readReceipt(db: ApplicationDatabase, actor: Actor, operationId: s
 export async function studentRemovalSupersessionStatus(db: ApplicationDatabase, actor: Actor, operation: unknown, ids: unknown, postgres: boolean, observedAt: unknown) {
   authorize(actor);
   const { operationId, studentIds } = studentRemovalInput(operation, ids);
-  const old = await db.prepare("SELECT requested_by_account_id,student_ids,created_at FROM student_removal_operations WHERE id=?").bind(operationId).first<Row>();
+  const old = await db.prepare("SELECT requested_by_account_id,student_ids,created_at,completed FROM student_removal_operations WHERE id=?").bind(operationId).first<Row>();
   const originalIds = old ? new Set(parseIds(old.student_ids)) : null;
   if (old && (old.requested_by_account_id !== actor.id || studentIds.some(studentId => !originalIds!.has(studentId)))) {
     throw new StudentRemovalError("Operation identity belongs to another account or selection.", 409, "REMOVAL_MISMATCH");
   }
   const pending = { ok: true, operationId, accountId: actor.id, outcome: "UNCONFIRMED" };
+  // Prefer the original completed receipt over supersession of an unknown one.
+  if(Number(old?.completed))return pending;
   // An absent legacy receipt has no server timestamp. A retained journal start
   // or verification timestamp supplies a conservative lower bound; no bound
   // means that an earlier historical deletion cannot be called superseding.
@@ -90,7 +92,9 @@ export async function studentRemovalStatus(db: ApplicationDatabase, actor: Actor
   if (!receipt || !Number(receipt.completed)) {
     const jsonIds = postgres ? "SELECT jsonb_array_elements_text(CAST(? AS jsonb))" : "SELECT value FROM json_each(?)";
     const present = await db.prepare(`SELECT id FROM students WHERE id IN (${jsonIds}) ORDER BY id`).bind(JSON.stringify(studentIds)).all<Row>();
-    return { ok: true, operationId, outcome: "UNCONFIRMED", presentStudentIds: present.results.map(row => String(row.id)), error: "Removal is not yet confirmed. Check the result again; do not submit another deletion." };
+    return { ok: true, operationId, outcome: "UNCONFIRMED", presentStudentIds: present.results.map(row => String(row.id)),
+      ...(!fenceMissing ? {verificationBlocked:true,verificationCode:receipt?"LEGACY_RECEIPT_INCOMPLETE":"LEGACY_RECEIPT_MISSING"} : {}),
+      error: !fenceMissing ? (receipt?"The historical receipt is incomplete. Its outcome requires investigation; current Student presence does not prove rollback.":"No receipt was found for this historical operation. Its outcome requires investigation; current Student presence does not prove rollback.") : "Removal is not yet confirmed. Check the result again; do not submit another deletion." };
   }
   if (compact) {
     const selectedIds = postgres ? "SELECT jsonb_array_elements_text(CAST(? AS jsonb))" : "SELECT value FROM json_each(?)";

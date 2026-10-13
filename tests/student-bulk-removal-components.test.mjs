@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {compile} from './support/route-runtime.mjs';
+import {assertStudentRemovalUnreserved} from '../lib/student-bulk-client.mjs';
 import {resolveStudentRemoval,applyStudentBulkRemoval} from '../lib/student-bulk-removal-client.mjs';
 const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{promise,resolve,reject};};
@@ -27,7 +28,7 @@ test('unconfirmed status and failed reconciliation cannot trigger another deleti
 function homeHarness(api){
  let current=original(),selected=['removed'],active=current.sessions[0],history=current.history[0],selectedClass=current.classes[0],selectedStudent=current.students[0],editStudent=current.students[0],refreshCalls=0;
  const dataVersion={current:0},loadSequence={current:0},loadRequests={current:new Map()},notices=[];
- const deps={studentAuthorityVersion:{current:0},api,resolveStudentRemoval,applyStudentBulkRemoval,dataVersion,loadSequence,loadRequests,dashboardWeekStart:'2026-10-12',useCallback:fn=>fn,hasAuthenticated:{current:true},localStorage:{setItem(){}},APP_MUTATION_SIGNAL:'qa',
+ const deps={assertStudentRemovalUnreserved,studentBulkAccount:{current:"qa"},studentAuthorityVersion:{current:0},api,resolveStudentRemoval,applyStudentBulkRemoval,dataVersion,loadSequence,loadRequests,dashboardWeekStart:'2026-10-12',useCallback:fn=>fn,hasAuthenticated:{current:true},localStorage:{getItem(){return null;},setItem(){}},APP_MUTATION_SIGNAL:'qa',
   showNotice:(...args)=>notices.push(args),setData:fn=>{current=typeof fn==='function'?fn(current):fn;},setSelectedStudentIds:fn=>{selected=typeof fn==='function'?fn(selected):fn;},setSelectedStudent:fn=>{selectedStudent=fn(selectedStudent);},setEditStudent:fn=>{editStudent=fn(editStudent);},setSelectedClass:fn=>{selectedClass=fn(selectedClass);},setActiveSession:fn=>{active=fn(active);},setHistorySession:fn=>{history=fn(history);},setSelectedTeacher(){},setUser(){},setSignInError(){},setBootstrapUnavailable(){},setLoading(){},ApiError:class extends Error{}};
  const loadSource=page.slice(page.indexOf('  const load = useCallback(async (version'),page.indexOf('  useEffect(',page.indexOf('  const load = useCallback(async (version')));
  const load=compile(loadSource,deps,'return load;');

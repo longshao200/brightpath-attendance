@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {component,elements,hooks,primitives,text} from './support/component-runtime.mjs';
-import {studentBulkDisplayName,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,runStudentBulk,applyStudentBatch,STUDENT_BULK_PENDING_KEY} from '../lib/student-bulk-client.mjs';
+import {studentBulkVerificationBlocked,savedStudentBulkHistory,studentBulkRunResults,studentBulkDisplayName,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,runStudentBulk,applyStudentBatch,STUDENT_BULK_PENDING_KEY} from '../lib/student-bulk-client.mjs';
 const source=readFileSync(new URL('../components/student-bulk-list.tsx',import.meta.url),'utf8').replace(/^import .*;\n/gm,'');
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{promise,resolve,reject};};
 const flush=()=>new Promise(r=>setImmediate(r));
 const profiles=Array.from({length:63},(_,i)=>({id:`student-${i}`,english_full_name:`Student ${i}`,status:'ACTIVE'}));
 function harness(execute,scope='qa',options={}){
- const state=hooks(),render=component(source,{...primitives(source),...state,studentBulkDisplayName,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,STUDENT_BULK_PENDING_KEY},'StudentBulkList');
+ const state=hooks(),render=component(source,{...primitives(source),...state,studentBulkVerificationBlocked,savedStudentBulkHistory,studentBulkRunResults,studentBulkDisplayName,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,STUDENT_BULK_PENDING_KEY},'StudentBulkList');
  const draw=()=>{state.reset();return render({students:profiles,accountId:'qa',scope,classes:[{id:'class',name:'QA Class'}],onExecute:execute,...options});};
  const find=(type,match)=>elements(draw()).find(row=>row.type===type&&match(row.props));
  return{draw,find,state};
@@ -102,4 +102,17 @@ test('actual notice replaces pending counts with superseded feedback without cla
  run.batches[0].state='superseded';const results=pending.map(row=>({...row,status:'SUPERSEDED'}));
  const outcome={run,results,complete:true};callbacks.onSettled(outcome);wait.resolve(outcome);await flush();
  const rendered=text(h.draw());assert.match(rendered,/superseded by a newer completed Permanent Remove/);assert.match(rendered,/original outcome remains unconfirmed/);assert.doesNotMatch(rendered,/pending verification\.|Automatic verification continues|Retry incomplete/);assert.equal(elements(h.draw()).filter(row=>row.props.role==='alert').length,0);
+});
+
+test('actual historical 63/25 notices show blocked UNCONFIRMED separately; new toolbar is enabled and Check result uses the original operations',async()=>{
+ const checks=[];const h=harness(async(run,options)=>{checks.push({run,options});return {run,complete:false,results:studentBulkRunResults(run)};});
+ h.draw();const history=[63,25].map((total,i)=>{const run=newStudentBulkRun('qa','qa','permanent',Array.from({length:total},(_,n)=>`history-${i}-${n}`));run.journalHistory=true;run.batches[0].state='unconfirmed';run.batches[0].verificationBlocked={code:'LEGACY_RECEIPT_MISSING',reason:'No receipt was found; investigation is required.'};run.batches[0].results=run.batches[0].studentIds.map(studentId=>({studentId,status:'UNCONFIRMED',reason:'No receipt'}));return run;});
+ h.state.values[12]=history;let tree=h.draw();assert.match(text(tree),/Historical Permanent Remove/);assert.match(text(tree),/Verification is paused/);assert.match(text(tree),/UNCONFIRMED/);assert.doesNotMatch(text(tree),/Automatic verification continues/);
+ const counts=elements(tree).filter(n=>n.type==='p'&&text(n).includes('pending verification')).map(n=>n.props.children.filter(v=>typeof v==='number'));assert.deepEqual(counts,[[0,0,63],[0,0,25]]);
+ h.find('Checkbox',p=>p['aria-label']==='Select Students on this page').props.onCheckedChange(true);tree=h.draw();assert.equal(elements(tree).find(n=>n.type==='Button'&&text(n)==='Archive').props.disabled,false);
+ const check=elements(tree).filter(n=>n.type==='Button'&&text(n)==='Check result');check[0].props.onClick();check[0].props.onClick();await flush();assert.equal(checks.length,1);assert.equal(checks[0].options.checkOnly,true);assert.equal(checks[0].run.batches[0].operationId,history[0].batches[0].operationId);assert.equal(h.state.values[12].length,2);
+});
+
+test('actual historical notice is filtered by account even if a stale component state survives an account change',()=>{
+ const props={accountId:'qa'};const h=harness(async()=>{},'qa',props);h.draw();const run=newStudentBulkRun('qa','qa','permanent',['private-student']);run.journalHistory=true;run.batches[0].state='unconfirmed';run.batches[0].results=[{studentId:'private-student',status:'UNCONFIRMED',reason:'Private pending'}];h.state.values[12]=[run];assert.match(text(h.draw()),/Historical Permanent Remove/);props.accountId='other-account';assert.doesNotMatch(text(h.draw()),/Historical Permanent Remove|Private pending/);
 });
