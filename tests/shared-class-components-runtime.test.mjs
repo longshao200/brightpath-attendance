@@ -83,10 +83,10 @@ for(const platform of ['ZOOM','GOOGLE_MEET','MICROSOFT_TEAMS','OTHER'])for(const
  let restored;const row={...lesson,type,platform_type:platform};
  const actions=component(actionsSource,{...primitives(actionsSource),lessonAccess:()=>({canOperate:true}),busy:'',restoreLesson:async target=>{restored=target;}},'lessonActions');
  const tree=actions(row,'CANCELLED');const button=elements(tree).find(node=>node.type==='Button'&&text(node).includes('Restore Lesson'));
- assert.equal(Boolean(button),type==='REGULAR'||type==='REPLACEMENT'||platform!=='ZOOM');if(button){await button.props.onClick();assert.equal(restored,row);}
+ assert.equal(Boolean(button),type==='REGULAR'||platform!=='ZOOM');if(button){await button.props.onClick();assert.equal(restored,row);}
 });
 
-for(const type of ['REGULAR','REPLACEMENT'])test(`actual Zoom drawer ${type} Restore prevents duplicate submission, retains cancellation on failure and refreshes after confirmed success`,async()=>{
+for(const type of ['REGULAR'])test(`actual Zoom drawer ${type} Restore prevents duplicate submission, retains cancellation on failure and refreshes after confirmed success`,async()=>{
  const state=hooks(),calls=[],notices=[];let resolve;
  let failed=true;const pending=new Promise(r=>{resolve=r;});
  const fetch=async(url,init)=>{if(!init?.method)return Response.json({items:[],classes:[]});calls.push({url,body:JSON.parse(init.body)});await pending;return failed?Response.json({error:'Exact occurrence missing'},{status:502}):Response.json({ok:true,restored:true});};
@@ -126,8 +126,8 @@ test('actual Class Detail links same-date Replacement by source identity and doe
  assert.equal(find({...lesson,occurrence_id:'source-a',class_slot_id:'slot-a'}),replacement);assert.equal(find({...lesson,occurrence_id:'source-b',class_slot_id:'slot-b'}),undefined);
 });
 
-test('actual Class Detail cancelled Zoom Replacement offers source retry separately from Replacement Restore',async()=>{
+test('actual Class Detail cancelled Zoom Replacement offers source retry and refuses Replacement Restore',async()=>{
  const calls=[],row={...lesson,type:'REPLACEMENT',platform_type:'ZOOM',status:'CANCELLED'};
  const actions=component(actionsSource,{...primitives(actionsSource),lessonAccess:()=>({canOperate:true}),busy:'',restoreLesson:async(...args)=>calls.push(args)},'lessonActions');const buttons=elements(actions(row,'CANCELLED')).filter(node=>node.type==='Button');
- await buttons.find(button=>text(button).includes('Retry original Regular recovery')).props.onClick();assert.deepEqual(calls[0],[row,true]);await buttons.find(button=>text(button).includes('Restore Lesson')).props.onClick();assert.deepEqual(calls[1],[row]);
+ await buttons.find(button=>text(button).includes('Retry original Regular recovery')).props.onClick();assert.deepEqual(calls[0],[row,true]);assert.ok(!buttons.some(button=>text(button).includes('Restore Lesson')));assert.equal(calls.length,1);
 });

@@ -1,15 +1,15 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {zoomRestoreFixture,FakeZoomError} from './support/zoom-restore-runtime.mjs';
-for(const type of ['regular','replacement'])test(`${type}: Cancel→Restore creates a new account-qualified one-off, preserves source/siblings/history and supports a second cycle`,async t=>{
- const h=zoomRestoreFixture(t);if(type==='replacement')h.replacement();const id=`synthetic-${type}`,old=type==='regular'?'101':'202',account=type==='regular'?'ZOOM_ACCOUNT_1':'ZOOM_ACCOUNT_2';
+test('Regular: Cancel→Restore creates a new account-qualified one-off and preserves siblings/history through two cycles',async t=>{
+ const h=zoomRestoreFixture(t);
  const history=h.sqlite.prepare('SELECT * FROM attendance_records').all(),sessions=h.sqlite.prepare('SELECT * FROM attendance_sessions').all();
- assert.equal((await h.cancel(id)).status,200);if(type==='replacement')assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='synthetic-regular'").get().status,'ACTIVE');
- const recoveredSource=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='synthetic-regular'").get();
- const sibling=h.meetings.get(h.resource('ZOOM_ACCOUNT_1',101)).occurrences.filter(o=>!o.start_time.startsWith('2026-10-18'));
- const result=await h.restore(id);assert.equal(result.status,200,JSON.stringify(result.body));const meeting=result.body.reactivatedOccurrence;assert.notEqual(meeting.zoom_meeting_id,old);assert.match(meeting.zoom_join_url,/https:\/\/zoom\.us\/j\//);assert.equal(meeting.provider_account_key,account);assert.equal(h.calls.filter(c=>c.method==='CREATE').length,type==='replacement'?2:1);assert.equal(h.meetings.get(h.resource(account,meeting.zoom_meeting_id)).type,2);
- assert.equal((await h.restore(id)).status,200);assert.equal(h.calls.filter(c=>c.method==='CREATE').length,type==='replacement'?2:1);assert.deepEqual(h.sqlite.prepare('SELECT * FROM attendance_records').all(),history);assert.deepEqual(h.sqlite.prepare('SELECT * FROM attendance_sessions').all(),sessions);assert.deepEqual(h.meetings.get(h.resource('ZOOM_ACCOUNT_1',101)).occurrences.filter(o=>!o.start_time.startsWith('2026-10-18')),sibling);
- if(type==='replacement'){const after=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='synthetic-regular'").get();assert.deepEqual(after,recoveredSource);assert.equal(meeting.replaces_lesson_id,'synthetic-regular');}
- assert.equal((await h.cancel(id)).status,200);assert.equal((await h.restore(id)).status,200);assert.equal(h.calls.filter(c=>c.method==='CREATE').length,type==='replacement'?3:2);
+ assert.equal((await h.cancel()).status,200);
+ const sibling=structuredClone(h.meetings.get(h.resource('ZOOM_ACCOUNT_1',101)).occurrences);
+ const result=await h.restore();assert.equal(result.status,200,JSON.stringify(result.body));const meeting=result.body.reactivatedOccurrence;
+ assert.notEqual(meeting.zoom_meeting_id,'101');assert.match(meeting.zoom_join_url,/https:\/\/zoom\.us\/j\//);assert.equal(meeting.provider_account_key,'ZOOM_ACCOUNT_1');assert.equal(h.meetings.get(h.resource('ZOOM_ACCOUNT_1',meeting.zoom_meeting_id)).type,2);
+ assert.equal((await h.restore()).status,200);assert.equal(h.calls.filter(c=>c.method==='CREATE').length,1);
+ assert.deepEqual(h.sqlite.prepare('SELECT * FROM attendance_records').all(),history);assert.deepEqual(h.sqlite.prepare('SELECT * FROM attendance_sessions').all(),sessions);assert.deepEqual(h.meetings.get(h.resource('ZOOM_ACCOUNT_1',101)).occurrences,sibling);
+ assert.equal((await h.cancel()).status,200);const second=await h.restore();assert.equal(second.status,200);assert.notEqual(second.body.reactivatedOccurrence.zoom_meeting_id,meeting.zoom_meeting_id);assert.equal(h.calls.filter(c=>c.method==='CREATE').length,2);
 });
 test('concurrent Restore contenders have one provider POST, pending conflicts safely retry original ledger',async t=>{
  const h=zoomRestoreFixture(t);await h.cancel();h.delay=5;const results=await Promise.all([h.restore(),h.restore(),h.restore()]);assert.equal(h.calls.filter(c=>c.method==='CREATE').length,1);assert.ok(results.some(r=>r.status===200));assert.equal((await h.restore()).status,200);assert.equal(h.calls.filter(c=>c.method==='CREATE').length,1);
@@ -47,7 +47,7 @@ test('two-account imported Class restores partial provider progress without a se
  h.fail=null;assert.equal((await h.call({action:'restore_class',classId:'qa-class'})).status,200);assert.equal(h.calls.filter(c=>c.method==='CREATE'&&c.account==='ZOOM_ACCOUNT_1').length,1);assert.equal(h.calls.filter(c=>c.method==='CREATE'&&c.account==='ZOOM_ACCOUNT_2').length,1);
 });
 
-for(const type of ['regular','replacement'])test(`${type}: lost provider DELETE response is reconciled before cancellation, and changed schedule hides stale restored link`,async t=>{
+for(const type of ['regular'])test(`${type}: lost provider DELETE response is reconciled before cancellation, and changed schedule hides stale restored link`,async t=>{
  const h=zoomRestoreFixture(t);if(type==='replacement')h.replacement();const id=`synthetic-${type}`;await h.cancel(id);assert.equal((await h.restore(id)).status,200);h.loseDelete=true;assert.equal((await h.cancel(id)).status,200);assert.equal((await h.restore(id)).status,200);
  h.sqlite.prepare('UPDATE lesson_instances SET start_time=? WHERE id=?').run('23:00',id);const row=h.sqlite.prepare('SELECT * FROM lesson_instances WHERE id=?').get(id),projection=(await h.restored.restoredZoomLessonProjection([row]))[0];assert.equal(projection.zoom_restore_state,'SCHEDULE_CHANGED');assert.equal(projection.zoom_meeting_id,null);assert.equal(projection.zoom_join_url,null);
 });
