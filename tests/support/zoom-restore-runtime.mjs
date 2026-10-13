@@ -5,12 +5,13 @@ import {fixture,action} from './attendance-integrity-runtime.mjs';
 import * as lifecycle from '../../lib/zoom-class-lifecycle.mjs';
 import * as feedback from '../../lib/class-lifecycle-feedback.mjs';
 import {futureRegularDates,currentMalaysiaDate} from '../../lib/regular-lesson-dates.mjs';
+import {shouldReconcileZoomSlot} from '../../lib/zoom-slot-reconciliation.mjs';
 import {validateZoomWeeklyMeeting,zoomWeeklyRecurrence} from '../../lib/zoom-recurrence.mjs';
 const strip=s=>s.replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const [restoreSource,syncSource]=await Promise.all(['zoom-restore-provider.ts','zoom-class-sync.ts'].map(file=>readFile(new URL(`../../lib/${file}`,import.meta.url),'utf8')));
 export class FakeZoomError extends Error{constructor(status,zoomCode){super('Synthetic Zoom failure');this.status=status;this.zoomCode=zoomCode;}}
 export function zoomRestoreFixture(t){
- const h=fixture(t);h.sqlite.exec(`DROP TABLE zoom_class_mappings;DROP TABLE zoom_booking_requests;
+ const h=fixture(t);h.sqlite.exec(`ALTER TABLE audit_logs RENAME TO permissive_audit_fixture;CREATE TABLE audit_logs(id TEXT PRIMARY KEY,account_id TEXT,action TEXT NOT NULL,entity_type TEXT,entity_id TEXT,metadata TEXT);INSERT INTO audit_logs SELECT * FROM permissive_audit_fixture;DROP TABLE permissive_audit_fixture;DROP TABLE zoom_class_mappings;DROP TABLE zoom_booking_requests;
  CREATE TABLE zoom_class_mappings(provider_account_key TEXT,zoom_meeting_id TEXT,class_id TEXT,class_slot_id TEXT,zoom_host_id TEXT,zoom_topic_snapshot TEXT,disposition TEXT,reconciliation_state TEXT,acted_by_account_id TEXT,last_seen_at TEXT,updated_at TEXT,UNIQUE(provider_account_key,zoom_meeting_id));
  CREATE UNIQUE INDEX linked_slot ON zoom_class_mappings(class_slot_id) WHERE disposition='LINKED' AND class_slot_id IS NOT NULL;
  CREATE TABLE zoom_booking_requests(id TEXT,class_id TEXT,approved_lesson_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,provider_account_key TEXT,provider_meeting_id TEXT,provider_status TEXT,status TEXT,updated_at TEXT);
@@ -37,7 +38,7 @@ export function zoomRestoreFixture(t){
   deleteZoomMeetingOccurrence:async(account,token,id,occurrenceId)=>{await before('DELETE_OCCURRENCE',account,id);const meeting=h.meetings.get(resource(account,id));if(!meeting)throw new FakeZoomError(400,3001);meeting.occurrences=meeting.occurrences.filter(row=>row.occurrence_id!==occurrenceId);return{status:204};},
  };
  const restored=compile(strip(restoreSource),{...h.deps,...sdk,zoomMeetingJoinUrl},'return {createFreshZoomRestoreMeeting,cancelRestoredZoomProvider,archiveRestoredZoomClassOccurrences,restoreArchivedZoomClassOverrides,restoredZoomLessonProjection};');
- const sync=compile(strip(syncSource),{...h.deps,...sdk,...restored,...lifecycle,...feedback,futureRegularDates,currentMalaysiaDate,validateZoomWeeklyMeeting,zoomWeeklyRecurrence},'return {restoreZoomClassOccurrence,removeZoomClassOccurrence,verifyZoomClassRestore,removeZoomClassMeeting};');
+ const sync=compile(strip(syncSource),{...h.deps,...sdk,...restored,...lifecycle,...feedback,shouldReconcileZoomSlot,futureRegularDates,currentMalaysiaDate,validateZoomWeeklyMeeting,zoomWeeklyRecurrence},'return {restoreZoomClassOccurrence,removeZoomClassOccurrence,verifyZoomClassRestore,commitZoomClassRestore,reconcileZoomClassSlots,removeZoomClassMeeting};');
  const removeBooking=async booking=>{if(booking.provider_status==='CANCELLED')return{status:'REMOVED'};await sdk.deleteZoomMeeting(booking.provider_account_key,'synthetic',Number(booking.provider_meeting_id));h.sqlite.prepare("UPDATE zoom_booking_requests SET provider_status='CANCELLED' WHERE id=?").run(booking.id);return{status:'REMOVED'};};
  const deps={...h.deps,...sdk,...feedback,...restored,...sync,waitUntil:p=>h.background.push(p),id:()=>crypto.randomUUID(),malaysiaNow:()=>({date:currentMalaysiaDate()}),weekdayFromCalendarDate:date=>new Date(date+'T00:00:00Z').getUTCDay(),malaysiaLessonTiming:()=>({ended:false}),
   lessonCancellationConflict:async id=>h.sqlite.prepare("SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=? AND status IN ('OPEN','CLOSED')").get(id)?{error:'Synthetic protected Attendance',code:'ATTENDANCE_PROTECTED'}:null,
