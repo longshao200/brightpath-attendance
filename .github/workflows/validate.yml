@@ -10,6 +10,23 @@ permissions:
   contents: read
 
 jobs:
+  migration-install:
+    name: Validate migration dependency install (Node 22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out proposed changes
+        uses: actions/checkout@v4
+
+      - name: Use migration Node.js version
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
   validate:
     name: Lint, build and test BrightPath
     runs-on: ubuntu-latest

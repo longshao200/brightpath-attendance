@@ -1,0 +1,57 @@
+{
+  "base_sha": "23019585d746d0cbfb648df258a962079a2db20b",
+  "failed_migration_run": 38351378204,
+  "node22": "22.23.3",
+  "npm10": "10.9.9",
+  "node24": "24.19.0",
+  "npm11": "11.9.0",
+  "base_node22_ci": "FAIL: Missing @cloudflare/workers-types@4.20260702.1",
+  "base_node24_ci": "PASS",
+  "fixed_node22_ci": "PASS (isolated + root, lifecycle scripts enabled)",
+  "fixed_node24_ci": "PASS",
+  "added_packages": [
+    "node_modules/@cloudflare/vite-plugin/node_modules/@cloudflare/workers-types"
+  ],
+  "removed_packages": [],
+  "changed_existing_packages": [],
+  "focused_node22": {
+    "tests": 60,
+    "pass": 60,
+    "fail": 0,
+    "cancelled": 0
+  },
+  "extra_full_node22": {
+    "tests": 1273,
+    "pass": 1253,
+    "fail": 0,
+    "cancelled": 20,
+    "reason": "cancelledByParent: Promise resolution is still pending but the event loop has already resolved; full validation workflow uses Node24"
+  },
+  "full_node24": {
+    "tests": 1273,
+    "pass": 1273,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "lint": "0 errors / 2 inherited warnings",
+  "build_node22": "PASS",
+  "database_check": {
+    "read_only": true,
+    "staging_database_binding_available": false,
+    "cloudflare_identity_check": {
+      "checked": false,
+      "failureCondition": "CLOUDFLARE_READ_CREDENTIALS_UNAVAILABLE",
+      "diagnostic": {
+        "accountIdPresent": false,
+        "apiTokenPresent": false
+      }
+    },
+    "migration_0022_repository_hash": "d728d5efc2a33b2a8b324651e2fc39acec3159ab6e801e84941632ecb2a187d3",
+    "migration_0022_actual_applied": "NOT_CHECKED",
+    "receipt_table_and_privileges": "NOT_CHECKED",
+    "reason": "No configured safe Staging database or Cloudflare read identity; no migration or deployment invoked"
+  },
+  "migrations_run": false,
+  "deployments_run": false
+}
