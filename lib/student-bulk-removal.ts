@@ -41,7 +41,10 @@ function statements(db: ApplicationDatabase, operationId: string, postgres: bool
 async function readReceipt(db: ApplicationDatabase, actor: Actor, operationId: string, studentIds: string[], statusCheck = false) {
   let receipt: Row | null;
   try { receipt = await db.prepare("SELECT * FROM student_removal_operations WHERE id=?").bind(operationId).first<Row>(); }
-  catch { throw new StudentRemovalError(`Student removal is unavailable: the operation receipt schema is not ready. ${statusCheck ? "The previous outcome cannot be checked; do not submit another deletion." : "No deletion was started."}`, 503, "STUDENT_REMOVAL_SCHEMA_NOT_READY", statusCheck ? "UNCONFIRMED" : "NOT_REMOVED"); }
+  catch (error) {
+    const missingSchema=/no such table|no such column|relation .* does not exist|column .* does not exist/i.test(error instanceof Error?error.message:"");
+    throw new StudentRemovalError(`${missingSchema?"Student removal is unavailable: the operation receipt schema is not ready.":"The operation receipt could not be read right now."} ${statusCheck ? "The previous outcome cannot be checked; do not submit another deletion." : "No deletion was started."}`,503,missingSchema?"STUDENT_REMOVAL_SCHEMA_NOT_READY":"STUDENT_REMOVAL_RECEIPT_UNAVAILABLE",statusCheck?"UNCONFIRMED":"NOT_REMOVED");
+  }
   if (receipt && (receipt.requested_by_account_id !== actor.id || receipt.student_ids !== JSON.stringify(studentIds))) throw new StudentRemovalError("This operation ID belongs to a different selection or account. Nothing was changed by this request.", 409, "REMOVAL_MISMATCH", "NOT_REMOVED");
   return receipt;
 }
@@ -68,9 +71,14 @@ export async function studentRemovalStatus(db: ApplicationDatabase, actor: Actor
     const selectedIds = postgres ? "SELECT jsonb_array_elements_text(CAST(? AS jsonb))" : "SELECT value FROM json_each(?)";
     // Confirmation must not wait for aggregates over every affected Class's
     // entire Attendance history. Home refreshes counts once after completion.
-    const present=await db.prepare(`SELECT id FROM students WHERE id IN (${selectedIds}) ORDER BY id`).bind(JSON.stringify(studentIds)).all<Row>();
+    const snapshotName=postgres?"CAST(s.snapshot_json AS jsonb)->'entity'->>'english_full_name'":"json_extract(s.snapshot_json,'$.entity.english_full_name')";
+    // Recover only readable names for the already-authorized exact receipt.
+    // No Student metadata or complete Recovery snapshot is returned to clients.
+    const projection=await db.prepare(`WITH selected(student_id) AS (${selectedIds}) SELECT selected.student_id,st.id AS present_id,COALESCE(${snapshotName},st.english_full_name) AS student_name FROM selected LEFT JOIN students st ON st.id=selected.student_id LEFT JOIN recovery_snapshots s ON s.id=(? || ':' || selected.student_id) ORDER BY selected.student_id`).bind(JSON.stringify(studentIds),operationId).all<Row>();
+    const present=projection.results.filter(row=>row.present_id!=null);
     return { ok: true, outcome: "COMPLETED", operationId, studentsPermanentlyRemoved: true,
-      studentIds: studentIds.filter(id => !present.results.some(row => row.id === id)), restoredStudentIds: present.results.map(row => String(row.id)), sessionCounts: [],
+      studentIds: studentIds.filter(id => !present.some(row => row.present_id === id)), restoredStudentIds: present.map(row => String(row.present_id)), sessionCounts: [],
+      studentNames:Object.fromEntries(projection.results.filter(row=>typeof row.student_name==='string').map(row=>[String(row.student_id),String(row.student_name)])),
       timing: { snapshot_ms: Number(receipt.snapshot_ms), database_ms: Number(receipt.database_ms) } };
   }
   const { stmt, affected, selected } = statements(db, operationId, postgres);

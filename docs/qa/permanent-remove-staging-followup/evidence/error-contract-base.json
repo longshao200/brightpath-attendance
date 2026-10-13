@@ -1,0 +1,35 @@
+{
+  "environment": "ISOLATED LOCAL actual Home ApiError + actual SQL rollback, synthetic status outage; NOT a staging root cause",
+  "results": [
+    {
+      "engine": "SQLite",
+      "baseline": true,
+      "counts": {
+        "SUCCEEDED": 0,
+        "FAILED": 0,
+        "UNCONFIRMED": 25
+      },
+      "writes": 1,
+      "checks": 4,
+      "elapsed_ms": 713,
+      "originals": 26,
+      "snapshots": 0,
+      "audits": 0
+    },
+    {
+      "engine": "PGlite",
+      "baseline": true,
+      "counts": {
+        "SUCCEEDED": 0,
+        "FAILED": 0,
+        "UNCONFIRMED": 25
+      },
+      "writes": 1,
+      "checks": 4,
+      "elapsed_ms": 667,
+      "originals": 26,
+      "snapshots": 0,
+      "audits": 0
+    }
+  ]
+}

@@ -1,0 +1,276 @@
+brightpath_student_removal_timing {
+  operation_id: '62361730-721f-4bf7-94b0-04fb470acfc5',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 3
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 6
+}
+brightpath_student_removal_status {
+  operation_id: '62361730-721f-4bf7-94b0-04fb470acfc5',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+✔ SQLite 25 Permanent Remove: committed response loss, prolonged 5xx, journal restart, original identity and exact Recovery/audit (1008.12335ms)
+brightpath_student_removal_timing {
+  operation_id: '535aebb6-4a65-4199-b3a1-ccc2dd98ca6a',
+  snapshot_ms: 6,
+  database_ms: 9,
+  transaction_and_projection_ms: 33
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 36
+}
+brightpath_student_removal_status {
+  operation_id: '535aebb6-4a65-4199-b3a1-ccc2dd98ca6a',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 4
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 4 }
+✔ PGlite 25 Permanent Remove: committed response loss, prolonged 5xx, journal restart, original identity and exact Recovery/audit (2686.859552ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000801',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000803',
+  snapshot_ms: 1,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000801',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000802',
+  http_status: 200,
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_timing {
+  operation_id: '7df3b793-e0e6-4146-aaec-3f456b4961c9',
+  snapshot_ms: 0,
+  database_ms: 2,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000803',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 0 }
+✔ SQLite 25 mixed outcomes: authoritative 10 success/5 fenced failure/10 pending, safe retry only five and outage recovery (1452.541186ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000801',
+  snapshot_ms: 4,
+  database_ms: 6,
+  transaction_and_projection_ms: 23
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 24
+}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000803',
+  snapshot_ms: 2,
+  database_ms: 5,
+  transaction_and_projection_ms: 16
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 17
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000801',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 2 }
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000802',
+  http_status: 200,
+  outcome: 'NOT_REMOVED',
+  total_ms: 3
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 3 }
+brightpath_student_removal_timing {
+  operation_id: '35a3dbe8-7bcd-4bf7-a891-0831a86146bf',
+  snapshot_ms: 3,
+  database_ms: 4,
+  transaction_and_projection_ms: 18
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 18
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000803',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 2 }
+✔ PGlite 25 mixed outcomes: authoritative 10 success/5 fenced failure/10 pending, safe retry only five and outage recovery (2838.576967ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000900',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 14
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 15
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000900',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+✔ status timeout is journaled and subsequent read confirms original committed operation, no mutation (249.947844ms)
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '00000000-0000-4000-8000-000000000901',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_RECEIPT_UNAVAILABLE',
+  outcome: 'UNCONFIRMED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '00000000-0000-4000-8000-000000000901',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_SCHEMA_NOT_READY',
+  outcome: 'UNCONFIRMED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 0 }
+✔ transient receipt database failures remain distinct from missing schema and unconfirmed, with correlated response (209.889689ms)
+✔ permanent journal lookup is independent of list scope; reversible/foreign/settled journal does not start removal recovery (0.640276ms)
+brightpath_student_removal_failure {
+  operation_id: 'dd791a76-2f38-413d-8458-9cb654593e18',
+  transaction_ms: 1,
+  reason: 'QA database failure'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: 'dd791a76-2f38-413d-8458-9cb654593e18',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+brightpath_student_removal_timing {
+  operation_id: '2aec3c40-4839-43c2-9a95-725a1f8c31f5',
+  snapshot_ms: 1,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+✔ actual Home ApiError.data: authoritative rollback is failed immediately, safe fresh retry only, no status outage masks proof (235.311399ms)
+brightpath_student_removal_status {
+  operation_id: 'dc42004a-ed53-4c33-a197-91ea66c3f7e2',
+  http_status: 200,
+  outcome: 'NOT_REMOVED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+✔ foreground status recovery of a server fence is FAILED at the first successful check, not four extra unknown rounds (291.678854ms)
+brightpath_student_removal_timing {
+  operation_id: '0b6693a3-8e82-4989-90b8-6e56420c29c1',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 3
+}
+brightpath_student_removal_status {
+  operation_id: '0b6693a3-8e82-4989-90b8-6e56420c29c1',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 0 }
+brightpath_student_removal_status {
+  operation_id: '0b6693a3-8e82-4989-90b8-6e56420c29c1',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 0 }
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '0b6693a3-8e82-4989-90b8-6e56420c29c1',
+  http_status: 409,
+  code: 'REMOVAL_MISMATCH',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 0 }
+✔ legacy deletion journal recovers readable names from exact authorized Recovery projection without exposing full snapshots (192.403197ms)
+✔ actual list selects across pages, unselects only current page, clears filters, hides empty toolbar and resets Class selection (167.191903ms)
+✔ actual four confirmations paint busy immediately, guard duplicate click, display confirmed progress and close automatically without result UI (135.380605ms)
+✔ two controlled workers report real batch progress; partial failure retry selection excludes confirmed Students (7.143755ms)
+✔ Archive preserves CLOSED Attendance; Remove affects exact Class; confirmed permanent patch cannot revive students or duplicate counts (12.97416ms)
+✔ a delayed Enrol reply cannot revive a Student after a newer authoritative Archive (5.821381ms)
+✔ a delayed permanent reply is reconciled with a newer Restore instead of hiding/deleting the recovered identity (6.816372ms)
+✔ partial retry summary uses unique authoritative outcome counts instead of full older verification selections (40.921515ms)
+✔ actual pending reason UI uses journal names across roster disappearance; legacy missing name never renders internal identity (14.579571ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9605.429101

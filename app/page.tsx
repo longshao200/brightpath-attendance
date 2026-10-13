@@ -1,6 +1,6 @@
 "use client";
 import { StudentBulkList, type StudentBulkExecutor } from "@/components/student-bulk-list";
-import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest } from "@/lib/student-bulk-client.mjs";
+import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, savedPermanentRemovalRun } from "@/lib/student-bulk-client.mjs";
 
 import {classRosterStudents} from "@/lib/class-roster-order.mjs";
 
@@ -2782,6 +2782,28 @@ export default function Home() {
       void load(version).then(ok=>{if(ok===false)showNotice("The latest Student list could not be refreshed. Confirmed items remain saved; use Refresh.","error");});
     }
   };
+  useEffect(()=>{
+    if(!user||!["MAIN_ADMIN","TEACHER"].includes(user.role))return;
+    let cancelled=false;
+    let timer:ReturnType<typeof setTimeout>;
+    const resume=async()=>{
+      if(cancelled)return;
+      try{
+        const saved=savedPermanentRemovalRun(localStorage,String(user.id))??savedPermanentRemovalRun(sessionStorage,String(user.id));
+        if(!saved||saved.mode!=="permanent")return;
+        if(studentBulkLock.current){timer=setTimeout(resume,2000);return;}
+        await handleStudentBulk(saved,{checkOnly:true,onProgress:()=>{}});
+      }catch(error){
+        if(!cancelled&&!(error&&typeof error==="object"&&"superseded" in error))timer=setTimeout(resume,2000);
+      }
+    };
+    // Rehydrate on authenticated app startup, including Dashboard/Reports.
+    // The list has its own foreground recovery; this waits for its lock.
+    timer=setTimeout(resume,100);
+    return()=>{cancelled=true;clearTimeout(timer);};
+    // Startup is keyed by authenticated identity/context, not render callbacks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[user?.id,user?.role,user?.teacherId]);
   async function post(payload: Record<string, unknown>, refresh = true, onStage?: (stage: string) => void) {
     ++dataVersion.current;
     const clientStartedAt = performance.now();

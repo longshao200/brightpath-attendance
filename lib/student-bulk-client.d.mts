@@ -1,6 +1,6 @@
 export type BulkMode = 'enrol'|'remove'|'archive'|'permanent';
 export type BulkResult = {studentId:string;status:'SUCCEEDED'|'FAILED'|'UNCONFIRMED';reason:string};
-export type BulkRun = {accountId:string;scope:string;mode:BulkMode;receiptVersion?:number;runId?:string;targetStudentIds?:string[];notifiedStudentIds?:string[];classId:string;total:number;batches:{operationId:string;studentIds:string[];state:string;results:BulkResult[];notifiedStudentIds?:string[];receiptVersion?:number}[]};
+export type BulkRun = {accountId:string;scope:string;mode:BulkMode;studentNames?:Record<string,string>;receiptVersion?:number;runId?:string;targetStudentIds?:string[];notifiedStudentIds?:string[];classId:string;total:number;batches:{operationId:string;studentIds:string[];state:string;results:BulkResult[];notifiedStudentIds?:string[];receiptVersion?:number;verificationAttempts?:Record<string,unknown>[]}[]};
 export const STUDENT_BULK_PENDING_KEY:string;
 export function newStudentBulkRun(accountId:string,scope:string,mode:BulkMode,ids:string[],classId?:string):BulkRun;
 export function retryStudentBulk(run:BulkRun):BulkRun;
@@ -10,3 +10,6 @@ export function applyStudentBatch<T>(data:T,result:Record<string,unknown>,payloa
 
 export function savedStudentBulkRun(storage:Storage,accountId:string,scope:string):BulkRun|null;
 export function studentBulkAuthorityRequest(request:(path:string,init?:RequestInit)=>Promise<Record<string,unknown>>,version:()=>number):(path:string,init?:RequestInit)=>Promise<Record<string,unknown>>;
+
+export function savedPermanentRemovalRun(storage:Storage,accountId:string):BulkRun|null;
+export function studentBulkDisplayName(run:BulkRun|null,studentId:string,students?:Record<string,unknown>[]):string;

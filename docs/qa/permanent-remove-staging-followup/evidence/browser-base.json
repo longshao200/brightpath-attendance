@@ -1,0 +1,99 @@
+{
+  "environment": "ISOLATED LOCAL SQLite actual route + Home React/Chromium; synthetic fault injection; NOT staging runtime evidence",
+  "baseline": true,
+  "samples": [
+    {
+      "phone_geometry": {
+        "width": 350,
+        "x": 20,
+        "viewport": 390,
+        "alertWidth": 350,
+        "toolbarWidth": 350,
+        "texts": [
+          {
+            "tag": "STRONG",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "P",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "P",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "LI",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "LI",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "LI",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "LI",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "LI",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          }
+        ]
+      }
+    },
+    {
+      "baseline_no_resume_on_dashboard": true,
+      "baseline_uuid_leak": true,
+      "statusReads": 4,
+      "writes": 1
+    }
+  ],
+  "requests": [
+    {
+      "action": "bulk_permanent_remove_students",
+      "operationId": "d4796d1a-193a-41c0-bbb7-f17d29aebd04",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "d4796d1a-193a-41c0-bbb7-f17d29aebd04",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "d4796d1a-193a-41c0-bbb7-f17d29aebd04",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "d4796d1a-193a-41c0-bbb7-f17d29aebd04",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "d4796d1a-193a-41c0-bbb7-f17d29aebd04",
+      "httpStatus": 503
+    }
+  ],
+  "errors": []
+}
