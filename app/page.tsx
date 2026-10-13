@@ -2772,7 +2772,7 @@ export default function Home() {
         try { localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:bulk_students`); } catch { /* committed state remains authoritative */ }
         options.onConfirmed?.(result,payload);
       }});
-      if(outcome.complete)showNotice(authorityAdvanced||outcome.results.some(row=>row.reason)?"The operation was confirmed. Newer Student changes were preserved.":`${outcome.results.length} Student${outcome.results.length===1?"":"s"} ${run.mode==="enrol"?"enrolled":run.mode==="remove"?"removed from Class":run.mode==="archive"?"archived":"permanently removed"}.`);
+      if(outcome.complete)showNotice(outcome.run.batches.some(batch=>batch.state==="superseded")?"Previous verification was superseded by a newer completed Permanent Remove; the original outcome remains unconfirmed.":authorityAdvanced||outcome.results.some(row=>row.reason)?"The operation was confirmed. Newer Student changes were preserved.":`${outcome.results.length} Student${outcome.results.length===1?"":"s"} ${run.mode==="enrol"?"enrolled":run.mode==="remove"?"removed from Class":run.mode==="archive"?"archived":"permanently removed"}.`);
       return outcome;
     } finally {
       foregroundFinished=true;

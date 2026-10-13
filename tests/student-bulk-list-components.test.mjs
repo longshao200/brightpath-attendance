@@ -26,8 +26,8 @@ test('actual list selects across pages, unselects only current page, clears filt
 });
 test('actual four confirmations paint busy immediately, guard duplicate click, display confirmed progress and close automatically without result UI',async()=>{
  for(const mode of ['enrol','remove','archive','permanent']){
-  const wait=deferred();let calls=0,options;
-  const h=harness(async(run,callbacks)=>{calls++;options=callbacks;return wait.promise;});
+  const wait=deferred();let calls=0,options,submittedRun;
+  const h=harness(async(run,callbacks)=>{calls++;options=callbacks;submittedRun=run;return wait.promise;});
   h.find('Checkbox',p=>p['aria-label']==='Select Students on this page').props.onCheckedChange(true);
   const label={enrol:'Enrol to Class',remove:'Remove from Class',archive:'Archive',permanent:'Permanent Remove'}[mode];
   h.find('Button',p=>text({props:p})===label).props.onClick();
@@ -35,7 +35,7 @@ test('actual four confirmations paint busy immediately, guard duplicate click, d
   const button=elements(h.draw()).filter(r=>r.type==='Button'&&text(r)===label).at(-1);const start=performance.now();button.props.onClick();button.props.onClick();
   assert.equal(calls,1);assert.ok(elements(h.draw()).some(r=>r.props.role==='status'&&text(r).includes('Processing')));assert.ok(performance.now()-start<100);
   options.onProgress({completed:12,total:25,results:[]});assert.ok(elements(h.draw()).some(r=>r.props.role==='status'&&r.props.children.includes(12)));
-  options.onConfirmed({studentIds:profiles.slice(0,25).map(s=>s.id)},{});wait.resolve({complete:true,results:[],run:{}});await flush();
+  options.onConfirmed({studentIds:profiles.slice(0,25).map(s=>s.id)},{});wait.resolve({complete:true,results:[],run:submittedRun});await flush();
   assert.equal(elements(h.draw()).filter(r=>r.type==='AlertDialog').length,0);assert.equal(elements(h.draw()).filter(r=>r.props.role==='toolbar').length,0);assert.doesNotMatch(text(h.draw()),/Check result|previous result|previous request/);
  }
 });
@@ -89,4 +89,17 @@ test('actual pending reason UI uses journal names across roster disappearance; l
  const id='00000000-0000-4000-8000-000000000024',run=newStudentBulkRun('qa','qa','permanent',[id,'other']);run.studentNames={[id]:'SYNTHETIC Readable Student'};run.batches[0].state='unconfirmed';
  const h=harness(async()=>{},'qa',{students:[]});h.draw();h.state.values[8]=[{studentId:id,status:'UNCONFIRMED',reason:'Pending'},{studentId:'other',status:'UNCONFIRMED',reason:'Pending'}];h.state.values[10]=run;
  const rendered=text(h.draw());assert.match(rendered,/SYNTHETIC Readable Student/);assert.match(rendered,/Student name unavailable/);assert.ok(!rendered.includes(id));assert.ok(!rendered.includes('other:'));
+});
+
+test('actual notice replaces pending counts with superseded feedback without claiming original success',async()=>{
+ const wait=deferred();let callbacks,run;
+ const h=harness(async(r,c)=>{run=r;callbacks=c;return wait.promise;});
+ h.find('Checkbox',p=>p['aria-label']==='Select Students on this page').props.onCheckedChange(true);
+ h.find('Button',p=>text({props:p})==='Permanent Remove').props.onClick();
+ elements(h.draw()).filter(row=>row.type==='Button'&&text(row)==='Permanent Remove').at(-1).props.onClick();
+ const pending=run.batches[0].studentIds.map(studentId=>({studentId,status:'UNCONFIRMED',reason:'Pending'}));run.batches[0].state='unconfirmed';run.batches[0].results=pending;
+ callbacks.onSettled({run,results:pending,complete:false});assert.match(text(h.draw()),/pending verification/);
+ run.batches[0].state='superseded';const results=pending.map(row=>({...row,status:'SUPERSEDED'}));
+ const outcome={run,results,complete:true};callbacks.onSettled(outcome);wait.resolve(outcome);await flush();
+ const rendered=text(h.draw());assert.match(rendered,/superseded by a newer completed Permanent Remove/);assert.match(rendered,/original outcome remains unconfirmed/);assert.doesNotMatch(rendered,/pending verification\.|Automatic verification continues|Retry incomplete/);assert.equal(elements(h.draw()).filter(row=>row.props.role==='alert').length,0);
 });

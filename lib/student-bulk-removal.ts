@@ -49,6 +49,31 @@ async function readReceipt(db: ApplicationDatabase, actor: Actor, operationId: s
   return receipt;
 }
 
+/** Pure receipt reads: never fences, resumes, or submits a removal. */
+export async function studentRemovalSupersessionStatus(db: ApplicationDatabase, actor: Actor, operation: unknown, ids: unknown, postgres: boolean, observedAt: unknown) {
+  authorize(actor);
+  const { operationId, studentIds } = studentRemovalInput(operation, ids);
+  const old = await db.prepare("SELECT requested_by_account_id,student_ids,created_at FROM student_removal_operations WHERE id=?").bind(operationId).first<Row>();
+  const originalIds = old ? new Set(parseIds(old.student_ids)) : null;
+  if (old && (old.requested_by_account_id !== actor.id || studentIds.some(studentId => !originalIds!.has(studentId)))) {
+    throw new StudentRemovalError("Operation identity belongs to another account or selection.", 409, "REMOVAL_MISMATCH");
+  }
+  const pending = { ok: true, operationId, accountId: actor.id, outcome: "UNCONFIRMED" };
+  // An absent legacy receipt has no server timestamp. A retained journal start
+  // or verification timestamp supplies a conservative lower bound; no bound
+  // means that an earlier historical deletion cannot be called superseding.
+  const since = old?.created_at ?? observedAt;
+  if (typeof since !== "string" || !Number.isFinite(Date.parse(since))) return pending;
+  const wanted = postgres ? "SELECT jsonb_array_elements_text(CAST(? AS jsonb)) AS student_id" : "SELECT value AS student_id FROM json_each(?)";
+  const covered = postgres ? "SELECT jsonb_array_elements_text(CAST(r.student_ids AS jsonb)) AS student_id" : "SELECT value AS student_id FROM json_each(r.student_ids)";
+  const after = postgres ? "r.created_at>CAST(? AS timestamptz)" : "julianday(r.created_at)>julianday(?)";
+  const newer = await db.prepare(`SELECT r.id,r.created_at FROM student_removal_operations r
+    WHERE r.requested_by_account_id=? AND r.id!=? AND r.completed=1 AND ${after}
+      AND NOT EXISTS(SELECT 1 FROM (${wanted}) wanted WHERE NOT EXISTS(SELECT 1 FROM (${covered}) covered WHERE covered.student_id=wanted.student_id))
+    ORDER BY r.created_at DESC,r.id DESC LIMIT 1`).bind(actor.id, operationId, since, JSON.stringify(studentIds)).first<Row>();
+  return newer ? { ...pending, outcome: "SUPERSEDED", completedOperationId: String(newer.id), receiptCreatedAt: String(newer.created_at), coveredStudentIds: studentIds } : pending;
+}
+
 export async function studentRemovalStatus(db: ApplicationDatabase, actor: Actor, operation: unknown, ids: unknown, postgres: boolean, compact = false, fenceMissing = false) {
   authorize(actor);
   const { operationId, studentIds } = studentRemovalInput(operation, ids);

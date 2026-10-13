@@ -13,6 +13,7 @@ export function StudentBulkList({ students, accountId, scope, classes=[], classI
   const [processed,setProcessed]=useState<string[]>([]);const [confirm,setConfirm]=useState<BulkMode|null>(null);const [target,setTarget]=useState(classId);
   const [busy,setBusy]=useState(false);const [progress,setProgress]=useState<{completed:number;total:number}|null>(null);
   const [failures,setFailures]=useState<BulkResult[]>([]);const [error,setError]=useState("");const [retry,setRetry]=useState<BulkRun|null>(null);
+  const [supersededNotice,setSupersededNotice]=useState(false);
   const lock=useRef(false);
   const identity=(row:Record<string,unknown>)=>String(row.student_id??row.id);
   const filtered=students.filter(s=>!processed.includes(identity(s))&&`${s.english_full_name} ${s.preferred_name??""} ${s.phone??""}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
@@ -22,11 +23,11 @@ export function StudentBulkList({ students, accountId, scope, classes=[], classI
   async function apply(run:BulkRun,checkOnly=false){
     if(lock.current)return;lock.current=true;setBusy(true);setError("");setFailures([]);setProgress({completed:0,total:run.total});
     run.studentNames={...Object.fromEntries(students.filter(s=>run.batches.some(b=>b.studentIds.includes(identity(s)))).map(s=>[identity(s),String(s.english_full_name??"")])),...run.studentNames};
-    const settled=(outcome:{run:BulkRun;results:BulkResult[];complete:boolean})=>{setProgress({completed:outcome.results.filter(row=>row.status==="SUCCEEDED").length,total:outcome.run.total});const incomplete=outcome.results.filter(r=>r.status!=="SUCCEEDED");setFailures(incomplete);setRetry(outcome.complete?null:outcome.run);if(outcome.complete){setConfirm(null);setProgress(null);setSelected([]);}};
+    const settled=(outcome:{run:BulkRun;results:BulkResult[];complete:boolean})=>{setProgress({completed:outcome.results.filter(row=>row.status==="SUCCEEDED").length,total:outcome.run.total});setSupersededNotice(outcome.run.batches.some(batch=>batch.state==="superseded"));const incomplete=outcome.results.filter(r=>!["SUCCEEDED","SUPERSEDED"].includes(r.status));setFailures(incomplete);setRetry(outcome.complete?null:outcome.run);if(outcome.complete){setConfirm(null);setProgress(null);setSelected([]);}};
     try {
       const outcome=await onExecute(run,{checkOnly,onSettled:settled,onProgress:setProgress,onConfirmed:(result)=>{const ids=result.studentIds as string[];setSelected(current=>current.filter(id=>!ids.includes(id)));setProcessed(current=>[...new Set([...current,...ids])]);}});
       setProgress({completed:outcome.results.filter(row=>row.status==="SUCCEEDED").length,total:outcome.run.total});
-      const incomplete=outcome.results.filter(r=>r.status!=="SUCCEEDED");setFailures(incomplete);setRetry(outcome.complete?null:outcome.run);
+      setSupersededNotice(outcome.run.batches.some(batch=>batch.state==="superseded"));const incomplete=outcome.results.filter(r=>!["SUCCEEDED","SUPERSEDED"].includes(r.status));setFailures(incomplete);setRetry(outcome.complete?null:outcome.run);
       if(outcome.complete){setConfirm(null);setProgress(null);setSelected([]);}
     }catch(err){if(err&&typeof err==="object"&&"superseded" in err&&err.superseded){setRetry(null);setFailures([]);setError("");}else{setError(err instanceof Error?err.message:"Unable to update Students.");setRetry(run);}}
     finally{lock.current=false;setBusy(false);}
@@ -49,13 +50,13 @@ export function StudentBulkList({ students, accountId, scope, classes=[], classI
     const update=(event:Event)=>{
       const outcome=(event as CustomEvent<{run:BulkRun;results:BulkResult[];complete:boolean}>).detail;
       if(outcome.run.accountId!==accountId||outcome.run.scope!==scope)return;
-      setProgress({completed:outcome.results.filter(row=>row.status==="SUCCEEDED").length,total:outcome.run.total});setError("");setFailures(outcome.results.filter(row=>row.status!=="SUCCEEDED"));setRetry(outcome.complete?null:outcome.run);
+      setProgress({completed:outcome.results.filter(row=>row.status==="SUCCEEDED").length,total:outcome.run.total});setError("");setSupersededNotice(outcome.run.batches.some(batch=>batch.state==="superseded"));setFailures(outcome.results.filter(row=>!["SUCCEEDED","SUPERSEDED"].includes(row.status)));setRetry(outcome.complete?null:outcome.run);
       if(outcome.complete){setConfirm(null);setSelected([]);setProgress(null);}
     };
     window.addEventListener("brightpath:student-bulk-state",update);
     return()=>window.removeEventListener("brightpath:student-bulk-state",update);
   },[accountId,scope]);
-  function choose(mode:BulkMode){if(unresolved)return;setRetry(null);setFailures([]);setTarget(classId);setConfirm(mode);setError("");}
+  function choose(mode:BulkMode){if(unresolved)return;setSupersededNotice(false);setRetry(null);setFailures([]);setTarget(classId);setConfirm(mode);setError("");}
   function submit(){
     if(!confirm||(!target&&["enrol","remove"].includes(confirm)))return;
     void apply(newStudentBulkRun(accountId,scope,confirm,[...selected],target));
@@ -68,6 +69,7 @@ export function StudentBulkList({ students, accountId, scope, classes=[], classI
       <Button className="min-h-11" size="sm" variant="ghost" disabled={unavailable} onClick={()=>setSelected([])}>Clear selection</Button>
     </div>}
     {busy&&progress&&<p role="status" aria-live="polite" className="text-sm font-medium">Processing… Completed {progress.completed} / {progress.total}</p>}
+    {supersededNotice&&<p role="status" className="text-sm">Previous pending verification was superseded by a newer completed Permanent Remove. The original outcome remains unconfirmed and saved for diagnosis.</p>}
     {error&&<p role="alert" className="break-words text-sm text-rose-700">{error}</p>}
     {failures.length>0&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm"><p className="font-medium">{progress?.completed??0} confirmed successful · {failures.filter(row=>row.status==="FAILED").length} failed · {failures.filter(row=>row.status==="UNCONFIRMED").length} pending verification. Completed Students will not be submitted again.</p>{unresolved&&<p role="status" className="mt-1">Automatic verification continues in the background.</p>}<details className="mt-2"><summary className="cursor-pointer focus-visible:outline-2">Show individual reasons</summary><ul className="mt-2 max-h-48 overflow-auto space-y-1">{failures.map(r=><li key={r.studentId}>{studentBulkDisplayName(retry,r.studentId,students)}: {r.status==="UNCONFIRMED"?"Unconfirmed — ":""}{r.reason}</li>)}</ul></details></div>}
     {retry&&!busy&&retry.batches.some(batch=>batch.results.some(row=>row.status==="FAILED")||batch.state==="pending")&&<Button className="min-h-11" variant="outline" onClick={()=>void apply(retryStudentBulk(retry))}>Retry incomplete Students</Button>}
