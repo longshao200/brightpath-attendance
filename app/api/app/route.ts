@@ -3,7 +3,7 @@ import {cancelRestoredZoomProvider,archiveRestoredZoomClassOccurrences,restoreAr
 import { studentBulkOperation } from "@/lib/student-bulk-operations";
 import { classRestoreFailureMessage } from "@/lib/class-lifecycle-feedback.mjs";
 import { sharedSessionProjection } from "@/lib/shared-session-projection";
-import { bulkPermanentlyRemoveStudents, studentRemovalStatus, StudentRemovalError } from "@/lib/student-bulk-removal";
+import { bulkPermanentlyRemoveStudents, studentRemovalStatus, studentRemovalSupersessionStatus, StudentRemovalError } from "@/lib/student-bulk-removal";
 import { lessonCalendarState, classCalendarStatus } from "@/lib/lesson-calendar-state.mjs";
 import { getDb, normalizeStudentName, randomToken, requireUser, sha256 } from "@/lib/server-auth";
 import { addIsoDays as addDays, malaysiaLessonTiming, malaysiaLessonWindow } from "@/lib/lesson-time";
@@ -876,6 +876,9 @@ export async function POST(request: Request) {
         const work=bulkPermanentlyRemoveStudents(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres", body.compact === true);
         if(typeof waitUntil==="function")waitUntil(work.then(()=>undefined,()=>undefined));
         return Response.json(await work);
+      }
+      case "student_removal_supersession_status": {
+        return Response.json(await studentRemovalSupersessionStatus(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres", body.observedAt));
       }
       case "student_removal_status": {
         const work=studentRemovalStatus(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres", body.compact === true, body.receiptVersion === 1);
@@ -2229,7 +2232,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof Response) return error;
     if (["bulk_students","student_bulk_status"].includes(operation)) {console.error("brightpath_student_bulk_failure",{operation,operation_id:studentOperationId,reason:error instanceof Error?error.message:"Database failure"});return Response.json({error:"Student operation status is temporarily unavailable. Automatic verification continues.",code:"STUDENT_BULK_UNCONFIRMED",outcome:"UNCONFIRMED"},{status:503});}
-    if (["bulk_permanent_remove_students", "student_removal_status"].includes(operation)) {
+    if (["bulk_permanent_remove_students", "student_removal_status", "student_removal_supersession_status"].includes(operation)) {
       const known=error instanceof StudentRemovalError;
       const status=known?error.status:503,code=known?error.code:"STUDENT_REMOVAL_STATUS_UNAVAILABLE",outcome=known?error.outcome:"UNCONFIRMED";
       console.error("brightpath_student_removal_status_error",{operation,operation_id:studentOperationId,http_status:status,code,outcome,total_ms:Math.round(performance.now()-startedAt)});
