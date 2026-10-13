@@ -19,7 +19,8 @@ export async function studentFixture(t, postgres=false) {
   let actor={id:'qa-admin',role:'MAIN_ADMIN',teacherId:null}, fail='',before=null,reads=0,batches=0;
   const db={prepare(sql){reads++;const q=h.db.prepare(sql);const bind=q.bind;q.bind=function(...values){if(values.length>100)throw new Error("D1 binding limit exceeded");return bind.apply(q,values);};q.source=sql;return q;},async batch(statements){batches++;if(before){const fn=before;before=null;await fn();}const wrapped=statements.map(s=>({...s,async run(){if(fail&&s.source?.includes(fail)){const error=new Error('QA database failure');error.transactionRolledBack=true;throw error;}return s.run();}}));return h.db.batch(wrapped);}};
   const operations=compile(strip(operationSource),{},'return {studentBulkOperation};');
-  const api=compile(strip(route),{...operations,...svc,getDb:()=>db,requireUser:async()=>actor,env:{BRIGHTPATH_DATABASE:postgres?'postgres':'d1'}},'return POST;');
+  const backgroundTasks=[];
+  const api=compile(strip(route),{waitUntil:task=>backgroundTasks.push(task),...operations,...svc,getDb:()=>db,requireUser:async()=>actor,env:{BRIGHTPATH_DATABASE:postgres?'postgres':'d1'}},'return POST;');
   const call=async body=>{const r=await api(new Request('https://qa.test/api/app',{method:'POST',body:JSON.stringify(body)}));return{status:r.status,body:await r.json()};};
   const remove=(ids,op=operation(1))=>call({action:'bulk_permanent_remove_students',operationId:op,studentIds:ids});
   const status=(ids,op=operation(1))=>call({action:'student_removal_status',operationId:op,studentIds:ids});
@@ -30,5 +31,5 @@ export async function studentFixture(t, postgres=false) {
       if(history){await h.exec("INSERT INTO enrolments(id,class_id,student_id,status)VALUES(?,'qa-class',?,'ACTIVE')",[`enrol-${id}`,id]);await h.exec("INSERT INTO attendance_records(id,attendance_session_id,student_id,class_id,student_name_snapshot,status,method)VALUES(?,'qa-session',?,'qa-class',?,'PRESENT','FINALIZED')",[`record-${id}`,id,id]);}
     }return ids;
   };
-  return {...h,db,seed,remove,status,call,svc,actor:value=>{actor=value;},fail:value=>{fail=value;},before:fn=>{before=fn;},stats:()=>({prepared_statements:reads,transaction_batches:batches})};
+  return {...h,db,seed,remove,status,call,svc,backgroundTasks,actor:value=>{actor=value;},fail:value=>{fail=value;},before:fn=>{before=fn;},stats:()=>({prepared_statements:reads,transaction_batches:batches})};
 }

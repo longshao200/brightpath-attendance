@@ -1,0 +1,12 @@
+
+> brightpath-attendance@0.1.0 lint
+> bash scripts/sites-env.sh -- eslint . --ignore-pattern dist --ignore-pattern .next
+
+
+/workspace/brightpath-attendance/app/page.tsx
+  2207:162  warning  'editAttendance' is defined but never used  @typescript-eslint/no-unused-vars
+
+/workspace/brightpath-attendance/components/zoom-import.tsx
+  79:9  warning  'selectedMeetings' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+✖ 2 problems (0 errors, 2 warnings)

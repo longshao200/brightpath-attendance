@@ -46,10 +46,19 @@ async function readReceipt(db: ApplicationDatabase, actor: Actor, operationId: s
   return receipt;
 }
 
-export async function studentRemovalStatus(db: ApplicationDatabase, actor: Actor, operation: unknown, ids: unknown, postgres: boolean, compact = false) {
+export async function studentRemovalStatus(db: ApplicationDatabase, actor: Actor, operation: unknown, ids: unknown, postgres: boolean, compact = false, fenceMissing = false) {
   authorize(actor);
   const { operationId, studentIds } = studentRemovalInput(operation, ids);
-  const receipt = await readReceipt(db, actor, operationId, studentIds, true);
+  let receipt = await readReceipt(db, actor, operationId, studentIds, true);
+  if(!receipt&&fenceMissing){
+    const metadata=JSON.stringify({studentIds,reason:"The operation was not accepted. It is safely fenced; no deletion can start with this identity."});
+    // Share the deletion transaction's actor lock. If its COMMIT is in flight,
+    // this waits and observes the durable receipt before fencing anything.
+    await db.batch([db.prepare("UPDATE accounts SET id=id WHERE id=?").bind(actor.id),db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'STUDENT_REMOVAL_NOT_ACCEPTED','STUDENT_BATCH',?,? WHERE NOT EXISTS(SELECT 1 FROM student_removal_operations WHERE id=?) ON CONFLICT(id) DO NOTHING").bind(`student-removal-fenced:${operationId}`,actor.id,operationId,metadata,operationId)]);
+    receipt=await readReceipt(db,actor,operationId,studentIds,true);
+  }
+  if(!receipt){const fenced=await db.prepare("SELECT account_id,metadata FROM audit_logs WHERE id=? AND action='STUDENT_REMOVAL_NOT_ACCEPTED'").bind(`student-removal-fenced:${operationId}`).first<Row>();if(fenced){const data=JSON.parse(String(fenced.metadata));if(fenced.account_id!==actor.id||JSON.stringify(data.studentIds)!==JSON.stringify(studentIds))throw new StudentRemovalError("Operation identity belongs to another account or selection.",409,"REMOVAL_MISMATCH","NOT_REMOVED");return {ok:true,operationId,outcome:"NOT_REMOVED",error:data.reason};}}
+
   if (!receipt || !Number(receipt.completed)) {
     const jsonIds = postgres ? "SELECT jsonb_array_elements_text(CAST(? AS jsonb))" : "SELECT value FROM json_each(?)";
     const present = await db.prepare(`SELECT id FROM students WHERE id IN (${jsonIds}) ORDER BY id`).bind(JSON.stringify(studentIds)).all<Row>();
@@ -57,19 +66,11 @@ export async function studentRemovalStatus(db: ApplicationDatabase, actor: Actor
   }
   if (compact) {
     const selectedIds = postgres ? "SELECT jsonb_array_elements_text(CAST(? AS jsonb))" : "SELECT value FROM json_each(?)";
-    const {stmt,affected}=statements(db,operationId,postgres);
-    const rows=await db.batch([
-      db.prepare(`SELECT id FROM students WHERE id IN (${selectedIds}) ORDER BY id`).bind(JSON.stringify(studentIds)),
-      stmt(`SELECT s.id,s.class_id,s.status,
-        (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=s.class_id AND e.status='ACTIVE' AND st.status='ACTIVE') AS roster_count,
-        COUNT(ar.id) AS total_count,SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
-        SUM(CASE WHEN ar.status IN ('ABSENT','LEAVE') THEN 1 ELSE 0 END) AS absent_count,SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,SUM(CASE WHEN ar.status='LATE' THEN 1 ELSE 0 END) AS late_count
-        FROM attendance_sessions s JOIN classes c ON c.id=s.class_id LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id
-        WHERE s.class_id IN (${affected}) AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))
-        GROUP BY s.id,s.class_id,s.status`).bind(operationId,actor.role,actor.teacherId??null,actor.teacherId??null),
-    ]);
+    // Confirmation must not wait for aggregates over every affected Class's
+    // entire Attendance history. Home refreshes counts once after completion.
+    const present=await db.prepare(`SELECT id FROM students WHERE id IN (${selectedIds}) ORDER BY id`).bind(JSON.stringify(studentIds)).all<Row>();
     return { ok: true, outcome: "COMPLETED", operationId, studentsPermanentlyRemoved: true,
-      studentIds: studentIds.filter(id => !rows[0].results.some(row => row.id === id)), restoredStudentIds: rows[0].results.map(row => String(row.id)), sessionCounts: rows[1].results,
+      studentIds: studentIds.filter(id => !present.results.some(row => row.id === id)), restoredStudentIds: present.results.map(row => String(row.id)), sessionCounts: [],
       timing: { snapshot_ms: Number(receipt.snapshot_ms), database_ms: Number(receipt.database_ms) } };
   }
   const { stmt, affected, selected } = statements(db, operationId, postgres);
@@ -110,7 +111,7 @@ export async function bulkPermanentlyRemoveStudents(db: ApplicationDatabase, act
       stmt("UPDATE student_removal_operations SET id=id WHERE id=$op"),
       stmt(`UPDATE accounts SET id=id WHERE id=(SELECT requested_by_account_id FROM student_removal_operations WHERE id=$op) AND ${pending}`),
       stmt(`UPDATE students SET id=id WHERE id IN (${selected}) AND ${pending}`),
-      db.prepare(`UPDATE student_removal_operations SET validated_count=CASE WHEN requested_by_account_id=? AND student_ids=? AND EXISTS(SELECT 1 FROM accounts WHERE id=? AND role=? AND status='ACTIVE') AND (completed=1 OR (SELECT COUNT(*) FROM students WHERE id IN (${postgres ? "SELECT jsonb_array_elements_text(CAST(student_ids AS jsonb))" : "SELECT value FROM json_each(student_ids)"}))=student_count) THEN student_count ELSE -1 END WHERE id=?`).bind(actor.id, JSON.stringify(studentIds), actor.id, actor.actorRole ?? actor.role, operationId),
+      db.prepare(`UPDATE student_removal_operations SET validated_count=CASE WHEN requested_by_account_id=? AND student_ids=? AND EXISTS(SELECT 1 FROM accounts WHERE id=? AND role=? AND status='ACTIVE') AND NOT EXISTS(SELECT 1 FROM audit_logs WHERE id=('student-removal-fenced:' || student_removal_operations.id)) AND (completed=1 OR (SELECT COUNT(*) FROM students WHERE id IN (${postgres ? "SELECT jsonb_array_elements_text(CAST(student_ids AS jsonb))" : "SELECT value FROM json_each(student_ids)"}))=student_count) THEN student_count ELSE -1 END WHERE id=?`).bind(actor.id, JSON.stringify(studentIds), actor.id, actor.actorRole ?? actor.role, operationId),
       stmt(`UPDATE enrolments SET id=id WHERE student_id IN (${selected}) AND ${pending}`),
       stmt(`UPDATE attendance_records SET id=id WHERE student_id IN (${selected}) AND ${pending}`),
       stmt(`UPDATE student_removal_operations SET affected_class_ids=${classJson},stage_started_ms=${clock} WHERE id=$op AND completed=0`),

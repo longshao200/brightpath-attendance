@@ -1,3 +1,6 @@
 
 # Generated PDF artifacts contain fixed-width xref records, not source text.
 docs/qa/report-design-integration/evidence/*.pdf binary
+
+# Actual authorized local report exports; PDF xref whitespace is binary.
+docs/qa/report-period-search-reconciliation/evidence/reports/*.pdf binary
