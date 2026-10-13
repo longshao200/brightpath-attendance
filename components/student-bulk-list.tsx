@@ -5,7 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { newStudentBulkRun, retryStudentBulk, savedStudentBulkRun, studentBulkDisplayName, STUDENT_BULK_PENDING_KEY, type BulkMode, type BulkResult, type BulkRun } from "@/lib/student-bulk-client.mjs";
+import { newStudentBulkRun, retryStudentBulk, savedStudentBulkRun, savedStudentBulkHistory, studentBulkRunResults, studentBulkVerificationBlocked, studentBulkDisplayName, STUDENT_BULK_PENDING_KEY, type BulkMode, type BulkResult, type BulkRun } from "@/lib/student-bulk-client.mjs";
 export type StudentBulkExecutor = (run: BulkRun, options: {checkOnly?:boolean;onSettled?:(outcome:{run:BulkRun;results:BulkResult[];complete:boolean})=>void;onProgress:(progress:{completed:number;total:number;results:BulkResult[]})=>void;onConfirmed?:(result:Record<string,unknown>,payload:Record<string,unknown>)=>void}) => Promise<{run:BulkRun;results:BulkResult[];complete:boolean}>;
 const labels:Record<BulkMode,string>={enrol:"Enrol to Class",remove:"Remove from Class",archive:"Archive",permanent:"Permanent Remove"};
 export function StudentBulkList({ students, accountId, scope, classes=[], classId="", modes=["enrol","remove","archive","permanent"], onExecute, single, onEnrol, showFilter=true, listLabel="Student list", disabled=false }: {students:Record<string,unknown>[];accountId:string;scope:string;classes?:Record<string,unknown>[];classId?:string;modes?:BulkMode[];onExecute:StudentBulkExecutor;single?:(student:Record<string,unknown>,busy:boolean)=>ReactNode;onEnrol?:(studentId:unknown)=>Promise<void>;showFilter?:boolean;listLabel?:string;disabled?:boolean}) {
@@ -14,31 +14,35 @@ export function StudentBulkList({ students, accountId, scope, classes=[], classI
   const [busy,setBusy]=useState(false);const [progress,setProgress]=useState<{completed:number;total:number}|null>(null);
   const [failures,setFailures]=useState<BulkResult[]>([]);const [error,setError]=useState("");const [retry,setRetry]=useState<BulkRun|null>(null);
   const [supersededNotice,setSupersededNotice]=useState(false);
+  const [historicalRuns,setHistoricalRuns]=useState<BulkRun[]>([]);
+  const retainHistory=(run:BulkRun)=>setHistoricalRuns(current=>[...current.filter(old=>old.batches.map(b=>b.operationId).join(':')!==run.batches.map(b=>b.operationId).join(':')),run]);
   const lock=useRef(false);
   const identity=(row:Record<string,unknown>)=>String(row.student_id??row.id);
   const filtered=students.filter(s=>!processed.includes(identity(s))&&`${s.english_full_name} ${s.preferred_name??""} ${s.phone??""}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const maxPage=Math.max(0,Math.ceil(filtered.length/25)-1),currentPage=Math.min(page,maxPage),visible=filtered.slice(currentPage*25,(currentPage+1)*25);
   const unavailable=disabled||busy;
-  const unresolved=Boolean(retry?.batches.some(batch=>batch.state==="unconfirmed"||batch.state==="running"));
+  const blocked=studentBulkVerificationBlocked(retry);
+  const unresolved=Boolean(!blocked&&retry?.batches.some(batch=>batch.state==="unconfirmed"||batch.state==="running"));
   async function apply(run:BulkRun,checkOnly=false){
     if(lock.current)return;lock.current=true;setBusy(true);setError("");setFailures([]);setProgress({completed:0,total:run.total});
     run.studentNames={...Object.fromEntries(students.filter(s=>run.batches.some(b=>b.studentIds.includes(identity(s)))).map(s=>[identity(s),String(s.english_full_name??"")])),...run.studentNames};
-    const settled=(outcome:{run:BulkRun;results:BulkResult[];complete:boolean})=>{setProgress({completed:outcome.results.filter(row=>row.status==="SUCCEEDED").length,total:outcome.run.total});setSupersededNotice(outcome.run.batches.some(batch=>batch.state==="superseded"));const incomplete=outcome.results.filter(r=>!["SUCCEEDED","SUPERSEDED"].includes(r.status));setFailures(incomplete);setRetry(outcome.complete?null:outcome.run);if(outcome.complete){setConfirm(null);setProgress(null);setSelected([]);}};
+    const settled=(outcome:{run:BulkRun;results:BulkResult[];complete:boolean})=>{
+      if(outcome.run.journalHistory||studentBulkVerificationBlocked(outcome.run)){retainHistory(outcome.run);setFailures([]);setRetry(null);setProgress(null);setConfirm(null);return;}
+      setProgress({completed:outcome.results.filter(row=>row.status==="SUCCEEDED").length,total:outcome.run.total});setSupersededNotice(outcome.run.batches.some(batch=>batch.state==="superseded"));const incomplete=outcome.results.filter(r=>!["SUCCEEDED","SUPERSEDED"].includes(r.status));setFailures(incomplete);setRetry(outcome.complete?null:outcome.run);if(outcome.complete){setConfirm(null);setProgress(null);setSelected([]);}};
     try {
       const outcome=await onExecute(run,{checkOnly,onSettled:settled,onProgress:setProgress,onConfirmed:(result)=>{const ids=result.studentIds as string[];setSelected(current=>current.filter(id=>!ids.includes(id)));setProcessed(current=>[...new Set([...current,...ids])]);}});
-      setProgress({completed:outcome.results.filter(row=>row.status==="SUCCEEDED").length,total:outcome.run.total});
-      setSupersededNotice(outcome.run.batches.some(batch=>batch.state==="superseded"));const incomplete=outcome.results.filter(r=>!["SUCCEEDED","SUPERSEDED"].includes(r.status));setFailures(incomplete);setRetry(outcome.complete?null:outcome.run);
-      if(outcome.complete){setConfirm(null);setProgress(null);setSelected([]);}
+      settled(outcome);
     }catch(err){if(err&&typeof err==="object"&&"superseded" in err&&err.superseded){setRetry(null);setFailures([]);setError("");}else{setError(err instanceof Error?err.message:"Unable to update Students.");setRetry(run);}}
     finally{lock.current=false;setBusy(false);}
   }
   useEffect(()=>{
     const timer=window.setTimeout(()=>{
       try{
+        setHistoricalRuns(savedStudentBulkHistory(localStorage,accountId,scope));
         const saved=savedStudentBulkRun(localStorage,accountId,scope)??savedStudentBulkRun(sessionStorage,accountId,scope);
         if(saved?.accountId===accountId&&saved.scope===scope&&Array.isArray(saved.batches)&&modes.includes(saved.mode)){
           if(!localStorage.getItem(`${STUDENT_BULK_PENDING_KEY}:${accountId}`)){localStorage.setItem(`${STUDENT_BULK_PENDING_KEY}:${accountId}`,JSON.stringify(saved));sessionStorage.removeItem(`${STUDENT_BULK_PENDING_KEY}:${accountId}`);}
-          setRetry(saved);setTarget(saved.classId);void apply(saved,true);
+          if(studentBulkVerificationBlocked(saved)){retainHistory(saved);}else if(saved.mode==='permanent'){saved.journalHistory=true;retainHistory(saved);void apply(saved,true);}else{setRetry(saved);setTarget(saved.classId);void apply(saved,true);}
         }
       }catch{setError("Saved operation could not be read. Do not repeat an unconfirmed Permanent Remove.");}
     },0);
@@ -50,6 +54,7 @@ export function StudentBulkList({ students, accountId, scope, classes=[], classI
     const update=(event:Event)=>{
       const outcome=(event as CustomEvent<{run:BulkRun;results:BulkResult[];complete:boolean}>).detail;
       if(outcome.run.accountId!==accountId||outcome.run.scope!==scope)return;
+      if(outcome.run.journalHistory||studentBulkVerificationBlocked(outcome.run)){retainHistory(outcome.run);return;}
       setProgress({completed:outcome.results.filter(row=>row.status==="SUCCEEDED").length,total:outcome.run.total});setError("");setSupersededNotice(outcome.run.batches.some(batch=>batch.state==="superseded"));setFailures(outcome.results.filter(row=>!["SUCCEEDED","SUPERSEDED"].includes(row.status)));setRetry(outcome.complete?null:outcome.run);
       if(outcome.complete){setConfirm(null);setSelected([]);setProgress(null);}
     };
@@ -71,7 +76,19 @@ export function StudentBulkList({ students, accountId, scope, classes=[], classI
     {busy&&progress&&<p role="status" aria-live="polite" className="text-sm font-medium">Processing… Completed {progress.completed} / {progress.total}</p>}
     {supersededNotice&&<p role="status" className="text-sm">Previous pending verification was superseded by a newer completed Permanent Remove. The original outcome remains unconfirmed and saved for diagnosis.</p>}
     {error&&<p role="alert" className="break-words text-sm text-rose-700">{error}</p>}
-    {failures.length>0&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm"><p className="font-medium">{progress?.completed??0} confirmed successful · {failures.filter(row=>row.status==="FAILED").length} failed · {failures.filter(row=>row.status==="UNCONFIRMED").length} pending verification. Completed Students will not be submitted again.</p>{unresolved&&<p role="status" className="mt-1">Automatic verification continues in the background.</p>}<details className="mt-2"><summary className="cursor-pointer focus-visible:outline-2">Show individual reasons</summary><ul className="mt-2 max-h-48 overflow-auto space-y-1">{failures.map(r=><li key={r.studentId}>{studentBulkDisplayName(retry,r.studentId,students)}: {r.status==="UNCONFIRMED"?"Unconfirmed — ":""}{r.reason}</li>)}</ul></details></div>}
+    {failures.length>0&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm"><p className="font-medium">{progress?.completed??0} confirmed successful · {failures.filter(row=>row.status==="FAILED").length} failed · {failures.filter(row=>row.status==="UNCONFIRMED").length} pending verification. Completed Students will not be submitted again.</p>{unresolved&&<p role="status" className="mt-1">Receipt verification is retrying. No deletion will be submitted by these checks.</p>}<details className="mt-2"><summary className="cursor-pointer focus-visible:outline-2">Show individual reasons</summary><ul className="mt-2 max-h-48 overflow-auto space-y-1">{failures.map(r=><li key={r.studentId}>{studentBulkDisplayName(retry,r.studentId,students)}: {r.status==="UNCONFIRMED"?"Unconfirmed — ":""}{r.reason}</li>)}</ul></details></div>}
+    {blocked&&retry&&<p role="status">Verification is blocked. The original outcome remains UNCONFIRMED and requires investigation.</p>}
+    {retry&&!busy&&retry.batches.some(batch=>batch.state==='unconfirmed')&&<Button className="min-h-11" variant="outline" onClick={()=>void apply(retry,true)}>Check result</Button>}
+    {historicalRuns.filter(run=>run.accountId===accountId&&run.scope===scope).map(run=>{
+      const results=studentBulkRunResults(run),unconfirmed=results.filter(row=>row.status==='UNCONFIRMED').length+Math.max(0,run.total-results.length);
+      const reason=run.batches.find(batch=>batch.verificationBlocked)?.verificationBlocked?.reason;
+      return <div key={run.batches.map(batch=>batch.operationId).join(':')} role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
+        <p className="font-medium">Historical Permanent Remove · {run.total} Students</p>
+        <p>{results.filter(row=>row.status==='SUCCEEDED').length} confirmed successful · {results.filter(row=>row.status==='FAILED').length} failed · {unconfirmed} pending verification</p>
+        <p>{unconfirmed?(studentBulkVerificationBlocked(run)?`Verification is paused. The original outcome remains UNCONFIRMED. ${reason??'The original receipt requires investigation.'}`:'Receipt verification is retrying. The original outcome remains UNCONFIRMED; no deletion will be submitted by these checks.'):run.batches.some(batch=>batch.state==='superseded')?'A newer covering receipt superseded verification; the original outcome remains unconfirmed.':'The original result was confirmed by authoritative evidence.'}</p>
+        {unconfirmed>0&&<Button className="mt-2 min-h-11" size="sm" variant="outline" disabled={unavailable} onClick={()=>void apply(run,true)}>Check result</Button>}
+      </div>;
+    })}
     {retry&&!busy&&retry.batches.some(batch=>batch.results.some(row=>row.status==="FAILED")||batch.state==="pending")&&<Button className="min-h-11" variant="outline" onClick={()=>void apply(retryStudentBulk(retry))}>Retry incomplete Students</Button>}
     {visible.length>0&&<label className="flex min-h-11 items-center gap-2 text-sm"><Checkbox disabled={unavailable||unresolved} aria-label="Select Students on this page" checked={visible.every(s=>selected.includes(identity(s)))} onCheckedChange={checked=>setSelected(current=>checked?[...new Set([...current,...visible.map(identity)])]:current.filter(id=>!visible.some(s=>identity(s)===id)))}/>Select this page ({visible.length})</label>}
     <div className="space-y-2">{visible.map(student=><article key={identity(student)} className="flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3">

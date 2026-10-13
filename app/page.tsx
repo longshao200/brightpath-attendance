@@ -1,6 +1,6 @@
 "use client";
 import { StudentBulkList, type StudentBulkExecutor } from "@/components/student-bulk-list";
-import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, savedPermanentRemovalRun } from "@/lib/student-bulk-client.mjs";
+import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertStudentRemovalUnreserved, savedPermanentRemovalRuns, studentBulkVerificationBlocked } from "@/lib/student-bulk-client.mjs";
 
 import {classRosterStudents} from "@/lib/class-roster-order.mjs";
 
@@ -2790,10 +2790,14 @@ export default function Home() {
     const resume=async()=>{
       if(cancelled)return;
       try{
-        const saved=savedPermanentRemovalRun(localStorage,String(user.id))??savedPermanentRemovalRun(sessionStorage,String(user.id));
-        if(!saved||saved.mode!=="permanent")return;
+        const saved=[...savedPermanentRemovalRuns(localStorage,String(user.id)),...savedPermanentRemovalRuns(sessionStorage,String(user.id))];
         if(studentBulkLock.current){timer=setTimeout(resume,2000);return;}
-        await handleStudentBulk(saved,{checkOnly:true,onProgress:()=>{}});
+        const seen=new Set<string>();
+        for(const run of saved){
+          const identity=run.batches.map(batch=>batch.operationId).join(':');
+          if(cancelled||seen.has(identity)||studentBulkVerificationBlocked(run)||!run.batches.some(batch=>['pending','running','unconfirmed'].includes(batch.state)))continue;
+          seen.add(identity);run.journalHistory=true;await handleStudentBulk(run,{checkOnly:true,onProgress:()=>{}});
+        }
       }catch(error){
         if(!cancelled&&!(error&&typeof error==="object"&&"superseded" in error))timer=setTimeout(resume,2000);
       }
@@ -2806,6 +2810,9 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[user?.id,user?.role,user?.teacherId]);
   async function post(payload: Record<string, unknown>, refresh = true, onStage?: (stage: string) => void) {
+    if(payload.action==='permanent_delete_student'||(payload.action==='bulk_permanent_remove_students'&&!payload.checkOnly)){
+      assertStudentRemovalUnreserved(localStorage,String(studentBulkAccount.current),payload.action==='permanent_delete_student'?[String(payload.studentId)]:(payload.studentIds as string[]));
+    }
     ++dataVersion.current;
     const clientStartedAt = performance.now();
     const requestStartedAt = performance.now();
