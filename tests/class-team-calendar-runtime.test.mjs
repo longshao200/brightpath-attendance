@@ -66,3 +66,9 @@ test('future legacy transition receipts advance through more assignments than on
 test('recipient calendar change retires only old owned identity and retry never duplicates the new event',async t=>{
  const h=team(t);await h.sync.syncLessonToGoogle('source');const old=links(h).find(row=>row.teacher_id==='bob');h.sqlite.exec("UPDATE teacher_calendar_connections SET calendar_id='new-bob-calendar' WHERE teacher_id='bob'");await h.sync.syncLessonToGoogle('source');assert.equal(h.events.get(old.google_event_id).status,'cancelled');const current=links(h).find(row=>row.teacher_id==='bob');assert.equal(current.google_calendar_id,'new-bob-calendar');assert.notEqual(current.google_event_id,old.google_event_id);await h.sync.syncLessonToGoogle('source');assert.equal(links(h).find(row=>row.teacher_id==='bob').google_event_id,current.google_event_id);assert.equal(h.live().length,2);
 });
+
+test('restored Zoom Replacement sync never cancels or rewrites its original Regular calendar event',async t=>{
+ const h=team(t);await h.sync.syncLessonToGoogle('source');const source=h.row('source'),sourceLinks=links(h);const eventIds=sourceLinks.map(row=>row.google_event_id);const before=eventIds.map(id=>structuredClone(h.events.get(id)));
+ h.sqlite.exec("UPDATE lesson_instances SET calendar_sync_enabled=1 WHERE id='replacement';INSERT INTO audit_logs(id,action,entity_type,entity_id,metadata)VALUES('synthetic-restore','ZOOM_RESTORE_PROVIDER','LESSON_INSTANCE','replacement','{}')");
+ assert.equal((await h.sync.syncLessonToGoogle('replacement',{operation:'restore_lesson'})).status,'SYNCED');assert.deepEqual(h.row('source'),source);assert.deepEqual(links(h),sourceLinks);assert.deepEqual(eventIds.map(id=>h.events.get(id)),before);assert.equal(h.requests.some(row=>row.method==='DELETE'&&eventIds.includes(row.eventId)),false);
+});

@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
@@ -18,34 +19,33 @@ function harness(t) {
     INSERT INTO students VALUES('a','Same Name','same name','School A','F4','ACTIVE'),('b','Same Name','same name','School B','F4','ACTIVE'),('other','Other Person','other person','Secret school','F5','ACTIVE'),('not-enrolled','Same Name','same name','School X','F4','ACTIVE');
     INSERT INTO enrolments VALUES('class','a','ACTIVE'),('class','b','ACTIVE'),('class','other','ACTIVE');`);
   const db={prepare(sql){let args=[];return {bind(...v){args=v;return this;},async first(){return sqlite.prepare(sql).get(...args)??null;},async all(){return {results:sqlite.prepare(sql).all(...args)};},async run(){return {meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}};}};}};
-  const {POST,GET}=compile(source,{getDb:()=>db,sha256:async()=> 'hashed',normalizeStudentName:name=>name.trim().toLowerCase(),malaysiaLessonTiming:()=>({active:true})},'return {POST,GET};');
+  const {POST,GET}=compile(source,{getDb:()=>db,sha256:async value=>value==='token'?'hashed':createHash('sha256').update(value).digest('hex'),normalizeStudentName:name=>name.trim().toLowerCase(),malaysiaLessonTiming:()=>({active:true})},'return {POST,GET};');
   const call=async body=>{const response=await POST(new Request('https://fake.test/api/qr',{method:'POST',body:JSON.stringify({token:'token',englishFullName:'Same Name',...body})}));return {status:response.status,body:await response.json()};};
-  return {sqlite,call,get:()=>GET(new Request('https://fake.test/api/qr?token=token'))};
+  return {sqlite,call,get:()=>GET(new Request('https://fake.test/api/qr?token=token')),selection:async index=>(await (await GET(new Request('https://fake.test/api/qr?token=token'))).json()).students[index].selection};
 }
-test('same-name QR asks for self-supplied school/level without revealing matching identity details; selects only exact enrolled identity',async t=>{
-  const h=harness(t);const ambiguous=await h.call({});assert.equal(ambiguous.status,409);assert.equal(ambiguous.body.code,'NAME_DETAILS_REQUIRED');
-  assert.doesNotMatch(JSON.stringify(ambiguous.body),/School A|School B|Other Person|Secret school|studentId|candidates/);
-  assert.doesNotMatch(JSON.stringify(await (await h.get()).json()), /School A|School B|Secret school|studentId/);
-  assert.equal((await h.call({school:'School X',level:'F4',studentId:'a'})).status,409);
-  assert.equal((await h.call({school:' school b ',level:'f4'})).status,201);
-  assert.equal(h.sqlite.prepare('SELECT student_id FROM attendance_records').get().student_id,'b');
+test('same-name QR requires a session-scoped opaque selection, not school/level or first name match',async t=>{
+  const h=harness(t);const ambiguous=await h.call({});assert.equal(ambiguous.status,409);assert.equal(ambiguous.body.code,'NAME_SELECTION_REQUIRED');
+  const roster=await(await h.get()).json();assert.equal(roster.students.filter(row=>row.englishFullName==='Same Name').length,2);assert.notEqual(roster.students[1].selection,roster.students[2].selection);
+  assert.ok(roster.students.every(row=>/^[0-9a-f]{64}$/.test(row.selection)));assert.doesNotMatch(JSON.stringify(roster),/School A|School B|studentId|studentNumber|normalized/);
+  assert.equal((await h.call({school:'School B',level:'F4',studentId:'b'})).status,409);
+  assert.equal((await h.call({selection:await h.selection(2)})).status,201);assert.equal(h.sqlite.prepare('SELECT student_id FROM attendance_records').get().student_id,'b');
 });
 test('repeat and simultaneous QR submissions remain one record per student/session and preserve Teacher correction and QR provenance',async t=>{
-  const h=harness(t);const responses=await Promise.all([h.call({school:'School A',level:'F4'}),h.call({school:'School A',level:'F4'})]);
+  const h=harness(t);const responses=await Promise.all([h.call({selection:await h.selection(1)}),h.call({selection:await h.selection(1)})]);
   assert.deepEqual(responses.map(r=>r.status).sort(),[200,201]);assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM attendance_records').get().n,1);
   h.sqlite.exec("UPDATE attendance_records SET status='ABSENT'");const before=h.sqlite.prepare('SELECT * FROM attendance_records').get();
-  const again=await h.call({school:'School A',level:'F4'});assert.equal(again.status,200);assert.equal(again.body.alreadyRecorded,true);assert.equal(again.body.status,'ABSENT');assert.deepEqual(h.sqlite.prepare('SELECT * FROM attendance_records').get(),before);
+  const again=await h.call({selection:await h.selection(1)});assert.equal(again.status,200);assert.equal(again.body.alreadyRecorded,true);assert.equal(again.body.status,'ABSENT');assert.deepEqual(h.sqlite.prepare('SELECT * FROM attendance_records').get(),before);
 });
 test('identical name/school/level remains ambiguous and closed session rejects writes',async t=>{
-  const h=harness(t);h.sqlite.exec("UPDATE students SET school='School A' WHERE id='b'");assert.equal((await h.call({school:'School A',level:'F4'})).status,409);assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM attendance_records').get().n,0);
-  h.sqlite.exec("UPDATE attendance_sessions SET status='CLOSED'");assert.equal((await h.call({school:'School A',level:'F4'})).status,410);
+  const h=harness(t);h.sqlite.exec("UPDATE students SET school='School A' WHERE id='b'");assert.equal((await h.call({})).status,409);assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM attendance_records').get().n,0);
+  const choice=await h.selection(1);h.sqlite.exec("UPDATE attendance_sessions SET status='CLOSED'");assert.equal((await h.call({selection:choice})).status,410);
 });
 
 test('QR may fill an untouched PENDING placeholder, while enrolment and student status are mandatory',async t=>{
  const h=harness(t);h.sqlite.exec("INSERT INTO attendance_records(id,attendance_session_id,student_id,class_id,status)VALUES('pending','session','a','class','PENDING')");
- assert.equal((await h.call({school:'School A',level:'F4'})).status,201);assert.equal(h.sqlite.prepare("SELECT method FROM attendance_records WHERE id='pending'").get().method,'QR');
- h.sqlite.exec("UPDATE enrolments SET status='INACTIVE' WHERE student_id='b'");assert.equal((await h.call({school:'School B',level:'F4'})).status,409);
- h.sqlite.exec("UPDATE students SET status='ARCHIVED' WHERE id='a'");assert.equal((await h.call({school:'School A',level:'F4'})).status,404);
+ assert.equal((await h.call({selection:await h.selection(1)})).status,201);assert.equal(h.sqlite.prepare("SELECT method FROM attendance_records WHERE id='pending'").get().method,'QR');
+ h.sqlite.exec("UPDATE enrolments SET status='INACTIVE' WHERE student_id='b'");assert.equal((await h.call({selection:'invalid-choice'})).status,409);
+ h.sqlite.exec("UPDATE students SET status='ARCHIVED' WHERE id='a'");assert.equal((await h.call({selection:'expired-choice'})).status,409);
 });
 
 
@@ -55,11 +55,11 @@ test('QR GET lists only current active enrolled names and selection uses the exi
   const response = await h.get();
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.deepEqual(body.students, [{ englishFullName: 'Same Name' }]);
+  assert.equal(body.students.length,1);assert.equal(body.students[0].englishFullName,'Same Name');assert.ok(body.students[0].selection);
   assert.equal((await h.call({ englishFullName: body.students[0].englishFullName })).status, 201);
   h.sqlite.exec("UPDATE enrolments SET status='INACTIVE' WHERE student_id='a'");
   assert.deepEqual((await (await h.get()).json()).students, []);
-  assert.equal((await h.call({ englishFullName: body.students[0].englishFullName })).status, 404);
+  assert.equal((await h.call({ selection:body.students[0].selection })).status,409);
 });
 
 test('closed, expired and invalid QR links do not expose enrolled names', async t => {
@@ -72,7 +72,7 @@ test('closed, expired and invalid QR links do not expose enrolled names', async 
   }
 });
 
-test('actual QR page loads enrolled names, requires explicit choice, and confirms with only the selected name', async t => {
+test('actual QR page loads enrolled names, requires explicit choice, and submits only the opaque session selection', async t => {
   const h = harness(t);
   const longName = 'Alexandra Elizabeth Montgomery A Very Long Fully Registered English Student Name';
   h.sqlite.prepare("UPDATE students SET english_full_name=?, normalized_english_name=? WHERE id='other'").run(longName, longName.toLowerCase());
@@ -115,9 +115,17 @@ test('actual QR page loads enrolled names, requires explicit choice, and confirm
   tree = draw();
   assert.match(text(tree), /Attendance Recorded/);
   assert.match(text(tree), /You are marked present/);
-  assert.deepEqual(requests, [{ token: 'token', englishFullName: longName }]);
+  assert.equal(requests.length,1);assert.deepEqual(Object.keys(requests[0]).sort(),['selection','token']);assert.match(requests[0].selection,/^[0-9a-f]{64}$/);
   assert.equal(h.sqlite.prepare('SELECT student_id, method, status FROM attendance_records').get().student_id, 'other');
   const saved = h.sqlite.prepare('SELECT * FROM attendance_records').get();
   assert.equal(saved.method, 'QR');
   assert.equal(saved.status, 'PRESENT');
+});
+
+test('opaque QR choice is scoped to session and rejects tampering or revoked enrolment without recording attendance',async t=>{
+ const h=harness(t),choice=await h.selection(1);
+ assert.equal((await h.call({selection:choice.slice(0,63)+'x'})).status,409);
+ h.sqlite.exec("UPDATE attendance_sessions SET id='next-session'");assert.equal((await h.call({selection:choice})).status,409);
+ const current=await h.selection(1);assert.notEqual(current,choice);h.sqlite.exec("UPDATE enrolments SET status='INACTIVE' WHERE student_id='a'");assert.equal((await h.call({selection:current})).status,409);
+ assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM attendance_records').get().n,0);
 });

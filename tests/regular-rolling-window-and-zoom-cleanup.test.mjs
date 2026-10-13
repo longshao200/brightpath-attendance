@@ -51,7 +51,7 @@ test("Permanent Delete iterates every owned account-qualified meeting", () => {
   const cleanup = zoomSync.slice(zoomSync.indexOf("export async function removeZoomClassMeeting"), zoomSync.indexOf("export async function removeZoomClassOccurrence"));
   assert.match(cleanup, /removeOwnedZoomMappings\(\{/);
   assert.match(lifecycle, /mappings\.filter\(\(row\) => row\.disposition === "LINKED"/);
-  assert.match(lifecycle, /Promise\.all\(owned\.map/);
+  assert.match(lifecycle, /Promise\.all\(Array\.from/);
   assert.match(cleanup, /String\(existing\.provider_account_key\)/);
   assert.match(cleanup, /deleteZoomMeeting\(providerAccountKey, token, Number\(existing\.zoom_meeting_id\)\)/);
   assert.match(zoomSync, /DELETE FROM zoom_class_mappings WHERE provider_account_key=\? AND zoom_meeting_id=\? AND class_id=\?/);

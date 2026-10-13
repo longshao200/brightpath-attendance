@@ -1,4 +1,5 @@
 // Actual QR/Home React and local fixtures only. No live attendance or restore.
+import {createHash} from 'node:crypto';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'node:http';
@@ -16,7 +17,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
 try{
  const testSource=await readFile(`${root}/tests/qr-names-runtime.test.mjs`,'utf8');
  const source=strip(await readFile(`${root}/app/api/qr/route.ts`,'utf8'));
- const qrFixture=compile(testSource.slice(testSource.indexOf('function harness(t)'),testSource.indexOf("test('same-name QR")),{DatabaseSync,compile,source},'return harness;');
+ const qrFixture=compile(testSource.slice(testSource.indexOf('function harness(t)'),testSource.indexOf("test('same-name QR")),{DatabaseSync,compile,source,createHash},'return harness;');
  const qr=qrFixture(t),home=await crossAccountFixture(t);
  const snapshot=(type,id,status='AVAILABLE')=>({id,entityType:type,entityId:`qa-${id}`,summary:{name:`QA ${type} ${id}`},deletedAt:'2026-10-01T00:00:00Z',expiresAt:'2026-12-30T00:00:00Z',deletedBy:'QA Admin',restoreStatus:status,calendarCleanupStatus:'NOT_REQUIRED'});
  let snapshots=[snapshot('CLASS','class-a'),snapshot('CLASS','class-b','RESTORED'),snapshot('STUDENT','student-a')],recoveryError=false;
@@ -75,8 +76,8 @@ try{
  const bounds=await page.getByRole('dialog').boundingBox();assert.ok(bounds.y>=0&&bounds.y+bounds.height<=341,JSON.stringify(bounds));assert.ok((await page.getByRole('searchbox').boundingBox()).y>=0);await shot('qr-keyboard-viewport');
  await page.getByRole('button',{name:'Close name selection'}).click();await pause(350);
  await page.evaluate(()=>{delete window.visualViewport.height;delete window.visualViewport.offsetTop;window.visualViewport.dispatchEvent(new Event('resize'));});
- const confirm=page.getByRole('button',{name:'Confirm Attendance',exact:true});await confirm.click();await page.getByRole('button',{name:'Confirming…',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Confirming…',exact:true}).isDisabled(),true);await page.getByRole('button',{name:'Confirming…',exact:true}).evaluate(el=>{el.click();el.click();});await page.getByRole('heading',{name:'Attendance Recorded'}).waitFor();assert.equal(posts.filter(p=>p.englishFullName).length,1);await shot('qr-success');
- await page.goto(`${origin}/qr?token=token`);await page.getByRole('button',{name:'Select your name',exact:true}).click();await page.getByRole('radio',{name:'Same Name',exact:true}).last().check();await page.getByRole('button',{name:'Confirm Attendance'}).click();await page.getByRole('alert').waitFor();assert.equal(await page.getByRole('heading',{name:'Attendance Recorded'}).count(),0);await shot('qr-ambiguous-name-error');
+ const confirm=page.getByRole('button',{name:'Confirm Attendance',exact:true});await confirm.click();await page.getByRole('button',{name:'Confirming…',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Confirming…',exact:true}).isDisabled(),true);await page.getByRole('button',{name:'Confirming…',exact:true}).evaluate(el=>{el.click();el.click();});await page.getByRole('heading',{name:'Attendance Recorded'}).waitFor();assert.equal(posts.filter(p=>p.selection).length,1);assert.deepEqual(Object.keys(posts[0]).sort(),['selection','token']);await shot('qr-success');
+ await page.goto(`${origin}/qr?token=token`);await page.getByRole('button',{name:'Select your name',exact:true}).click();await page.getByRole('radio',{name:'Same Name',exact:true}).last().check();await page.getByRole('button',{name:'Confirm Attendance'}).click();await page.getByRole('heading',{name:'Attendance Recorded'}).waitFor();assert.equal(qr.sqlite.prepare("SELECT student_id FROM attendance_records WHERE student_id='b'").get().student_id,'b');assert.equal(posts.filter(p=>p.selection).length,2);assert.equal(await page.locator('input[name=school],input[name=level]').count(),0);await shot('qr-homonym-exact-selection-success');
  qr.sqlite.exec('DELETE FROM enrolments');await page.reload();await page.getByText(/No enrolled students are available/).waitFor();assert.equal(await page.getByRole('button',{name:'Confirm Attendance'}).isDisabled(),true);await shot('qr-empty-roster');
  await context.addCookies([{name:'brightpath_session',value:home.cookies['qa-admin'].split('=')[1],url:origin}]);await page.setViewportSize({width:1440,height:1000});
  async function recovery(){await page.goto(origin);await page.getByRole('button',{name:'Recovery Center',exact:true}).first().click();await page.getByRole('button',{name:/Deleted Classes/}).waitFor();await pause(350);}

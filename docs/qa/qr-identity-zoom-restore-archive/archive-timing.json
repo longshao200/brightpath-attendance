@@ -1,0 +1,275 @@
+{
+  "environment": "LOCAL Node24, exact source helper, synthetic provider, 10ms per mocked GET/DELETE; not actual Zoom/Worker/Staging performance",
+  "samples": [
+    {
+      "label": "before",
+      "n": 1,
+      "trial": 0,
+      "latency_ms": 10,
+      "elapsed_ms": 31.2,
+      "requests": 3,
+      "peak": 1
+    },
+    {
+      "label": "before",
+      "n": 1,
+      "trial": 1,
+      "latency_ms": 10,
+      "elapsed_ms": 31.71,
+      "requests": 3,
+      "peak": 1
+    },
+    {
+      "label": "before",
+      "n": 1,
+      "trial": 2,
+      "latency_ms": 10,
+      "elapsed_ms": 30.02,
+      "requests": 3,
+      "peak": 1
+    },
+    {
+      "label": "before",
+      "n": 5,
+      "trial": 0,
+      "latency_ms": 10,
+      "elapsed_ms": 71.83,
+      "requests": 7,
+      "peak": 1
+    },
+    {
+      "label": "before",
+      "n": 5,
+      "trial": 1,
+      "latency_ms": 10,
+      "elapsed_ms": 71.34,
+      "requests": 7,
+      "peak": 1
+    },
+    {
+      "label": "before",
+      "n": 5,
+      "trial": 2,
+      "latency_ms": 10,
+      "elapsed_ms": 71.24,
+      "requests": 7,
+      "peak": 1
+    },
+    {
+      "label": "before",
+      "n": 25,
+      "trial": 0,
+      "latency_ms": 10,
+      "elapsed_ms": 274.15,
+      "requests": 27,
+      "peak": 1
+    },
+    {
+      "label": "before",
+      "n": 25,
+      "trial": 1,
+      "latency_ms": 10,
+      "elapsed_ms": 274.41,
+      "requests": 27,
+      "peak": 1
+    },
+    {
+      "label": "before",
+      "n": 25,
+      "trial": 2,
+      "latency_ms": 10,
+      "elapsed_ms": 274.95,
+      "requests": 27,
+      "peak": 1
+    },
+    {
+      "label": "before",
+      "n": 63,
+      "trial": 0,
+      "latency_ms": 10,
+      "elapsed_ms": 664.05,
+      "requests": 65,
+      "peak": 1
+    },
+    {
+      "label": "before",
+      "n": 63,
+      "trial": 1,
+      "latency_ms": 10,
+      "elapsed_ms": 660.8,
+      "requests": 65,
+      "peak": 1
+    },
+    {
+      "label": "before",
+      "n": 63,
+      "trial": 2,
+      "latency_ms": 10,
+      "elapsed_ms": 660.3,
+      "requests": 65,
+      "peak": 1
+    },
+    {
+      "label": "after",
+      "n": 1,
+      "trial": 0,
+      "latency_ms": 10,
+      "elapsed_ms": 31.12,
+      "requests": 3,
+      "peak": 1
+    },
+    {
+      "label": "after",
+      "n": 1,
+      "trial": 1,
+      "latency_ms": 10,
+      "elapsed_ms": 30.77,
+      "requests": 3,
+      "peak": 1
+    },
+    {
+      "label": "after",
+      "n": 1,
+      "trial": 2,
+      "latency_ms": 10,
+      "elapsed_ms": 31.22,
+      "requests": 3,
+      "peak": 1
+    },
+    {
+      "label": "after",
+      "n": 5,
+      "trial": 0,
+      "latency_ms": 10,
+      "elapsed_ms": 41.32,
+      "requests": 7,
+      "peak": 4
+    },
+    {
+      "label": "after",
+      "n": 5,
+      "trial": 1,
+      "latency_ms": 10,
+      "elapsed_ms": 40.99,
+      "requests": 7,
+      "peak": 4
+    },
+    {
+      "label": "after",
+      "n": 5,
+      "trial": 2,
+      "latency_ms": 10,
+      "elapsed_ms": 40.77,
+      "requests": 7,
+      "peak": 4
+    },
+    {
+      "label": "after",
+      "n": 25,
+      "trial": 0,
+      "latency_ms": 10,
+      "elapsed_ms": 91.93,
+      "requests": 27,
+      "peak": 4
+    },
+    {
+      "label": "after",
+      "n": 25,
+      "trial": 1,
+      "latency_ms": 10,
+      "elapsed_ms": 91.59,
+      "requests": 27,
+      "peak": 4
+    },
+    {
+      "label": "after",
+      "n": 25,
+      "trial": 2,
+      "latency_ms": 10,
+      "elapsed_ms": 91.76,
+      "requests": 27,
+      "peak": 4
+    },
+    {
+      "label": "after",
+      "n": 63,
+      "trial": 0,
+      "latency_ms": 10,
+      "elapsed_ms": 182.42,
+      "requests": 65,
+      "peak": 4
+    },
+    {
+      "label": "after",
+      "n": 63,
+      "trial": 1,
+      "latency_ms": 10,
+      "elapsed_ms": 183.94,
+      "requests": 65,
+      "peak": 4
+    },
+    {
+      "label": "after",
+      "n": 63,
+      "trial": 2,
+      "latency_ms": 10,
+      "elapsed_ms": 182.84,
+      "requests": 65,
+      "peak": 4
+    }
+  ],
+  "summary": [
+    {
+      "n": 1,
+      "before": {
+        "median_ms": 31.2,
+        "requests": 3,
+        "max_concurrency": 1
+      },
+      "after": {
+        "median_ms": 31.12,
+        "requests": 3,
+        "max_concurrency": 1
+      }
+    },
+    {
+      "n": 5,
+      "before": {
+        "median_ms": 71.34,
+        "requests": 7,
+        "max_concurrency": 1
+      },
+      "after": {
+        "median_ms": 40.99,
+        "requests": 7,
+        "max_concurrency": 4
+      }
+    },
+    {
+      "n": 25,
+      "before": {
+        "median_ms": 274.41,
+        "requests": 27,
+        "max_concurrency": 1
+      },
+      "after": {
+        "median_ms": 91.76,
+        "requests": 27,
+        "max_concurrency": 4
+      }
+    },
+    {
+      "n": 63,
+      "before": {
+        "median_ms": 660.8,
+        "requests": 65,
+        "max_concurrency": 1
+      },
+      "after": {
+        "median_ms": 182.84,
+        "requests": 65,
+        "max_concurrency": 4
+      }
+    }
+  ]
+}

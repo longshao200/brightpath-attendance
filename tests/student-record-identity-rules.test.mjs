@@ -32,15 +32,15 @@ test("each created Student receives a fresh internal ID used by the insert", () 
   assert.match(creation, /Response\.json\(\{ ok: true, id: studentId/);
 });
 
-test("QR uses an exact normalized name within the active Class roster", () => {
-  assert.match(qr, /e\.class_id=\? AND e\.status='ACTIVE' AND st\.status='ACTIVE' AND st\.normalized_english_name=\?/);
-  assert.match(qr, /\.bind\(session\.class_id, normalizeStudentName\(entered\)\)/);
+test("QR selection uses the active Class roster and preserves legacy unique-name lookup", () => {
+  assert.match(qr, /e\.class_id=\? AND e\.status='ACTIVE' AND st\.status='ACTIVE'/);
+  assert.match(qr, /selectionValue\(body\.token/);assert.match(qr,/student\.normalized_english_name===normalizeStudentName\(entered\)/);
 });
 
 test("QR duplicate-name ambiguity stops before attendance can be recorded", () => {
-  const ambiguity = qr.indexOf("candidates.length !== 1");
+  const ambiguity = qr.indexOf("candidates.length!==1");
   const insert = qr.indexOf("INSERT INTO attendance_records");
   assert.ok(ambiguity >= 0 && insert > ambiguity);
   assert.match(qr.slice(ambiguity, insert), /ask your teacher to record attendance/);
-  assert.match(qr.slice(ambiguity, insert), /status: 409/);
+  assert.match(qr.slice(ambiguity, insert), /status:409/);
 });

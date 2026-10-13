@@ -1,0 +1,129 @@
+import {zoomMeetingJoinUrl} from "@/lib/zoom-schedule-projection.mjs";
+import { getDb } from "@/lib/server-auth";
+import { createZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey, type CreateZoomMeetingInput } from "@/lib/zoom-api";
+
+type Row=Record<string,unknown>;
+type RestoreInput={key:string;entityId:string;entityType:string;classId:string;actorId:string;providerAccountKey:string;oldMeetingId:string;oldHostId?:string;input:CreateZoomMeetingInput;guard:()=>Promise<boolean>};
+const read=async(key:string)=>getDb().prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(key).first<Row>();
+const decode=(row:Row|null)=>row?JSON.parse(String(row.metadata)) as Row:null;
+const save=async(key:string,before:Row,after:Row)=>{
+  const result=await getDb().prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND action='ZOOM_RESTORE_PROVIDER' AND metadata=?").bind(JSON.stringify(after),key,JSON.stringify(before)).run();
+  if(Number(result.meta.changes)!==1)throw new Error("Zoom Restore is already processing. Refresh before retrying; no additional meeting was created.");
+};
+const identity=(state:Row)=>({providerAccountKey:String(state.providerAccountKey),zoomMeetingId:String(state.meetingId),zoomHostId:String(state.hostId),joinUrl:String(state.joinUrl)});
+
+/** Durable compare-and-swap before external POST. Uncertain POSTs only reconcile
+ * the operation marker; absence from a provider list never permits another POST. */
+export async function createFreshZoomRestoreMeeting(options:RestoreInput){
+  const {key,providerAccountKey:account,oldMeetingId,input}=options;
+  if(!["ZOOM_ACCOUNT_1","ZOOM_ACCOUNT_2"].includes(account)||!/^\d+$/.test(oldMeetingId))throw new Error("The original Zoom account or meeting identity is invalid.");
+  if(!await options.guard())throw Object.assign(new Error("The exact restore target changed. Refresh before retrying."),{restoreConflict:true});
+  const fresh=()=>({phase:"READY",operationId:crypto.randomUUID(),providerAccountKey:account,classId:options.classId,oldMeetingId,input});
+  let state=decode(await read(key));
+  if(!state){
+    const initial=fresh();
+    await getDb().prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_RESTORE_PROVIDER',?,?,?) ON CONFLICT(id) DO NOTHING").bind(key,options.actorId,options.entityType,options.entityId,JSON.stringify(initial)).run();
+    state=decode(await read(key));
+  }
+  if(!state)throw new Error("Zoom Restore could not register its operation.");
+  if(state.phase==="CANCELLED"||(state.phase==="VERIFIED"&&String(state.meetingId)===oldMeetingId)){
+    const next=fresh();await save(key,state,next);state=next;
+  }
+  if(state.providerAccountKey!==account||state.oldMeetingId!==oldMeetingId||['startTime','duration','timezone','recurrence'].some(field=>JSON.stringify((state!.input as Row)?.[field])!==JSON.stringify((input as unknown as Row)[field])))throw new Error("The Zoom restore identity or schedule changed. No additional meeting was created.");
+  const providerAccountKey=account as ZoomProviderAccountKey,token=await getZoomAccessToken(providerAccountKey);
+  if(state.phase==="READY"){
+    const users=(await listZoomUsers(providerAccountKey,token)).data.users;
+    const host=users.find(user=>user.id===options.oldHostId)??users.filter(user=>user.id).sort((a,b)=>Number(b.type===2)-Number(a.type===2)||String(a.id).localeCompare(String(b.id)))[0];
+    if(!host?.id)throw new Error("No active Zoom host is available in the selected account.");
+    if(!await options.guard())throw Object.assign(new Error("The exact restore target changed before meeting creation."),{restoreConflict:true});
+    const creating={...state,phase:"CREATING",hostId:host.id};await save(key,state,creating);state=creating;
+    try{
+      const created=await createZoomMeeting(providerAccountKey,token,host.id,{...input,agenda:`BrightPath Restore ${String(state.operationId)}`});
+      if(!Number.isSafeInteger(Number(created.data.id))||Number(created.data.id)<=0||String(created.data.id)===oldMeetingId)throw new Error("Zoom did not return a new meeting identity. Verification remains pending.");
+      const registered={...state,phase:"CREATED",meetingId:String(created.data.id)};await save(key,state,registered);state=registered;
+    }catch(error){
+      // An explicit provider rejection proves this POST did not create a meeting.
+      // Lost/5xx responses retain CREATING; a subsequent request never re-POSTs.
+      if(error instanceof ZoomApiError&&[400,401,403,404,422,429].includes(error.status))await save(key,state,{...state,phase:"READY"}).catch(()=>undefined);
+      throw error;
+    }
+  }
+  if(state.phase==="CREATING"){
+    const matches=[];
+    let pageToken:string|undefined;
+    for(let page=0;page<10;page++){
+      const response=await listZoomMeetings(providerAccountKey,token,String(state.hostId),pageToken);
+      matches.push(...response.data.meetings.filter(meeting=>meeting.agenda===`BrightPath Restore ${String(state!.operationId)}`));
+      pageToken=response.data.nextPageToken;if(!pageToken)break;
+    }
+    if(pageToken)throw new Error("Zoom restore verification could not finish scanning the selected host. No additional meeting was created.");
+    if(matches.length!==1||String(matches[0].id)===oldMeetingId)throw new Error("Zoom meeting creation is still pending verification. Retry Restore safely; no additional meeting will be created.");
+    const registered={...state,phase:"CREATED",meetingId:String(matches[0].id)};await save(key,state,registered);state=registered;
+  }
+  const meeting=(await getZoomMeeting(providerAccountKey,token,Number(state.meetingId))).data;
+  const start=Date.parse(input.startTime+(/(?:Z|[+-]\d\d:\d\d)$/.test(input.startTime)?"":"+08:00"));
+  if(String(meeting.id)!==String(state.meetingId)||String(meeting.id)===oldMeetingId||meeting.host_id!==state.hostId||meeting.agenda!==`BrightPath Restore ${String(state.operationId)}`||meeting.type!==(input.recurrence?8:2)||(!input.recurrence&&Date.parse(String(meeting.start_time))!==start)||Number(meeting.duration)!==input.duration||!zoomMeetingJoinUrl(meeting.join_url)||['deleted','cancelled'].includes(String(meeting.status).toLowerCase()))throw new Error("The new Zoom meeting identity, schedule or link could not be verified. Restore remains incomplete.");
+  if(!await options.guard())throw Object.assign(new Error("The target changed during Zoom Restore. The new meeting is recorded for safe reconciliation."),{restoreConflict:true});
+  if(state.phase!=="VERIFIED"){
+    const verified={...state,phase:"VERIFIED",joinUrl:meeting.join_url};await save(key,state,verified);state=verified;
+  }
+  return identity(state);
+}
+
+export async function cancelRestoredZoomProvider(occurrenceId:string){
+  const key=`zoom-restored-provider:${occurrenceId}`,state=decode(await read(key));
+  if(!state)return {status:"SKIPPED" as const};
+  if(state.phase==="CANCELLED")return {status:"REMOVED" as const};
+  if(state.phase!=="VERIFIED")throw new Error("Zoom Restore is still pending verification; cancellation cannot guess its meeting identity.");
+  const account=state.providerAccountKey as ZoomProviderAccountKey,token=await getZoomAccessToken(account);
+  try{await deleteZoomMeeting(account,token,Number(state.meetingId));}
+  catch(error){
+    let absent=false;
+    try{await getZoomMeeting(account,token,Number(state.meetingId));}
+    catch(confirmation){if(confirmation instanceof ZoomApiError&&confirmation.zoomCode===3001)absent=true;else throw error;}
+    if(!absent)throw error;
+  }
+  await save(key,state,{...state,phase:"CANCELLED"});
+  return {status:"REMOVED" as const};
+}
+
+export async function restoredZoomLessonProjection<T extends Row>(rows:T[]):Promise<T[]>{
+  const states=new Map<string,Row>();
+  for(let offset=0;offset<rows.length;offset+=64){
+    const ids=rows.slice(offset,offset+64).map(row=>String(row.occurrence_id??row.id));
+    if(!ids.length)continue;
+    const result=await getDb().prepare(`SELECT entity_id,metadata FROM audit_logs WHERE action='ZOOM_RESTORE_PROVIDER' AND entity_type='LESSON_INSTANCE' AND entity_id IN (${ids.map(()=>"?").join(",")})`).bind(...ids).all<Row>();
+    for(const row of result.results)states.set(String(row.entity_id),JSON.parse(String(row.metadata)) as Row);
+  }
+  return rows.map(row=>{
+    const state=states.get(String(row.occurrence_id??row.id));if(!state)return row;
+    const input=state.input as Row;
+    const duration=(Number(String(row.end_time).slice(0,2))*60+Number(String(row.end_time).slice(3,5))-Number(String(row.start_time).slice(0,2))*60-Number(String(row.start_time).slice(3,5))+1440)%1440||1440;
+    const currentSchedule=state.classId===row.class_id&&input.startTime===`${String(row.lesson_date)}T${String(row.start_time).slice(0,5)}:00`&&input.duration===duration;
+    const verified=state.phase==="VERIFIED"&&currentSchedule;
+    return {...row,zoom_restore_state:state.phase==='VERIFIED'&&!currentSchedule?'SCHEDULE_CHANGED':state.phase,zoom_host_id:verified?state.hostId:null,provider_account_key:state.providerAccountKey,zoom_meeting_id:verified?state.meetingId:null,provider_meeting_id:verified?state.meetingId:null,zoom_join_url:verified?state.joinUrl:null};
+  });
+}
+
+export async function archiveRestoredZoomClassOccurrences(classId:string,now=Date.now(),includePast=false){
+  const rows=await getDb().prepare("SELECT li.id,li.lesson_date,li.start_time FROM lesson_instances li JOIN audit_logs a ON a.entity_id=li.id AND a.action='ZOOM_RESTORE_PROVIDER' AND a.entity_type='LESSON_INSTANCE' WHERE li.class_id=? AND (?=1 OR li.lesson_date>=?) ORDER BY li.id").bind(classId,includePast?1:0,new Date(now).toLocaleDateString('en-CA',{timeZone:'Asia/Kuala_Lumpur'})).all<Row>();
+  const failures:Row[]=[];let removed=0,cursor=0;
+  const worker=async()=>{while(cursor<rows.results.length){const row=rows.results[cursor++];if(!includePast&&Date.parse(`${String(row.lesson_date)}T${String(row.start_time).slice(0,5)}:00+08:00`)<now)continue;try{const result=await cancelRestoredZoomProvider(String(row.id));if(result.status==='REMOVED')removed++;}catch{failures.push({bookingId:`restored:${String(row.id)}`,providerAccountKey:null,providerMeetingId:null,providerStatus:null,providerCode:null});}}};
+  await Promise.all(Array.from({length:Math.min(2,rows.results.length)},worker));
+  return {status:failures.length?'FAILED' as const:removed?'CLEANED' as const:'SKIPPED' as const,removed,failed:failures.length,failures};
+}
+
+export async function restoreArchivedZoomClassOverrides(classId:string,actorId:string){
+  const db=getDb();
+  const rows=await db.prepare("SELECT li.*,c.name AS class_name,a.metadata AS restore_metadata FROM lesson_instances li JOIN classes c ON c.id=li.class_id JOIN audit_logs a ON a.entity_id=li.id AND a.entity_type='LESSON_INSTANCE' AND a.action='ZOOM_RESTORE_PROVIDER' WHERE li.class_id=? AND li.status='ACTIVE' AND li.type IN ('REGULAR','REPLACEMENT') ORDER BY li.id").bind(classId).all<Row>();
+  const failures:Row[]=[];
+  for(const row of rows.results){
+    if(Date.parse(`${String(row.lesson_date)}T${String(row.start_time).slice(0,5)}:00+08:00`)<Date.now())continue;
+    const state=JSON.parse(String(row.restore_metadata)) as Row;
+    try{
+      await createFreshZoomRestoreMeeting({key:`zoom-restored-provider:${String(row.id)}`,entityId:String(row.id),entityType:'LESSON_INSTANCE',classId,actorId,providerAccountKey:String(state.providerAccountKey),oldMeetingId:String(state.phase==='CANCELLED'?state.meetingId:state.oldMeetingId),oldHostId:String(state.hostId),input:state.input as CreateZoomMeetingInput,
+        guard:async()=>Boolean(await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? AND li.class_id=? AND li.status='ACTIVE' AND c.status IN ('ACTIVE','ARCHIVED','REMOVED') AND li.lesson_date=? AND li.start_time=? AND li.end_time=? AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('OPEN','CLOSED'))").bind(row.id,classId,row.lesson_date,row.start_time,row.end_time).first())});
+    }catch{failures.push({providerAccountKey:state.providerAccountKey,reason:'RESTORE_CREATION_FAILED'});}
+  }
+  return {status:failures.length?'FAILED' as const:'MATCHED' as const,failures};
+}

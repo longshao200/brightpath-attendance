@@ -46,7 +46,7 @@ test("Lesson Note drafts persist server-side without stale roster overwrite", ()
 });
 
 test("unselected QR names show an accessible client error before fetch", () => {
-  const validation = qr.indexOf('if (!name.trim())');
+  const validation = qr.indexOf('if (!selection)');
   const request = qr.indexOf('fetch("/api/qr"');
   assert.ok(validation > -1 && validation < request);
   assert.match(qr, /Please select your name\./);

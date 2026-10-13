@@ -1,0 +1,62 @@
+{
+  "environment": "LOCAL Node 24.19.0/npm 11.9.0; synthetic SQLite/PGlite; mocked Zoom/Google; no live mutations",
+  "base": "23019585d746d0cbfb648df258a962079a2db20b",
+  "main_advanced_during_task": "9fc2781b1623b12f28cabc13919d3a0eeacea9ff",
+  "browser": {
+    "source": "actual React QR page and QR SQL route, loopback-only",
+    "checks": [
+      {
+        "kind": "qr",
+        "count": 3,
+        "collapsedPageHeight": 844,
+        "duplicates": 2
+      },
+      {
+        "kind": "qr",
+        "count": 63,
+        "collapsedPageHeight": 844,
+        "duplicates": 2
+      }
+    ],
+    "opaque_payload_keys": [
+      "selection",
+      "token"
+    ],
+    "second_homonym_bound_to_selected_identity": true,
+    "school_level_fields": false,
+    "page_errors": [],
+    "keyboard": "Chromium keyboard + simulated visualViewport, not physical mobile keyboard"
+  },
+  "focused_cleanup_regression": {
+    "tests": 147,
+    "passed": 147,
+    "failed": 0,
+    "cancelled": 0
+  },
+  "prior_complete_regression": {
+    "tests": 1280,
+    "passed": 1280,
+    "failed": 0,
+    "cancelled": 0
+  },
+  "final_npm_test": {
+    "status": "PASS",
+    "verified_build": "PASS",
+    "tests": 1281,
+    "passed": 1281,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "lint": {
+    "errors": 0,
+    "warnings": 2,
+    "warnings_existing": true
+  },
+  "whitespace_conflict_checks": "PASS",
+  "ci": "PENDING NEW DRAFT PR",
+  "staging_deployment": "NOT RUN",
+  "real_qa": "NOT RUN",
+  "video": "No readable attachment available",
+  "live_zoom_worker_latency": "Unavailable; timings are mock only"
+}

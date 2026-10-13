@@ -30,7 +30,7 @@ test("half-open boundaries are shared by Extra, Replacement and approval capacit
 test("Archive processes every mapping concurrently, preserves evidence and reports partial failure", () => {
   assert.match(sync, /removeOwnedZoomMappings\(\{/);
   assert.match(lifecycle, /mappings\.filter\(\(row\) => row\.disposition === "LINKED"/);
-  assert.match(lifecycle, /Promise\.all\(owned\.map/);
+  assert.match(lifecycle, /Promise\.all\(Array\.from/);
   assert.match(sync, /reconciliation_state='PROVIDER_MISSING'/);
   const cleanup = sync.slice(sync.indexOf("export async function removeZoomClassMeeting"), sync.indexOf("async function occurrenceMapping"));
   assert.doesNotMatch(sync.slice(sync.indexOf("async function mappings"), sync.indexOf("async function activeClass")), /LIMIT 1/);
@@ -51,7 +51,7 @@ test("Regular occurrence cancellation and restore are slot-qualified and provide
   assert.match(route, /ZOOM_OCCURRENCE_CANCEL_FAILED/);
   assert.match(route, /restoreZoomClassOccurrence[\s\S]*ZOOM_OCCURRENCE_RESTORE_FAILED/);
   assert.match(sync, /deleteZoomMeetingOccurrence/);
-  assert.match(sync, /restoreExactZoomOccurrence/);
+  assert.match(sync, /createFreshZoomRestoreMeeting/);
   const singleRestore = sync.slice(sync.indexOf("export async function restoreZoomClassOccurrence"));
   assert.doesNotMatch(singleRestore, /updateZoomMeeting|createZoomMeeting|providerInput/);
 });

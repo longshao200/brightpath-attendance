@@ -20,7 +20,7 @@ test("Archive and Restore dialogs are single-flight and cannot close while busy"
 
 test("multi-account Archive is concurrent, retryable and reports account-specific failure", () => {
   assert.match(sync, /removeOwnedZoomMappings\(\{/);
-  assert.match(lifecycle, /Promise\.all\(owned\.map/);
+  assert.match(lifecycle, /Promise\.all\(Array\.from/);
   assert.match(lifecycle, /providerAccountKey: String\(resource\.provider_account_key\).*classSlotId/);
   assert.match(sync, /isZoomResourceAbsent\(error\)/);
   assert.match(sync, /providerStatus: error\.status, providerCode: error\.zoomCode/);

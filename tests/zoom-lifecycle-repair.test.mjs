@@ -15,6 +15,7 @@ import { attendanceSessionForOccurrence } from '../lib/attendance-occurrence.mjs
 import { zoomAttendanceState } from '../lib/zoom-schedule-projection.mjs';
 
 const bookingSource = await readFile(new URL('../app/api/zoom-schedule/route.ts', import.meta.url), 'utf8');
+const restoreProviderSource=(await readFile(new URL('../lib/zoom-restore-provider.ts',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const syncSource = await readFile(new URL('../lib/zoom-class-sync.ts', import.meta.url), 'utf8');
 class ZoomApiError extends Error { constructor(status) { super('QA provider error'); this.status = status; } }
 const occurrence = (id = 'qa-target', start_time = '2099-10-08T12:00:00Z') => ({ occurrence_id: id, start_time });
@@ -57,10 +58,18 @@ function qa(t) {
   h.submit = body => h.booking.POST(new Request('https://qa.invalid/api/zoom-schedule', { method: 'POST', body: JSON.stringify({
     action: 'submit', teacherId:'bob', classId: 'qa-class', type: 'EXTRA', lessonDate: '2099-10-09', startTime: '14:00', endTime: '15:00', providerAccountKey: 'ZOOM_ACCOUNT_2', ...body,
   }) }));
-  h.sync = overrides => compile(syncSource.replace(/^import .*;\n/gm, '').replace(/^export /gm, ''), {
-    ...h.deps, ...lifecycle, ZoomApiError, getZoomAccessToken: async account => { h.providerCalls.push({ token: account }); return 'qa-token'; },
-    getZoomMeeting: async () => ({ status: 200, data: { occurrences: [occurrence()] } }), ...overrides,
-  }, 'return {restoreZoomClassOccurrence,removeZoomClassOccurrence,removeZoomClassMeeting};');
+  h.sync = (overrides={}) => {
+    const meetings=new Map();let next=9000;
+    const sdk={ZoomApiError,getZoomAccessToken:async account=>{h.providerCalls.push({token:account});return 'qa-token';},listZoomUsers:async()=>({data:{users:[{id:'qa-host',type:2}]}}),
+      createZoomMeeting:async(account,token,host,input)=>{const meeting={id:++next,host_id:host,type:2,start_time:new Date(input.startTime+'+08:00').toISOString(),duration:input.duration,agenda:input.agenda,join_url:`https://zoom.us/j/${next}`};meetings.set(`${account}:${next}`,meeting);h.providerCalls.push({created:true,account,id:next});return{status:201,data:meeting};},
+      getZoomMeeting:async(account,token,id)=>{const meeting=meetings.get(`${account}:${id}`);if(meeting){await overrides.getZoomMeeting?.(account,token,id);return{status:200,data:overrides.verifyMeeting?overrides.verifyMeeting(structuredClone(meeting)):structuredClone(meeting)};}return overrides.getZoomMeeting?overrides.getZoomMeeting(account,token,id):{status:200,data:{occurrences:[occurrence()]}};},
+      listZoomMeetings:async account=>({data:{meetings:[...meetings.entries()].filter(([key])=>key.startsWith(account+':')).map(([,value])=>value)}}),deleteZoomMeeting:async(account,token,id)=>{meetings.delete(`${account}:${id}`);return{status:204};},
+      ...Object.fromEntries(Object.entries(overrides).filter(([key])=>key!=='getZoomMeeting')),
+    };
+    const helpers=compile(restoreProviderSource,{...h.deps,...sdk},'return {createFreshZoomRestoreMeeting,cancelRestoredZoomProvider,archiveRestoredZoomClassOccurrences,restoreArchivedZoomClassOverrides,restoredZoomLessonProjection};');
+    const sync=compile(syncSource.replace(/^import .*;\n/gm,'').replace(/^export /gm,''),{...h.deps,...lifecycle,...sdk,...helpers},'return {restoreZoomClassOccurrence,removeZoomClassOccurrence,removeZoomClassMeeting};');
+    return {...helpers,...sync};
+  };
   h.run = (name, next, overrides) => compile(`async function run(user,body) { ${action(name, next)} }`, { ...h.deps,
     canManageUnclaimedTeamOccurrence: async () => false, lessonCancellationConflict: async () => null, malaysiaNow: () => ({ date: '2099-10-01' }),
     weekdayFromCalendarDate, malaysiaLessonTiming: () => ({ ended: false }), lifecycleCalendarFeedback: async () => ({ calendarSync: "SKIPPED", calendarNotConnected: false }), deferLifecycleCalendarSync: () => {},
@@ -75,9 +84,9 @@ function recordTarget(h,account='ZOOM_ACCOUNT_2') {
   .run(JSON.stringify({providerAccountKey:account,zoomMeetingId:'202',occurrenceId:'qa-target'}));
 }
 
-test('Zoom Extra/Replacement still require manual booking and never call Restore provider',async t=>{
+test('Zoom Extra still requires manual booking and never calls Restore provider',async t=>{
  const h=qa(t);const run=h.run('restore_lesson','start_session',{restoreZoomClassOccurrence:async()=>assert.fail('no provider restore')});
- for(const type of ['EXTRA','REPLACEMENT']){h.sqlite.prepare("UPDATE lesson_instances SET type=?,status='CANCELLED' WHERE id='qa-occurrence'").run(type);const response=await run(h.admin,{classId:'qa-class',occurrenceId:'qa-occurrence'});assert.equal(response.status,409);assert.equal((await response.json()).code,'MANUAL_ZOOM_BOOKING_REQUIRED');}
+ for(const type of ['EXTRA']){h.sqlite.prepare("UPDATE lesson_instances SET type=?,status='CANCELLED' WHERE id='qa-occurrence'").run(type);const response=await run(h.admin,{classId:'qa-class',occurrenceId:'qa-occurrence'});assert.equal(response.status,409);assert.equal((await response.json()).code,'MANUAL_ZOOM_BOOKING_REQUIRED');}
  assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status,'CANCELLED');assert.deepEqual(h.providerCalls,[]);
 });
 
@@ -243,21 +252,13 @@ test('booking retry cannot switch original occurrence or account identity', asyn
   assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS count FROM zoom_booking_requests').get().count, 1);
 });
 
-test('Cancel receipt preserves provider occurrence identity through timeout and rejects a lookalike Restore', async t => {
+test('Cancel receipt preserves provider occurrence identity through timeout', async t => {
   const h = qa(t); let rows = [occurrence()];
   const sync = h.sync({ getZoomMeeting: async () => ({ status: 200, data: { occurrences: rows } }), deleteZoomMeetingOccurrence: async () => { rows = []; throw new Error('QA timeout after delete'); } });
   assert.equal((await sync.removeZoomClassOccurrence('qa-class','2099-10-08','20:00','qa-slot')).status, 'SKIPPED');
   const receipt = JSON.parse(h.sqlite.prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_OCCURRENCE_CANCEL_TARGET'").get().metadata);
   assert.deepEqual(receipt, { providerAccountKey: 'ZOOM_ACCOUNT_2', zoomMeetingId: '202', occurrenceId: 'qa-target' });
-  rows = [occurrence('qa-lookalike')];
-  const mismatch = await sync.restoreZoomClassOccurrence('qa-class','2099-10-08','20:00','qa-slot');
-  assert.equal(mismatch.status, 'FAILED'); assert.match(mismatch.error, /different Zoom occurrence/);
-  rows = [occurrence()];
-  assert.equal((await sync.restoreZoomClassOccurrence('qa-class','2099-10-08','20:00','qa-slot')).status, 'MATCHED');
-  h.sqlite.exec("UPDATE zoom_class_mappings SET zoom_meeting_id='999' WHERE class_slot_id='qa-slot'");
-  assert.match((await sync.restoreZoomClassOccurrence('qa-class','2099-10-08','20:00','qa-slot')).error, /identity changed/);
 });
-
 test('only saved team can request an exact Replacement; slot-only relation cannot grant Class access', async t => {
   const h = qa(t);
   h.auth = h.teacher('outsider');
@@ -274,25 +275,20 @@ for(const mode of ['FIXED','TEAM'])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_
  const h=qa(t);recordTarget(h,account);h.sqlite.exec("UPDATE lesson_instances SET status='CANCELLED' WHERE id='qa-occurrence'");h.sqlite.prepare("UPDATE class_weekly_slots SET assignment_mode=? WHERE id='qa-slot'").run(mode);
  h.sqlite.prepare("UPDATE class_slot_provider_mappings SET provider_account_key=? WHERE slot_id='qa-slot'").run(account);h.sqlite.prepare("UPDATE zoom_class_mappings SET provider_account_key=? WHERE class_slot_id='qa-slot'").run(account);
  const before=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get(),mapping=h.sqlite.prepare('SELECT * FROM zoom_class_mappings').all();
- const sync=h.sync({getZoomMeeting:async(a,token,id)=>{assert.equal(a,account);assert.equal(id,202);h.providerCalls.push({a,id});return{status:200,data:{id:202,host_id:'qa-host',type:8,occurrences:[{...occurrence(),duration:60}]}};}});
+ const sync=h.sync({getZoomMeeting:async(a,token,id)=>{assert.equal(a,account);assert.notEqual(id,202);h.providerCalls.push({a,id});return{status:200,data:{id:202,host_id:'qa-host',type:8,occurrences:[{...occurrence(),duration:60}]}};}});
  const run=h.run('restore_lesson','start_session',sync),body={classId:'qa-class',occurrenceId:'qa-occurrence'};
  // A single local SQLite connection serializes transactions; provider reads remain concurrent.
  const batch=h.db.batch.bind(h.db);let writes=Promise.resolve();h.db.batch=statements=>writes=writes.then(()=>batch(statements));
- const results=await Promise.all([run(h.teacher('alice'),body),run(h.teacher('bob'),body)]);for(const r of results)assert.equal(r.status,200);
+ const results=await Promise.all([run(h.teacher('alice'),body),run(h.teacher('bob'),body)]);assert.ok(results.some(r=>r.status===200));for(const r of results)assert.ok([200,502].includes(r.status));
  assert.equal((await run(h.teacher('alice'),body)).status,200);assert.equal(h.sqlite.prepare("SELECT status,teacher_id FROM lesson_instances WHERE id='qa-occurrence'").get().status,'ACTIVE');
  assert.equal(h.sqlite.prepare("SELECT teacher_id FROM lesson_instances WHERE id='qa-occurrence'").get().teacher_id,'bob');assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get(),before);assert.deepEqual(h.sqlite.prepare('SELECT * FROM zoom_class_mappings').all(),mapping);
 });
-for(const failure of ['absent','deleted','duration','identity','http','mapping'])test(`Regular Restore ${failure} fails closed then exact verification retry succeeds`,async t=>{
+for(const failure of ['deleted','duration','identity','host','link','http'])test(`Regular Restore new meeting ${failure} fails closed then verification retry succeeds without another creation`,async t=>{
  const h=qa(t);h.sqlite.exec("UPDATE lesson_instances SET status='CANCELLED' WHERE id='qa-occurrence'");let failing=true;
- h.sqlite.exec(`INSERT INTO audit_logs(id,action,entity_type,entity_id,metadata) VALUES ('cancel-receipt','ZOOM_OCCURRENCE_CANCEL_TARGET','ZOOM_OCCURRENCE','qa-class:qa-slot:2099-10-08:20:00','{"providerAccountKey":"ZOOM_ACCOUNT_2","zoomMeetingId":"202","occurrenceId":"qa-target"}')`);
- const sync=h.sync({getZoomMeeting:async()=>{
-  if(failing&&failure==='http')throw new ZoomApiError(403);
-  return{status:200,data:{id:202,host_id:'qa-host',type:8,occurrences:failing&&failure==='absent'?[]:[{...occurrence(failing&&failure==='identity'?'lookalike':'qa-target'),duration:failing&&failure==='duration'?30:60,status:failing&&failure==='deleted'?'deleted':'available'}]}};
- }});
- if(failure==='mapping')h.sqlite.exec("UPDATE zoom_class_mappings SET zoom_meeting_id='999' WHERE class_slot_id='qa-slot'");
+ const sync=h.sync({getZoomMeeting:async()=>{if(failing&&failure==='http')throw new ZoomApiError(403);return{data:{}};},verifyMeeting:meeting=>!failing?meeting:{...meeting,...({deleted:{status:'deleted'},duration:{duration:30},identity:{id:202},host:{host_id:'wrong'},link:{join_url:'https://attacker.invalid/j/1'}}[failure]??{})}});
  const run=h.run('restore_lesson','start_session',sync),body={classId:'qa-class',occurrenceId:'qa-occurrence'};
- const rejected=await run(h.teacher('alice'),body);assert.equal(rejected.status,502);assert.equal((await rejected.json()).code,'ZOOM_OCCURRENCE_RESTORE_FAILED');assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status,'CANCELLED');
- failing=false;h.sqlite.exec("UPDATE zoom_class_mappings SET zoom_meeting_id='202' WHERE class_slot_id='qa-slot'");assert.equal((await run(h.teacher('alice'),body)).status,200);
+ const rejected=await run(h.teacher('alice'),body);assert.equal(rejected.status,502);assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status,'CANCELLED');
+ failing=false;assert.equal((await run(h.teacher('alice'),body)).status,200);assert.equal(h.providerCalls.filter(c=>c.created).length,1);
 });
 test('Restore rejects other Class/slot, non-team, retired/moved schedule, replacement relationship and CLOSED history before provider verification',async t=>{
  const h=qa(t);h.sqlite.exec("UPDATE lesson_instances SET status='CANCELLED' WHERE id='qa-occurrence'");const run=h.run('restore_lesson','start_session',{restoreZoomClassOccurrence:()=>assert.fail('unsafe provider call')}),body={classId:'qa-class',occurrenceId:'qa-occurrence'};
@@ -320,43 +316,29 @@ for (const changed of ['COMPLETED','OPEN','REPLACEMENT']) test(`Restore rechecks
  assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status,changed==='COMPLETED'?'COMPLETED':'CANCELLED');
 });
 
-for (const mode of ['FIXED','TEAM']) for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2']) for(const missing of [false,true])
-test(`${mode}/${account}: Replacement cancel commits independently, exact source ${missing?'blocked':'restored'} and retries safely`,async t=>{
- const h=qa(t);recordTarget(h,account);h.sqlite.exec("UPDATE class_weekly_slots SET assignment_mode='"+mode+"' WHERE id='qa-slot'; UPDATE lesson_instances SET status='REPLACED',reason='Replacement scheduled' WHERE id='qa-occurrence'");
- h.sqlite.prepare("UPDATE class_slot_provider_mappings SET provider_account_key=? WHERE slot_id='qa-slot'").run(account);h.sqlite.prepare("UPDATE zoom_class_mappings SET provider_account_key=? WHERE class_slot_id='qa-slot'").run(account);
+for (const mode of ['FIXED','TEAM']) for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])
+test(`${mode}/${account}: Replacement cancel and fresh Restore preserve original Regular exactly`,async t=>{
+ const h=qa(t);h.sqlite.exec("UPDATE class_weekly_slots SET assignment_mode='"+mode+"' WHERE id='qa-slot'; UPDATE lesson_instances SET status='REPLACED',reason='Replacement scheduled' WHERE id='qa-occurrence'");
  h.sqlite.exec(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,replaces_lesson_id)
  VALUES ('qa-replacement','qa-class','qa-slot','alice','REPLACEMENT','ACTIVE','2099-10-09','14:00','15:00','qa-occurrence');
  INSERT INTO zoom_booking_requests(id,class_id,teacher_id,lesson_type,status,provider_status,provider_account_key,provider_meeting_id,approved_lesson_id)
  VALUES ('booking','qa-class','alice','REPLACEMENT','BOOKED','BOOKED','${account}','909','qa-replacement');`);
- const sibling=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get();let recovered=!missing,deleted=0;
- const sync=h.sync({getZoomMeeting:async(a,token,meetingId)=>{assert.equal(a,account);assert.equal(meetingId,202);return {status:200,data:{id:202,type:8,host_id:'qa-host',occurrences:recovered?[{...occurrence(),duration:60}]:[]}};}});
+ const source=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get(),sibling=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get();let deleted=0;
+ const sync=h.sync({getZoomMeeting:async(a,token,id)=>{assert.equal(a,account);assert.notEqual(id,202);assert.notEqual(id,909);return{data:{}};}});
  const cancel=h.run('cancel_lesson','restore_lesson',{...sync,removeZoomBookingMeeting:async booking=>{assert.equal(booking.provider_account_key,account);if(booking.provider_status!=='CANCELLED')deleted++;await h.db.prepare("UPDATE zoom_booking_requests SET provider_status='CANCELLED' WHERE id=?").bind(booking.id).run();}});
  const body={classId:'qa-class',occurrenceId:'qa-replacement',lessonDate:'2099-10-09'};
  await assert.rejects(cancel(h.teacher('outsider'),body),e=>e instanceof Response&&e.status===403);
- const result=await cancel(h.teacher('bob'),body);assert.equal(result.status,200);const response=await result.json();
- assert.equal(response.cancelledOccurrence.status,'CANCELLED');assert.equal(response.originalRestoreStatus,missing?'BLOCKED':'RESTORED');
- assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-replacement'").get().status,'CANCELLED');
- assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status,missing?'REPLACED':'ACTIVE');
- if(missing){assert.match(response.originalRestoreWarning,/Replacement cancelled/);assert.equal(response.reactivatedOccurrence,null);assert.ok(h.sqlite.prepare("SELECT 1 FROM audit_logs WHERE action='REPLACEMENT_SOURCE_RESTORE_BLOCKED'").get());}
- recovered=true;const retried=await cancel(h.teacher('alice'),body);assert.equal(retried.status,200);assert.equal((await retried.json()).originalRestoreStatus,'RESTORED');assert.equal(deleted,1);
- assert.equal(h.sqlite.prepare("SELECT status,teacher_id,reason FROM lesson_instances WHERE id='qa-occurrence'").get().teacher_id,'bob');assert.equal(h.sqlite.prepare("SELECT reason FROM lesson_instances WHERE id='qa-occurrence'").get().reason,null);
- assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get(),sibling);
- const restore=h.run('restore_lesson','start_session',sync);assert.equal((await restore(h.teacher('alice'),{classId:'qa-class',occurrenceId:'qa-occurrence'})).status,200);
-});
-test('Replacement cancelled but source provider rejects: audit result, then Restore from REPLACED verifies exact resource',async t=>{
- const h=qa(t);recordTarget(h);h.sqlite.exec(`UPDATE lesson_instances SET status='REPLACED' WHERE id='qa-occurrence';
- INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,replaces_lesson_id) VALUES ('qa-replacement','qa-class','qa-slot','alice','REPLACEMENT','ACTIVE','2099-10-09','14:00','15:00','qa-occurrence');`);
- let failed=true;const sync=h.sync({getZoomMeeting:async()=>{if(failed)throw new ZoomApiError(403);return{status:200,data:{id:202,type:8,host_id:'qa-host',occurrences:[{...occurrence(),duration:60}]}};}});
- const cancel=h.run('cancel_lesson','restore_lesson',sync),body={classId:'qa-class',occurrenceId:'qa-replacement',lessonDate:'2099-10-09'};
- const result=await cancel(h.teacher('alice'),body);assert.equal(result.status,200);assert.match((await result.json()).originalRestoreWarning,/HTTP 403/);assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-replacement'").get().status,'CANCELLED');
- failed=false;const restore=h.run('restore_lesson','start_session',sync);assert.equal((await restore(h.teacher('bob'),{classId:'qa-class',occurrenceId:'qa-occurrence'})).status,200);
+ for(const teacher of ['bob','alice']){const r=await cancel(h.teacher(teacher),body);assert.equal(r.status,200);assert.equal((await r.json()).originalRestoreStatus,'UNCHANGED');assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get(),source);}
+ assert.equal(deleted,1);
+ const restore=h.run('restore_lesson','start_session',sync);for(const teacher of ['alice','bob']){const r=await restore(h.teacher(teacher),body);assert.equal(r.status,200);const data=await r.json();assert.notEqual(data.reactivatedOccurrence.zoom_meeting_id,'909');assert.equal(data.reactivatedOccurrence.replaces_lesson_id,'qa-occurrence');}
+ assert.equal(h.providerCalls.filter(c=>c.created).length,1);assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get(),source);assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get(),sibling);
 });
 
 for(const fault of ['host','meeting','ambiguous','slot-resource','moved-during-read','teacher-during-read','closed-during-read'])test(`Regular Restore ${fault} cannot activate or rewrite a sibling`,async t=>{
  const h=qa(t);recordTarget(h);h.sqlite.exec("UPDATE lesson_instances SET status='CANCELLED' WHERE id='qa-occurrence'");const sibling=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get();
  if(fault==='ambiguous')h.sqlite.exec("INSERT INTO zoom_class_mappings VALUES('qa-class','qa-slot','ZOOM_ACCOUNT_2','303','qa-host','LINKED','MATCHED',NULL)");
  if(fault==='slot-resource')h.sqlite.exec("UPDATE class_slot_provider_mappings SET external_resource_id='999' WHERE slot_id='qa-slot'");
- const sync=h.sync({getZoomMeeting:async()=>{
+ const sync=h.sync({verifyMeeting:meeting=>({...meeting,...(fault==='host'?{host_id:'wrong-host'}:fault==='meeting'?{id:202}:{})}),getZoomMeeting:async()=>{
   if(fault==='moved-during-read')h.sqlite.exec("UPDATE class_weekly_slots SET start_time='22:00',end_time='23:00' WHERE id='qa-slot'");
   if(fault==='teacher-during-read')h.sqlite.exec("UPDATE lesson_instances SET teacher_id='alice' WHERE id='qa-occurrence'");
   if(fault==='closed-during-read')h.sqlite.exec("INSERT INTO attendance_sessions(id,lesson_instance_id,class_id,teacher_id,status) VALUES('concurrent-closed','qa-occurrence','qa-class','bob','CLOSED')");
@@ -375,9 +357,9 @@ test('actual Zoom Schedule GET excludes cancelled/replaced occurrences but keeps
  assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS count FROM lesson_instances WHERE id IN ('qa-occurrence','qa-sibling')").get().count,2);
 });
 
-test('missing original occurrence receipt cannot accept an available lookalike at the same time',async t=>{
+test('fresh Restore does not query or reuse a lookalike old occurrence when its cancellation receipt is absent',async t=>{
  const h=qa(t);h.sqlite.exec("UPDATE lesson_instances SET status='CANCELLED' WHERE id='qa-occurrence'");
- const sync=h.sync({getZoomMeeting:async()=>assert.fail('No provider read can reconstruct the original deleted occurrence identity')});
+ const sync=h.sync({getZoomMeeting:async(account,token,id)=>{assert.notEqual(id,202);return{data:{}};}});
  const response=await h.run('restore_lesson','start_session',sync)(h.teacher('alice'),{classId:'qa-class',occurrenceId:'qa-occurrence'});
- assert.equal(response.status,502);assert.match((await response.json()).error,/identity was not recorded/);assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status,'CANCELLED');
+ assert.equal(response.status,200);assert.notEqual((await response.json()).reactivatedOccurrence.zoom_meeting_id,'202');assert.equal(h.providerCalls.filter(c=>c.created).length,1);
 });

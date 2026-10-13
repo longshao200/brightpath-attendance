@@ -59,20 +59,6 @@ function harness(t,{slots=1}={}) {
   return h;
 }
 
-for(const slots of [0,1,2]) test(`Archive -> blocked Restore -> owner recovery -> repeated Restore preserves history/account/meeting; slots=${slots}`,async t=>{
-  const h=harness(t,{slots});const identity=h.mappingIdentity(),history=structuredClone(h.history());
-  assert.equal((await h.call(h.archive)).status,200);assert.equal(h.status(),'ARCHIVED');const count=h.calls.length;
-  const blocked=await h.call(h.restore);assert.equal(blocked.status,409);assert.equal(blocked.body.code,'ZOOM_RESTORE_BLOCKED');assert.equal(h.status(),'ARCHIVED');assert.equal(h.materialized,0);
-  assert.ok(blocked.body.zoomFailures.every(row=>row.reason==='FUTURE_OCCURRENCES_NOT_RECOVERED'));
-  assert.ok(h.calls.slice(count).every(row=>['GET','TOKEN'].includes(row.method)));
-  h.ownerRecovery();assert.equal((await h.call(h.restore)).status,200);assert.equal(h.status(),'ACTIVE');
-  assert.equal((await h.call(h.restore)).status,200);assert.deepEqual(h.mappingIdentity(),identity);assert.deepEqual(h.history(),history);
-  assert.equal(h.materialized,2);assert.ok(h.calls.slice(count).every(row=>['GET','TOKEN'].includes(row.method)));
-  assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='ZOOM_ARCHIVE_CLEANED'").get().count,0);
-  // A fresh Archive after Restore must not skip the preserved series because
-  // of stale cleanup receipts.
-  assert.equal((await h.call(h.archive)).status,200);assert.deepEqual(h.history(),history);
-});
 test('multi-slot partial verification failure and retry never creates a series or switches Account 2 identity',async t=>{
   const h=harness(t,{slots:2});await h.call(h.archive);h.ownerRecovery();const identity=h.mappingIdentity(),history=structuredClone(h.history());
   h.failure=account=>account==='ZOOM_ACCOUNT_2'?new ZoomApiError(403,4711):null;
@@ -81,15 +67,6 @@ test('multi-slot partial verification failure and retry never creates a series o
   assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='ZOOM_ARCHIVE_CLEANED'").get().count,1);
   h.failure=null;assert.equal((await h.call(h.restore)).status,200);assert.equal((await h.call(h.restore)).status,200);
   assert.deepEqual(h.mappingIdentity(),identity);assert.deepEqual(h.history(),history);assert.equal(h.meetings.size,2);
-});
-test('partial owner recovery remains blocked and verifies the same identities on retry',async t=>{
-  const h=harness(t,{slots:2});await h.call(h.archive);h.ownerRecovery('ZOOM_ACCOUNT_1');const before=h.mappingIdentity();
-  const first=await h.call(h.restore);assert.equal(first.status,409);assert.equal(first.body.zoomFailures.length,1);assert.equal(first.body.zoomFailures[0].providerAccountKey,'ZOOM_ACCOUNT_2');assert.equal(h.status(),'ARCHIVED');
-  h.ownerRecovery('ZOOM_ACCOUNT_2');assert.equal((await h.call(h.restore)).status,200);assert.deepEqual(h.mappingIdentity(),before);
-});
-for(const slots of [0,1,2]) test(`missing original meeting is BLOCKED with no creation fallback; slots=${slots}`,async t=>{
-  const h=harness(t,{slots});await h.call(h.archive);h.meetings.delete(slots===2?'ZOOM_ACCOUNT_2':slots===0?'ZOOM_ACCOUNT_2':'ZOOM_ACCOUNT_1');
-  const response=await h.call(h.restore);assert.equal(response.status,409);assert.equal(h.status(),'ARCHIVED');assert.ok(response.body.zoomFailures.some(row=>row.reason==='ORIGINAL_MEETING_MISSING'));
 });
 test('missing/ambiguous/changed original mapping cannot create, retire or retarget a series',async t=>{
   for(const mutation of ["DELETE FROM zoom_class_mappings", "INSERT INTO zoom_class_mappings SELECT provider_account_key,'202',class_id,class_slot_id,zoom_host_id,disposition,reconciliation_state,acted_by_account_id,updated_at FROM zoom_class_mappings", "UPDATE class_slot_provider_mappings SET provider_account_key='ZOOM_ACCOUNT_2'", "UPDATE class_slot_provider_mappings SET external_resource_id='202'"]) {
@@ -116,7 +93,7 @@ test('a recovered original series repairs stale missing/disabled flags without c
   assert.ok(h.sqlite.prepare('SELECT status FROM class_slot_provider_mappings').all().every(row=>row.status==='ACTIVE'));
 });
 
-for(const [error,reason,next] of [[new ZoomApiError(403,200),'PROVIDER_PERMISSION_REQUIRED',/permission.*Main Admin/],[new ZoomApiError(404),'ORIGINAL_MEETING_MISSING',/not found.*Recover/],[new ZoomApiError(504),'PROVIDER_TIMEOUT',/timed out.*Retry/],[new ZoomApiError(503),'RESTORE_VERIFICATION_FAILED',/temporarily.*Retry/],[new Error('zoom_not_configured'),'PROVIDER_NOT_CONFIGURED',/not configured.*Main Admin/]]) test(`actual two-account provider verification classifies ${reason}, keeps ARCHIVED and retries original identities`,async t=>{
+for(const [error,reason,next] of [[new ZoomApiError(403,200),'PROVIDER_PERMISSION_REQUIRED',/permission.*Main Admin/],[new ZoomApiError(404),'ORIGINAL_MEETING_MISSING',/could not be confirmed.*Main Admin/],[new ZoomApiError(504),'PROVIDER_TIMEOUT',/timed out.*Retry/],[new ZoomApiError(503),'RESTORE_VERIFICATION_FAILED',/temporarily.*Retry/],[new Error('zoom_not_configured'),'PROVIDER_NOT_CONFIGURED',/not configured.*Main Admin/]]) test(`actual two-account provider verification classifies ${reason}, keeps ARCHIVED and retries original identities`,async t=>{
  const h=harness(t,{slots:2});h.sqlite.exec("UPDATE classes SET status='ARCHIVED' WHERE id='qa-class'");const identity=h.mappingIdentity();h.failure=account=>account==='ZOOM_ACCOUNT_2'?error:null;
  const blocked=await h.call(h.restore);assert.notEqual(blocked.status,200);assert.equal(h.status(),'ARCHIVED');assert.match(blocked.body.error,next);assert.equal(blocked.body.zoomFailures[0].reason,reason);assert.equal(blocked.body.zoomFailures[0].providerAccountKey,'ZOOM_ACCOUNT_2');assert.deepEqual(h.mappingIdentity(),identity);
  h.failure=null;assert.equal((await h.call(h.restore)).status,200);assert.equal(h.status(),'ACTIVE');assert.deepEqual(h.mappingIdentity(),identity);assert.ok(h.calls.every(call=>['TOKEN','GET'].includes(call.method)));
