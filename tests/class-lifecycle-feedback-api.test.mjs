@@ -42,7 +42,7 @@ for(const postgres of [false,true]){
  });
  test(`${engine}: blocked Restore stays ARCHIVED with reason/next step; verified retry alone restores ACTIVE`,async t=>{
   const h=await harness(t,postgres);await h.exec("UPDATE classes SET status='ARCHIVED',platform_type='ZOOM' WHERE id='qa-fixed'");
-  for(const [reason,next]of [['PROVIDER_PERMISSION_REQUIRED',/permission.*Main Admin/],['ORIGINAL_MEETING_MISSING',/not found.*Recover/],['PROVIDER_TIMEOUT',/timed out.*Retry/],['RESTORE_VERIFICATION_FAILED',/temporarily.*Retry/]]){
+  for(const [reason,next]of [['PROVIDER_PERMISSION_REQUIRED',/permission.*Main Admin/],['ORIGINAL_MEETING_MISSING',/could not be confirmed.*Main Admin/],['PROVIDER_TIMEOUT',/timed out.*Retry/],['RESTORE_VERIFICATION_FAILED',/temporarily.*Retry/]]){
    h.verify({status:reason==='ORIGINAL_MEETING_MISSING'?'BLOCKED':'FAILED',failures:[{providerAccountKey:'ZOOM_ACCOUNT_2',reason}]});const r=await h.call('ngck',{action:'restore_class',classId:'qa-fixed'});
    assert.equal(r.body.classMutationCommitted,false);assert.match(r.body.error,next);assert.match(r.body.error,/remains archived/);assert.equal((await h.db.prepare("SELECT status FROM classes WHERE id='qa-fixed'").first()).status,'ARCHIVED');
   }

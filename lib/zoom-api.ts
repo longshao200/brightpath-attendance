@@ -33,6 +33,7 @@ export type ZoomUser = {
 };
 
 export type ZoomMeeting = {
+  agenda?: string;
   id: number;
   host_id: string;
   topic: string;
@@ -51,6 +52,7 @@ type ZoomUsersResponse = {
 };
 
 export type CreateZoomMeetingInput = {
+  agenda?: string;
   topic: string;
   startTime: string;
   duration: number;
@@ -171,13 +173,13 @@ export async function listZoomUsers(providerAccountKey: ZoomProviderAccountKey, 
 }
 
 function safeMeeting(meeting: ZoomMeeting): ZoomMeeting {
-  const { id, host_id, topic, start_time, duration, join_url, type, timezone, status, recurrence, occurrences } = meeting;
-  return { id, host_id, topic, start_time, duration, join_url, type, timezone, status, recurrence, occurrences };
+  const { id, host_id, topic, start_time, duration, join_url, type, timezone, status, recurrence, occurrences, agenda } = meeting;
+  return { id, host_id, topic, start_time, duration, join_url, type, timezone, status, recurrence, occurrences, ...(agenda!==undefined?{agenda}:{}) };
 }
 
-export async function listZoomMeetings(providerAccountKey: ZoomProviderAccountKey, token: string, userId: string) {
-  const result = await zoomRequest<{ meetings?: ZoomMeeting[] }>(providerAccountKey, `/users/${encodeURIComponent(userId)}/meetings?type=upcoming&page_size=100`, token);
-  return { status: result.status, data: { meetings: (result.data.meetings ?? []).map(safeMeeting) } };
+export async function listZoomMeetings(providerAccountKey: ZoomProviderAccountKey, token: string, userId: string, pageToken?: string) {
+  const result = await zoomRequest<{ meetings?: ZoomMeeting[]; next_page_token?:string }>(providerAccountKey, `/users/${encodeURIComponent(userId)}/meetings?type=upcoming&page_size=100${pageToken?`&next_page_token=${encodeURIComponent(pageToken)}`:""}`, token);
+  return { status: result.status, data: { meetings: (result.data.meetings ?? []).map(safeMeeting),...(result.data.next_page_token?{nextPageToken:result.data.next_page_token}:{}) } };
 }
 
 export async function createZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, userId: string, input: CreateZoomMeetingInput) {
@@ -185,6 +187,7 @@ export async function createZoomMeeting(providerAccountKey: ZoomProviderAccountK
     method: "POST",
     body: JSON.stringify({
       topic: input.topic,
+      ...(input.agenda?{agenda:input.agenda}:{}),
       type: input.recurrence ? 8 : 2,
       start_time: input.startTime,
       duration: input.duration,

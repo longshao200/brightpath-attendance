@@ -1,3 +1,4 @@
+import {restoredZoomLessonProjection} from "@/lib/zoom-restore-provider";
 import { lessonCalendarState } from "@/lib/lesson-calendar-state.mjs";
 import { syncLessonToGoogle } from "@/lib/google-calendar-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
@@ -84,7 +85,7 @@ async function scheduleRows(start: string, end: string, user: User) {
         AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers access WHERE access.class_id=c.id AND access.teacher_id=?))
       ORDER BY ct.class_id,t.english_name`).bind(user.role,user.teacherId,user.teacherId).all<Row>(),
   ]);
-  const lessonRows = lessons.results;
+  const lessonRows = await restoredZoomLessonProjection(lessons.results);
   const attendanceSessions = lessonRows.filter((row) => row.attendance_session_id).map((row) => ({
     id: row.attendance_session_id,
     lesson_instance_id: row.occurrence_id,
@@ -102,7 +103,7 @@ async function scheduleRows(start: string, end: string, user: User) {
         created_at: regular?.created_at, updated_at: regular?.updated_at,
         type: "REGULAR", status: regular?.status ?? "ACTIVE", lesson_date: date,
         start_time: regular?.start_time ?? classRow.start_time, end_time: regular?.end_time ?? classRow.end_time,
-        provider_account_key: regular?.provider_account_key ?? classRow.provider_account_key, zoom_meeting_id: regular?.zoom_meeting_id ?? classRow.zoom_meeting_id,
+        provider_account_key: regular?.provider_account_key ?? classRow.provider_account_key, zoom_meeting_id: regular?.zoom_restore_state ? regular.zoom_meeting_id : regular?.zoom_meeting_id ?? classRow.zoom_meeting_id,
         attendance_state: zoomAttendanceState(regular ?? { status: "ACTIVE", lesson_date: date, start_time: classRow.start_time, end_time: classRow.end_time }, attendanceSessions),
         attendance_status: attendanceSessionForOccurrence(regular, attendanceSessions)?.status ?? null,
         attendance_session_id: attendanceSessionForOccurrence(regular, attendanceSessions)?.id ?? null,
@@ -300,11 +301,16 @@ export async function POST(request: Request) {
           WHERE b.id=? AND b.class_id=? AND b.approved_lesson_id=? AND b.status='BOOKED'
             AND b.provider_meeting_id IS NOT NULL AND li.status='ACTIVE' AND li.type=? LIMIT 1`).bind(clean(body.bookingId),classId,occurrenceId,type).first<Row>();
       }
+      if(occurrenceId){
+        const target=await db.prepare("SELECT id,class_id,class_slot_id,type,lesson_date,start_time,end_time FROM lesson_instances WHERE id=? AND class_id=? AND status='ACTIVE' AND type=? AND lesson_date=? AND (?!='REGULAR' OR class_slot_id=? OR (class_slot_id IS NULL AND ? IS NULL))").bind(occurrenceId,classId,type,lessonDate,type,classSlotId||null,classSlotId||null).first<Row>();
+        if(target){const projected=(await restoredZoomLessonProjection([target]))[0];if(projected.zoom_restore_state)resource=projected;}
+      }
       if (!resource?.provider_account_key || !/^\d+$/.test(String(resource.zoom_meeting_id ?? ""))) return Response.json({ meetingUrl: null, status: "UNAVAILABLE" });
       try {
         const account = String(resource.provider_account_key) as ZoomProviderAccountKey;
         const token = await getZoomAccessToken(account);
         const meeting = (await getZoomMeeting(account, token, Number(resource.zoom_meeting_id))).data;
+        if(String(meeting.id)!==String(resource.zoom_meeting_id)||(resource.zoom_host_id&&meeting.host_id!==resource.zoom_host_id))return Response.json({meetingUrl:null,status:'UNAVAILABLE'});
         const meetingUrl = zoomMeetingJoinUrl(meeting.join_url);
         return Response.json({ meetingUrl, status: meetingUrl ? "AVAILABLE" : "UNAVAILABLE" }, { headers: { "Cache-Control": "private, no-store" } });
       } catch (error) {

@@ -1,3 +1,4 @@
+import {zoomMeetingJoinUrl} from '../../lib/zoom-schedule-projection.mjs';
 import * as classFeedback from '../../lib/class-lifecycle-feedback.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile } from 'node:fs/promises';
@@ -5,6 +6,7 @@ import { compile, required, teacher } from './route-runtime.mjs';
 import { normalizePlatform } from '../../lib/platform.mjs';
 
 export const route = await readFile(new URL('../../app/api/app/route.ts', import.meta.url), 'utf8');
+const restoredSource=(await readFile(new URL('../../lib/zoom-restore-provider.ts',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const recoverySource = await readFile(new URL('../../lib/recovery.ts', import.meta.url), 'utf8');
 export const between = (source, first, last) => source.slice(source.indexOf(first), source.indexOf(last, source.indexOf(first)));
 export function action(name) {
@@ -81,7 +83,8 @@ export function fixture(context) {
     },
   };
   let count = 0;
-  const deps = { ...classFeedback, getDb: () => db, db, required, text: v => String(v ?? '').trim(), id: () => `qa-generated-${++count}`, Response, normalizePlatform };
+  const deps = { ...classFeedback,zoomMeetingJoinUrl, getDb: () => db, db, required, text: v => String(v ?? '').trim(), id: () => `qa-generated-${++count}`, Response, normalizePlatform };
+  Object.assign(deps,compile(restoredSource,deps,'return {cancelRestoredZoomProvider,archiveRestoredZoomClassOccurrences,restoreArchivedZoomClassOverrides,restoredZoomLessonProjection};'));
   Object.assign(deps, compile(between(route, 'async function ensureClassAccess(', 'async function lessonCancellationConflict('), deps,
     'return {ensureClassAccess,ensureClassLifecycleAccess,ensureLessonAttendanceAccess,loadActiveClassRoster,studentMembershipStatement,sessionRosterStatement,projectSessionRoster,attendanceCorrectionAudit,closedAttendanceProjection,classDeletionMemberships};'));
   const recovery = compile(recoverySource.replace(/^import .*;\n/gm, '').replace(/^export /gm, ''), deps, 'return { createClassRecoverySnapshot, restoreSnapshot, markDeleteFailed };');

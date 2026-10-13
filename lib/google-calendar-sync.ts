@@ -85,13 +85,14 @@ export async function syncLessonToGoogle(lessonInstanceId: string, context: { op
   const db = getDb();
   const lesson = await db.prepare(`SELECT li.*,c.name AS class_name,c.subject,c.calendar_sync_enabled AS class_calendar_sync_enabled,
       ws.assignment_mode,
+      EXISTS(SELECT 1 FROM audit_logs restore WHERE restore.entity_id=li.id AND restore.entity_type='LESSON_INSTANCE' AND restore.action='ZOOM_RESTORE_PROVIDER') AS restored_zoom_occurrence,
       EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED')) AS attendance_locked
     FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id
     WHERE li.id=? AND c.status='ACTIVE' LIMIT 1`).bind(lessonInstanceId).first<Record<string, unknown>>();
   if (!lesson || !isGoogleSyncableLesson(lesson)) return { status: "SKIPPED" };
   // OPEN/CLOSED snapshots and their pre-feature provider identities remain immutable.
   if (lesson.attendance_locked || malaysiaLessonTiming(String(lesson.lesson_date),String(lesson.start_time),String(lesson.end_time)).ended) return { status: "SKIPPED" };
-  if (lesson.type === "REPLACEMENT" && lesson.replaces_lesson_id) {
+  if (lesson.type === "REPLACEMENT" && lesson.replaces_lesson_id && !lesson.restored_zoom_occurrence) {
     const cleanup = await deleteOwnedFutureGoogleEvent(String(lesson.replaces_lesson_id), String(lesson.original_occurrence_date));
     if(cleanup.status === "FAILED") return {status:"FAILED",errorCode:cleanup.errorCode};
   }

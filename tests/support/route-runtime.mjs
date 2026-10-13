@@ -1,7 +1,20 @@
+import {readFileSync} from 'node:fs';
+import {zoomMeetingJoinUrl} from '../../lib/zoom-schedule-projection.mjs';
 import ts from 'typescript';
 import { DatabaseSync } from 'node:sqlite';
 
+const restoreHelperSource=readFileSync(new URL('../../lib/zoom-restore-provider.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
+const restoreHelperJavascript=ts.transpileModule(restoreHelperSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const restoreHelperNames=['createFreshZoomRestoreMeeting','cancelRestoredZoomProvider','archiveRestoredZoomClassOccurrences','restoreArchivedZoomClassOverrides','restoredZoomLessonProjection'];
+
 export function compile(source, dependencies = {}, result = '') {
+  // Source fixtures strip imports. Link the real new module so routes exercise
+  // its actual SQL instead of inventing successful provider/receipt stubs.
+  if(source!==restoreHelperSource&&(dependencies.getDb||dependencies.db)&&restoreHelperNames.some(name=>source.includes(name)&&!dependencies[name])){
+    const imports={getDb:dependencies.getDb??(()=>dependencies.db),zoomMeetingJoinUrl,...Object.fromEntries(['createZoomMeeting','getZoomAccessToken','getZoomMeeting','listZoomMeetings','listZoomUsers','deleteZoomMeeting','ZoomApiError'].map(name=>[name,dependencies[name]]))};
+    const helpers=new Function(...Object.keys(imports),restoreHelperJavascript+'\nreturn {'+restoreHelperNames.join(',')+'};')(...Object.values(imports));
+    dependencies={...helpers,...dependencies};
+  }
   const javascript = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
   return new Function(...Object.keys(dependencies), `${javascript}\n${result}`)(...Object.values(dependencies));
 }
