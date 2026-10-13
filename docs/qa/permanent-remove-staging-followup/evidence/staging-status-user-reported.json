@@ -1,0 +1,17 @@
+{
+  "source": "User supplied sanitized request/response and Worker timing; no direct Staging invocation or DB access",
+  "observed_at_myt": "2026-10-13T13:06:37+08:00",
+  "observed_at_utc": "2026-10-13T05:06:37Z",
+  "action": "student_removal_status",
+  "operationId": "90836dd7-5ed2-46ed-b38e-5fde9fba9d6e",
+  "http_status": 503,
+  "code": "STUDENT_REMOVAL_SCHEMA_NOT_READY",
+  "outcome": "UNCONFIRMED",
+  "splitSafe": false,
+  "total_ms": 408,
+  "auth_ms": 218,
+  "error": "Student removal is unavailable: the operation receipt schema is not ready. The previous outcome cannot be checked; do not submit another deletion.",
+  "confirmed_boundary": "Receipt-read envelope raised an error; underlying connect/transaction/read/commit stage and SQLSTATE are unavailable. #217 labels all such failures as schema-not-ready.",
+  "real_selection_size_reported": 25,
+  "per_item_outcome": "UNCONFIRMED; neither success nor failure proven"
+}

@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {component,elements,hooks,primitives,text} from './support/component-runtime.mjs';
-import {newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,runStudentBulk,applyStudentBatch,STUDENT_BULK_PENDING_KEY} from '../lib/student-bulk-client.mjs';
+import {studentBulkDisplayName,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,runStudentBulk,applyStudentBatch,STUDENT_BULK_PENDING_KEY} from '../lib/student-bulk-client.mjs';
 const source=readFileSync(new URL('../components/student-bulk-list.tsx',import.meta.url),'utf8').replace(/^import .*;\n/gm,'');
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{promise,resolve,reject};};
 const flush=()=>new Promise(r=>setImmediate(r));
 const profiles=Array.from({length:63},(_,i)=>({id:`student-${i}`,english_full_name:`Student ${i}`,status:'ACTIVE'}));
 function harness(execute,scope='qa',options={}){
- const state=hooks(),render=component(source,{...primitives(source),...state,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,STUDENT_BULK_PENDING_KEY},'StudentBulkList');
+ const state=hooks(),render=component(source,{...primitives(source),...state,studentBulkDisplayName,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,STUDENT_BULK_PENDING_KEY},'StudentBulkList');
  const draw=()=>{state.reset();return render({students:profiles,accountId:'qa',scope,classes:[{id:'class',name:'QA Class'}],onExecute:execute,...options});};
  const find=(type,match)=>elements(draw()).find(row=>row.type===type&&match(row.props));
  return{draw,find,state};
@@ -83,4 +83,10 @@ test('a delayed permanent reply is reconciled with a newer Restore instead of hi
 test('partial retry summary uses unique authoritative outcome counts instead of full older verification selections',async()=>{
  const run={accountId:'qa',scope:'qa',mode:'archive',classId:'',total:2,targetStudentIds:['student-0','student-1'],batches:[{state:'failed',studentIds:['student-0','student-1','old-success'],results:[{studentId:'old-success',status:'SUCCEEDED',reason:''},{studentId:'student-1',status:'SUCCEEDED',reason:''},{studentId:'student-0',status:'FAILED',reason:'Blocked'}]},{state:'failed',studentIds:['student-0'],results:[{studentId:'student-0',status:'FAILED',reason:'Blocked'}]}]};
  const h=harness(async()=>({run,complete:false,results:[{studentId:'student-1',status:'SUCCEEDED',reason:''},{studentId:'student-0',status:'FAILED',reason:'Blocked'}]}));h.find('Checkbox',p=>p['aria-label']==='Select Students on this page').props.onCheckedChange(true);h.find('Button',p=>text({props:p})==='Archive').props.onClick();elements(h.draw()).filter(row=>row.type==='Button'&&text(row)==='Archive').at(-1).props.onClick();await flush();const alert=elements(h.draw()).find(row=>row.props.role==='alert'&&row.type==='div');assert.deepEqual(elements(alert).find(row=>row.type==='p').props.children.filter(value=>typeof value==='number'),[1,1,0]);assert.equal(elements(alert).filter(row=>row.type==='details').length,1);assert.equal(elements(alert).filter(row=>row.type==='li').length,1);
+});
+
+test('actual pending reason UI uses journal names across roster disappearance; legacy missing name never renders internal identity',()=>{
+ const id='00000000-0000-4000-8000-000000000024',run=newStudentBulkRun('qa','qa','permanent',[id,'other']);run.studentNames={[id]:'SYNTHETIC Readable Student'};run.batches[0].state='unconfirmed';
+ const h=harness(async()=>{},'qa',{students:[]});h.draw();h.state.values[8]=[{studentId:id,status:'UNCONFIRMED',reason:'Pending'},{studentId:'other',status:'UNCONFIRMED',reason:'Pending'}];h.state.values[10]=run;
+ const rendered=text(h.draw());assert.match(rendered,/SYNTHETIC Readable Student/);assert.match(rendered,/Student name unavailable/);assert.ok(!rendered.includes(id));assert.ok(!rendered.includes('other:'));
 });

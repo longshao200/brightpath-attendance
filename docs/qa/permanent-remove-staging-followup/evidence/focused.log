@@ -1,0 +1,1680 @@
+brightpath_student_removal_timing {
+  operation_id: 'e6531e2b-75f6-4f55-86cc-b89c82dd476f',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 4
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 7
+}
+brightpath_student_removal_status {
+  operation_id: 'e6531e2b-75f6-4f55-86cc-b89c82dd476f',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+✔ SQLite 25 Permanent Remove: committed response loss, prolonged 5xx, journal restart, original identity and exact Recovery/audit (1273.787363ms)
+brightpath_student_removal_timing {
+  operation_id: '0052e487-536d-46c0-bdb9-bf74c7862365',
+  snapshot_ms: 14,
+  database_ms: 7,
+  transaction_and_projection_ms: 53
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 58
+}
+brightpath_student_removal_status {
+  operation_id: '0052e487-536d-46c0-bdb9-bf74c7862365',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 8
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 8 }
+✔ PGlite 25 Permanent Remove: committed response loss, prolonged 5xx, journal restart, original identity and exact Recovery/audit (3756.920917ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000801',
+  snapshot_ms: 1,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 3
+}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000803',
+  snapshot_ms: 0,
+  database_ms: 1,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 3
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000801',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000802',
+  http_status: 200,
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_timing {
+  operation_id: '59372599-9f0e-4521-a33f-32ebfbf29943',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000803',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+✔ SQLite 25 mixed outcomes: authoritative 10 success/5 fenced failure/10 pending, safe retry only five and outage recovery (1692.100416ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000801',
+  snapshot_ms: 4,
+  database_ms: 7,
+  transaction_and_projection_ms: 30
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 32
+}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000803',
+  snapshot_ms: 3,
+  database_ms: 5,
+  transaction_and_projection_ms: 19
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 20
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000801',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 2
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 3 }
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000802',
+  http_status: 200,
+  outcome: 'NOT_REMOVED',
+  total_ms: 6
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 7 }
+brightpath_student_removal_timing {
+  operation_id: 'df26a3f5-b07d-4066-b071-b23b58a8744c',
+  snapshot_ms: 10,
+  database_ms: 9,
+  transaction_and_projection_ms: 44
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 44
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000803',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 2
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 3 }
+✔ PGlite 25 mixed outcomes: authoritative 10 success/5 fenced failure/10 pending, safe retry only five and outage recovery (3773.125325ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000900',
+  snapshot_ms: 0,
+  database_ms: 1,
+  transaction_and_projection_ms: 13
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 15
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000900',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+✔ status timeout is journaled and subsequent read confirms original committed operation, no mutation (376.189029ms)
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '00000000-0000-4000-8000-000000000901',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_RECEIPT_UNAVAILABLE',
+  outcome: 'UNCONFIRMED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '00000000-0000-4000-8000-000000000901',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_SCHEMA_NOT_READY',
+  outcome: 'UNCONFIRMED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 0 }
+✔ transient receipt database failures remain distinct from missing schema and unconfirmed, with correlated response (249.499243ms)
+✔ permanent journal lookup is independent of list scope; reversible/foreign/settled journal does not start removal recovery (0.600065ms)
+brightpath_student_removal_failure {
+  operation_id: '6da91350-94df-4492-866e-52751d83f65d',
+  transaction_ms: 1,
+  reason: 'QA database failure'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '6da91350-94df-4492-866e-52751d83f65d',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+brightpath_student_removal_timing {
+  operation_id: '58aaf280-520e-4662-9d19-49b96d9dd4b2',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+✔ actual Home ApiError.data: authoritative rollback is failed immediately, safe fresh retry only, no status outage masks proof (332.857133ms)
+brightpath_student_removal_status {
+  operation_id: '665f912b-c6ea-4567-9dce-83372db37c58',
+  http_status: 200,
+  outcome: 'NOT_REMOVED',
+  total_ms: 2
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 2 }
+✔ foreground status recovery of a server fence is FAILED at the first successful check, not four extra unknown rounds (404.71899ms)
+brightpath_student_removal_timing {
+  operation_id: '5da2be74-07c2-4574-a94f-286bb94e2e0e',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 4
+}
+brightpath_student_removal_status {
+  operation_id: '5da2be74-07c2-4574-a94f-286bb94e2e0e',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_status {
+  operation_id: '5da2be74-07c2-4574-a94f-286bb94e2e0e',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 0 }
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '5da2be74-07c2-4574-a94f-286bb94e2e0e',
+  http_status: 409,
+  code: 'REMOVAL_MISMATCH',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 0 }
+✔ legacy deletion journal recovers readable names from exact authorized Recovery projection without exposing full snapshots (316.42851ms)
+brightpath_operation_timing { operation: 'pdf_export', total_ms: 15 }
+brightpath_operation_timing { operation: 'pdf_export', total_ms: 2 }
+brightpath_operation_timing { operation: 'pdf_export', total_ms: 5 }
+brightpath_operation_timing { operation: 'pdf_export', total_ms: 3 }
+brightpath_operation_timing { operation: 'pdf_export', total_ms: 1 }
+brightpath_operation_timing { operation: 'pdf_export', total_ms: 11 }
+brightpath_operation_timing { operation: 'pdf_export', total_ms: 4 }
+brightpath_operation_timing { operation: 'pdf_export', total_ms: 3 }
+brightpath_operation_timing { operation: 'pdf_export', total_ms: 1 }
+brightpath_operation_timing { operation: 'pdf_export', total_ms: 1 }
+✔ civil week across month/year uses full date identities, seven Mon–Sun columns and stable tied lessons (16.435569ms)
+✔ complete displayed name matching accepts mixed case, letters/digits/middle and literal punctuation (0.2517ms)
+✔ class: actual weekly PDF/search filters only authorized entity blocks and preserves grid range (231.22359ms)
+✔ student: actual weekly PDF/search filters only authorized entity blocks and preserves grid range (125.122369ms)
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 2 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 0 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+✔ SQLite enrol: absent new-protocol submission is authoritatively fenced; delayed original cannot write, new operation safely retries (443.167152ms)
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 0 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+✔ SQLite remove: absent new-protocol submission is authoritatively fenced; delayed original cannot write, new operation safely retries (287.314969ms)
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 0 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+✔ SQLite archive: absent new-protocol submission is authoritatively fenced; delayed original cannot write, new operation safely retries (321.937573ms)
+brightpath_student_removal_status {
+  operation_id: '1210c770-7460-455c-a2a7-b4e6f60757de',
+  http_status: 200,
+  outcome: 'NOT_REMOVED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 2 }
+brightpath_student_removal_failure {
+  operation_id: '1210c770-7460-455c-a2a7-b4e6f60757de',
+  transaction_ms: 1,
+  reason: 'CHECK constraint failed: student_removal_complete_check'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '1210c770-7460-455c-a2a7-b4e6f60757de',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+brightpath_student_removal_timing {
+  operation_id: '9c240e11-96dd-47cf-8f42-b56675cc1872',
+  snapshot_ms: 2,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 3
+}
+✔ SQLite permanent: absent new-protocol submission is authoritatively fenced; delayed original cannot write, new operation safely retries (355.035264ms)
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 8 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 2 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 23 }
+✔ PG enrol: absent new-protocol submission is authoritatively fenced; delayed original cannot write, new operation safely retries (3358.918423ms)
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 6 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 8 }
+✔ PG remove: absent new-protocol submission is authoritatively fenced; delayed original cannot write, new operation safely retries (1720.152821ms)
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 4 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 6 }
+✔ PG archive: absent new-protocol submission is authoritatively fenced; delayed original cannot write, new operation safely retries (2025.977238ms)
+brightpath_student_removal_status {
+  operation_id: '0b8d6138-fba4-46f9-a6e0-0a4e12ded02d',
+  http_status: 200,
+  outcome: 'NOT_REMOVED',
+  total_ms: 13
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 14 }
+brightpath_student_removal_failure {
+  operation_id: '0b8d6138-fba4-46f9-a6e0-0a4e12ded02d',
+  transaction_ms: 12,
+  reason: 'new row for relation "student_removal_operations" violates check constraint "student_removal_complete_check"'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '0b8d6138-fba4-46f9-a6e0-0a4e12ded02d',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 15
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 15
+}
+brightpath_student_removal_timing {
+  operation_id: '65863e69-8398-4f24-9dc3-03be3f1e94d0',
+  snapshot_ms: 6,
+  database_ms: 7,
+  transaction_and_projection_ms: 30
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 30
+}
+✔ PG permanent: absent new-protocol submission is authoritatively fenced; delayed original cannot write, new operation safely retries (1754.353671ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 3 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 0 }
+✔ SQLite: committed operation survives response loss and later reversal without replay or roster revival; mismatch and other actor denied (311.197065ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 18 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 12 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 5 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 4 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 3 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 3 }
+✔ PG: committed operation survives response loss and later reversal without replay or roster revival; mismatch and other actor denied (1878.403178ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+✔ enrol: actual committed API result is resolved after more than three failed status rounds in the background, no duplicate mutation/confirmation (1532.415899ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+✔ remove: actual committed API result is resolved after more than three failed status rounds in the background, no duplicate mutation/confirmation (1516.432143ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+✔ archive: actual committed API result is resolved after more than three failed status rounds in the background, no duplicate mutation/confirmation (1577.654507ms)
+brightpath_student_removal_timing {
+  operation_id: 'ff54f8b6-f321-477e-982f-7f8a306beeab',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 3
+}
+brightpath_student_removal_status {
+  operation_id: 'ff54f8b6-f321-477e-982f-7f8a306beeab',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+✔ permanent: actual committed API result is resolved after more than three failed status rounds in the background, no duplicate mutation/confirmation (1223.951478ms)
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 0 }
+✔ SQLite: accepted durable intent resumes through server waitUntil after the original page has left (260.169985ms)
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 3 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 3 }
+✔ PG: accepted durable intent resumes through server waitUntil after the original page has left (1708.344418ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+✔ a newer journal cancels old background verification and prevents an old result from replacing the new operation (971.452282ms)
+✔ legacy mixed outcomes retain frozen verification identities while retry counts/notifications deduplicate identities and exclude success (2.508543ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_timing {
+  operation_id: '5be48f34-3da9-45ed-bc0c-31747af5c547',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+✔ SQLite MAIN_ADMIN: homonymous Students remain distinct through all four operations; other identity/history remain (275.460759ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_timing {
+  operation_id: '1bb528b6-589e-4510-9f97-8c417403e7cf',
+  snapshot_ms: 0,
+  database_ms: 1,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+✔ SQLite TEACHER: homonymous Students remain distinct through all four operations; other identity/history remain (235.261479ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 12 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 7 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 4 }
+brightpath_student_removal_timing {
+  operation_id: 'e2a9a4a6-c18f-4378-8d56-9fb9ca8bbc89',
+  snapshot_ms: 3,
+  database_ms: 5,
+  transaction_and_projection_ms: 18
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 19
+}
+✔ PG MAIN_ADMIN: homonymous Students remain distinct through all four operations; other identity/history remain (1703.663972ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 10 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 7 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 4 }
+brightpath_student_removal_timing {
+  operation_id: '7830445f-d859-47bb-9cb0-d2e1cae49427',
+  snapshot_ms: 3,
+  database_ms: 5,
+  transaction_and_projection_ms: 19
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 19
+}
+✔ PG TEACHER: homonymous Students remain distinct through all four operations; other identity/history remain (1540.875128ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 2 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 0 }
+✔ enrol: leaving the authenticated context never turns its committed outcome into a failed retry; original context resumes read-only (196.615672ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 0 }
+✔ remove: leaving the authenticated context never turns its committed outcome into a failed retry; original context resumes read-only (177.030193ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+✔ archive: leaving the authenticated context never turns its committed outcome into a failed retry; original context resumes read-only (233.612964ms)
+brightpath_student_removal_timing {
+  operation_id: 'b705ebcb-c071-4d3e-bdab-202ca8391ff4',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 3
+}
+brightpath_student_removal_status {
+  operation_id: 'b705ebcb-c071-4d3e-bdab-202ca8391ff4',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 0 }
+✔ permanent: leaving the authenticated context never turns its committed outcome into a failed retry; original context resumes read-only (211.162375ms)
+brightpath_student_removal_timing {
+  operation_id: '1df74dc8-3ade-4200-85e3-189535487f6e',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 3
+}
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '1df74dc8-3ade-4200-85e3-189535487f6e',
+  http_status: 403,
+  code: 'REMOVAL_FORBIDDEN',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 0 }
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '1df74dc8-3ade-4200-85e3-189535487f6e',
+  http_status: 403,
+  code: 'REMOVAL_FORBIDDEN',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '1df74dc8-3ade-4200-85e3-189535487f6e',
+  http_status: 403,
+  code: 'REMOVAL_FORBIDDEN',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '1df74dc8-3ade-4200-85e3-189535487f6e',
+  http_status: 403,
+  code: 'REMOVAL_FORBIDDEN',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 0 }
+brightpath_student_removal_status {
+  operation_id: '1df74dc8-3ade-4200-85e3-189535487f6e',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+✔ Permanent Remove status authorization failure cannot be treated as proof that the original committed removal failed (833.410103ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 0 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+✔ older Enrol failure flags and a later Archive do not prove original failure or authorize replay without a receipt (797.53804ms)
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 106 }
+✔ a stale pending browser snapshot queries the accepted server intent instead of declaring an in-flight batch unsubmitted (287.783072ms)
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+✔ an actually unaccepted pending batch is failed only by the server fence, never just by a browser flag (198.285753ms)
+✔ actual list selects across pages, unselects only current page, clears filters, hides empty toolbar and resets Class selection (184.430584ms)
+✔ actual four confirmations paint busy immediately, guard duplicate click, display confirmed progress and close automatically without result UI (239.468806ms)
+✔ two controlled workers report real batch progress; partial failure retry selection excludes confirmed Students (6.603556ms)
+✔ Archive preserves CLOSED Attendance; Remove affects exact Class; confirmed permanent patch cannot revive students or duplicate counts (13.989381ms)
+✔ a delayed Enrol reply cannot revive a Student after a newer authoritative Archive (15.74022ms)
+✔ a delayed permanent reply is reconciled with a newer Restore instead of hiding/deleting the recovered identity (5.998133ms)
+✔ partial retry summary uses unique authoritative outcome counts instead of full older verification selections (32.504725ms)
+✔ actual pending reason UI uses journal names across roster disappearance; legacy missing name never renders internal identity (24.877411ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 2 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 2 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 0 }
+✔ SQLite: set-based enrol/remove validates roles, Class membership and individual Students; retains other Class and CLOSED history (459.477879ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 2 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+✔ SQLite: write-time account and Class revocation rejects each item without writes (288.9036ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 2 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 3 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 3 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 4 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_timing {
+  operation_id: 'a8181f10-e8f9-4775-824b-98259bf8a9c5',
+  snapshot_ms: 1,
+  database_ms: 1,
+  transaction_and_projection_ms: 5
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 6
+}
+brightpath_student_removal_status {
+  operation_id: 'a8181f10-e8f9-4775-824b-98259bf8a9c5',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+✔ SQLite: all four actual 63-Student client operations produce confirmed progress and safe timeout reconciliation (670.026469ms)
+brightpath_student_removal_failure {
+  operation_id: 'b20391fe-f3bf-4625-9138-1a78707f7d00',
+  transaction_ms: 2,
+  reason: 'FOREIGN KEY constraint failed'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: 'b20391fe-f3bf-4625-9138-1a78707f7d00',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 3
+}
+brightpath_student_removal_failure {
+  operation_id: '624e73b0-d112-42a2-9c81-3d3181215c75',
+  transaction_ms: 30,
+  reason: 'FOREIGN KEY constraint failed'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '624e73b0-d112-42a2-9c81-3d3181215c75',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 31
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 33
+}
+brightpath_student_removal_timing {
+  operation_id: '4a105e19-828a-4c2d-a29a-c0ae010be376',
+  snapshot_ms: 0,
+  database_ms: 1,
+  transaction_and_projection_ms: 6
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 6
+}
+brightpath_student_removal_failure {
+  operation_id: '8f0fc9ac-de88-4cc2-bdb3-f61361688b16',
+  transaction_ms: 6,
+  reason: 'FOREIGN KEY constraint failed'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '8f0fc9ac-de88-4cc2-bdb3-f61361688b16',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 7
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 7
+}
+brightpath_student_removal_timing {
+  operation_id: '193e1cbe-2a6f-4f9a-a9da-2af15959c324',
+  snapshot_ms: 1,
+  database_ms: 0,
+  transaction_and_projection_ms: 7
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 7
+}
+brightpath_student_removal_timing {
+  operation_id: '4f8119cd-db1a-40bf-90be-da8d82095a13',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+✔ SQLite: dependency failure is isolated only after rollback; retry never repeats successful deletion (832.209096ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 3 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 15 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 9 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 10 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 0 }
+✔ PostgreSQL: set-based enrol/remove validates roles, Class membership and individual Students; retains other Class and CLOSED history (2863.339124ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 8 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 4 }
+✔ PostgreSQL: write-time account and Class revocation rejects each item without writes (1884.228377ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 13 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 19 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 4 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 11 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 18 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 4 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 7 }
+brightpath_operation_timing { operation: 'student_bulk_status', auth_ms: 0, total_ms: 3 }
+brightpath_student_removal_timing {
+  operation_id: 'ebf1673a-ecb0-477b-86b4-7ae02858da62',
+  snapshot_ms: 8,
+  database_ms: 9,
+  transaction_and_projection_ms: 30
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 31
+}
+brightpath_student_removal_status {
+  operation_id: 'ebf1673a-ecb0-477b-86b4-7ae02858da62',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 3
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 3 }
+✔ PostgreSQL: all four actual 63-Student client operations produce confirmed progress and safe timeout reconciliation (2358.044929ms)
+brightpath_student_removal_failure {
+  operation_id: '48874d88-b96f-4dfc-b85d-de7e2eccc0f2',
+  transaction_ms: 22,
+  reason: 'update or delete on table "students" violates foreign key constraint "qa_bulk_dependency_student_id_fkey" on table "qa_bulk_dependency"'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '48874d88-b96f-4dfc-b85d-de7e2eccc0f2',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 25
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 26
+}
+brightpath_student_removal_failure {
+  operation_id: '43698981-6636-42b3-a4a6-8471ef4b2bd6',
+  transaction_ms: 17,
+  reason: 'update or delete on table "students" violates foreign key constraint "qa_bulk_dependency_student_id_fkey" on table "qa_bulk_dependency"'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '43698981-6636-42b3-a4a6-8471ef4b2bd6',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 19
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 20
+}
+brightpath_student_removal_timing {
+  operation_id: '516cc2ca-96c1-4e73-8704-099e99f71828',
+  snapshot_ms: 9,
+  database_ms: 6,
+  transaction_and_projection_ms: 25
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 26
+}
+brightpath_student_removal_failure {
+  operation_id: '813f3eb2-a853-4ac6-8e36-e13798d51b59',
+  transaction_ms: 16,
+  reason: 'update or delete on table "students" violates foreign key constraint "qa_bulk_dependency_student_id_fkey" on table "qa_bulk_dependency"'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '813f3eb2-a853-4ac6-8e36-e13798d51b59',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 18
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 18
+}
+brightpath_student_removal_timing {
+  operation_id: 'c37a8485-9130-4fdb-a8ec-3ceb84d5796e',
+  snapshot_ms: 3,
+  database_ms: 4,
+  transaction_and_projection_ms: 39
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 39
+}
+brightpath_student_removal_timing {
+  operation_id: '3ef8f67c-6989-485b-b058-9f01ee197be1',
+  snapshot_ms: 3,
+  database_ms: 5,
+  transaction_and_projection_ms: 19
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 20
+}
+✔ PostgreSQL: dependency failure is isolated only after rollback; retry never repeats successful deletion (1908.352571ms)
+✔ bounded request timeout never accepts a late response; an uncertain deletion survives reload and forbids a new operation (1220.602412ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 3 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 2 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 2 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+✔ SQLite: Archive atomically cleans only unmarked OPEN rows and preserves checked/CLOSED records; late cleanup failures roll back (291.631199ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 7 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 6 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 4 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 5 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 4 }
+✔ PostgreSQL: Archive atomically cleans only unmarked OPEN rows and preserves checked/CLOSED records; late cleanup failures roll back (1946.190629ms)
+✔ completed removal replay preserves restored identities; persisted definitive failures remain retryable after reload; storage failure cannot dispatch (3.722743ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 0 }
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 0,
+  database_ms: 1,
+  transaction_and_projection_ms: 14
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 15
+}
+✔ SQLite: Main Admin Teacher View keeps the actor identity and effective Class permission (254.435428ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 3 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 18 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 7 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 3 }
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 3,
+  database_ms: 5,
+  transaction_and_projection_ms: 27
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 28
+}
+✔ PostgreSQL: Main Admin Teacher View keeps the actor identity and effective Class permission (1978.949309ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 2 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 1 }
+✔ SQLite: saved Teaching Team member manages FIXED/TEAM Class roster; membership revocation rejects the write (231.644528ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 7 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 6 }
+✔ PostgreSQL: saved Teaching Team member manages FIXED/TEAM Class roster; membership revocation rejects the write (1667.470281ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 0,
+  database_ms: 1,
+  transaction_and_projection_ms: 3
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 4
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+✔ SQLite: Teacher direct full-result API cannot expose an unauthorized Class roster or Attendance aggregates (215.788238ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 3,
+  database_ms: 6,
+  transaction_and_projection_ms: 29
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 30
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 8
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 8 }
+✔ PostgreSQL: Teacher direct full-result API cannot expose an unauthorized Class roster or Attendance aggregates (1891.828393ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 2,
+  database_ms: 0,
+  transaction_and_projection_ms: 14
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 16
+}
+✔ SQLite: real bulk API atomically removes 1 Students with current recovery scope and confirmed projections (520.881552ms)
+ℹ {"environment":"local SQLite; no network/staging","students":1,"snapshot_ms":2,"database_ms":0,"request_ms":36,"authoritative_refresh_ms":6,"prepared_statements":22,"transaction_batches":2}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 1,
+  database_ms: 0,
+  transaction_and_projection_ms: 3
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 4
+}
+✔ SQLite: real bulk API atomically removes 62 Students with current recovery scope and confirmed projections (256.88695ms)
+ℹ {"environment":"local SQLite; no network/staging","students":62,"snapshot_ms":1,"database_ms":0,"request_ms":8,"authoritative_refresh_ms":4,"prepared_statements":22,"transaction_batches":2}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 3,
+  database_ms: 2,
+  transaction_and_projection_ms: 8
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 9
+}
+✔ SQLite: real bulk API atomically removes 200 Students with current recovery scope and confirmed projections (353.320093ms)
+ℹ {"environment":"local SQLite; no network/staging","students":200,"snapshot_ms":3,"database_ms":2,"request_ms":11,"authoritative_refresh_ms":5,"prepared_statements":22,"transaction_batches":2}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 4
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 5
+}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 4
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 5
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 1
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 0
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 409,
+  code: 'REMOVAL_MISMATCH',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000002',
+  transaction_ms: 1,
+  reason: 'CHECK constraint failed: student_removal_complete_check'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000002',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 1
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 1
+}
+✔ SQLite: duplicate and concurrent same operation returns one deletion and one snapshot per Student (438.329223ms)
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000002',
+  transaction_ms: 2,
+  reason: 'CHECK constraint failed: student_removal_complete_check'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000002',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 3
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 4
+}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 4
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 4
+}
+✔ SQLite: overlapping concurrent operations cannot create duplicate snapshots or half deletion (275.458213ms)
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  transaction_ms: 1,
+  reason: 'QA database failure'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  transaction_ms: 2,
+  reason: 'QA database failure'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 0,
+  database_ms: 1,
+  transaction_and_projection_ms: 3
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 3
+}
+✔ SQLite: snapshot and late database failures roll back receipt, snapshots and all dependencies (284.619917ms)
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 400,
+  code: 'INVALID_REMOVAL',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 1
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 400,
+  code: 'INVALID_REMOVAL',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 0
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 400,
+  code: 'INVALID_REMOVAL',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 0
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 400,
+  code: 'INVALID_REMOVAL',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 0
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 403,
+  code: 'REMOVAL_FORBIDDEN',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 1
+}
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  transaction_ms: 1,
+  reason: 'CHECK constraint failed: student_removal_complete_check'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 1
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 1
+}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000002',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+✔ SQLite: permission and exact IDs revalidated at transaction time (239.656759ms)
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 200,
+  outcome: 'UNCONFIRMED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 409,
+  code: 'REMOVAL_MISMATCH',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 0 }
+✔ SQLite: lost response is resolved from durable receipt; absent result stays unconfirmed (243.717281ms)
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  transaction_ms: 1,
+  reason: 'FOREIGN KEY constraint failed'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 2
+}
+✔ SQLite: unknown foreign-key dependencies safely roll back and failed snapshot insert cannot silently delete (241.137913ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 5,
+  database_ms: 6,
+  transaction_and_projection_ms: 33
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 34
+}
+✔ PostgreSQL: real bulk API atomically removes 1 Students with current recovery scope and confirmed projections (2192.671898ms)
+ℹ {"environment":"local PostgreSQL; no network/staging","students":1,"snapshot_ms":5,"database_ms":6,"request_ms":39,"authoritative_refresh_ms":41,"prepared_statements":22,"transaction_batches":2}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 8,
+  database_ms: 8,
+  transaction_and_projection_ms: 49
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 50
+}
+✔ PostgreSQL: real bulk API atomically removes 62 Students with current recovery scope and confirmed projections (2071.305702ms)
+ℹ {"environment":"local PostgreSQL; no network/staging","students":62,"snapshot_ms":8,"database_ms":8,"request_ms":54,"authoritative_refresh_ms":38,"prepared_statements":22,"transaction_batches":2}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 18,
+  database_ms: 16,
+  transaction_and_projection_ms: 63
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 64
+}
+✔ PostgreSQL: real bulk API atomically removes 200 Students with current recovery scope and confirmed projections (2028.264021ms)
+ℹ {"environment":"local PostgreSQL; no network/staging","students":200,"snapshot_ms":18,"database_ms":16,"request_ms":68,"authoritative_refresh_ms":30,"prepared_statements":22,"transaction_batches":2}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 6,
+  database_ms: 8,
+  transaction_and_projection_ms: 45
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 47
+}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 6,
+  database_ms: 8,
+  transaction_and_projection_ms: 51
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 52
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 8
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 409,
+  code: 'REMOVAL_MISMATCH',
+  outcome: 'NOT_REMOVED',
+  total_ms: 1
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 1
+}
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000002',
+  transaction_ms: 6,
+  reason: 'new row for relation "student_removal_operations" violates check constraint "student_removal_complete_check"'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000002',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 9
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 9
+}
+✔ PostgreSQL: duplicate and concurrent same operation returns one deletion and one snapshot per Student (1678.018854ms)
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000002',
+  transaction_ms: 23,
+  reason: 'new row for relation "student_removal_operations" violates check constraint "student_removal_complete_check"'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000002',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 29
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 30
+}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 4,
+  database_ms: 4,
+  transaction_and_projection_ms: 32
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 33
+}
+✔ PostgreSQL: overlapping concurrent operations cannot create duplicate snapshots or half deletion (1590.704449ms)
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  transaction_ms: 12,
+  reason: 'QA database failure'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 16
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 16
+}
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  transaction_ms: 21,
+  reason: 'QA database failure'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 23
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 23
+}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 6,
+  database_ms: 8,
+  transaction_and_projection_ms: 31
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 31
+}
+✔ PostgreSQL: snapshot and late database failures roll back receipt, snapshots and all dependencies (1714.570274ms)
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 400,
+  code: 'INVALID_REMOVAL',
+  outcome: 'NOT_REMOVED',
+  total_ms: 1
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 1
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 0
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 0
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 0
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 0
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 400,
+  code: 'INVALID_REMOVAL',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 400,
+  code: 'INVALID_REMOVAL',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 400,
+  code: 'INVALID_REMOVAL',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 403,
+  code: 'REMOVAL_FORBIDDEN',
+  outcome: 'NOT_REMOVED',
+  total_ms: 0
+}
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  transaction_ms: 22,
+  reason: 'new row for relation "student_removal_operations" violates check constraint "student_removal_complete_check"'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 25
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 25
+}
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000002',
+  snapshot_ms: 3,
+  database_ms: 4,
+  transaction_and_projection_ms: 23
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 23
+}
+✔ PostgreSQL: permission and exact IDs revalidated at transaction time (1628.513079ms)
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 200,
+  outcome: 'UNCONFIRMED',
+  total_ms: 3
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 3 }
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 3,
+  database_ms: 4,
+  transaction_and_projection_ms: 23
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 24
+}
+brightpath_student_removal_status {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 200,
+  outcome: 'COMPLETED',
+  total_ms: 6
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 6 }
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 409,
+  code: 'REMOVAL_MISMATCH',
+  outcome: 'NOT_REMOVED',
+  total_ms: 1
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+✔ PostgreSQL: lost response is resolved from durable receipt; absent result stays unconfirmed (1553.337557ms)
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  transaction_ms: 17,
+  reason: 'update or delete on table "students" violates foreign key constraint "qa_dependency_student_id_fkey" on table "qa_dependency"'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 20
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 20
+}
+✔ PostgreSQL: unknown foreign-key dependencies safely roll back and failed snapshot insert cannot silently delete (1570.881515ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 3 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 3 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 2 }
+✔ SQLite: the same bulk toolbar Enrol, Remove and Archive supports 200 IDs, retains completed history and confirmed rosters (210.759578ms)
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 18 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 20 }
+brightpath_operation_timing { operation: 'bulk_students', auth_ms: 0, total_ms: 12 }
+✔ PostgreSQL: the same bulk toolbar Enrol, Remove and Archive supports 200 IDs, retains completed history and confirmed rosters (1930.348672ms)
+brightpath_student_removal_failure {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  transaction_ms: 2,
+  reason: 'CHECK constraint failed: student_removal_complete_check'
+}
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_ROLLED_BACK',
+  outcome: 'NOT_REMOVED',
+  total_ms: 3
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 4
+}
+✔ SQLite: a trigger silently ignoring a recovery snapshot causes completeness guard rollback (186.466305ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 3
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 3
+}
+✔ SQLite: snapshot reads include write-time profile, enrolment and attendance changes before the transaction (197.768087ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 0,
+  database_ms: 0,
+  transaction_and_projection_ms: 2
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 3
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 1
+}
+✔ SQLite: replay after Student recovery never removes the recovered identity or creates another snapshot (235.097581ms)
+brightpath_student_removal_timing {
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  snapshot_ms: 3,
+  database_ms: 5,
+  transaction_and_projection_ms: 24
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 25
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 7
+}
+✔ PostgreSQL: replay after Student recovery never removes the recovered identity or creates another snapshot (1516.85341ms)
+brightpath_student_removal_status_error {
+  operation: 'bulk_permanent_remove_students',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_SCHEMA_NOT_READY',
+  outcome: 'NOT_REMOVED',
+  total_ms: 1
+}
+brightpath_operation_timing {
+  operation: 'bulk_permanent_remove_students',
+  auth_ms: 0,
+  total_ms: 1
+}
+brightpath_student_removal_status_error {
+  operation: 'student_removal_status',
+  operation_id: '00000000-0000-4000-8000-000000000001',
+  http_status: 503,
+  code: 'STUDENT_REMOVAL_SCHEMA_NOT_READY',
+  outcome: 'UNCONFIRMED',
+  total_ms: 0
+}
+brightpath_operation_timing { operation: 'student_removal_status', auth_ms: 0, total_ms: 1 }
+✔ SQLite: missing operation schema blocks a new deletion and cannot falsely confirm a previous request (193.084417ms)
+ℹ tests 95
+ℹ suites 0
+ℹ pass 95
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 36330.782439

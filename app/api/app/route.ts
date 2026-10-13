@@ -878,7 +878,9 @@ export async function POST(request: Request) {
       case "student_removal_status": {
         const work=studentRemovalStatus(db, user, body.operationId, body.studentIds, env.BRIGHTPATH_DATABASE === "postgres", body.compact === true, body.receiptVersion === 1);
         if(typeof waitUntil==="function")waitUntil(work.then(()=>undefined,()=>undefined));
-        return Response.json(await work);
+        const result=await work;
+        console.info("brightpath_student_removal_status",{operation_id:studentOperationId,http_status:200,outcome:result.outcome,total_ms:Math.round(performance.now()-startedAt)});
+        return Response.json(result);
       }
       case "permanent_delete_student": {
         const studentId = required(body.studentId, "Student");
@@ -2180,7 +2182,12 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof Response) return error;
     if (["bulk_students","student_bulk_status"].includes(operation)) {console.error("brightpath_student_bulk_failure",{operation,operation_id:studentOperationId,reason:error instanceof Error?error.message:"Database failure"});return Response.json({error:"Student operation status is temporarily unavailable. Automatic verification continues.",code:"STUDENT_BULK_UNCONFIRMED",outcome:"UNCONFIRMED"},{status:503});}
-    if (["bulk_permanent_remove_students", "student_removal_status"].includes(operation) && error instanceof StudentRemovalError) return Response.json({ error: error.message, code: error.code, outcome: error.outcome, splitSafe: error.splitSafe }, { status: error.status });
+    if (["bulk_permanent_remove_students", "student_removal_status"].includes(operation)) {
+      const known=error instanceof StudentRemovalError;
+      const status=known?error.status:503,code=known?error.code:"STUDENT_REMOVAL_STATUS_UNAVAILABLE",outcome=known?error.outcome:"UNCONFIRMED";
+      console.error("brightpath_student_removal_status_error",{operation,operation_id:studentOperationId,http_status:status,code,outcome,total_ms:Math.round(performance.now()-startedAt)});
+      return Response.json({error:known?error.message:"Removal status is temporarily unavailable. Automatic verification continues.",operationId:studentOperationId,code,outcome,splitSafe:known?error.splitSafe:false},{status});
+    }
     if (["preview_permanent_delete_teacher", "permanent_delete_teacher"].includes(operation) && error instanceof TeacherRemovalError) return Response.json({ error: error.message, code: error.code, preview: error.preview }, { status: error.status });
     if (["add_teacher", "restore_teacher", "resend_activation_email"].includes(operation) && error instanceof TeacherEmailError) return Response.json({ error: error.message, code: error.code, emailAccepted: false }, { status: error.status, headers: error.status === 429 ? { "Retry-After": "30" } : {} });
     const message = error instanceof Error ? error.message : "Unable to complete the action.";

@@ -1,0 +1,127 @@
+{
+  "environment": "ISOLATED LOCAL SQLite actual route + Home React/Chromium; synthetic fault injection; NOT staging runtime evidence",
+  "baseline": false,
+  "samples": [
+    {
+      "phone_geometry": {
+        "width": 350,
+        "x": 20,
+        "viewport": 390,
+        "alertWidth": 350,
+        "toolbarWidth": 350,
+        "texts": [
+          {
+            "tag": "STRONG",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "P",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "P",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "LI",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "LI",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "LI",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "LI",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          },
+          {
+            "tag": "LI",
+            "width": 324,
+            "scroll": 324,
+            "whiteSpace": "normal"
+          }
+        ]
+      }
+    },
+    {
+      "dashboard_reload_resume": true,
+      "uuid_hidden": true,
+      "homonyms_preserved": 2,
+      "statusReads": 9,
+      "writes": 1,
+      "remaining_students": 1,
+      "recovery_snapshots": 25
+    }
+  ],
+  "requests": [
+    {
+      "action": "bulk_permanent_remove_students",
+      "operationId": "1f95ea21-d073-4e34-9f3e-3bbe867bb3c4",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "1f95ea21-d073-4e34-9f3e-3bbe867bb3c4",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "1f95ea21-d073-4e34-9f3e-3bbe867bb3c4",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "1f95ea21-d073-4e34-9f3e-3bbe867bb3c4",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "1f95ea21-d073-4e34-9f3e-3bbe867bb3c4",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "1f95ea21-d073-4e34-9f3e-3bbe867bb3c4",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "1f95ea21-d073-4e34-9f3e-3bbe867bb3c4",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "1f95ea21-d073-4e34-9f3e-3bbe867bb3c4",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "1f95ea21-d073-4e34-9f3e-3bbe867bb3c4",
+      "httpStatus": 503
+    },
+    {
+      "action": "student_removal_status",
+      "operationId": "1f95ea21-d073-4e34-9f3e-3bbe867bb3c4",
+      "httpStatus": 200
+    }
+  ],
+  "errors": []
+}
