@@ -74,13 +74,14 @@ for(const provider of ['Calendar','Zoom'])test(`${provider} cancellation failure
  assert.equal((await h.call(body)).status,502);assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status,'ACTIVE');assert.equal(h.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='LESSON_CANCELLED'").get().n,0);
  fail=false;assert.equal((await h.call(body)).status,200);assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status,'CANCELLED');assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get(),before);assert.equal(calls.length,2);
 });
-for(const platform of ['OTHER','ZOOM'])test(`${platform}: Replacement retains exact source; Cancel restores only eligible non-Zoom source`,async t=>{
+for(const platform of ['OTHER','ZOOM'])test(`${platform}: Replacement retains exact source; missing Zoom identity blocks cancellation while non-Zoom recovery is preserved`,async t=>{
  const h=harness(t);h.sqlite.exec('DELETE FROM attendance_records;DELETE FROM attendance_sessions;ALTER TABLE zoom_booking_requests ADD COLUMN approved_lesson_id TEXT');
  const body={action:'schedule_lesson',classId:'qa-class',type:'REPLACEMENT',teacherId:'alice',originalOccurrenceId:'qa-occurrence',originalOccurrenceDate:'2026-10-08',lessonDate:'2026-10-10',startTime:'10:00',endTime:'11:00',allowSimilar:true};
  assert.equal((await h.call(body)).status,201);assert.equal((await h.call({...body,startTime:'12:00',endTime:'13:00'})).status,409);
  const replacement=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE type='REPLACEMENT'").get();assert.equal(replacement.replaces_lesson_id,'qa-occurrence');assert.equal(replacement.teacher_id,'alice');assert.equal(h.sqlite.prepare("SELECT teacher_id FROM lesson_instances WHERE id='qa-occurrence'").get().teacher_id,'bob');
  h.sqlite.prepare("UPDATE class_weekly_slots SET platform_type=? WHERE id='qa-slot'").run(platform);
- const cancelled=await h.call({action:'cancel_lesson',classId:'qa-class',occurrenceId:replacement.id,lessonDate:replacement.lesson_date});assert.equal(cancelled.status,200,JSON.stringify(cancelled.body));
+ const cancelled=await h.call({action:'cancel_lesson',classId:'qa-class',occurrenceId:replacement.id,lessonDate:replacement.lesson_date});assert.equal(cancelled.status,platform==='ZOOM'?502:200,JSON.stringify(cancelled.body));
+ if(platform==='ZOOM'){assert.equal(cancelled.body.originalRestoreStatus,'NOT_STARTED');assert.equal(h.sqlite.prepare('SELECT status FROM lesson_instances WHERE id=?').get(replacement.id).status,'ACTIVE');}
  assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status,platform==='ZOOM'?'REPLACED':'ACTIVE');assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-sibling'").get().status,'ACTIVE');assert.equal(h.sqlite.prepare('SELECT replaces_lesson_id FROM lesson_instances WHERE id=?').get(replacement.id).replaces_lesson_id,'qa-occurrence');
 });
 test('concurrent Extra and Replacement creation preserve duplicate and exact original constraints',async t=>{

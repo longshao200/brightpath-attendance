@@ -68,7 +68,7 @@ function qa(t) {
     };
     const helpers=compile(restoreProviderSource,{...h.deps,...sdk},'return {createFreshZoomRestoreMeeting,cancelRestoredZoomProvider,archiveRestoredZoomClassOccurrences,restoreArchivedZoomClassOverrides,restoredZoomLessonProjection};');
     const sync=compile(syncSource.replace(/^import .*;\n/gm,'').replace(/^export /gm,''),{...h.deps,...lifecycle,...sdk,...helpers},'return {restoreZoomClassOccurrence,removeZoomClassOccurrence,removeZoomClassMeeting};');
-    return {...helpers,...sync};
+    return {...sdk,...helpers,...sync};
   };
   h.run = (name, next, overrides) => compile(`async function run(user,body) { ${action(name, next)} }`, { ...h.deps,
     canManageUnclaimedTeamOccurrence: async () => false, lessonCancellationConflict: async () => null, malaysiaNow: () => ({ date: '2099-10-01' }),
@@ -193,21 +193,21 @@ test('legacy Replacement resolves only its exact legacy mapping; old V2 date-onl
   assert.equal(await h.booking.approvalOriginalLesson({ id: 'qa-old', class_id: 'qa-class', original_occurrence_date: '2099-10-08' }), null);
 });
 
-test('Remove Zoom Replacement retains original inactive state and reason, retains audit relationship and leaves sibling unchanged', async t => {
+test('Remove Zoom Replacement restores original with fresh provider identity, retains audit relationship and leaves sibling unchanged', async t => {
   const h = qa(t);
   h.sqlite.exec(`UPDATE lesson_instances SET status='REPLACED',reason='Rescheduled from booking qa-internal-uuid' WHERE id='qa-occurrence';
     INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason)
       VALUES ('qa-replacement','qa-class','qa-slot','bob','REPLACEMENT','ACTIVE','2099-10-09','14:00','15:00','2099-10-08','qa-occurrence','QA reschedule audit');`);
-  h.sqlite.exec("INSERT INTO zoom_booking_requests(id,class_id,status,provider_account_key,provider_meeting_id,approved_lesson_id) VALUES ('qa-replacement-booking','qa-class','BOOKED','ZOOM_ACCOUNT_2','qa-one-off-meeting','qa-replacement')");
+  h.sqlite.exec("INSERT INTO zoom_booking_requests(id,class_id,status,provider_account_key,provider_meeting_id,approved_lesson_id) VALUES ('qa-replacement-booking','qa-class','BOOKED','ZOOM_ACCOUNT_2','909','qa-replacement')");
   const before = h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get();
-  const run = h.run('cancel_lesson','restore_lesson', { removeZoomClassOccurrence: async () => ({ status: 'SKIPPED' }) });
+  const run = h.run('cancel_lesson','restore_lesson', h.sync());
   const response = await run(h.admin, { classId: 'qa-class', occurrenceId: 'qa-replacement', lessonDate: '2099-10-09' });
   assert.equal(response.status, 200);
   const original = h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get();
-  assert.equal(original.status, 'REPLACED'); assert.equal(original.reason,'Rescheduled from booking qa-internal-uuid');
+  assert.equal(original.status, 'ACTIVE'); assert.equal(original.reason,null);
   const cancelled = h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-replacement'").get();
   assert.equal(cancelled.status, 'CANCELLED'); assert.equal(cancelled.replaces_lesson_id, 'qa-occurrence'); assert.equal(cancelled.original_occurrence_date, '2099-10-08');
-  assert.equal((await response.json()).reactivatedOccurrence,null);
+  assert.notEqual((await response.json()).reactivatedOccurrence.zoom_meeting_id,'202');
   assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get(), before);
 });
 
@@ -317,21 +317,22 @@ for (const changed of ['COMPLETED','OPEN','REPLACEMENT']) test(`Restore rechecks
 });
 
 for (const mode of ['FIXED','TEAM']) for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])
-test(`${mode}/${account}: Replacement cancel and fresh Restore preserve original Regular exactly`,async t=>{
+test(`${mode}/${account}: Replacement cancel recovers exact Regular; Replacement Restore preserves recovered source`,async t=>{
  const h=qa(t);h.sqlite.exec("UPDATE class_weekly_slots SET assignment_mode='"+mode+"' WHERE id='qa-slot'; UPDATE lesson_instances SET status='REPLACED',reason='Replacement scheduled' WHERE id='qa-occurrence'");
  h.sqlite.exec(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,replaces_lesson_id)
  VALUES ('qa-replacement','qa-class','qa-slot','alice','REPLACEMENT','ACTIVE','2099-10-09','14:00','15:00','qa-occurrence');
  INSERT INTO zoom_booking_requests(id,class_id,teacher_id,lesson_type,status,provider_status,provider_account_key,provider_meeting_id,approved_lesson_id)
  VALUES ('booking','qa-class','alice','REPLACEMENT','BOOKED','BOOKED','${account}','909','qa-replacement');`);
  const source=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get(),sibling=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get();let deleted=0;
- const sync=h.sync({getZoomMeeting:async(a,token,id)=>{assert.equal(a,account);assert.notEqual(id,202);assert.notEqual(id,909);return{data:{}};}});
+ const sync=h.sync({getZoomMeeting:async(a,token,id)=>{assert.ok(['ZOOM_ACCOUNT_2',account].includes(a));assert.notEqual(id,202);assert.notEqual(id,909);return{data:{}};}});
  const cancel=h.run('cancel_lesson','restore_lesson',{...sync,removeZoomBookingMeeting:async booking=>{assert.equal(booking.provider_account_key,account);if(booking.provider_status!=='CANCELLED')deleted++;await h.db.prepare("UPDATE zoom_booking_requests SET provider_status='CANCELLED' WHERE id=?").bind(booking.id).run();}});
  const body={classId:'qa-class',occurrenceId:'qa-replacement',lessonDate:'2099-10-09'};
  await assert.rejects(cancel(h.teacher('outsider'),body),e=>e instanceof Response&&e.status===403);
- for(const teacher of ['bob','alice']){const r=await cancel(h.teacher(teacher),body);assert.equal(r.status,200);assert.equal((await r.json()).originalRestoreStatus,'UNCHANGED');assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get(),source);}
- assert.equal(deleted,1);
+ for(const teacher of ['bob','alice']){const r=await cancel(h.teacher(teacher),body);assert.equal(r.status,200);assert.equal((await r.json()).originalRestoreStatus,'RESTORED');const actual=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get();assert.deepEqual({...actual},{...source,status:'ACTIVE',reason:null,updated_at:actual.updated_at});}
+ assert.equal(deleted,0);
+ const recoveredSource=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get();
  const restore=h.run('restore_lesson','start_session',sync);for(const teacher of ['alice','bob']){const r=await restore(h.teacher(teacher),body);assert.equal(r.status,200);const data=await r.json();assert.notEqual(data.reactivatedOccurrence.zoom_meeting_id,'909');assert.equal(data.reactivatedOccurrence.replaces_lesson_id,'qa-occurrence');}
- assert.equal(h.providerCalls.filter(c=>c.created).length,1);assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get(),source);assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get(),sibling);
+ assert.equal(h.providerCalls.filter(c=>c.created).length,2);assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get(),recoveredSource);assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get(),sibling);
 });
 
 for(const fault of ['host','meeting','ambiguous','slot-resource','moved-during-read','teacher-during-read','closed-during-read'])test(`Regular Restore ${fault} cannot activate or rewrite a sibling`,async t=>{

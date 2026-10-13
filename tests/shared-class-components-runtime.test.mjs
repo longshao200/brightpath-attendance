@@ -125,3 +125,9 @@ test('actual Class Detail links same-date Replacement by source identity and doe
  const find=component(source,{rowsByOccurrence:new Map([['replacement',replacement]])},'linkedReplacement');
  assert.equal(find({...lesson,occurrence_id:'source-a',class_slot_id:'slot-a'}),replacement);assert.equal(find({...lesson,occurrence_id:'source-b',class_slot_id:'slot-b'}),undefined);
 });
+
+test('actual Class Detail cancelled Zoom Replacement offers source retry separately from Replacement Restore',async()=>{
+ const calls=[],row={...lesson,type:'REPLACEMENT',platform_type:'ZOOM',status:'CANCELLED'};
+ const actions=component(actionsSource,{...primitives(actionsSource),lessonAccess:()=>({canOperate:true}),busy:'',restoreLesson:async(...args)=>calls.push(args)},'lessonActions');const buttons=elements(actions(row,'CANCELLED')).filter(node=>node.type==='Button');
+ await buttons.find(button=>text(button).includes('Retry original Regular recovery')).props.onClick();assert.deepEqual(calls[0],[row,true]);await buttons.find(button=>text(button).includes('Restore Lesson')).props.onClick();assert.deepEqual(calls[1],[row]);
+});

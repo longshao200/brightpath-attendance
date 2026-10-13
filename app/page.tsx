@@ -2322,12 +2322,12 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
       classAttendanceLock.current = false;
     }
   }
-  async function restoreLesson(row: Record<string, unknown>) {
+  async function restoreLesson(row: Record<string, unknown>, recoverSource = false) {
     if (classAttendanceLock.current) return;
     classAttendanceLock.current = true;
     setBusy(String(row.occurrence_key));
     setError("");
-    try { await post({ action: "restore_lesson", classId: classRow.id, occurrenceId: row.occurrence_id }); }
+    try { await post({ action: recoverSource ? "cancel_lesson" : "restore_lesson", classId: classRow.id, occurrenceId: row.occurrence_id, ...(recoverSource ? {lessonDate:row.lesson_date} : {}) }); }
     catch (err) { setError(err instanceof Error ? err.message : "Unable to restore Lesson."); }
     finally { classAttendanceLock.current = false; setBusy(""); }
   }
@@ -2344,6 +2344,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button><Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></>;
     if (state === "UPCOMING") return <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>;
     if (state === "OPEN" && session) return <Button size="sm" onClick={()=>{close();openLive(session);}}><Eye/> Continue Attendance</Button>;
+    if(state==='CANCELLED'&&row.type==='REPLACEMENT'&&row.platform_type==='ZOOM')return <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row,true)}><RotateCcw/>{busy===String(row.occurrence_key)?'Recovering…':'Retry original Regular recovery'}</Button><Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/>Restore Lesson</Button></div>;
     if ((state === "CANCELLED" || (state === "REPLACED" && !linkedReplacement(row))) && (row.type === "REGULAR" || row.type === "REPLACEMENT" || row.platform_type !== "ZOOM")) return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
     if (state === "REPLACED") { const replacement=linkedReplacement(row); return replacement ? <Button size="sm" variant="outline" onClick={()=>setReplacedLessonTarget({original:row,replacement})}><Eye/> View Replacement</Button> : <span className="px-2 py-1 text-sm text-slate-500">Replacement unavailable</span>; }
     if (state === "CANCELLED") return <span className="px-2 py-1 text-sm text-slate-500">No Attendance action</span>;
@@ -2858,6 +2859,7 @@ export default function Home() {
     if (payload.action === "edit_class" && result.classSaved === true) showNotice(classSaveNotice(result), result.zoomSync === "FAILED" || result.calendarSync === "FAILED" ? "error" : "success");
     else if (result.refreshWarning) showNotice(String(result.refreshWarning), "error");
     else if (result.originalRestoreWarning) showNotice(String(result.originalRestoreWarning), "error");
+    else if (result.originalRestoreStatus === "RESTORED") showNotice("Replacement cancelled. Original Regular restored with a new Zoom meeting.");
     else if (lifecycleNotice && !result.zoomCleanupWarning && result.zoomSync !== "FAILED") showNotice(lifecycleNotice, ["FAILED","PARTIAL_FAILED"].includes(String(result.calendarSync)) || result.calendarNotConnected || result.calendarCleanupWarning ? "error" : "success");
     else if (result.zoomCleanupWarning) showNotice(String(result.zoomCleanupWarning), "error");
     else if (result.zoomSync === "FAILED" && payload.action === "add_class") showNotice("Class created. Zoom setup failed. Retry from Class details.", "error");
