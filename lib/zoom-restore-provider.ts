@@ -3,7 +3,7 @@ import { getDb } from "@/lib/server-auth";
 import { createZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey, type CreateZoomMeetingInput } from "@/lib/zoom-api";
 
 type Row=Record<string,unknown>;
-type RestoreInput={key:string;entityId:string;entityType:string;classId:string;actorId:string;providerAccountKey:string;oldMeetingId:string;oldHostId?:string;input:CreateZoomMeetingInput;guard:()=>Promise<boolean>};
+type RestoreInput={key:string;entityId:string;entityType:string;classId:string;actorId:string;providerAccountKey:string;oldMeetingId:string;oldHostId?:string;input:CreateZoomMeetingInput;guard:()=>Promise<boolean>;replacementRecoveryId?:string;supersededMeetingId?:string};
 const read=async(key:string)=>getDb().prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(key).first<Row>();
 const decode=(row:Row|null)=>row?JSON.parse(String(row.metadata)) as Row:null;
 const save=async(key:string,before:Row,after:Row)=>{
@@ -18,7 +18,7 @@ export async function createFreshZoomRestoreMeeting(options:RestoreInput){
   const {key,providerAccountKey:account,oldMeetingId,input}=options;
   if(!["ZOOM_ACCOUNT_1","ZOOM_ACCOUNT_2"].includes(account)||!/^\d+$/.test(oldMeetingId))throw new Error("The original Zoom account or meeting identity is invalid.");
   if(!await options.guard())throw Object.assign(new Error("The exact restore target changed. Refresh before retrying."),{restoreConflict:true});
-  const fresh=()=>({phase:"READY",operationId:crypto.randomUUID(),providerAccountKey:account,classId:options.classId,oldMeetingId,input});
+  const fresh=()=>({phase:"READY",operationId:crypto.randomUUID(),providerAccountKey:account,classId:options.classId,oldMeetingId,input,...(options.replacementRecoveryId?{replacementRecoveryId:options.replacementRecoveryId,supersededMeetingId:options.supersededMeetingId}:{})});
   let state=decode(await read(key));
   if(!state){
     const initial=fresh();
@@ -29,7 +29,7 @@ export async function createFreshZoomRestoreMeeting(options:RestoreInput){
   if(state.phase==="CANCELLED"||(state.phase==="VERIFIED"&&String(state.meetingId)===oldMeetingId)){
     const next=fresh();await save(key,state,next);state=next;
   }
-  if(state.providerAccountKey!==account||state.oldMeetingId!==oldMeetingId||['startTime','duration','timezone','recurrence'].some(field=>JSON.stringify((state!.input as Row)?.[field])!==JSON.stringify((input as unknown as Row)[field])))throw new Error("The Zoom restore identity or schedule changed. No additional meeting was created.");
+  if((options.replacementRecoveryId&&state.replacementRecoveryId!==options.replacementRecoveryId)||state.providerAccountKey!==account||state.oldMeetingId!==oldMeetingId||['startTime','duration','timezone','recurrence'].some(field=>JSON.stringify((state!.input as Row)?.[field])!==JSON.stringify((input as unknown as Row)[field])))throw new Error("The Zoom restore identity or schedule changed. No additional meeting was created.");
   const providerAccountKey=account as ZoomProviderAccountKey,token=await getZoomAccessToken(providerAccountKey);
   if(state.phase==="READY"){
     const users=(await listZoomUsers(providerAccountKey,token)).data.users;
@@ -39,7 +39,7 @@ export async function createFreshZoomRestoreMeeting(options:RestoreInput){
     const creating={...state,phase:"CREATING",hostId:host.id};await save(key,state,creating);state=creating;
     try{
       const created=await createZoomMeeting(providerAccountKey,token,host.id,{...input,agenda:`BrightPath Restore ${String(state.operationId)}`});
-      if(!Number.isSafeInteger(Number(created.data.id))||Number(created.data.id)<=0||String(created.data.id)===oldMeetingId)throw new Error("Zoom did not return a new meeting identity. Verification remains pending.");
+      if(!Number.isSafeInteger(Number(created.data.id))||Number(created.data.id)<=0||String(created.data.id)===oldMeetingId||String(created.data.id)===state.supersededMeetingId)throw new Error("Zoom did not return a new meeting identity. Verification remains pending.");
       const registered={...state,phase:"CREATED",meetingId:String(created.data.id)};await save(key,state,registered);state=registered;
     }catch(error){
       // An explicit provider rejection proves this POST did not create a meeting.
@@ -57,12 +57,12 @@ export async function createFreshZoomRestoreMeeting(options:RestoreInput){
       pageToken=response.data.nextPageToken;if(!pageToken)break;
     }
     if(pageToken)throw new Error("Zoom restore verification could not finish scanning the selected host. No additional meeting was created.");
-    if(matches.length!==1||String(matches[0].id)===oldMeetingId)throw new Error("Zoom meeting creation is still pending verification. Retry Restore safely; no additional meeting will be created.");
+    if(matches.length!==1||String(matches[0].id)===oldMeetingId||String(matches[0].id)===state.supersededMeetingId)throw new Error("Zoom meeting creation is still pending verification. Retry Restore safely; no additional meeting will be created.");
     const registered={...state,phase:"CREATED",meetingId:String(matches[0].id)};await save(key,state,registered);state=registered;
   }
   const meeting=(await getZoomMeeting(providerAccountKey,token,Number(state.meetingId))).data;
   const start=Date.parse(input.startTime+(/(?:Z|[+-]\d\d:\d\d)$/.test(input.startTime)?"":"+08:00"));
-  if(String(meeting.id)!==String(state.meetingId)||String(meeting.id)===oldMeetingId||meeting.host_id!==state.hostId||meeting.agenda!==`BrightPath Restore ${String(state.operationId)}`||meeting.type!==(input.recurrence?8:2)||(!input.recurrence&&Date.parse(String(meeting.start_time))!==start)||Number(meeting.duration)!==input.duration||!zoomMeetingJoinUrl(meeting.join_url)||['deleted','cancelled'].includes(String(meeting.status).toLowerCase()))throw new Error("The new Zoom meeting identity, schedule or link could not be verified. Restore remains incomplete.");
+  if(String(meeting.id)!==String(state.meetingId)||String(meeting.id)===oldMeetingId||String(meeting.id)===state.supersededMeetingId||meeting.host_id!==state.hostId||meeting.agenda!==`BrightPath Restore ${String(state.operationId)}`||meeting.type!==(input.recurrence?8:2)||(!input.recurrence&&Date.parse(String(meeting.start_time))!==start)||Number(meeting.duration)!==input.duration||!zoomMeetingJoinUrl(meeting.join_url)||['deleted','cancelled'].includes(String(meeting.status).toLowerCase()))throw new Error("The new Zoom meeting identity, schedule or link could not be verified. Restore remains incomplete.");
   if(!await options.guard())throw Object.assign(new Error("The target changed during Zoom Restore. The new meeting is recorded for safe reconciliation."),{restoreConflict:true});
   if(state.phase!=="VERIFIED"){
     const verified={...state,phase:"VERIFIED",joinUrl:meeting.join_url};await save(key,state,verified);state=verified;

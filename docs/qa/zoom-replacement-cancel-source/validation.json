@@ -1,0 +1,48 @@
+{
+  "base": "320bc5b485aaa9751d2e3dbfe3461c142ecd7935",
+  "branch": "fix/zoom-replacement-cancel-source",
+  "environment": "LOCAL Node24.19.0/npm11.9.0, isolated SQLite/PGlite, mock Zoom/Google",
+  "npm_test": {
+    "verified_build": "PASS",
+    "tests": 1302,
+    "pass": 1302,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "focused": {
+    "tests": 50,
+    "pass": 50
+  },
+  "final_two_stage_cases": {
+    "tests": 19,
+    "pass": 19
+  },
+  "lint": {
+    "errors": 0,
+    "existing_warnings": 2
+  },
+  "diff_whitespace_conflicts_scope": "PASS",
+  "ui": "Real TSX source component runtime/handlers with local hook fixtures; not browser or physical-device QA",
+  "ci": "PENDING AT COMMIT; updated in PR/Notion",
+  "staging_deploy": "NOT RUN BY SESSION",
+  "real_qa": "NOT RUN",
+  "provider_mutations": "Only mocked provider, no real actions",
+  "changes": [
+    "app/api/app/route.ts",
+    "app/page.tsx",
+    "components/zoom-schedule.tsx",
+    "lib/zoom-class-sync.ts",
+    "lib/zoom-restore-provider.ts",
+    "tests/shared-class-components-runtime.test.mjs",
+    "tests/shared-class-operations-runtime.test.mjs",
+    "tests/support/route-runtime.mjs",
+    "tests/support/zoom-restore-runtime.mjs",
+    "tests/zoom-lifecycle-repair.test.mjs",
+    "tests/zoom-new-restore-runtime.test.mjs",
+    "tests/zoom-restore-ledger-postgres.test.mjs",
+    "docs/qa/zoom-replacement-cancel-source/README.md",
+    "lib/zoom-replacement-cancellation.ts",
+    "tests/zoom-replacement-auto-recovery.test.mjs"
+  ]
+}
