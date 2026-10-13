@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {dismissHistoricalRemovalNotice,historicalRemovalNoticeDismissed} from '../lib/historical-removal-notice.mjs';
 import {component,elements,hooks,primitives,text} from './support/component-runtime.mjs';
 import {studentBulkVerificationBlocked,savedStudentBulkHistory,studentBulkRunResults,studentBulkDisplayName,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,runStudentBulk,applyStudentBatch,STUDENT_BULK_PENDING_KEY} from '../lib/student-bulk-client.mjs';
 const source=readFileSync(new URL('../components/student-bulk-list.tsx',import.meta.url),'utf8').replace(/^import .*;\n/gm,'');
@@ -8,7 +9,7 @@ const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve
 const flush=()=>new Promise(r=>setImmediate(r));
 const profiles=Array.from({length:63},(_,i)=>({id:`student-${i}`,english_full_name:`Student ${i}`,status:'ACTIVE'}));
 function harness(execute,scope='qa',options={}){
- const state=hooks(),render=component(source,{...primitives(source),...state,studentBulkVerificationBlocked,savedStudentBulkHistory,studentBulkRunResults,studentBulkDisplayName,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,STUDENT_BULK_PENDING_KEY},'StudentBulkList');
+ const state=hooks(),render=component(source,{...primitives(source),...state,localStorage:options.storage,dismissHistoricalRemovalNotice,historicalRemovalNoticeDismissed,studentBulkVerificationBlocked,savedStudentBulkHistory,studentBulkRunResults,studentBulkDisplayName,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,STUDENT_BULK_PENDING_KEY},'StudentBulkList');
  const draw=()=>{state.reset();return render({students:profiles,accountId:'qa',scope,classes:[{id:'class',name:'QA Class'}],onExecute:execute,...options});};
  const find=(type,match)=>elements(draw()).find(row=>row.type===type&&match(row.props));
  return{draw,find,state};
@@ -115,4 +116,15 @@ test('actual historical 63/25 notices show blocked UNCONFIRMED separately; new t
 
 test('actual historical notice is filtered by account even if a stale component state survives an account change',()=>{
  const props={accountId:'qa'};const h=harness(async()=>{},'qa',props);h.draw();const run=newStudentBulkRun('qa','qa','permanent',['private-student']);run.journalHistory=true;run.batches[0].state='unconfirmed';run.batches[0].results=[{studentId:'private-student',status:'UNCONFIRMED',reason:'Private pending'}];h.state.values[12]=[run];assert.match(text(h.draw()),/Historical Permanent Remove/);props.accountId='other-account';assert.doesNotMatch(text(h.draw()),/Historical Permanent Remove|Private pending/);
+});
+
+test('actual × immediately dismisses one historical notice, persists after remount/login, and leaves Check result/new operations intact',async()=>{
+ const entries=new Map(),storage={getItem:k=>entries.get(k)??null,setItem:(k,v)=>entries.set(k,v)},options={storage},checks=[];
+ const notices=['first','second'].map(operationId=>({accountId:'qa',scope:'qa',mode:'permanent',classId:'',total:1,journalHistory:true,batches:[{operationId,studentIds:[operationId],state:'unconfirmed',verificationBlocked:{code:'MISSING',reason:'Unknown'},results:[{studentId:operationId,status:'UNCONFIRMED',reason:'Unknown'}]}]}));
+ const make=()=>{const h=harness(async(run,callbacks)=>{checks.push(callbacks.checkOnly);return {run,results:studentBulkRunResults(run),complete:false};},'qa',options);h.draw();h.state.values[12]=structuredClone(notices);return h;};
+ const h=make();let tree=h.draw();const close=elements(tree).filter(n=>n.type==='Button'&&n.props['aria-label']==='Dismiss notification');assert.equal(close.length,2);assert.equal(close[0].props.title,'Dismiss notification');assert.equal(text(close[0]),'×');close[0].props.onClick();tree=h.draw();assert.equal(elements(tree).filter(n=>n.props['aria-label']==='Dismiss notification').length,1);assert.equal(checks.length,0);assert.equal(elements(tree).filter(n=>n.type==='AlertDialog').length,0);assert.equal(h.state.values[12][0].batches[0].results[0].status,'UNCONFIRMED');
+ const reload=make();tree=reload.draw();assert.equal(elements(tree).filter(n=>n.props['aria-label']==='Dismiss notification').length,1);await elements(tree).find(n=>n.type==='Button'&&text(n)==='Check result').props.onClick();await flush();assert.deepEqual(checks,[true]);
+ options.accountId='other-account';const foreign=make();assert.equal(elements(foreign.draw()).filter(n=>n.props['aria-label']==='Dismiss notification').length,0);options.accountId='qa';const login=make();assert.equal(elements(login.draw()).filter(n=>n.props['aria-label']==='Dismiss notification').length,1);
+ const updated=structuredClone(notices[0]);updated.batches[0].state='done';updated.batches[0].results[0].status='SUCCEEDED';login.state.values[12]=[updated,notices[1]];assert.equal(elements(login.draw()).filter(n=>n.props['aria-label']==='Dismiss notification').length,2);
+ const newOperation=structuredClone(notices[0]);newOperation.batches[0].operationId='new-operation';login.state.values[12]=[notices[0],newOperation];assert.equal(elements(login.draw()).filter(n=>n.props['aria-label']==='Dismiss notification').length,1);
 });
