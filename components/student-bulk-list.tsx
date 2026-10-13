@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { dismissHistoricalRemovalNotice, historicalRemovalNoticeDismissed } from "@/lib/historical-removal-notice.mjs";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -15,7 +16,12 @@ export function StudentBulkList({ students, accountId, scope, classes=[], classI
   const [failures,setFailures]=useState<BulkResult[]>([]);const [error,setError]=useState("");const [retry,setRetry]=useState<BulkRun|null>(null);
   const [supersededNotice,setSupersededNotice]=useState(false);
   const [historicalRuns,setHistoricalRuns]=useState<BulkRun[]>([]);
+  const [dismissedNotices,setDismissedNotices]=useState<Record<string,string>>({});
   const retainHistory=(run:BulkRun)=>setHistoricalRuns(current=>[...current.filter(old=>old.batches.map(b=>b.operationId).join(':')!==run.batches.map(b=>b.operationId).join(':')),run]);
+  function dismissNotice(run:BulkRun){
+    const markers=dismissHistoricalRemovalNotice(typeof localStorage==='undefined'?undefined:localStorage,run);
+    setDismissedNotices(current=>({...current,...markers}));
+  }
   const lock=useRef(false);
   const identity=(row:Record<string,unknown>)=>String(row.student_id??row.id);
   const filtered=students.filter(s=>!processed.includes(identity(s))&&`${s.english_full_name} ${s.preferred_name??""} ${s.phone??""}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
@@ -79,10 +85,11 @@ export function StudentBulkList({ students, accountId, scope, classes=[], classI
     {failures.length>0&&<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm"><p className="font-medium">{progress?.completed??0} confirmed successful · {failures.filter(row=>row.status==="FAILED").length} failed · {failures.filter(row=>row.status==="UNCONFIRMED").length} pending verification. Completed Students will not be submitted again.</p>{unresolved&&<p role="status" className="mt-1">Receipt verification is retrying. No deletion will be submitted by these checks.</p>}<details className="mt-2"><summary className="cursor-pointer focus-visible:outline-2">Show individual reasons</summary><ul className="mt-2 max-h-48 overflow-auto space-y-1">{failures.map(r=><li key={r.studentId}>{studentBulkDisplayName(retry,r.studentId,students)}: {r.status==="UNCONFIRMED"?"Unconfirmed — ":""}{r.reason}</li>)}</ul></details></div>}
     {blocked&&retry&&<p role="status">Verification is blocked. The original outcome remains UNCONFIRMED and requires investigation.</p>}
     {retry&&!busy&&retry.batches.some(batch=>batch.state==='unconfirmed')&&<Button className="min-h-11" variant="outline" onClick={()=>void apply(retry,true)}>Check result</Button>}
-    {historicalRuns.filter(run=>run.accountId===accountId&&run.scope===scope).map(run=>{
+    {historicalRuns.filter(run=>run.accountId===accountId&&run.scope===scope&&!historicalRemovalNoticeDismissed(typeof localStorage==='undefined'?undefined:localStorage,run,dismissedNotices)).map(run=>{
       const results=studentBulkRunResults(run),unconfirmed=results.filter(row=>row.status==='UNCONFIRMED').length+Math.max(0,run.total-results.length);
       const reason=run.batches.find(batch=>batch.verificationBlocked)?.verificationBlocked?.reason;
-      return <div key={run.batches.map(batch=>batch.operationId).join(':')} role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
+      return <div key={run.batches.map(batch=>batch.operationId).join(':')} role="status" className="relative rounded-xl border border-amber-200 bg-amber-50 p-3 pr-10 text-sm">
+        <Button type="button" size="icon" variant="ghost" className="absolute right-2 top-2 size-7 text-lg text-slate-500 hover:bg-amber-100" title="Dismiss notification" aria-label="Dismiss notification" onClick={()=>dismissNotice(run)}><span aria-hidden="true">×</span></Button>
         <p className="font-medium">Historical Permanent Remove · {run.total} Students</p>
         <p>{results.filter(row=>row.status==='SUCCEEDED').length} confirmed successful · {results.filter(row=>row.status==='FAILED').length} failed · {unconfirmed} pending verification</p>
         <p>{unconfirmed?(studentBulkVerificationBlocked(run)?`Verification is paused. The original outcome remains UNCONFIRMED. ${reason??'The original receipt requires investigation.'}`:'Receipt verification is retrying. The original outcome remains UNCONFIRMED; no deletion will be submitted by these checks.'):run.batches.some(batch=>batch.state==='superseded')?'A newer covering receipt superseded verification; the original outcome remains unconfirmed.':'The original result was confirmed by authoritative evidence.'}</p>
