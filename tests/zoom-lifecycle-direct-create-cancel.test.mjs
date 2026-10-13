@@ -31,14 +31,14 @@ test("role-aware Zoom UI uses create wording for Admin and request wording for T
   assert.doesNotMatch(ui, /Submit booking/);
 });
 
-test("cancelled Zoom Extra is terminal; Regular and Replacement can restore and release booked capacity", async () => {
+test("cancelled Zoom Extra/Replacement are terminal; only Regular restores and cancellation releases capacity", async () => {
   const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
   const cancel = route.slice(route.indexOf('case "cancel_lesson"'), route.indexOf('case "restore_lesson"'));
   const restore = route.slice(route.indexOf('case "restore_lesson"'), route.indexOf('case "start_session"'));
   assert.match(cancel, /UPDATE zoom_booking_requests SET status='CANCELLED'/);
   assert.match(cancel, /removeZoomBookingMeeting/);
-  assert.match(restore, /isZoom && occurrence\.type === 'EXTRA'/);
-  assert.match(page, /\(state === "CANCELLED" \|\| \(state === "REPLACED" && !linkedReplacement\(row\)\)\) && \(row\.type === "REGULAR" \|\| row\.type === "REPLACEMENT" \|\| row\.platform_type !== "ZOOM"\)/);
+  assert.match(restore, /isZoom && occurrence\.type !== 'REGULAR'/);
+  assert.match(page, /\(state === "CANCELLED" \|\| \(state === "REPLACED" && !linkedReplacement\(row\)\)\) && \(row\.type === "REGULAR" \|\| row\.platform_type !== "ZOOM"\)/);
 });
 
 test("cancelling a future Replacement reactivates the same exact Regular identity only", async () => {

@@ -3,7 +3,7 @@ import { getDb } from "@/lib/server-auth";
 import { createZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey, type CreateZoomMeetingInput } from "@/lib/zoom-api";
 
 type Row=Record<string,unknown>;
-type RestoreInput={key:string;entityId:string;entityType:string;classId:string;actorId:string;providerAccountKey:string;oldMeetingId:string;oldHostId?:string;input:CreateZoomMeetingInput;guard:()=>Promise<boolean>;replacementRecoveryId?:string;supersededMeetingId?:string;requireSavedHost?:boolean;restoreTarget?:Row};
+type RestoreInput={key:string;entityId:string;entityType:string;classId:string;actorId:string;providerAccountKey:string;oldMeetingId:string;oldHostId?:string;input:CreateZoomMeetingInput;guard:()=>Promise<boolean>;replacementRecoveryId?:string;supersededMeetingId?:string;requireSavedHost?:boolean;restoreTarget?:Row;singleRegularRestore?:boolean};
 const read=async(key:string)=>getDb().prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(key).first<Row>();
 const decode=(row:Row|null)=>row?JSON.parse(String(row.metadata)) as Row:null;
 const save=async(key:string,before:Row,after:Row)=>{
@@ -31,7 +31,7 @@ export async function createFreshZoomRestoreMeeting(options:RestoreInput){
   }
   if(!state)throw new Error("Zoom Restore could not register its operation.");
   if(state.phase==="CANCELLED"||(state.phase==="VERIFIED"&&String(state.meetingId)===oldMeetingId)){
-    const next=fresh();await save(key,state,next);state=next;
+    const next={...fresh(),...(options.singleRegularRestore&&state.meetingId?{supersededMeetingId:String(state.meetingId)}:{})};await save(key,state,next);state=next;
   }
   if(options.restoreTarget&&JSON.stringify(state.restoreTarget)!==JSON.stringify(options.restoreTarget))throw Object.assign(new Error('The saved Class restore target changed. No additional meeting was created.'),{restoreConflict:true});
   if((options.requireSavedHost&&(state.input as Row)?.topic!==input.topic)||(options.replacementRecoveryId&&state.replacementRecoveryId!==options.replacementRecoveryId)||state.providerAccountKey!==account||state.oldMeetingId!==oldMeetingId||['startTime','duration','timezone','recurrence'].some(field=>JSON.stringify((state!.input as Row)?.[field])!==JSON.stringify((input as unknown as Row)[field])))throw new Error("The Zoom restore identity or schedule changed. No additional meeting was created.");
@@ -70,9 +70,9 @@ export async function createFreshZoomRestoreMeeting(options:RestoreInput){
   if(String(meeting.id)!==String(state.meetingId)||String(meeting.id)===oldMeetingId||String(meeting.id)===state.supersededMeetingId||meeting.host_id!==state.hostId||((options.restoreTarget||options.requireSavedHost)&&meeting.topic!==input.topic)||meeting.agenda!==`BrightPath Restore ${String(state.operationId)}`||meeting.type!==(input.recurrence?8:2)||(!input.recurrence&&Date.parse(String(meeting.start_time))!==start)||Number(meeting.duration)!==input.duration||!zoomMeetingJoinUrl(meeting.join_url)||['deleted','cancelled'].includes(String(meeting.status).toLowerCase()))throw new Error("The new Zoom meeting identity, schedule or link could not be verified. Restore remains incomplete.");
   if(!await options.guard())throw Object.assign(new Error("The target changed during Zoom Restore. The new meeting is recorded for safe reconciliation."),{restoreConflict:true});
   if(state.phase!=="VERIFIED"){
-    const verified={...state,phase:"VERIFIED",joinUrl:meeting.join_url};await save(key,state,verified);state=verified;
+    const verified={...state,phase:"VERIFIED",joinUrl:meeting.join_url,...(options.singleRegularRestore?{startTime:meeting.start_time,duration:Number(meeting.duration),timezone:input.timezone}:{})};await save(key,state,verified);state=verified;
   }
-  return identity(state);
+  return {...identity(state),startTime:String(meeting.start_time),duration:Number(meeting.duration),timezone:input.timezone};
 }
 
 export async function cancelRestoredZoomProvider(occurrenceId:string){

@@ -317,7 +317,7 @@ for (const changed of ['COMPLETED','OPEN','REPLACEMENT']) test(`Restore rechecks
 });
 
 for (const mode of ['FIXED','TEAM']) for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])
-test(`${mode}/${account}: Replacement cancel recovers exact Regular; Replacement Restore preserves recovered source`,async t=>{
+test(`${mode}/${account}: Replacement cancel recovers exact Regular; Replacement Restore is refused and preserves recovered source`,async t=>{
  const h=qa(t);h.sqlite.exec("UPDATE class_weekly_slots SET assignment_mode='"+mode+"' WHERE id='qa-slot'; UPDATE lesson_instances SET status='REPLACED',reason='Replacement scheduled' WHERE id='qa-occurrence'");
  h.sqlite.exec(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,replaces_lesson_id)
  VALUES ('qa-replacement','qa-class','qa-slot','alice','REPLACEMENT','ACTIVE','2099-10-09','14:00','15:00','qa-occurrence');
@@ -331,8 +331,8 @@ test(`${mode}/${account}: Replacement cancel recovers exact Regular; Replacement
  for(const teacher of ['bob','alice']){const r=await cancel(h.teacher(teacher),body);assert.equal(r.status,200);assert.equal((await r.json()).originalRestoreStatus,'RESTORED');const actual=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get();assert.deepEqual({...actual},{...source,status:'ACTIVE',reason:null,updated_at:actual.updated_at});}
  assert.equal(deleted,0);
  const recoveredSource=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get();
- const restore=h.run('restore_lesson','start_session',sync);for(const teacher of ['alice','bob']){const r=await restore(h.teacher(teacher),body);assert.equal(r.status,200);const data=await r.json();assert.notEqual(data.reactivatedOccurrence.zoom_meeting_id,'909');assert.equal(data.reactivatedOccurrence.replaces_lesson_id,'qa-occurrence');}
- assert.equal(h.providerCalls.filter(c=>c.created).length,2);assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get(),recoveredSource);assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get(),sibling);
+ const restore=h.run('restore_lesson','start_session',sync);for(const teacher of ['alice','bob']){const r=await restore(h.teacher(teacher),body);assert.equal(r.status,409);assert.equal((await r.json()).code,'MANUAL_ZOOM_BOOKING_REQUIRED');}
+ assert.equal(h.providerCalls.filter(c=>c.created).length,1);assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-replacement'").get().status,'CANCELLED');assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get(),recoveredSource);assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get(),sibling);
 });
 
 for(const fault of ['host','meeting','ambiguous','slot-resource','moved-during-read','teacher-during-read','closed-during-read'])test(`Regular Restore ${fault} cannot activate or rewrite a sibling`,async t=>{
