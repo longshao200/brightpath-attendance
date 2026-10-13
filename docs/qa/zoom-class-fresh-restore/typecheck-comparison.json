@@ -1,0 +1,9 @@
+{
+  "baseSha": "2053f3f453089c8b709655fe4d16d48185707c4c",
+  "command": "npx tsc --noEmit --incremental false",
+  "baseExitCode": 2,
+  "headExitCode": 2,
+  "baseDiagnostics": 36,
+  "headDiagnostics": 35,
+  "newDiagnostics": []
+}

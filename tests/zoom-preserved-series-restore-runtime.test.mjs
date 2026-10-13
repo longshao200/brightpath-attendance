@@ -1,100 +1,106 @@
-import * as classFeedback from '../lib/class-lifecycle-feedback.mjs';
-import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
-import { fixture, action } from './support/attendance-integrity-runtime.mjs';
-import { compile } from './support/route-runtime.mjs';
-import * as lifecycle from '../lib/zoom-class-lifecycle.mjs';
-import { futureRegularDates } from '../lib/regular-lesson-dates.mjs';
-import { validateZoomWeeklyMeeting } from '../lib/zoom-recurrence.mjs';
-
-const source=await readFile(new URL('../lib/zoom-class-sync.ts',import.meta.url),'utf8');
-const strip=s=>s.replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
-const now=Date.parse('2026-10-09T08:00:00+08:00');
-class Clock extends Date { static now(){return now;} }
-class ZoomApiError extends Error { constructor(status,zoomCode=null){super('fake provider error');this.status=status;this.zoomCode=zoomCode;} }
-
-function harness(t,{slots=1}={}) {
-  const h=fixture(t);h.sqlite.exec(`DROP TABLE zoom_class_mappings;
-    CREATE TABLE zoom_class_mappings(provider_account_key TEXT,zoom_meeting_id TEXT,class_id TEXT,class_slot_id TEXT,zoom_host_id TEXT,disposition TEXT,reconciliation_state TEXT,acted_by_account_id TEXT,updated_at TEXT);
-    UPDATE classes SET platform_type='ZOOM',weekly_day=0,start_date='2026-08-30',start_time='10:00',end_time='11:00',calendar_sync_enabled=0 WHERE id='qa-class';
-    UPDATE class_weekly_slots SET platform_type='ZOOM',weekday=0,start_date='2026-08-30',start_time='10:00',end_time='11:00' WHERE id='qa-slot';
-    UPDATE class_weekly_slots SET platform_type='ZOOM',weekday=0,start_date='2026-08-30',start_time='12:00',end_time='13:00' WHERE id='qa-sibling-slot';`);
-  if(slots===0) h.sqlite.exec("UPDATE class_weekly_slots SET status='ARCHIVED'");
-  if(slots===1) h.sqlite.exec("UPDATE class_weekly_slots SET status='ARCHIVED' WHERE id='qa-sibling-slot'");
-  h.calls=[];h.meetings=new Map();h.failure=null;h.materialized=0;
-  const rows=slots===0?[{slot:null,account:'ZOOM_ACCOUNT_2',hour:'10'}]:[{slot:'qa-slot',account:'ZOOM_ACCOUNT_1',hour:'10'},...(slots===2?[{slot:'qa-sibling-slot',account:'ZOOM_ACCOUNT_2',hour:'12'}]:[])];
-  for(const row of rows) {
-    h.sqlite.prepare("INSERT INTO zoom_class_mappings VALUES(?,'101','qa-class',?,'fake-host','LINKED','MATCHED',NULL,NULL)").run(row.account,row.slot);
-    if(row.slot)h.sqlite.prepare("INSERT INTO class_slot_provider_mappings(id,slot_id,provider,provider_account_key,external_resource_id,status) VALUES (?,?,'ZOOM',?,'101','ACTIVE')").run(`provider-${row.slot}`,row.slot,row.account);
-    const dates=['2026-09-27','2026-10-04',...futureRegularDates({weekly_day:0,start_date:'2026-08-30'},'2026-10-09',8)];
-    h.meetings.set(row.account,{id:101,host_id:'fake-host',type:8,timezone:'Asia/Kuala_Lumpur',recurrence:{type:2,repeat_interval:1,weekly_days:'1'},occurrences:dates.map(date=>({occurrence_id:`${row.account}:${date}`,start_time:new Date(`${date}T${row.hour}:00:00+08:00`).toISOString(),duration:60,status:'available'}))});
-  }
-  const deps={...classFeedback,...h.deps,...lifecycle,ZoomApiError,Date:Clock,futureRegularDates,validateZoomWeeklyMeeting,currentMalaysiaDate:()=> '2026-10-09',
-    removeFutureZoomOccurrences:options=>lifecycle.removeFutureZoomOccurrences({...options,now}),
-    getZoomAccessToken:async account=>{h.calls.push({method:'TOKEN',account});return `fake-${account}`;},
-    getZoomMeeting:async(account,token,id)=>{
-      assert.equal(token,`fake-${account}`);assert.equal(id,101);h.calls.push({method:'GET',account,id});
-      const error=h.failure?.(account);if(error)throw error;
-      const meeting=h.meetings.get(account);if(!meeting)throw new ZoomApiError(404,3001);return{status:200,data:structuredClone(meeting)};
-    },
-    deleteZoomMeetingOccurrence:async(account,token,id,occurrenceId)=>{assert.equal(token,`fake-${account}`);assert.equal(id,101);h.calls.push({method:'DELETE_OCCURRENCE',account,id,occurrenceId});h.meetings.get(account).occurrences.find(row=>row.occurrence_id===occurrenceId).status='deleted';return{status:204};},
-    updateZoomMeeting:()=>assert.fail('Restore must not rewrite a preserved series'),
-    createZoomMeeting:()=>assert.fail('Restore must not create a new series'),
-    deleteZoomMeeting:()=>assert.fail('Restore must not delete a series'),
-    listZoomUsers:()=>assert.fail('Restore must not select a replacement host'),
-  };
-  h.sync=compile(strip(source),deps,'return {removeZoomClassMeeting,verifyZoomClassRestore};');
-  const routeDeps={...h.deps,...h.sync,malaysiaNow:()=>({date:'2026-10-09'}),materializeFutureRegularLessons:async()=>{h.materialized++;},runBoundedCalendarCleanup:async()=>({status:'SKIPPED'}),
-    reconcileZoomClassSlots:()=>assert.fail('Restore must not use general slot creation/reconciliation'),safeReconcileZoomClassMeeting:()=>assert.fail('Restore must not use legacy recreation fallback')};
-  h.archive=compile(`async function run(user,body){${action('remove_class','restore_class')}}`,routeDeps,'return run;');
-  h.restore=compile(`async function run(user,body){${action('restore_class','retry_calendar_sync')}}`,routeDeps,'return run;');
-  h.call=async fn=>{const response=await fn(h.admin,{classId:'qa-class'});return{status:response.status,body:await response.json()};};
-  h.status=()=>h.sqlite.prepare("SELECT status FROM classes WHERE id='qa-class'").get().status;
-  h.mappingIdentity=()=>h.sqlite.prepare('SELECT provider_account_key,zoom_meeting_id,class_slot_id,zoom_host_id FROM zoom_class_mappings ORDER BY provider_account_key').all();
-  h.history=()=>[...h.meetings.entries()].map(([account,m])=>({account,rows:m.occurrences.filter(r=>Date.parse(r.start_time)<now)}));
-  // Represents an owner/support recovery performed outside BrightPath; it is
-  // not a fake PATCH that assumes undocumented provider recovery semantics.
-  h.ownerRecovery=account=>{for(const [key,m]of h.meetings)if(!account||key===account)for(const row of m.occurrences)if(Date.parse(row.start_time)>=now)row.status='available';};
-  return h;
-}
-
-test('multi-slot partial verification failure and retry never creates a series or switches Account 2 identity',async t=>{
-  const h=harness(t,{slots:2});await h.call(h.archive);h.ownerRecovery();const identity=h.mappingIdentity(),history=structuredClone(h.history());
-  h.failure=account=>account==='ZOOM_ACCOUNT_2'?new ZoomApiError(403,4711):null;
-  const failure=await h.call(h.restore);assert.equal(failure.status,502);assert.equal(failure.body.code,'ZOOM_RESTORE_INCOMPLETE');assert.equal(h.status(),'ARCHIVED');assert.equal(h.materialized,0);
-  assert.equal(failure.body.zoomFailures.length,1);assert.equal(failure.body.zoomFailures[0].providerAccountKey,'ZOOM_ACCOUNT_2');assert.equal(failure.body.zoomFailures[0].providerStatus,403);
-  assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='ZOOM_ARCHIVE_CLEANED'").get().count,1);
-  h.failure=null;assert.equal((await h.call(h.restore)).status,200);assert.equal((await h.call(h.restore)).status,200);
-  assert.deepEqual(h.mappingIdentity(),identity);assert.deepEqual(h.history(),history);assert.equal(h.meetings.size,2);
+import assert from 'node:assert/strict';
+import {resolveClassLifecycle} from '../lib/class-lifecycle-client.mjs';
+import {futureRegularDates,currentMalaysiaDate} from '../lib/regular-lesson-dates.mjs';
+import {zoomRestoreFixture,FakeZoomError} from './support/zoom-restore-runtime.mjs';
+const archive=h=>h.call({action:'remove_class',classId:'qa-class'});
+const restore=(h,user)=>h.call({action:'restore_class',classId:'qa-class'},user);
+const linked=h=>h.sqlite.prepare("SELECT provider_account_key,zoom_meeting_id,class_slot_id,zoom_host_id FROM zoom_class_mappings WHERE disposition='LINKED' ORDER BY class_slot_id").all();
+const slots=h=>h.sqlite.prepare("SELECT slot_id,provider_account_key,external_resource_id,status FROM class_slot_provider_mappings ORDER BY slot_id").all();
+function secondSlot(h){h.sqlite.exec("UPDATE class_weekly_slots SET platform_type='ZOOM',weekday=0,start_date='2026-10-04',start_time='12:00',end_time='13:00',status='ACTIVE' WHERE id='qa-sibling-slot';INSERT INTO class_slot_provider_mappings(id,slot_id,provider,provider_account_key,external_resource_id,status)VALUES('qa-second-zoom','qa-sibling-slot','ZOOM','ZOOM_ACCOUNT_2','101','ACTIVE');INSERT INTO zoom_class_mappings(provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,disposition,reconciliation_state)VALUES('ZOOM_ACCOUNT_2','101','qa-class','qa-sibling-slot','synthetic-host','LINKED','MATCHED')");const other=structuredClone(h.meetings.get(h.resource('ZOOM_ACCOUNT_1',101)));other.occurrences=other.occurrences.map(row=>({...row,start_time:row.start_time.replace('T02:','T04:')}));h.meetings.set(h.resource('ZOOM_ACCOUNT_2',101),other);}
+const status=h=>h.sqlite.prepare("SELECT status FROM classes WHERE id='qa-class'").get().status;
+test('imported Class restores fresh even when old series is still accessible; identity, roster and history are retained',async t=>{
+ const h=zoomRestoreFixture(t),enrolments=h.sqlite.prepare('SELECT * FROM enrolments').all(),history=h.sqlite.prepare('SELECT * FROM attendance_records').all(),notes=h.sqlite.prepare('SELECT * FROM attendance_sessions').all();
+ assert.equal((await archive(h)).status,200);assert.ok(h.meetings.has(h.resource('ZOOM_ACCOUNT_1',101)));h.calls.length=0;
+ assert.equal((await restore(h)).status,200);const identity=linked(h)[0];assert.notEqual(identity.zoom_meeting_id,'101');assert.equal(identity.provider_account_key,'ZOOM_ACCOUNT_1');assert.equal(slots(h)[0].external_resource_id,identity.zoom_meeting_id);assert.ok(!h.calls.some(row=>row.method==='GET'&&row.id===101));
+ assert.equal(h.meetings.get(h.resource(identity.provider_account_key,identity.zoom_meeting_id)).type,8);assert.deepEqual(h.sqlite.prepare('SELECT * FROM enrolments').all(),enrolments);assert.deepEqual(h.sqlite.prepare('SELECT * FROM attendance_records').all(),history);assert.deepEqual(h.sqlite.prepare('SELECT * FROM attendance_sessions').all(),notes);assert.equal(h.sqlite.prepare('SELECT COUNT(*) n FROM classes').get().n,1);
 });
-test('missing/ambiguous/changed original mapping cannot create, retire or retarget a series',async t=>{
-  for(const mutation of ["DELETE FROM zoom_class_mappings", "INSERT INTO zoom_class_mappings SELECT provider_account_key,'202',class_id,class_slot_id,zoom_host_id,disposition,reconciliation_state,acted_by_account_id,updated_at FROM zoom_class_mappings", "UPDATE class_slot_provider_mappings SET provider_account_key='ZOOM_ACCOUNT_2'", "UPDATE class_slot_provider_mappings SET external_resource_id='202'"]) {
-    const h=harness(t);await h.call(h.archive);h.ownerRecovery();h.sqlite.exec(mutation);const count=h.calls.length;
-    const response=await h.call(h.restore);assert.equal(response.status,409);assert.equal(h.status(),'ARCHIVED');assert.equal(h.calls.length,count);
-  }
+test('BrightPath-created recurring Class also gets a new identity on Restore',async t=>{
+ const h=zoomRestoreFixture(t);h.sqlite.exec("DELETE FROM zoom_class_mappings;UPDATE class_slot_provider_mappings SET external_resource_id=NULL");
+ assert.equal((await h.sync.reconcileZoomClassSlots('qa-class',h.admin.id)).status,'MATCHED');const old=linked(h)[0].zoom_meeting_id;assert.notEqual(old,'101');
+ assert.equal((await archive(h)).status,200);h.calls.length=0;assert.equal((await restore(h)).status,200);assert.notEqual(linked(h)[0].zoom_meeting_id,old);assert.equal(h.calls.filter(row=>row.method==='CREATE').length,1);assert.ok(!h.calls.some(row=>row.method==='GET'&&String(row.id)===old));assert.ok(h.meetings.has(h.resource('ZOOM_ACCOUNT_1',101)));
 });
-test('deleted future tombstone, wrong time/duration or provider identity cannot produce false Restore success',async t=>{
-  for(const mutate of [m=>m.occurrences.at(-1).status='deleted',m=>m.occurrences.at(-1).status='unknown',m=>m.occurrences.at(-1).start_time='2026-11-29T03:00:00Z',m=>m.occurrences.at(-1).duration=30,m=>m.id=202,m=>m.host_id='different']) {
-    const h=harness(t);await h.call(h.archive);h.ownerRecovery();mutate(h.meetings.get('ZOOM_ACCOUNT_1'));
-    assert.equal((await h.call(h.restore)).status,409);assert.equal(h.status(),'ARCHIVED');
-  }
+test('two-slot provider partial failure publishes no local mapping, and retry creates no duplicate in either account',async t=>{
+ const h=zoomRestoreFixture(t);secondSlot(h);await archive(h);const before=linked(h),beforeSlots=slots(h);h.fail=row=>row.method==='TOKEN'&&row.account==='ZOOM_ACCOUNT_2'?new FakeZoomError(403,200):null;
+ const failed=await restore(h);assert.equal(failed.status,502);assert.equal(status(h),'ARCHIVED');assert.deepEqual(linked(h),before);assert.deepEqual(slots(h),beforeSlots);assert.equal(failed.body.zoomFailures[0].providerStatus,403);
+ h.fail=null;assert.equal((await restore(h)).status,200);assert.equal(status(h),'ACTIVE');assert.equal(h.calls.filter(row=>row.method==='CREATE'&&row.account==='ZOOM_ACCOUNT_1').length,1);assert.equal(h.calls.filter(row=>row.method==='CREATE'&&row.account==='ZOOM_ACCOUNT_2').length,1);
+ for(const row of linked(h)){assert.notEqual(row.zoom_meeting_id,'101');const pm=slots(h).find(slot=>slot.slot_id===row.class_slot_id);assert.equal(pm.provider_account_key,row.provider_account_key);assert.equal(pm.external_resource_id,row.zoom_meeting_id);const meeting=h.meetings.get(h.resource(row.provider_account_key,row.zoom_meeting_id));assert.equal(meeting.timezone,'Asia/Kuala_Lumpur');assert.equal(meeting.host_id,'synthetic-host');assert.ok(meeting.occurrences[0].start_time.includes(row.class_slot_id==='qa-slot'?'T02:':'T04:'));}
 });
-test('a failed repeated Restore preserves already-ACTIVE Class state and reports it accurately',async t=>{
-  const h=harness(t);h.failure=()=>new ZoomApiError(503);const response=await h.call(h.restore);
-  assert.equal(response.status,502);assert.equal(h.status(),'ACTIVE');assert.match(response.body.error,/remains active/);
+for(const code of [403,503])test(`new Zoom creation rejects ${code}: archived, no local publication or old reuse`,async t=>{
+ const h=zoomRestoreFixture(t);await archive(h);const before=linked(h);h.fail=row=>row.method==='CREATE'?new FakeZoomError(code):null;assert.equal((await restore(h)).status,502);assert.equal(status(h),'ARCHIVED');assert.deepEqual(linked(h),before);assert.equal(h.meetings.size,1);
 });
-test('a recovered original series repairs stale missing/disabled flags without creation or mapping replacement',async t=>{
-  const h=harness(t,{slots:2});await h.call(h.archive);h.ownerRecovery();const identity=h.mappingIdentity();
-  h.sqlite.exec("UPDATE zoom_class_mappings SET reconciliation_state='PROVIDER_MISSING'; UPDATE class_slot_provider_mappings SET status='DISABLED'");
-  const count=h.calls.length;assert.equal((await h.call(h.restore)).status,200);
-  assert.deepEqual(h.mappingIdentity(),identity);assert.ok(h.calls.slice(count).every(row=>['GET','TOKEN'].includes(row.method)));
-  assert.ok(h.sqlite.prepare('SELECT reconciliation_state FROM zoom_class_mappings').all().every(row=>row.reconciliation_state==='MATCHED'));
-  assert.ok(h.sqlite.prepare('SELECT status FROM class_slot_provider_mappings').all().every(row=>row.status==='ACTIVE'));
+test('local final save rollback retains verified provider receipt; safe retry publishes the same meeting',async t=>{
+ const h=zoomRestoreFixture(t);await archive(h);const before=linked(h),beforeSlots=slots(h);h.sqlite.exec("CREATE TRIGGER synthetic_publish_failure BEFORE UPDATE OF status ON classes WHEN NEW.status='ACTIVE' BEGIN SELECT RAISE(ABORT,'synthetic publication failure');END");
+ const failed=await restore(h);assert.equal(failed.status,503);assert.equal(failed.body.code,'ZOOM_RESTORE_SAVE_FAILED');assert.equal(status(h),'ARCHIVED');assert.deepEqual(linked(h),before);assert.deepEqual(slots(h),beforeSlots);assert.equal(h.calls.filter(row=>row.method==='CREATE').length,1);
+ h.sqlite.exec('DROP TRIGGER synthetic_publish_failure');assert.equal((await restore(h)).status,200);assert.equal(h.calls.filter(row=>row.method==='CREATE').length,1);
+});
+test('provider POST response loss reconciles marker, never repeats creation',async t=>{
+ const h=zoomRestoreFixture(t);await archive(h);h.loseCreate=true;assert.equal((await restore(h)).status,502);assert.equal(status(h),'ARCHIVED');assert.equal((await restore(h)).status,200);assert.equal(h.calls.filter(row=>row.method==='CREATE').length,1);assert.ok(h.calls.some(row=>row.method==='LIST'));
+});
+test('lost atomic COMMIT response is authoritatively confirmed with the saved mappings',async t=>{
+ const h=zoomRestoreFixture(t);await archive(h);const original=h.db.batch;let lost=false;h.db.batch=async statements=>{const result=await original(statements);if(!lost&&status(h)==='ACTIVE'){lost=true;throw new Error('Synthetic lost COMMIT response');}return result;};assert.equal((await restore(h)).status,200);assert.equal(lost,true);assert.equal((await restore(h)).status,200);assert.equal(h.calls.filter(row=>row.method==='CREATE').length,1);
+});
+test('Archive→Restore→Archive→Restore creates one fresh series per independent cycle',async t=>{
+ const h=zoomRestoreFixture(t),identities=['101'];for(let cycle=0;cycle<2;cycle++){assert.equal((await archive(h)).status,200);assert.equal((await restore(h)).status,200);identities.push(linked(h)[0].zoom_meeting_id);assert.equal((await restore(h)).status,200);}assert.equal(new Set(identities).size,3);assert.equal(h.calls.filter(row=>row.method==='CREATE').length,2);assert.equal(h.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ZOOM_RESTORE_PROVIDER' AND entity_type='CLASS'").get().n,2);
+});
+test('concurrent Restore requests create at most one meeting and converge safely',async t=>{
+ const h=zoomRestoreFixture(t);await archive(h);h.delay=2;const replies=await Promise.all([restore(h),restore(h)]);assert.ok(replies.some(row=>row.status===200));assert.equal((await restore(h)).status,200);assert.equal(h.calls.filter(row=>row.method==='CREATE').length,1);
+});
+test('permissions, changed account/slot and missing saved host block new meetings',async t=>{
+ const unauthorized=zoomRestoreFixture(t);await archive(unauthorized);assert.notEqual((await restore(unauthorized,unauthorized.teacher('outsider'))).status,200);assert.equal(unauthorized.calls.filter(row=>row.method==='CREATE').length,0);
+ for(const change of ["UPDATE class_slot_provider_mappings SET provider_account_key='ZOOM_ACCOUNT_2'","UPDATE zoom_class_mappings SET zoom_host_id='unavailable-synthetic-host'"]){const h=zoomRestoreFixture(t);await archive(h);h.sqlite.exec(change);assert.notEqual((await restore(h)).status,200);assert.equal(status(h),'ARCHIVED');assert.equal(h.calls.filter(row=>row.method==='CREATE').length,0);}
+});
+test('slot changes just before local publication fail the atomic guard without publishing partial state',async t=>{
+ const h=zoomRestoreFixture(t);await archive(h);const before=linked(h),original=h.db.batch;h.db.batch=async statements=>{h.sqlite.exec("UPDATE class_weekly_slots SET start_time='12:00' WHERE id='qa-slot'");return original(statements);};const failed=await restore(h);assert.equal(failed.status,503);assert.equal(status(h),'ARCHIVED');assert.deepEqual(linked(h),before);
 });
 
-for(const [error,reason,next] of [[new ZoomApiError(403,200),'PROVIDER_PERMISSION_REQUIRED',/permission.*Main Admin/],[new ZoomApiError(404),'ORIGINAL_MEETING_MISSING',/could not be confirmed.*Main Admin/],[new ZoomApiError(504),'PROVIDER_TIMEOUT',/timed out.*Retry/],[new ZoomApiError(503),'RESTORE_VERIFICATION_FAILED',/temporarily.*Retry/],[new Error('zoom_not_configured'),'PROVIDER_NOT_CONFIGURED',/not configured.*Main Admin/]]) test(`actual two-account provider verification classifies ${reason}, keeps ARCHIVED and retries original identities`,async t=>{
- const h=harness(t,{slots:2});h.sqlite.exec("UPDATE classes SET status='ARCHIVED' WHERE id='qa-class'");const identity=h.mappingIdentity();h.failure=account=>account==='ZOOM_ACCOUNT_2'?error:null;
- const blocked=await h.call(h.restore);assert.notEqual(blocked.status,200);assert.equal(h.status(),'ARCHIVED');assert.match(blocked.body.error,next);assert.equal(blocked.body.zoomFailures[0].reason,reason);assert.equal(blocked.body.zoomFailures[0].providerAccountKey,'ZOOM_ACCOUNT_2');assert.deepEqual(h.mappingIdentity(),identity);
- h.failure=null;assert.equal((await h.call(h.restore)).status,200);assert.equal(h.status(),'ACTIVE');assert.deepEqual(h.mappingIdentity(),identity);assert.ok(h.calls.every(call=>['TOKEN','GET'].includes(call.method)));
+test('shared imported series is rebuilt separately for every explicitly mapped Weekly Slot',async t=>{
+ const h=zoomRestoreFixture(t);secondSlot(h);h.sqlite.exec("DELETE FROM zoom_class_mappings WHERE class_slot_id='qa-sibling-slot';UPDATE class_slot_provider_mappings SET provider_account_key='ZOOM_ACCOUNT_1' WHERE slot_id='qa-sibling-slot'");
+ await archive(h);assert.equal((await restore(h)).status,200);assert.equal(linked(h).length,2);assert.equal(new Set(linked(h).map(row=>row.zoom_meeting_id)).size,2);assert.ok(linked(h).every(row=>row.provider_account_key==='ZOOM_ACCOUNT_1'&&row.zoom_meeting_id!=='101'));assert.equal(h.calls.filter(row=>row.method==='CREATE').length,2);
+});
+test('nullable slot start_date inherits the saved Class schedule without bypassing the guard',async t=>{
+ const h=zoomRestoreFixture(t);h.sqlite.exec("UPDATE class_weekly_slots SET start_date=NULL WHERE id='qa-slot'");await archive(h);assert.equal((await restore(h)).status,200);assert.equal(status(h),'ACTIVE');assert.notEqual(linked(h)[0].zoom_meeting_id,'101');
+});
+
+test('late Archive from an earlier generation cannot archive a newly restored Class or cancel its new meeting',async t=>{
+ const h=zoomRestoreFixture(t),original=h.db.batch;let intervene=true;
+ h.db.batch=async statements=>{
+  if(intervene&&statements.length===4){intervene=false;assert.equal((await archive(h)).status,200);assert.equal((await restore(h)).status,200);}
+  return original(statements);
+ };
+ const stale=await archive(h);assert.equal(stale.status,409);assert.equal(stale.body.code,'ZOOM_ARCHIVE_STATE_CHANGED');assert.equal(status(h),'ACTIVE');const row=linked(h)[0];assert.notEqual(row.zoom_meeting_id,'101');assert.ok(h.meetings.has(h.resource(row.provider_account_key,row.zoom_meeting_id)));assert.equal(h.calls.filter(row=>row.method==='CREATE').length,1);
+});
+
+test('published provider progress cannot activate an edited Class with a stale topic or schedule',async t=>{
+ const h=zoomRestoreFixture(t);await archive(h);h.sqlite.exec("CREATE TRIGGER fail_save BEFORE UPDATE OF status ON classes WHEN NEW.status='ACTIVE' BEGIN SELECT RAISE(ABORT,'synthetic save');END");assert.equal((await restore(h)).status,503);h.sqlite.exec("DROP TRIGGER fail_save;UPDATE classes SET name='Edited synthetic Class' WHERE id='qa-class'");const retry=await restore(h);assert.equal(retry.status,502);assert.equal(status(h),'ARCHIVED');assert.equal(h.calls.filter(row=>row.method==='CREATE').length,1);
+});
+test('an uncertain pre-cycle Class receipt is adopted without duplicate POST and preserved across the next archive cycle',async t=>{
+ const h=zoomRestoreFixture(t);await archive(h);const row=h.sqlite.prepare("SELECT name,subject FROM classes WHERE id='qa-class'").get(),date=futureRegularDates({weekly_day:0,start_date:'2026-10-04'},currentMalaysiaDate(),8)[0];h.loseCreate=true;
+ await assert.rejects(h.restored.createFreshZoomRestoreMeeting({key:'zoom-restored-series:qa-class:qa-slot',entityId:'qa-class',entityType:'CLASS',classId:'qa-class',actorId:h.admin.id,providerAccountKey:'ZOOM_ACCOUNT_1',oldMeetingId:'101',oldHostId:'synthetic-host',input:{topic:`${row.name} · ${row.subject}`,startTime:`${date}T10:00:00`,duration:60,timezone:'Asia/Kuala_Lumpur',recurrence:{type:2,repeatInterval:1,weeklyDays:'1',endTimes:50}},guard:async()=>true}),/lost/);
+ const original=h.sqlite.prepare("SELECT metadata FROM audit_logs WHERE id='zoom-restored-series:qa-class:qa-slot'").get();assert.equal((await restore(h)).status,200);assert.equal(h.calls.filter(row=>row.method==='CREATE').length,1);assert.deepEqual(h.sqlite.prepare("SELECT metadata FROM audit_logs WHERE id='zoom-restored-series:qa-class:qa-slot'").get(),original);
+ for(let cycle=0;cycle<2;cycle++){await archive(h);assert.equal((await restore(h)).status,200);assert.equal(h.calls.filter(row=>row.method==='CREATE').length,cycle+2);assert.deepEqual(h.sqlite.prepare("SELECT metadata FROM audit_logs WHERE id='zoom-restored-series:qa-class:qa-slot'").get(),original);}
+});
+test('Class-restored one-off uses the current saved Class name and retains the recorded host',async t=>{
+ const h=zoomRestoreFixture(t);await h.cancel();assert.equal((await h.restore()).status,200);await archive(h);h.sqlite.exec("UPDATE classes SET name='Renamed synthetic Class' WHERE id='qa-class'");assert.equal((await restore(h)).status,200);
+ const projected=(await h.restored.restoredZoomLessonProjection([h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='synthetic-regular'").get()]))[0];const meeting=h.meetings.get(h.resource(projected.provider_account_key,projected.zoom_meeting_id));assert.equal(meeting.topic,'Renamed synthetic Class · Regular Lesson');assert.equal(meeting.host_id,'synthetic-host');assert.equal(meeting.start_time,'2026-10-18T02:00:00.000Z');
+});
+
+test('provider reusing one new identity for two slots cannot activate or merge the Class mappings',async t=>{
+ const h=zoomRestoreFixture(t);secondSlot(h);h.sqlite.exec("DELETE FROM zoom_class_mappings WHERE class_slot_id='qa-sibling-slot';UPDATE class_slot_provider_mappings SET provider_account_key='ZOOM_ACCOUNT_1' WHERE slot_id='qa-sibling-slot'");await archive(h);const before=linked(h),beforeSlots=slots(h);let creates=0;h.fail=row=>{if(row.method==='CREATE'&&++creates===2)h.next=1000;return null;};const r=await restore(h);assert.equal(r.status,503);assert.equal(status(h),'ARCHIVED');assert.deepEqual(linked(h),before);assert.deepEqual(slots(h),beforeSlots);
+});
+
+test('actual lifecycle client can retry known local rollback without repeating Zoom creation',async t=>{
+ const h=zoomRestoreFixture(t);await archive(h);h.sqlite.exec("CREATE TRIGGER fail_ui_publication BEFORE UPDATE OF status ON classes WHEN NEW.status='ACTIVE' BEGIN SELECT RAISE(ABORT,'synthetic UI save failure');END");const data=new Map(),storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)},actions=[];
+ const request=async(_,init)=>{const body=JSON.parse(init.body);actions.push(body.action);const r=await h.call(body);if(r.status>=400)throw Object.assign(new Error(r.body.error),{status:r.status,data:r.body});return r.body;};const payload={action:'restore_class',classId:'qa-class'};
+ await assert.rejects(resolveClassLifecycle(request,payload,{accountId:h.admin.id,storage}),error=>error.data.classMutationCommitted===false&&error.data.code==='ZOOM_RESTORE_SAVE_FAILED');assert.equal(status(h),'ARCHIVED');assert.equal(data.size,0);
+ h.sqlite.exec('DROP TRIGGER fail_ui_publication');assert.equal((await resolveClassLifecycle(request,payload,{accountId:h.admin.id,storage})).restored,true);assert.deepEqual(actions,['restore_class','restore_class']);assert.equal(h.calls.filter(row=>row.method==='CREATE').length,1);
+});
+
+test('new series occurrence duration must match the saved slot, not only its parent meeting',async t=>{
+ const h=zoomRestoreFixture(t);await archive(h);const before=linked(h);h.fail=row=>{if(row.method==='GET'&&row.id!==101){const meeting=h.meetings.get(h.resource(row.account,row.id));if(meeting?.occurrences?.length)meeting.occurrences[0].duration=90;}return null;};const result=await restore(h);assert.equal(result.status,502);assert.equal(status(h),'ARCHIVED');assert.deepEqual(linked(h),before);assert.equal(h.calls.filter(row=>row.method==='CREATE').length,1);
+});
+
+test('eight shared-source Weekly Slots publish separately within the D1 parameter limit',async t=>{
+ const h=zoomRestoreFixture(t);for(let i=1;i<8;i++){const hour=10+i;h.sqlite.prepare("INSERT INTO class_weekly_slots(id,class_id,weekday,start_date,start_time,end_time,status,platform_type) VALUES(?,'qa-class',0,'2026-10-04',?,?,'ACTIVE','ZOOM')").run(`synthetic-slot-${i}`,`${hour}:00`,`${hour+1}:00`);h.sqlite.prepare("INSERT INTO class_slot_provider_mappings(id,slot_id,provider,provider_account_key,external_resource_id,status) VALUES(?,?,'ZOOM','ZOOM_ACCOUNT_1','101','ACTIVE')").run(`synthetic-pm-${i}`,`synthetic-slot-${i}`);}
+ const prepare=h.db.prepare;h.db.prepare=sql=>{const statement=prepare(sql),bind=statement.bind;statement.bind=(...values)=>{assert.ok(values.length<=100,'D1 binding limit');return bind.apply(statement,values);};return statement;};assert.equal((await archive(h)).status,200);assert.equal((await restore(h)).status,200);assert.equal(linked(h).length,8);assert.equal(new Set(linked(h).map(row=>row.zoom_meeting_id)).size,8);
 });
