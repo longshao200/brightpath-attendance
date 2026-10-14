@@ -70,17 +70,20 @@ export async function GET(request:Request) {
       if(type==="class"){
         const access=user.role==="MAIN_ADMIN"?"":" AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))";
         const values=user.role==="MAIN_ADMIN"?[]:[user.teacherId,user.teacherId];
-        entities=(await db.prepare(`SELECT c.id,c.name FROM classes c WHERE c.status='ACTIVE'${access}${id==="all"?"":" AND c.id=?"} ORDER BY c.name,c.id`).bind(...values,...(id==="all"?[]:[id])).all<{id:string;name:string}>()).results;
+        const conditions=["s.status='CLOSED'","li.status NOT IN ('CANCELLED','REPLACED')","li.lesson_date>=?","li.lesson_date<=?","li.lesson_date<=?"],lessonValues:unknown[]=[start,end,today];
+        if(user.role==="TEACHER"){conditions.push("(c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))");lessonValues.push(user.teacherId,user.teacherId);}
+        if(id!=="all"){conditions.push("c.id=?");lessonValues.push(id);}
+        // Authorization and range checks above are complete. These two scoped
+        // reads are independent inputs to the same unchanged report projection.
+        const [classRows,lessonRows]=await Promise.all([
+          db.prepare(`SELECT c.id,c.name FROM classes c WHERE c.status='ACTIVE'${access}${id==="all"?"":" AND c.id=?"} ORDER BY c.name,c.id`).bind(...values,...(id==="all"?[]:[id])).all<{id:string;name:string}>(),
+          db.prepare(`SELECT s.id,s.status,s.class_id,s.lesson_note,c.name class_name,li.id occurrence_id,li.status lesson_status,li.lesson_date,li.start_time,li.end_time FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id WHERE ${conditions.join(" AND ")}`).bind(...lessonValues).all<Record<string,unknown>>(),
+        ]);
+        entities=classRows.results;lessons=lessonRows.results;
       }
       if(type==="student"){
         const access=user.role==="MAIN_ADMIN"?"":" AND EXISTS(SELECT 1 FROM enrolments e JOIN classes c ON c.id=e.class_id WHERE e.student_id=st.id AND e.status='ACTIVE' AND c.status='ACTIVE' AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)))";
         entities=(await db.prepare(`SELECT st.id,st.english_full_name AS name FROM students st WHERE st.status='ACTIVE'${access}${id==="all"?"":" AND st.id=?"} ORDER BY st.english_full_name,st.id`).bind(...(user.role==="MAIN_ADMIN"?[]:[user.teacherId,user.teacherId]),...(id==="all"?[]:[id])).all<{id:string;name:string}>()).results;
-      }
-      if(type==="class"){
-        const conditions=["s.status='CLOSED'","li.status NOT IN ('CANCELLED','REPLACED')","li.lesson_date>=?","li.lesson_date<=?","li.lesson_date<=?"],values:unknown[]=[start,end,today];
-        if(user.role==="TEACHER"){conditions.push("(c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))");values.push(user.teacherId,user.teacherId);}
-        if(id!=="all"){conditions.push("c.id=?");values.push(id);}
-        lessons=(await db.prepare(`SELECT s.id,s.status,s.class_id,s.lesson_note,c.name class_name,li.id occurrence_id,li.status lesson_status,li.lesson_date,li.start_time,li.end_time FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id WHERE ${conditions.join(" AND ")}`).bind(...values).all<Record<string,unknown>>()).results;
       }
       const groups=attendanceDateGrid(rows,type,start,end,today,entities,lessons,weekly).filter(group=>reportNameMatches(group.name,p.get("q")??""));
       const subject=id==="all"?`All ${type==="class"?"Classes":"Students"}`:groups[0]?.name??"No records";

@@ -94,11 +94,16 @@ export async function cancelRestoredZoomProvider(occurrenceId:string){
 
 export async function restoredZoomLessonProjection<T extends Row>(rows:T[]):Promise<T[]>{
   const states=new Map<string,Row>();
-  for(let offset=0;offset<rows.length;offset+=64){
-    const ids=rows.slice(offset,offset+64).map(row=>String(row.occurrence_id??row.id));
-    if(!ids.length)continue;
-    const result=await getDb().prepare(`SELECT entity_id,metadata FROM audit_logs WHERE action='ZOOM_RESTORE_PROVIDER' AND entity_type='LESSON_INSTANCE' AND entity_id IN (${ids.map(()=>"?").join(",")})`).bind(...ids).all<Row>();
-    for(const row of result.results)states.set(String(row.entity_id),JSON.parse(String(row.metadata)) as Row);
+  // Retain the 64-identity query size and input order, with at most three
+  // independent receipt reads at once. Never turn a failed read into a partial
+  // meeting projection or an unbounded database request burst.
+  for(let offset=0;offset<rows.length;offset+=64*3){
+    const reads:Promise<{results:Row[]}>[]=[];
+    for(let batch=offset;batch<Math.min(offset+64*3,rows.length);batch+=64){
+      const ids=rows.slice(batch,batch+64).map(row=>String(row.occurrence_id??row.id));
+      reads.push(getDb().prepare(`SELECT entity_id,metadata FROM audit_logs WHERE action='ZOOM_RESTORE_PROVIDER' AND entity_type='LESSON_INSTANCE' AND entity_id IN (${ids.map(()=>"?").join(",")})`).bind(...ids).all<Row>());
+    }
+    for(const result of await Promise.all(reads))for(const row of result.results)states.set(String(row.entity_id),JSON.parse(String(row.metadata)) as Row);
   }
   return rows.map(row=>{
     const state=states.get(String(row.occurrence_id??row.id));if(!state)return row;

@@ -2217,9 +2217,10 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     .map((slot) => ({ slot, mapping: data.slotProviderMappings.find((mapping) => String(mapping.slot_id) === String(slot.id) && mapping.provider === "ZOOM") }));
   const failedSlotProviderSync = slotProviderInfo.some(({ mapping }) => mapping?.status !== "ACTIVE" || (mapping.zoom_topic_snapshot !== undefined && mapping.zoom_topic_snapshot !== `${String(classRow.name)} · ${String(classRow.subject)}`));
   useEffect(() => {
-    if (!zoomSyncFailed || removed || data.user.role !== "MAIN_ADMIN") return;
+    // Host options are only rendered by the legacy Zoom host selector below.
+    if (classRow.platform_type !== "ZOOM" || slotProviderInfo.length > 0 || !zoomSyncFailed || removed || data.user.role !== "MAIN_ADMIN") return;
     void api("/api/zoom-hosts").then((result) => setRetryZoomHosts((result.hosts as Record<string, unknown>[]) ?? [])).catch(() => setRetryZoomHosts([]));
-  }, [zoomSyncFailed, removed, data.user.role]);
+  }, [classRow.platform_type, slotProviderInfo.length, zoomSyncFailed, removed, data.user.role]);
   const students = activeRosterForClass(data, classRow.id);
   const studentPreview = buildClassStudentsPreview(students);
   const history = data.history.filter((row) => row.class_id === classRow.id);
