@@ -724,7 +724,10 @@ export async function GET(request: Request) {
       ...row,
       qr_available: malaysiaLessonTiming(String(row.lesson_date), String(row.start_time), String(row.end_time), now).active ? 1 : 0,
     }));
-    const [accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, accessibleLegacyZoomMappings, teacherZoomAccess, substituteDuties] = await Promise.all([
+    const authorizedClassIds = (classes.results as Record<string, unknown>[]).map((row) => String(row.id));
+    // Calendar metadata depends on the authorized Classes, not on the other
+    // relationship reads. Keep all existing queries in one read-only phase.
+    const [accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, accessibleLegacyZoomMappings, teacherZoomAccess, substituteDuties, calendarLinks, calendarConnections] = await Promise.all([
       db.prepare(`SELECT s.*,
       CASE WHEN s.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),CASE WHEN s.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id,
       CASE WHEN s.assignment_mode='TEAM' THEN 'Teaching Team' ELSE COALESCE((SELECT t.english_name FROM class_slot_teachers st JOIN teachers t ON t.id=st.teacher_id WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),CASE WHEN s.assignment_mode='LEGACY' THEN ct.english_name END) END AS teacher_name
@@ -760,12 +763,11 @@ export async function GET(request: Request) {
         ? Promise.resolve(null)
         : db.prepare("SELECT zoom_scheduling_enabled FROM teachers WHERE id=? LIMIT 1").bind(user.teacherId).first<Record<string, unknown>>(),
       Promise.resolve({ results: [] }),
+      authorizedClassIds.length ? db.prepare(`SELECT l.lesson_instance_id,l.teacher_id,l.google_calendar_id,l.google_event_id,l.sync_status,l.last_error_code,l.updated_at
+        FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id WHERE li.class_id IN (${authorizedClassIds.map(()=>"?").join(",")})`)
+        .bind(...authorizedClassIds).all<Record<string,unknown>>() : Promise.resolve({results:[]}),
+      db.prepare("SELECT teacher_id,calendar_id,calendar_sync_default_enabled FROM teacher_calendar_connections WHERE provider='GOOGLE'").all<Record<string,unknown>>(),
     ]);
-    const authorizedClassIds = (classes.results as Record<string, unknown>[]).map((row) => String(row.id));
-    const calendarLinks = authorizedClassIds.length ? await db.prepare(`SELECT l.lesson_instance_id,l.teacher_id,l.google_calendar_id,l.google_event_id,l.sync_status,l.last_error_code,l.updated_at
-      FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id WHERE li.class_id IN (${authorizedClassIds.map(()=>"?").join(",")})`)
-      .bind(...authorizedClassIds).all<Record<string,unknown>>() : {results:[]};
-    const calendarConnections = await db.prepare("SELECT teacher_id,calendar_id,calendar_sync_default_enabled FROM teacher_calendar_connections WHERE provider='GOOGLE'").all<Record<string,unknown>>();
     const relationshipQueriesCompletedAt = performance.now();
     const rawOccurrences = buildEffectiveOccurrences(classes.results as Record<string, unknown>[], upcomingInstances.results as Record<string, unknown>[], accessibleSlots.results, today, selectedWeekStart, selectedWeekEnd);
     const effectiveOccurrences: Record<string,unknown>[] = (await restoredZoomLessonProjection(rawOccurrences)).map((lesson) => ({...lesson, ...lessonCalendarState(lesson,

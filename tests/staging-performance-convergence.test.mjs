@@ -28,7 +28,7 @@ test("authoritative app loads discard older overlapping responses", async () => 
 
 test("authoritative refresh reports real phases and parallelizes independent V2 relationship reads", async () => {
   const source = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-  assert.match(source, /\[accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, accessibleLegacyZoomMappings, teacherZoomAccess, substituteDuties\] = await Promise\.all/);
+  assert.match(source, /\[accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, accessibleLegacyZoomMappings, teacherZoomAccess, substituteDuties, calendarLinks, calendarConnections\] = await Promise\.all/);
   assert.match(source, /"Server-Timing": `base;dur=\$\{Math\.round/);
   assert.match(source, /relationships;dur=/);
   assert.match(source, /projection;dur=/);
