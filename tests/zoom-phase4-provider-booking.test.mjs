@@ -60,7 +60,9 @@ test("one-off cancellation deletes only persisted qualified identity and preserv
   assert.match(lifecycle, /deleteZoomMeeting\(providerAccountKey, token, Number\(meetingId\)\)/);
   assert.match(lifecycle, /provider_status='CANCELLED'/);
   const cancel = app.slice(app.indexOf('case "cancel_lesson"'), app.indexOf('case "restore_lesson"'));
-  assert.ok(cancel.indexOf("removeZoomBookingMeeting") < cancel.indexOf("UPDATE zoom_booking_requests SET status='CANCELLED'"));
+  assert.ok(cancel.indexOf("confirmZoomReplacementCancellation") < cancel.indexOf("UPDATE zoom_booking_requests SET status='CANCELLED'"));
+  const activeCancellation=cancel.slice(cancel.indexOf('const cancellationStatement ='));
+  assert.ok(activeCancellation.indexOf("removeZoomBookingMeeting") < activeCancellation.indexOf("UPDATE zoom_booking_requests SET status='CANCELLED'"));
   assert.match(cancel, /occurrence\.replaces_lesson_id/);
   assert.match(cancel, /malaysiaLessonTiming[\s\S]*\.ended/);
   assert.match(cancel, /UPDATE lesson_instances SET status='ACTIVE'[\s\S]*status='REPLACED'/);
