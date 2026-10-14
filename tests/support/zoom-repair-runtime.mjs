@@ -81,5 +81,5 @@ export async function zoomRepairFixture(t, postgres = false) {
     const response = await handlers[body?'POST':'GET'](req);
     return {status:response.status,body:await response.json()};
   };
-  return {...h,auth,app,schedule,imports,sync,calls,meetings,date,teacherView,call, updateTeacher:enabled=>h.call('qa-admin',{action:'edit_teacher',teacherId:'qa-ngck',englishName:'NG CHUN KIAT',email:'qa-ngck@example.test',zoomSchedulingEnabled:enabled}),fail:fn=>{failure=fn;},identity:()=>h.exec('SELECT provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id FROM zoom_class_mappings ORDER BY provider_account_key,zoom_meeting_id')};
+  return {...h,auth,app,schedule,imports,sync,zoom,calls,meetings,date,teacherView,call, updateTeacher:enabled=>h.call('qa-admin',{action:'edit_teacher',teacherId:'qa-ngck',englishName:'NG CHUN KIAT',email:'qa-ngck@example.test',zoomSchedulingEnabled:enabled}),fail:fn=>{failure=fn;},identity:()=>h.exec('SELECT provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id FROM zoom_class_mappings ORDER BY provider_account_key,zoom_meeting_id')};
 }
