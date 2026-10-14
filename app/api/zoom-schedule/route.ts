@@ -85,7 +85,15 @@ async function scheduleRows(start: string, end: string, user: User) {
         AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers access WHERE access.class_id=c.id AND access.teacher_id=?))
       ORDER BY ct.class_id,t.english_name`).bind(user.role,user.teacherId,user.teacherId).all<Row>(),
   ]);
-  const lessonRows = await restoredZoomLessonProjection(lessons.results);
+  const authorizedIds=classes.results.filter((row)=>Boolean(row.can_request_booking)).map((row)=>String(row.id));
+  // These reads depend only on the rows above, not on one another. Keep the
+  // same authoritative queries without three sequential database round trips.
+  const [lessonRows, links, connections] = await Promise.all([
+    restoredZoomLessonProjection(lessons.results),
+    authorizedIds.length ? db.prepare(`SELECT l.* FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id
+      WHERE li.class_id IN (${authorizedIds.map(()=>"?").join(",")})`).bind(...authorizedIds).all<Row>() : Promise.resolve({results:[]}),
+    db.prepare("SELECT teacher_id,calendar_id,calendar_sync_default_enabled FROM teacher_calendar_connections WHERE provider='GOOGLE'").all<Row>(),
+  ]);
   const attendanceSessions = lessonRows.filter((row) => row.attendance_session_id).map((row) => ({
     id: row.attendance_session_id,
     lesson_instance_id: row.occurrence_id,
@@ -125,10 +133,6 @@ async function scheduleRows(start: string, end: string, user: User) {
   items.push(...bookings.results.filter((row) => row.status === "PENDING" || !approvedLessonIds.has(String(row.approved_lesson_id))).map((row) => ({
     ...row, can_request_booking:classes.results.find(classRow=>classRow.id===row.class_id)?.can_request_booking ?? 0, id: `booking:${row.id}`, booking_id: row.id, type: row.status === "PENDING" ? "PENDING" : row.lesson_type, booking_type: row.lesson_type,
   })));
-  const authorizedIds=classes.results.filter((row)=>Boolean(row.can_request_booking)).map((row)=>String(row.id));
-  const links=authorizedIds.length ? await db.prepare(`SELECT l.* FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id
-    WHERE li.class_id IN (${authorizedIds.map(()=>"?").join(",")})`).bind(...authorizedIds).all<Row>() : {results:[]};
-  const connections=await db.prepare("SELECT teacher_id,calendar_id,calendar_sync_default_enabled FROM teacher_calendar_connections WHERE provider='GOOGLE'").all<Row>();
   const calendarItems=items.filter(item => !["CANCELLED","REPLACED","REJECTED"].includes(String(item.status))).map((item)=>{
     const rule=classes.results.find((row)=>row.id===item.class_id && String(row.class_slot_id??"")===String(item.class_slot_id??"")) ?? classes.results.find((row)=>row.id===item.class_id);
     if(!rule?.can_request_booking)return item;
