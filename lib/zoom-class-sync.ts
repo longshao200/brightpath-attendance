@@ -643,10 +643,12 @@ export async function restoreZoomClassOccurrence(classId:string,lessonDate:strin
         }
         const eligible=await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? AND li.class_id=? AND c.status='ACTIVE' AND (li.status IN ('CANCELLED','ACTIVE') OR (?=1 AND li.type='REGULAR' AND li.status='REPLACED')) AND li.lesson_date=? AND li.start_time=? AND li.end_time=? AND COALESCE(li.teacher_id,'')=? AND COALESCE(li.class_slot_id,'')=? AND li.type=? AND COALESCE(li.replaces_lesson_id,'')=? AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('OPEN','CLOSED')) AND (li.type!='REGULAR' OR NOT EXISTS(SELECT 1 FROM lesson_instances replacement WHERE replacement.replaces_lesson_id=li.id AND replacement.status!='CANCELLED'))").bind(occurrenceId,classId,replacementRecovery?1:0,lessonDate,lesson.start_time,lesson.end_time,lesson.teacher_id??'',lesson.class_slot_id??'',lesson.type,lesson.replaces_lesson_id??'').first();
         if(!eligible)return false;
-        const slot=classSlotId?await db.prepare("SELECT start_time,end_time,status,start_date,weekday,platform_type FROM class_weekly_slots WHERE id=? AND class_id=?").bind(classSlotId,classId).first<Row>():null;
+        const slot=classSlotId?await db.prepare("SELECT ws.start_time,ws.end_time,ws.status,COALESCE(ws.start_date,c.start_date) AS start_date,ws.weekday,ws.platform_type FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id WHERE ws.id=? AND ws.class_id=?").bind(classSlotId,classId).first<Row>():null;
         if(classSlotId&&(!slot||slot.status!=='ACTIVE'))return false;
         const schedule=slot??await activeClass(classId);
-        if(!schedule||schedule.platform_type!=='ZOOM'||lessonDate<String(schedule.start_date)||new Date(`${lessonDate}T00:00:00Z`).getUTCDay()!==Number(schedule[classSlotId?'weekday':'weekly_day'])||schedule.start_time!==lesson.start_time||schedule.end_time!==lesson.end_time)return false;
+        // NULL slot dates inherit the Class date. Only add zero seconds when
+        // comparing HH:mm with HH:mm:ss; a real time change still conflicts.
+        if(!schedule||schedule.platform_type!=='ZOOM'||lessonDate<String(schedule.start_date)||new Date(`${lessonDate}T00:00:00Z`).getUTCDay()!==Number(schedule[classSlotId?'weekday':'weekly_day'])||['start_time','end_time'].some(field=>String(schedule[field]).replace(/^(\d{2}:\d{2})$/, '$1:00')!==String(lesson[field]).replace(/^(\d{2}:\d{2})$/, '$1:00')))return false;
         const current=await occurrenceMapping(classId,classSlotId);
         return Boolean(current&&['provider_account_key','zoom_meeting_id','zoom_host_id'].every(key=>String(current[key]??'')===String(existing[key]??'')));
   };
