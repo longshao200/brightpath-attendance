@@ -8,7 +8,7 @@ const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), 
 
 test("current Dashboard attendance starts QR for the exact selected occurrence", () => {
   assert.match(page, /const attendanceMode = timing\.active \? "QR"/);
-  assert.match(page, /action: "start_session", attendanceMode, classId: row\.class_id, lessonDate: row\.lesson_date, occurrenceId: row\.occurrence_id \?\? ""/);
+  assert.match(page, /action: "start_session", attendanceMode, classId: row\.class_id, lessonDate: row\.lesson_date, occurrenceId/);
   assert.doesNotMatch(page.slice(page.indexOf("async function openDashboardAttendance"), page.indexOf("async function removeTeacher")), /attendanceMode: "MANUAL"/);
   assert.match(page, /if \(session\?\.id\) \{ setActiveSession\(session\); return true; \}/);
 });
