@@ -2840,7 +2840,7 @@ export default function Home() {
 
     // A GET started while this write was in flight may still contain OPEN.
     const version = ++dataVersion.current;
-    if (classLifecycle || ["bulk_students", "bulk_permanent_remove_students"].includes(String(payload.action))) {
+    if (classLifecycle || payload.action === "restore_lesson" || ["bulk_students", "bulk_permanent_remove_students"].includes(String(payload.action))) {
       try { localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`); } catch { /* storage failure must not hide a committed mutation */ }
     } else localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`);
     if (classLifecycle) {
