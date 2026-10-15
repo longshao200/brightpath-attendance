@@ -3042,6 +3042,16 @@ export default function Home() {
       await load();
     }
   }
+  async function resolveDashboardAttendanceOccurrence(row: Record<string, unknown>) {
+    let occurrenceId = row.occurrence_id;
+    if (!occurrenceId && row.class_slot_id) {
+      if (row.type !== "REGULAR") throw new Error("This exact lesson could not be resolved. Refresh and try again.");
+      const resolved = await post({ action: "ensure_regular_occurrence", classId: row.class_id, classSlotId: row.class_slot_id, lessonDate: row.lesson_date }, false);
+      occurrenceId = (resolved.occurrence as Record<string, unknown> | undefined)?.id;
+      if (!occurrenceId) throw new Error("This exact lesson could not be resolved. Refresh and try again.");
+    }
+    return occurrenceId ?? "";
+  }
   async function openDashboardAttendance(lesson: { key: string; classId: string; date: string; startTime: string; endTime: string }): Promise<boolean> {
     const row = data?.attendanceLessons.find((candidate) => String(candidate.occurrence_key) === lesson.key);
     if (!row) {
@@ -3071,7 +3081,8 @@ export default function Home() {
     dashboardAttendanceLock.current = lesson.key;
     setDashboardBusy(lesson.key);
     try {
-      const result = await post({ action: "start_session", attendanceMode, classId: row.class_id, lessonDate: row.lesson_date, occurrenceId: row.occurrence_id ?? "" }, false);
+      const occurrenceId = await resolveDashboardAttendanceOccurrence(row);
+      const result = await post({ action: "start_session", attendanceMode, classId: row.class_id, lessonDate: row.lesson_date, occurrenceId }, false);
       const session = result.session as Record<string, unknown> | undefined;
       if (session?.status === "CLOSED") {
         const finalized = data?.history.find((item) => String(item.id) === String(session.id));
@@ -3280,7 +3291,8 @@ export default function Home() {
     dashboardMutationLock.current = true;
     setDashboardBusy(String(row.occurrence_key));
     try {
-      const result = await post({ action: "start_session", attendanceMode: mode, classId: row.class_id, lessonDate: row.lesson_date, occurrenceId: row.occurrence_id ?? "" });
+      const occurrenceId = await resolveDashboardAttendanceOccurrence(row);
+      const result = await post({ action: "start_session", attendanceMode: mode, classId: row.class_id, lessonDate: row.lesson_date, occurrenceId });
       if (result.session) setActiveSession(result.session as Record<string, unknown>);
       else {
         const token = String(result.qrUrl ?? "").split("token=")[1] ?? "";
