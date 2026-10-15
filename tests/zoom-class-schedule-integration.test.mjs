@@ -60,5 +60,5 @@ test("regular, Extra and Replacement occurrences retain the existing timetable p
   assert.match(appRoute, /type: "REGULAR"/);
   assert.match(appRoute, /const occurrences[^;]+instances\.map/);
   assert.match(model, /row\.type \?\? "REGULAR"/);
-  assert.match(model, /!RESOLVED_LESSON_STATUSES\.has\(String\(row\.occurrence_status \?\? row\.status \?\? "ACTIVE"\)\)/);
+  assert.match(model, /String\(row\.occurrence_status \?\? row\.status \?\? "ACTIVE"\) !== "REPLACED"/);
 });
