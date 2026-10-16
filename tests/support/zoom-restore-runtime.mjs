@@ -5,6 +5,7 @@ import {fixture,action} from './attendance-integrity-runtime.mjs';
 import * as lifecycle from '../../lib/zoom-class-lifecycle.mjs';
 import * as feedback from '../../lib/class-lifecycle-feedback.mjs';
 import {futureRegularDates,currentMalaysiaDate} from '../../lib/regular-lesson-dates.mjs';
+import {normalizeZoomMeeting,zoomImportMutationId} from '../../lib/zoom-import.mjs';
 import {shouldReconcileZoomSlot} from '../../lib/zoom-slot-reconciliation.mjs';
 import {validateZoomWeeklyMeeting,zoomWeeklyRecurrence} from '../../lib/zoom-recurrence.mjs';
 const strip=s=>s.replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
@@ -38,7 +39,7 @@ export function zoomRestoreFixture(t){
   deleteZoomMeetingOccurrence:async(account,token,id,occurrenceId)=>{await before('DELETE_OCCURRENCE',account,id);const meeting=h.meetings.get(resource(account,id));if(!meeting)throw new FakeZoomError(400,3001);meeting.occurrences=meeting.occurrences.filter(row=>row.occurrence_id!==occurrenceId);return{status:204};},
  };
  const restored=compile(strip(restoreSource),{...h.deps,...sdk,zoomMeetingJoinUrl},'return {createFreshZoomRestoreMeeting,cancelRestoredZoomProvider,archiveRestoredZoomClassOccurrences,restoreArchivedZoomClassOverrides,restoredZoomLessonProjection};');
- const sync=compile(strip(syncSource),{...h.deps,...sdk,...restored,...lifecycle,...feedback,shouldReconcileZoomSlot,futureRegularDates,currentMalaysiaDate,validateZoomWeeklyMeeting,zoomWeeklyRecurrence},'return {restoreZoomClassOccurrence,removeZoomClassOccurrence,verifyZoomClassRestore,commitZoomClassRestore,reconcileZoomClassSlots,removeZoomClassMeeting};');
+ const sync=compile(strip(syncSource),{...h.deps,...sdk,...restored,...lifecycle,...feedback,normalizeZoomMeeting,zoomImportMutationId,shouldReconcileZoomSlot,futureRegularDates,currentMalaysiaDate,validateZoomWeeklyMeeting,zoomWeeklyRecurrence},'return {restoreZoomClassOccurrence,removeZoomClassOccurrence,verifyZoomClassRestore,commitZoomClassRestore,reconcileZoomClassSlots,removeZoomClassMeeting};');
  const removeBooking=async booking=>{if(booking.provider_status==='CANCELLED')return{status:'REMOVED'};await sdk.deleteZoomMeeting(booking.provider_account_key,'synthetic',Number(booking.provider_meeting_id));h.sqlite.prepare("UPDATE zoom_booking_requests SET provider_status='CANCELLED' WHERE id=?").run(booking.id);return{status:'REMOVED'};};
  const deps={...h.deps,...sdk,...feedback,...restored,...sync,waitUntil:p=>h.background.push(p),id:()=>crypto.randomUUID(),malaysiaNow:()=>({date:currentMalaysiaDate()}),weekdayFromCalendarDate:date=>new Date(date+'T00:00:00Z').getUTCDay(),malaysiaLessonTiming:()=>({ended:false}),
   lessonCancellationConflict:async id=>h.sqlite.prepare("SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=? AND status IN ('OPEN','CLOSED')").get(id)?{error:'Synthetic protected Attendance',code:'ATTENDANCE_PROTECTED'}:null,

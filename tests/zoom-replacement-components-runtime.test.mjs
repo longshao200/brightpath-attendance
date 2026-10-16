@@ -75,6 +75,8 @@ for(const [id,account,slot]of [['qa-zoom-source','ZOOM_ACCOUNT_1','qa-fixed-slot
 });
 
 test('actual form cancellation and switching to Extra clear Replacement source; ordinary booking cannot inherit it',async t=>{
+  // Keep the fixture's +3-day source within the same visible calendar week.
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-10-12T00:00:00Z')});
   const h=await zoomRepairFixture(t),lesson=(await h.call('ngck','zoom-schedule')).body.replacementSourceLessons.find(row=>row.id==='qa-zoom-sibling');
   const runtime=ui(h,contextModel.zoomReplacementContext(lesson));let tree=await runtime.settle();
   runtime.select(tree,'Lesson type').props.onValueChange('EXTRA');tree=runtime.draw();assert.equal(runtime.select(tree,'Replacement for'),undefined);
