@@ -44,7 +44,7 @@ test("approval and direct create recheck the selected account and book only afte
   assert.match(approve, /accountConflicts/);
   assert.match(approve, /selected Zoom account is now busy/i);
   assert.match(approve, /createOrVerifyZoomBookingMeeting/);
-  assert.ok(approve.indexOf("createOrVerifyZoomBookingMeeting") < approve.indexOf("status='BOOKED'"));
+  assert.ok(approve.indexOf("createOrVerifyZoomBookingMeeting") < approve.indexOf("UPDATE zoom_booking_requests SET status='BOOKED'"));
   assert.match(approve, /provider_meeting_id IS NOT NULL/);
   assert.match(lifecycle, /getZoomAccessToken\(providerAccountKey\)/);
   assert.match(lifecycle, /createZoomMeeting\(providerAccountKey/);

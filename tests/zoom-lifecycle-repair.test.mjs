@@ -53,6 +53,7 @@ function qa(t) {
       await h.db.prepare("UPDATE zoom_booking_requests SET provider_meeting_id='qa-meeting',provider_status='BOOKED' WHERE id=?").bind(booking.id).run();
     },
   };
+  Object.assign(deps, bookingProvider(h));
   h.booking = compile(bookingSource.replace(/^import .*;\n/gm, '').replace(/^export /gm, ''), deps,
     'return {GET,POST,eligibleOriginalLesson,approvalOriginalLesson,replacementSourceRows,bookingTeacherAuthorized};');
   h.submit = body => h.booking.POST(new Request('https://qa.invalid/api/zoom-schedule', { method: 'POST', body: JSON.stringify({
@@ -77,6 +78,18 @@ function qa(t) {
     ...overrides,
   }, 'return run;');
   return h;
+}
+
+// Older authorization fixtures also execute the real durable booking lifecycle.
+function bookingProvider(h){
+ const meetings=new Map([['ZOOM_ACCOUNT_2:202',{id:202,host_id:'qa-host',type:8,duration:60,occurrences:[{...occurrence(),duration:60}]}]]);let next=8000;
+ const sdk={ZoomApiError,getZoomAccessToken:async()=> 'qa-token',listZoomUsers:async()=>({data:{users:[{id:'qa-host',type:2}]}}),
+ createZoomMeeting:async(account,token,host,input)=>{const id=++next,meeting={id,host_id:host,type:2,topic:input.topic,agenda:input.agenda,start_time:new Date(input.startTime+'+08:00').toISOString(),duration:input.duration,join_url:`https://zoom.us/j/${id}`};meetings.set(`${account}:${id}`,meeting);h.providerCalls.push({created:true,account,id});return{status:201,data:meeting};},
+ getZoomMeeting:async(account,token,id)=>({status:200,data:structuredClone(meetings.get(`${account}:${id}`))}),
+ listZoomMeetings:async()=>({data:{meetings:[...meetings.values()]}}),
+ deleteZoomMeetingOccurrence:async(account,token,id,occurrenceId)=>{const meeting=meetings.get(`${account}:${id}`);meeting.occurrences=meeting.occurrences.filter(row=>row.occurrence_id!==occurrenceId);h.providerCalls.push({deletedOccurrence:occurrenceId,account,id});return{status:204};}};
+ const sync=compile(syncSource.replace(/^import .*;\n/gm,'').replace(/^export /gm,''),{...h.deps,...lifecycle,...sdk},'return {removeZoomClassOccurrence};');
+ return {...sdk,...sync};
 }
 
 function recordTarget(h,account='ZOOM_ACCOUNT_2') {

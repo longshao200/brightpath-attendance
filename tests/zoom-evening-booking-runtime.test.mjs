@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { fixture } from './support/attendance-integrity-runtime.mjs';
 import { compile } from './support/route-runtime.mjs';
+import * as lifecycle from '../lib/zoom-class-lifecycle.mjs';
 import * as scheduling from '../lib/zoom-scheduling.mjs';
 import * as permissions from '../lib/zoom-schedule-permissions.mjs';
 import * as replacement from '../lib/zoom-replacement-booking.mjs';
@@ -20,6 +21,7 @@ const read = async path => (await readFile(new URL(path, import.meta.url), 'utf8
 const [apiSource, providerSource, zoomSource, uiSource] = await Promise.all([
   read('../app/api/zoom-schedule/route.ts'), read('../lib/zoom-one-off-booking.ts'), read('../lib/zoom-api.ts'), read('../components/zoom-schedule.tsx'),
 ]);
+const awaitSyncSource=await read('../lib/zoom-class-sync.ts');
 const date = '2026-10-11'; // Fixture date, not an assertion about the unprovided staging date.
 const interval = { date, start: '18:00', end: '19:00' };
 
@@ -32,12 +34,12 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
     CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,class_id TEXT,teacher_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,
       original_occurrence_date TEXT,notes TEXT,status TEXT,provider_status TEXT,provider_account_key TEXT,provider_meeting_id TEXT,approved_lesson_id TEXT,
       reviewed_by_account_id TEXT,reviewed_at TEXT,updated_at TEXT);
-    CREATE TABLE zoom_class_mappings(class_id TEXT,class_slot_id TEXT,provider_account_key TEXT,zoom_meeting_id TEXT,disposition TEXT,reconciliation_state TEXT);
+    CREATE TABLE zoom_class_mappings(class_id TEXT,class_slot_id TEXT,provider_account_key TEXT,zoom_meeting_id TEXT,zoom_host_id TEXT,disposition TEXT,reconciliation_state TEXT);
     UPDATE class_weekly_slots SET platform_type='ZOOM',weekday=0,start_time='20:00',end_time='21:00';
   `);
   h.sqlite.prepare("UPDATE class_weekly_slots SET start_time=?,end_time=? WHERE id='qa-slot'").run(...existing);
   h.sqlite.prepare("INSERT INTO class_slot_provider_mappings(id,slot_id,provider,status,provider_account_key) VALUES ('evening','qa-slot','ZOOM','ACTIVE',?)").run(account);
-  h.sqlite.prepare("INSERT INTO zoom_class_mappings VALUES ('qa-class','qa-slot',?,'9202','LINKED','MATCHED')").run(account);
+  h.sqlite.prepare("INSERT INTO zoom_class_mappings VALUES ('qa-class','qa-slot',?,'9202','licensed-fixture-host','LINKED','MATCHED')").run(account);
   const calendarDeps = zoomCalendarFixture(h);
   // The API's upcoming-original check uses Malaysia's current date. Keep it
   // on the fixture day, preserving native Date parsing and timezone logic.
@@ -49,6 +51,7 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
   }
   let auth = h.admin;
   const calls = [], meetings = new Map();
+  meetings.set(9202,{id:9202,host_id:'licensed-fixture-host',type:8,duration:60,occurrences:['2026-10-11','2026-10-18'].map(day=>({occurrence_id:day,start_time:`${day}T09:00:00Z`,duration:60}))});
   const fakeFetch = async (url, init = {}) => {
     const path = new URL(url).pathname;
     calls.push({ path, method: init.method ?? 'GET', body: init.body ? String(init.body) : null });
@@ -57,21 +60,25 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
       return Response.json({ access_token: `fake-${accountId}`, expires_in: 3600 });
     }
     if (path === '/v2/users') return Response.json({ users: [{ id: 'licensed-fixture-host', type: 2 }] });
-    if (path === '/v2/users/licensed-fixture-host/meetings') {
+    if (path === '/v2/users/licensed-fixture-host/meetings' && init.method==='POST') {
       if (failure) return Response.json({ code: 300, message: 'mock provider rejection' }, { status: 400 });
-      const meeting = { id: 6202, start_time: `${date}T10:00:00Z`, duration: 60, timezone: 'Asia/Kuala_Lumpur', type: 2 };
+      const input=JSON.parse(init.body);
+      const meeting = { id: 6202, host_id:'licensed-fixture-host', topic:input.topic, agenda:input.agenda,join_url:'https://zoom.us/j/6202', start_time: `${date}T10:00:00Z`, duration: 60, timezone: 'Asia/Kuala_Lumpur', type: 2 };
       meetings.set(meeting.id, meeting); return Response.json(meeting, { status: 201 });
     }
+    if(path==='/v2/meetings/9202'){if(init.method==='DELETE'){const id=new URL(url).searchParams.get('occurrence_id');assert.ok(id,'must delete only an occurrence');meetings.get(9202).occurrences=meetings.get(9202).occurrences.filter(row=>row.occurrence_id!==id);return new Response(null,{status:204});}return Response.json(meetings.get(9202));}
+    if(path==='/v2/users/licensed-fixture-host/meetings'&&init.method!=='POST')return Response.json({meetings:[...meetings.values()]});
     if (path === '/v2/meetings/6202') return Response.json(meetings.get(6202));
     throw new Error(`Unexpected mocked provider request: ${path}`);
   };
   const zoom = compile(zoomSource, { env: {
     ZOOM_ACCOUNT_ID: 'account-1', ZOOM_CLIENT_ID: 'fake-client-1', ZOOM_CLIENT_SECRET: 'fake-secret-1',
     ZOOM_ACCOUNT_2_ACCOUNT_ID: 'account-2', ZOOM_ACCOUNT_2_CLIENT_ID: 'fake-client-2', ZOOM_ACCOUNT_2_CLIENT_SECRET: 'fake-secret-2',
-  }, ZoomTokenCache, fetch: fakeFetch }, 'return {getZoomAccessToken,listZoomUsers,createZoomMeeting,getZoomMeeting,deleteZoomMeeting,ZoomApiError};');
+  }, ZoomTokenCache, fetch: fakeFetch }, 'return {getZoomAccessToken,listZoomUsers,createZoomMeeting,getZoomMeeting,listZoomMeetings,deleteZoomMeeting,deleteZoomMeetingOccurrence,ZoomApiError};');
   const provider = compile(providerSource, { ...zoom, getDb: () => h.db }, 'return {createOrVerifyZoomBookingMeeting};');
+  const sync=compile(awaitSyncSource,{...h.deps,...zoom,...lifecycle},'return {removeZoomClassOccurrence};');
   const api = compile(apiSource, {
-    ...h.deps, ...calendarDeps, ...zoom, ...provider, ...scheduling, ...permissions, ...replacement, ...occupancy,
+    ...h.deps, ...calendarDeps, ...zoom, ...provider, ...sync, ...scheduling, ...permissions, ...replacement, ...occupancy,
     ZOOM_PROVIDER_ACCOUNTS, attendanceSessionForOccurrence, zoomAttendanceState, env: {}, requireUser: async () => auth, Date: FixtureDate,
   }, 'return {POST,GET};');
   async function post(body) { return api.POST(new Request('https://local.test/api/zoom-schedule', { method: 'POST', body: JSON.stringify(body) })); }
