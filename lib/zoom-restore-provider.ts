@@ -78,12 +78,13 @@ export async function createFreshZoomRestoreMeeting(options:RestoreInput){
   return {...identity(state),startTime:String(meeting.start_time),duration:Number(meeting.duration),timezone:input.timezone};
 }
 
-export async function cancelRestoredZoomProvider(occurrenceId:string){
+export async function cancelRestoredZoomProvider(occurrenceId:string,guard?:()=>Promise<boolean>){
   const key=`zoom-restored-provider:${occurrenceId}`,state=decode(await read(key));
   if(!state)return {status:"SKIPPED" as const};
   if(state.phase==="CANCELLED")return {status:"REMOVED" as const};
   if(state.phase!=="VERIFIED")throw new Error("Zoom Restore is still pending verification; cancellation cannot guess its meeting identity.");
   const account=state.providerAccountKey as ZoomProviderAccountKey,token=await getZoomAccessToken(account);
+  if(guard&&!await guard())throw new Error("The exact original restored meeting changed before cancellation.");
   try{await deleteZoomMeeting(account,token,Number(state.meetingId));}
   catch(error){
     let absent=false;

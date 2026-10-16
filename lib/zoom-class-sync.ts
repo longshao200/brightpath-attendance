@@ -664,7 +664,7 @@ async function missingOccurrenceMapping(classId: string, classSlotId?: string) {
 }
 
 /** Exact occurrence cleanup; never deletes the recurring meeting. */
-export async function removeZoomClassOccurrence(classId: string, lessonDate: string, startTime: string, classSlotId?: string) {
+export async function removeZoomClassOccurrence(classId: string, lessonDate: string, startTime: string, classSlotId?: string, replacementTarget?: {guard: ()=>Promise<boolean>;providerAccountKey:string;meetingId:string;hostId:string;occurrenceId:string}) {
   const existing = await occurrenceMapping(classId, classSlotId);
   if (!existing?.zoom_meeting_id) return missingOccurrenceMapping(classId, classSlotId);
   try {
@@ -677,9 +677,11 @@ export async function removeZoomClassOccurrence(classId: string, lessonDate: str
         console.info("zoom_class_provider_request", { operation: "get_occurrences", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), classId, classSlotId: String(existing.class_slot_id ?? "legacy"), lessonDate, startTime });
         const response = await getZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id));
         console.info("zoom_class_provider_response", { operation: "get_occurrences", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), providerStatus: response.status, occurrenceCount: response.data.occurrences?.length ?? 0 });
+        if(replacementTarget&&(String(response.data.id)!==replacementTarget.meetingId||response.data.host_id!==replacementTarget.hostId||providerAccountKey!==replacementTarget.providerAccountKey))throw new Error("zoom_original_identity_changed");
         return response.data;
       },
       beforeDelete: async (occurrenceId: string) => {
+        if(replacementTarget&&(occurrenceId!==replacementTarget.occurrenceId||String(existing.zoom_meeting_id)!==replacementTarget.meetingId||!await replacementTarget.guard()))throw new Error("zoom_original_target_changed");
         // Capture the provider target before DELETE, including timeout retries.
         // This immutable receipt prevents Restore from accepting a new occurrence
         // or a different account/series at the same date and time.

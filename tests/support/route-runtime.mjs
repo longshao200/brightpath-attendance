@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {zoomMeetingJoinUrl} from '../../lib/zoom-schedule-projection.mjs';
 import ts from 'typescript';
+import {occurrenceAt} from '../../lib/zoom-class-lifecycle.mjs';
 import { DatabaseSync } from 'node:sqlite';
 
 const restoreHelperSource=readFileSync(new URL('../../lib/zoom-restore-provider.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
@@ -9,7 +10,11 @@ const restoreHelperNames=['createFreshZoomRestoreMeeting','cancelRestoredZoomPro
 
 const replacementHelperSource=readFileSync(new URL('../../lib/zoom-replacement-cancellation.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 
+const bookingLifecycleSource=readFileSync(new URL('../../lib/zoom-replacement-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 export function compile(source, dependencies = {}, result = '') {
+  if(source!==bookingLifecycleSource&&source.includes('bookZoomReplacement')&&!dependencies.bookZoomReplacement&&(dependencies.getDb||dependencies.db)){
+    dependencies={...dependencies,bookZoomReplacement:compile(bookingLifecycleSource,{...dependencies,occurrenceAt},'return bookZoomReplacement;')};
+  }
   // Source fixtures strip imports. Link the real new module so routes exercise
   // its actual SQL instead of inventing successful provider/receipt stubs.
   if(source!==restoreHelperSource&&(dependencies.getDb||dependencies.db)&&restoreHelperNames.some(name=>source.includes(name)&&!dependencies[name])){
