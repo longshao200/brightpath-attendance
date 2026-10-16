@@ -38,7 +38,7 @@ for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'} sav
 
 for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`Import review rename on ${account} updates only the reused meeting topic, retains Class on failure and retries identically`,async t=>{
   const h=await zoomRepairFixture(t),meetingId='9191';
-  h.meetings.set(`${account}:${meetingId}`,{...structuredClone(h.meetings.get(`${account}:5151`)),id:Number(meetingId),topic:'Imported old name'});
+  h.meetings.set(`${account}:${meetingId}`,{...structuredClone(h.meetings.get(`${account}:5151`)),id:Number(meetingId),topic:'Imported old name',start_time:`${h.date}T18:00:00+08:00`,occurrences:[],recurrence:{type:2,repeat_interval:1,weekly_days:[h.date,...(account==='ZOOM_ACCOUNT_2'?[h.deps.addDays(h.date,2)]:[])].map(date=>new Date(date+'T00:00:00Z').getUTCDay()+1).join(',')}});
   const draft=constructZoomClassPrefill({providerAccountKey:account,meetingId,hostId:'qa-host',topic:'Imported old name',detectedSubject:'Math',weeklySchedules:[{weekday:0,startDate:h.date,startTime:'18:00',endTime:'19:00'},...(account==='ZOOM_ACCOUNT_2'?[{weekday:2,startDate:h.deps.addDays(h.date,2),startTime:'18:00',endTime:'19:00'}]:[])]},()=>crypto.randomUUID());
   draft.name='Reviewed new name';draft.teacherIds=['qa-junwei','qa-ngck'];draft.weeklySlots.forEach(slot=>{slot.teacherIds=['qa-ngck'];});
   const body={action:'add_class',...draft,startDate:h.date,calendarSyncEnabled:false};

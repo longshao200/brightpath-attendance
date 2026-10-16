@@ -16,7 +16,7 @@ import { normalizePlatform } from "@/lib/platform.mjs";
 import { deterministicRegularLessonId } from "@/lib/regular-lesson-dates.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
-import { syncZoomClassMeetingNames, inspectZoomClassMeeting, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
+import { prepareZoomClassImport, syncZoomClassMeetingNames, inspectZoomClassMeeting, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeFutureZoomClassBookings } from "@/lib/zoom-booking-archive";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
@@ -744,11 +744,12 @@ export async function GET(request: Request) {
       ORDER BY st.slot_id,st.created_at,st.teacher_id`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>(),
       db.prepare(`SELECT s.id AS slot_id,'ZOOM' AS provider,
         COALESCE(pm.provider_account_key,zcm.provider_account_key) AS provider_account_key,
-        COALESCE(pm.external_resource_id,zcm.zoom_meeting_id) AS external_resource_id,
+        COALESCE(zcm.zoom_meeting_id,pm.external_resource_id) AS external_resource_id,
         COALESCE(pm.status,'ACTIVE') AS status,zcm.zoom_topic_snapshot
       FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id
       LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=s.id AND pm.provider='ZOOM'
-      LEFT JOIN zoom_class_mappings zcm ON zcm.class_id=s.class_id AND zcm.class_slot_id=s.id AND zcm.disposition='LINKED'
+      LEFT JOIN zoom_class_mappings zcm ON zcm.class_id=s.class_id AND zcm.disposition='LINKED'
+        AND ((zcm.provider_account_key=pm.provider_account_key AND (zcm.zoom_meeting_id=pm.external_resource_id OR pm.external_resource_id='zoom-series:'||zcm.zoom_meeting_id||':slot:'||s.id)) OR (zcm.class_slot_id=s.id AND (pm.external_resource_id IS NULL OR pm.external_resource_id='slot:'||s.id)))
       WHERE (pm.slot_id IS NOT NULL OR zcm.zoom_meeting_id IS NOT NULL)
         AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?))
       ORDER BY s.id`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>(),
@@ -1100,11 +1101,15 @@ export async function POST(request: Request) {
           .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null);
         const dbStartedAt = performance.now();
         const relationshipWrites = slots ? v2RelationshipStatements(db, classId, team, slots, false) : [];
-        const importWrites = importingExistingZoomMeeting && importedSlot && importSource ? [
+        const importPlan = importingExistingZoomMeeting && importSource
+          ? await prepareZoomClassImport(importSource, slots ?? []) : null;
+        const importWrites = importingExistingZoomMeeting && importPlan ? [
           db.prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,?,?,'LINKED','MATCHED',?)")
-            .bind(importedProviderAccountKey, importedMeetingId, classId, importedSlot.id, text(importSource.hostId) || null, text(importSource.topic) || null, user.id),
-          db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?")
-            .bind(importedMeetingId, importedSlot.id, importedProviderAccountKey),
+            .bind(importPlan.account, importPlan.meetingId, classId, importPlan.slots[0].id, importPlan.meeting.host_id, importPlan.meeting.topic, user.id),
+          ...importPlan.slots.map((slot, index) => db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?")
+            .bind(index === 0 ? importPlan.meetingId : `zoom-series:${importPlan.meetingId}:slot:${String(slot.id)}`, slot.id, importPlan.account)),
+          db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_CLASS_IMPORT','CLASS',?,?)")
+            .bind(`zoom-class-import:${classId}`, user.id, classId, JSON.stringify({providerAccountKey: importPlan.account, meetingId: importPlan.meetingId, slotIds: importPlan.slots.map(slot => slot.id)})),
         ] : [];
         await db.batch([insertClass, ...relationshipWrites, ...importWrites]);
         const dbCompletedAt = performance.now();

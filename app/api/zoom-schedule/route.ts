@@ -165,14 +165,14 @@ async function eligibleOriginalLesson(classId: string, lessonId: string, ignored
   return getDb().prepare(`SELECT li.id,li.class_id,li.class_slot_id,li.lesson_date,li.start_time,li.end_time,li.status,
       source_m.provider_account_key AS original_provider_account_key,source_m.zoom_meeting_id AS original_zoom_meeting_id
     FROM lesson_instances li JOIN classes c ON c.id=li.class_id
-    JOIN zoom_class_mappings source_m ON source_m.class_id=c.id AND (source_m.class_slot_id=li.class_slot_id OR (source_m.class_slot_id IS NULL AND li.class_slot_id IS NULL)) AND source_m.disposition='LINKED' AND source_m.reconciliation_state!='PROVIDER_MISSING'
+    JOIN zoom_class_mappings source_m ON source_m.class_id=c.id AND (source_m.class_slot_id=li.class_slot_id OR (source_m.class_slot_id IS NULL AND li.class_slot_id IS NULL) OR EXISTS(SELECT 1 FROM class_slot_provider_mappings source_pm WHERE source_pm.slot_id=li.class_slot_id AND source_pm.provider='ZOOM' AND source_pm.provider_account_key=source_m.provider_account_key AND source_pm.external_resource_id='zoom-series:'||source_m.zoom_meeting_id||':slot:'||li.class_slot_id)) AND source_m.disposition='LINKED' AND source_m.reconciliation_state!='PROVIDER_MISSING'
     WHERE li.id=? AND li.class_id=? AND li.type='REGULAR' AND li.status='ACTIVE'
       AND c.status='ACTIVE' AND ${zoomBookableClassScope} AND li.lesson_date>=?
       AND ((li.class_slot_id IS NULL AND NOT EXISTS (SELECT 1 FROM class_weekly_slots active_ws WHERE active_ws.class_id=c.id AND active_ws.status='ACTIVE')
         AND EXISTS (SELECT 1 FROM zoom_class_mappings m WHERE m.class_id=c.id AND m.class_slot_id IS NULL AND m.disposition='LINKED' AND m.reconciliation_state!='PROVIDER_MISSING'))
         OR EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
-          JOIN zoom_class_mappings m ON m.class_id=c.id AND m.class_slot_id=ws.id AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED' AND m.reconciliation_state!='PROVIDER_MISSING' AND m.provider_account_key=source_m.provider_account_key AND m.zoom_meeting_id=source_m.zoom_meeting_id
-          WHERE (pm.external_resource_id IS NULL OR pm.external_resource_id=m.zoom_meeting_id) AND ws.id=li.class_slot_id AND ws.class_id=c.id AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'))
+          JOIN zoom_class_mappings m ON m.class_id=c.id AND (m.class_slot_id=ws.id OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||ws.id) AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED' AND m.reconciliation_state!='PROVIDER_MISSING' AND m.provider_account_key=source_m.provider_account_key AND m.zoom_meeting_id=source_m.zoom_meeting_id
+          WHERE (pm.external_resource_id IS NULL OR pm.external_resource_id=m.zoom_meeting_id OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||ws.id) AND ws.id=li.class_slot_id AND ws.class_id=c.id AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'))
       AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED'))
       AND NOT EXISTS (SELECT 1 FROM lesson_instances replacement WHERE replacement.class_id=li.class_id AND replacement.type='REPLACEMENT' AND replacement.status!='CANCELLED' AND (replacement.replaces_lesson_id=li.id OR (replacement.replaces_lesson_id IS NULL AND li.class_slot_id IS NULL AND replacement.class_slot_id IS NULL AND replacement.original_occurrence_date=li.lesson_date)))
       AND NOT EXISTS (SELECT 1 FROM zoom_booking_requests booking WHERE booking.class_id=li.class_id AND booking.lesson_type='REPLACEMENT' AND booking.original_occurrence_date=li.lesson_date AND booking.status IN ('PENDING','BOOKED') AND booking.id!=?)
@@ -283,7 +283,7 @@ export async function POST(request: Request) {
           resource = await db.prepare(`SELECT pm.provider_account_key,m.zoom_meeting_id,ws.start_date,ws.weekday
             FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
             JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
-            JOIN zoom_class_mappings m ON m.class_id=c.id AND m.class_slot_id=ws.id AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED'
+            JOIN zoom_class_mappings m ON m.class_id=c.id AND (m.class_slot_id=ws.id OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||ws.id) AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED'
             WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' AND c.status='ACTIVE' LIMIT 1`).bind(classSlotId,classId).first<Row>();
         } else {
           resource = await db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,c.start_date,c.weekly_day AS weekday

@@ -107,7 +107,7 @@ test("confirmed cancellation updates only the exact occurrence and restores its 
 });
 
 test("slot edits retire only stale mappings and failures remain truthful and retryable", () => {
-  assert.match(sync, /existing\.results\.filter\(\(row\) => !wantedIds\.has/);
+  assert.match(sync, /existing\.results\.filter\(\(row\) => !sharedMappings\.has\(row\) && !wantedIds\.has/);
   assert.match(sync, /deleteSlotMeeting\(stale\)/);
   assert.match(sync, /UPDATE class_slot_provider_mappings SET status='DISABLED'/);
   assert.match(sync, /reconciliation_state='SCHEDULE_MISMATCH'/);
