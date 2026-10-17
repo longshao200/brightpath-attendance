@@ -1,0 +1,58 @@
+# BrightPath Change Impact and Regression Map
+
+Version: 2026-10-17 draft. Source baseline: `3ad1df683e9bc0c527a8edaf81e7e05bdabc3fd7`. This is a **planning map**, not a live dependency scanner and not real Staging PASS.
+
+Canonical project brain:
+- [Approved requirements](https://app.notion.com/p/3ea8e92e6ba781d6811df85729bf7aa8)
+- [Decisions and superseded rules](https://app.notion.com/p/3ea8e92e6ba781148dacd4bd238877ba)
+- [QA evidence and known bugs](https://app.notion.com/p/3ea8e92e6ba7818fae93d79a695b1f25)
+- [16-module QA coverage map](https://app.notion.com/p/3fc8e92e6ba781779fe0e0235e19e00d)
+
+**Before implementation:** identify actual changed files, call graph, data tables and conditional integrations against HEAD. Select the applicable tests below, add missing behavior-based regression tests, and report what is out of scope. A test ID here is a manual/acceptance QA identifier, not necessarily an automated test filename. Do not mark it PASS without dated evidence on the deployed SHA.
+
+## Flow dependencies and test families
+
+| Trigger or module | Direct checks | Conditional downstream and provider checks | QA families |
+| --- | --- | --- | --- |
+| Teacher invitation, resend, activation | teacher identity, pending/active login, email attempt, activation token | actual Resend provider and Teacher inbox, role projection | INV, AUTH, TCH |
+| Login, logout, recovery, Teacher View | auth session, account status, role checks | Teacher Dashboard, Settings, Reports permissions | AUTH, TCH, DASH, CAL |
+| Dashboard lesson actions | exact lesson, time/state, session identity | Class Detail, QR/Manual, History, peer UI | DASH, QR, HIS, RF |
+| Teacher edit/archive/restore | teacher identity, assignments, authorization | lessons, Zoom, Attendance History, Calendar permissions | TCH, CLS, AUTH, HIS |
+| Student enrolment or bulk removal | stable student identity, active enrolment, receipt | Class roster, QR, Reports, Recovery, historical records | STU, CLS, QR, RPT, REC |
+| Create/Edit Class and Weekly Slots | Class Model V2, slot identity, future recurrence, teacher/platform | Zoom and Calendar if applicable, Timetable, Attendance, Reports, UI refresh | CLS, LES, TIM, RF, CAL, ZM, HIS, RPT, QR |
+| Regular / Replacement / Extra / Substitute | exact occurrence lifecycle, source linkage, assigned teacher | Zoom provider resource, Google event, Attendance, Timetable | LES, ZM, CAL, QR, TIM, HIS |
+| Zoom Import / booking / approvals / restore | account + meeting ID, slots, provider lifecycle, idempotency | imported siblings, Class Detail, Timetable, Calendar, Attendance | ZM, CLS, LES, RF |
+| Start QR / manual check-in / finalize | valid lesson, OPEN/CLOSED session, QR token, eligible enrolments | History, Reports, Lesson Note, teacher live updates | QR, HIS, RPT, RF |
+| Attendance corrections and History | session/student identity, permission, original QR provenance | reports PDF, counts, lessons closed state | HIS, QR, RPT |
+| Reports / Class Student List | scope/period, active roster vs historical attendance, PDF and XLSX | Class/student identity, history filters, permission | RPT, HIS, STU |
+| Calendar Settings / sync | per-teacher Google OAuth, calendar choice, sync flags | actual provider event create/update/delete, teacher impersonation guard | CAL, CLS, LES |
+| Archive / Restore / Recovery | source identity, exact snapshot, safe restore, no historical mutation | R2, Postgres metadata, external provider cleanup | REC, STU, TCH, CLS, ZM, CAL |
+| UI refresh / cross-user state | origin and dependent views update without full-page refresh | Durable Object / multiple authenticated clients | RF, DASH, CLS, QR |
+| Infrastructure / CI | Worker, Hyperdrive, Supabase, migration, test/build | Cloudflare deployment SHA, R2, staging runtime provider behavior | INF, REC |
+
+## Edit Class default change assessment
+
+Path: Edit Class → `class_weekly_slots` → eligible future `lesson_instances` → Class Detail / Timetable / Attendance / History / Reports. Depending on what changed: zoom slot provider mappings, Google Calendar events, dashboard projections, and peers.
+
+Start with these **13 QA IDs** from the Notion catalog:
+`CLS-02`, `CLS-03`, `CLS-04`, `CLS-05`, `LES-02`, `TIM-01`, `RF-01`, `RF-04`, `CAL-03`, `ZM-08`, `HIS-03`, `RPT-03`, `QR-01`.
+
+- Confirm Start Date is authoritative and weekday is derived; editing/deleting/adding slots preserves stable slot IDs for unchanged slots.
+- Confirm historical Attendance/Notes unchanged and existing active enrolment retained.
+- Confirm same teacher permissions and assigned teacher/slot semantics.
+- Confirm UI refreshes without global reload, including peer Teacher views where supported.
+- Run provider tests **only when touched or at risk**; actual Zoom/Calendar effects need staging/provider-side validation.
+- Make no claim that these 13 cases are already implemented as automatic tests or have passed staging.
+
+## Per-change checklist
+
+1. **Scope:** user flow, expected vs actual, originating page, API/DB and planned diff.
+2. **Impact:** direct and conditional consumers, permission boundaries, provider effects, migration/backfill impact and protected historical data.
+3. **Tests:** list QA IDs and exact automated tests found by searching the repository; do not invent test file paths.
+4. **Verification:** focused tests, full `npm test`, `npm run build`, `git diff --check`, no conflict markers, PR review and CI.
+5. **Staging:** compare deployed SHA, Teacher/Main Admin roles, exact reproduction, Zoom/Google provider IDs where applicable. Mark PASS/FAIL/BLOCKED/NOT RUN. Previous SHA evidence is STALE.
+6. **Writeback:** record confirmed root cause, branch/commit/PR, tests, CI, real staging status, provider result, unresolved risks in Notion. If Notion inaccessible, declare pending and do not invent confirmation.
+
+Status key: `NOT RUN` means not tested, `BLOCKED` means could not complete, `FAIL` means observed difference, `PASS` requires evidence, `STALE` is evidence on an older SHA.
+
+Do not update this map by automatically copying undocumented behaviors into approved requirements. Review additions against Notion decisions and current source first.
