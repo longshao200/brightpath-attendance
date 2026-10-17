@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { getDb, requireUser } from "@/lib/server-auth";
+import { currentSessionHash, getDb, requireUser } from "@/lib/server-auth";
 import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2, ZoomApiError, type ZoomProviderAccountKey } from "@/lib/zoom-api";
 import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch } from "@/lib/zoom-import.mjs";
 import { mapWithConcurrency } from "@/lib/bounded-concurrency.mjs";
@@ -101,7 +101,90 @@ async function loadProviderAccount(providerAccountKey: ZoomProviderAccountKey) {
   return listedGroups.flatMap(({ host }) => hydratedEntries.filter((entry) => entry.host.id === host.id).map((entry) => normalizeZoomMeeting(entry.meeting, host.display_name || `${host.first_name ?? ""} ${host.last_name ?? ""}`.trim() || host.email || "Unknown Zoom host", providerAccountKey)));
 }
 
+// Temporary fixture-only GET diagnostic. Never route this through import
+// normalization (which intentionally omits provider occurrence identities).
+async function qaOccurrenceDiagnostic(request: Request) {
+  const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
+  const json = (body: unknown, status = 200) => Response.json(body, { status, headers });
+  const url = new URL(request.url);
+  const runtime = env as { ENVIRONMENT?: string; ZOOM_OCCURRENCE_QA_ENABLED?: string; ZOOM_OCCURRENCE_QA_EXPIRES_AT?: string };
+  const expiry = runtime.ZOOM_OCCURRENCE_QA_EXPIRES_AT ?? "";
+  const expiresAt = Date.parse(expiry);
+  if (runtime.ENVIRONMENT !== "staging" || runtime.ZOOM_OCCURRENCE_QA_ENABLED !== "true"
+    || url.origin !== "https://brightpath-attendance-staging.shaolongho22214.workers.dev"
+    || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(expiry)
+    || !Number.isFinite(expiresAt) || new Date(expiresAt).toISOString() !== expiry.replace(/Z$/, ".000Z")
+    || expiresAt <= Date.now() || expiresAt - Date.now() > 86_400_000) return json({ error: "Not found." }, 404);
+  if (url.searchParams.get("qa") !== "BP-QA-PATCH-A1" || [...url.searchParams.keys()].some(key => key !== "qa")
+    || url.searchParams.getAll("qa").length !== 1) return json({ error: "Invalid QA selector." }, 400);
+  if ((request.headers.has("origin") && request.headers.get("origin") !== url.origin)
+    || request.headers.get("sec-fetch-site") === "cross-site") return json({ error: "Same-origin request required." }, 403);
+  try {
+    const user = await requireUser(request);
+    if (user.role !== "MAIN_ADMIN" || user.actorRole !== "MAIN_ADMIN" || user.viewingAsTeacher) return json({ error: "Main Admin actor access required." }, 403);
+    const sessionHash = await currentSessionHash(request);
+    if (!sessionHash) return json({ error: "Please sign in." }, 401);
+    const token = await getZoomAccessToken(ZOOM_ACCOUNT_1);
+    // A detailed GET failure is terminal here: no list-data fallback.
+    const response = await getZoomMeeting(ZOOM_ACCOUNT_1, token, 83465877569);
+    const meeting = response.data;
+    const invalid = () => json({ error: "The dedicated QA meeting metadata could not be verified.", code: "QA_METADATA_UNVERIFIED" }, 502);
+    const identifier = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+    const instant = (value: unknown): value is string => typeof value === "string" && value.length <= 40
+      && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+    const recurrence = meeting.recurrence;
+    if (response.status !== 200 || String(meeting.id) !== "83465877569" || meeting.topic !== "BP-QA-PATCH-A1" || meeting.type !== 8
+      || !identifier(meeting.host_id) || meeting.timezone !== "Asia/Kuala_Lumpur" || meeting.duration !== 30
+      || !recurrence || recurrence.type !== 2 || recurrence.repeat_interval !== 1 || recurrence.weekly_days !== "3"
+      || (recurrence.end_date_time !== undefined && !instant(recurrence.end_date_time))
+      || (recurrence.end_times !== undefined && (!Number.isInteger(recurrence.end_times) || recurrence.end_times < 0))
+      || !Array.isArray(meeting.occurrences) || !meeting.occurrences.length || meeting.occurrences.length > 2000) return invalid();
+    const seen = new Set<string>();
+    const occurrences = [];
+    for (const row of meeting.occurrences) {
+      if (!identifier(row.occurrence_id) || seen.has(row.occurrence_id) || !instant(row.start_time)
+        || !Number.isInteger(row.duration) || Number(row.duration) < 1 || Number(row.duration) > 1440
+        || !["available", "deleted"].includes(String(row.status))) return invalid();
+      seen.add(row.occurrence_id);
+      occurrences.push({ occurrenceId: row.occurrence_id, startTime: new Date(row.start_time).toISOString(), duration: row.duration, status: row.status });
+    }
+    const target = occurrences.filter(row => Date.parse(row.startTime) === Date.parse("2026-11-03T02:00:00Z") && row.status === "available");
+    if (target.length !== 1 || target[0].duration !== 30) return invalid();
+    const users = (await listZoomUsers(ZOOM_ACCOUNT_1, token)).data.users;
+    const hosts = users.filter(host => host.id === meeting.host_id
+      && (host.display_name || `${host.first_name ?? ""} ${host.last_name ?? ""}`.trim()) === "Online Zoom Tuition");
+    if (hosts.length !== 1) return invalid();
+    if (typeof meeting.join_url !== "string" || meeting.join_url.length > 4096) return invalid();
+    let joinUrl: URL;
+    try { joinUrl = new URL(meeting.join_url); } catch { return invalid(); }
+    if (joinUrl.protocol !== "https:" || joinUrl.username || joinUrl.password
+      || !["zoom.us", "zoom.com"].some(host => joinUrl.hostname === host || joinUrl.hostname.endsWith(`.${host}`))) return invalid();
+    // Session-bound HMAC permits equality checks without publishing a hash that
+    // could be brute-forced against a short meeting passcode. No raw link/key is saved.
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(sessionHash), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(meeting.join_url));
+    const fingerprint = [...new Uint8Array(signature)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+    return json({
+      diagnostic: "BP-QA-PATCH-A1", observedAt: new Date().toISOString(), expiresAt: expiry,
+      providerAccountKey: ZOOM_ACCOUNT_1, meetingId: "83465877569", topic: "BP-QA-PATCH-A1", meetingType: 8,
+      hostId: meeting.host_id, hostName: "Online Zoom Tuition", hostMembershipVerified: true,
+      timezone: meeting.timezone, recurrence: { type: 2, repeatInterval: 1, weeklyDays: "3", endDateTime: recurrence.end_date_time ?? null, endTimes: recurrence.end_times ?? null },
+      targetOccurrenceId: target[0].occurrenceId, occurrences,
+      joinLink: { present: true, fingerprint, comparisonScope: "CURRENT_ADMIN_SESSION" },
+      providerHttpStatus: response.status,
+      // This is an identity diagnostic, not authorization to mutate or proof
+      // that external calendars or historic business references are absent.
+      mutationReadiness: "NOT_EVALUATED", grantedScopes: "NOT_VERIFIED",
+    });
+  } catch (error) {
+    if (error instanceof Response) return json({ error: error.status === 401 ? "Please sign in." : "Access denied." }, error.status === 401 ? 401 : 403);
+    return json({ error: "The QA provider read could not be completed.", code: "QA_PROVIDER_READ_FAILED",
+      ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : {}) }, 502);
+  }
+}
+
 export async function GET(request: Request) {
+  if (new URL(request.url).searchParams.has("qa")) return qaOccurrenceDiagnostic(request);
   let stage: ImportStage = "user_authorization";
   let context: { hostIndex?: number } = {};
   try {
@@ -140,6 +223,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (new URL(request.url).searchParams.has("qa")) return Response.json({ error: "The QA diagnostic only supports GET." }, { status: 405, headers: { "Allow": "GET", "Cache-Control": "private, no-store" } });
   try {
     const user = await importUser(request);
     if (user.role !== "MAIN_ADMIN" || user.actorRole !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can ignore Zoom meetings." }, { status: 403 });
