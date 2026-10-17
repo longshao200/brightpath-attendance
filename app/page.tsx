@@ -1,4 +1,5 @@
 "use client";
+import { useSessionPresence } from "@/lib/session-presence";
 import { StudentBulkList, type StudentBulkExecutor } from "@/components/student-bulk-list";
 import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertStudentRemovalUnreserved, savedPermanentRemovalRuns, studentBulkVerificationBlocked } from "@/lib/student-bulk-client.mjs";
 
@@ -2458,11 +2459,12 @@ function ReportsPanel({ data, openLesson }: { data: Data; openHistory: (filters:
 function ReportTable({headers,rows,emptyMessage}:{headers:string[];rows:React.ReactNode[][];emptyMessage?:string}){return <div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow>{headers.map((header)=><TableHead key={header}>{header}</TableHead>)}</TableRow></TableHeader><TableBody>{!rows.length&&emptyMessage&&<TableRow><TableCell colSpan={headers.length} className="py-6 text-center text-slate-500">{emptyMessage}</TableCell></TableRow>}{rows.map((row,index)=><TableRow key={index}>{row.map((cell,cellIndex)=><TableCell key={cellIndex} className="whitespace-normal [overflow-wrap:anywhere]">{cell}</TableCell>)}</TableRow>)}</TableBody></Table></div>}
 
 export default function Home() {
+  const sessionPresent = useSessionPresence();
   // Legacy classStatusFilter options ["active", "removed", "all"] were
   // intentionally replaced by Active Classes plus a collapsed archive section.
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<Data | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(sessionPresent);
   const [bootstrapUnavailable, setBootstrapUnavailable] = useState(false);
   const [view, setView] = useState<View>("dashboard");
   const [mobileNav, setMobileNav] = useState(false);
@@ -2627,9 +2629,10 @@ export default function Home() {
     return () => { unsubscribe(); refresh.dispose(); };
   }, [user?.id, load]);
   useEffect(() => {
+    if (!sessionPresent && !hasAuthenticated.current) return;
     const kickoff = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(kickoff);
-  }, [load]);
+  }, [load, sessionPresent]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const result = params.get("calendar");
@@ -3149,9 +3152,20 @@ export default function Home() {
     setTeacherFilter("active");
   }
   async function logout() {
+    // Fence pending reads before revoking the cookie, including peer refreshes.
+    ++dataVersion.current;
     setUser(null);
     setData(null);
-    await api("/api/auth/logout", { method: "POST", body: "{}" });
+    setLoading(true);
+    setBootstrapUnavailable(false);
+    try {
+      await api("/api/auth/logout", { method: "POST", body: "{}" });
+      setSignInError("");
+    } catch {
+      setBootstrapUnavailable(true);
+    } finally {
+      setLoading(false);
+    }
   }
   async function enterTeacherView(teacher: Record<string, unknown>) {
     await api("/api/auth/teacher-view", { method: "POST", body: JSON.stringify({ teacherId: teacher.id }) });

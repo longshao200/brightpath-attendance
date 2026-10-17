@@ -22,7 +22,7 @@ const loadSource=page.slice(page.indexOf('  const load = useCallback(async (vers
 const loginBegin=page.indexOf('        onLogin={(value) => {');const loginBody=page.slice(loginBegin+'        onLogin={(value) => {'.length,page.indexOf('\n        }}',loginBegin));
 function homeHarness(api){const dataVersion={current:0},loadSequence={current:0},hasAuthenticated={current:false};const state={data:null,user:null,loading:true,error:'',unavailable:false};
  const callbacks={setData:value=>{state.data=value;},setUser:value=>{state.user=value;},setLoading:value=>{state.loading=value;},setSignInError:value=>{state.error=value;},setBootstrapUnavailable:value=>{state.unavailable=value;},setSelectedClass(){},setSelectedStudent(){},setSelectedTeacher(){}};
- const {ApiError}=compile(apiSource,{fetch(){}},'return {ApiError};');const routes=compile(loadSource+`\nfunction onLogin(value){${loginBody}}`,{studentAuthorityVersion:{current:0},...callbacks,api,dataVersion,loadSequence,loadRequests:{current:new Map()},hasAuthenticated,dashboardWeekStart:'2026-10-05',useCallback:fn=>fn,ApiError},'return {load,onLogin};');return{...routes,state,ApiError};
+ const {ApiError}=compile(apiSource,{fetch(){}},'return {ApiError};');const routes=compile(loadSource+`\nfunction onLogin(value){${loginBody}}`,{studentAuthorityVersion:{current:0},...callbacks,api,dataVersion,loadSequence,loadRequests:{current:new Map()},hasAuthenticated,dashboardWeekStart:'2026-10-05',useCallback:fn=>fn,ApiError},'return {load,onLogin};');const logoutSource=page.slice(page.indexOf('  async function logout()'),page.indexOf('  async function enterTeacherView('));const logout=compile(logoutSource,{...callbacks,api,dataVersion},'return logout;');return{...routes,logout,state,ApiError};
 }
 test('actual Home ignores pre-login 401 and its finally while newer authenticated bootstrap is loading',async()=>{
  const old=deferred(),fresh=deferred();let n=0;const h=homeHarness(()=>++n===1?old.promise:fresh.promise);const initial=h.load();h.onLogin(user);old.reject(new h.ApiError('Please sign in.',{},401));await initial;assert.equal(h.state.user,user);assert.equal(h.state.loading,true);assert.equal(h.state.error,'');
@@ -63,4 +63,21 @@ test('actual Enrol mutation projects server-confirmed Student Classes, roster/co
  const staleData=structuredClone(current),pending=load();await post({action:'enrol_student',classId:'class',studentId:'student'},false);
  assert.equal(current.students[0].classes,'Other Class, Shared Class');assert.equal(current.students[0].active_enrolment_count,2);assert.equal(current.classStudents.length,1);assert.equal(current.classes[0].student_count,1);assert.equal(selected.classes,'Other Class, Shared Class');
  old.resolve(staleData);await pending;assert.equal(current.students[0].classes,'Other Class, Shared Class');assert.equal(selectedClass.student_count,1);
+});
+
+test('new visitor skips bootstrap, returning cookie uses one app request, and a later week still refreshes after login',async()=>{
+ const begin=page.indexOf('    if (!sessionPresent && !hasAuthenticated.current) return;');
+ const effect=page.slice(begin,page.indexOf('  }, [load, sessionPresent]);',begin));
+ for(const [present,authenticated,expected] of [[false,false,0],[true,false,1],[false,true,1]]){
+  const calls=[];const run=compile(`function effect(){${effect}}`,{sessionPresent:present,hasAuthenticated:{current:authenticated},window:{setTimeout:fn=>{fn();return 1;},clearTimeout(){}},load:()=>calls.push('app')},'return effect;');run();assert.equal(calls.length,expected);
+ }
+});
+test('sign out fences an in-flight authenticated read and waits for cookie revocation',async()=>{
+ const pending=deferred(),revoke=deferred();const h=homeHarness(path=>path==='/api/auth/logout'?revoke.promise:pending.promise);
+ const read=h.load();const exit=h.logout();assert.equal(h.state.loading,true);assert.equal(h.state.user,null);
+ pending.resolve({user,classes:[],removedClasses:[],students:[],teachers:[]});await read;assert.equal(h.state.user,null);assert.equal(h.state.loading,true);
+ revoke.resolve({ok:true});await exit;assert.equal(h.state.loading,false);assert.equal(h.state.data,null);assert.equal(h.state.unavailable,false);
+});
+test('sign-out network failure offers Retry and cannot accept an older app response',async()=>{
+ const h=homeHarness(()=>Promise.reject(new Error('offline')));await h.logout();assert.equal(h.state.user,null);assert.equal(h.state.unavailable,true);assert.equal(h.state.loading,false);
 });
