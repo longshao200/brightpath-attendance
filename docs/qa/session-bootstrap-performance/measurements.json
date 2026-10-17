@@ -1,0 +1,474 @@
+{
+  "conditions": "Local Chromium; actual minified production-mode Home bundle; actual app/auth SQL fixture (including expired session and disabled account); cold browser contexts; same 150ms delay per API request; one warmup + three measured runs; DOM observer records first enabled Sign In/Sign Out button; no staging/provider I/O. Server HTML supplies the same cookie-presence boolean as RootLayout; this runner does not measure vinext SSR or real network/DB latency.",
+  "rows": [
+    {
+      "variant": "before",
+      "visitor": "new",
+      "run": 0,
+      "warmup": true,
+      "readyMs": 430,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "new",
+      "run": 1,
+      "warmup": false,
+      "readyMs": 449,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "new",
+      "run": 2,
+      "warmup": false,
+      "readyMs": 553,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "new",
+      "run": 3,
+      "warmup": false,
+      "readyMs": 460,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "returning",
+      "run": 0,
+      "warmup": true,
+      "readyMs": 527,
+      "requests": [
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "returning",
+      "run": 1,
+      "warmup": false,
+      "readyMs": 464,
+      "requests": [
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "returning",
+      "run": 2,
+      "warmup": false,
+      "readyMs": 476,
+      "requests": [
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "returning",
+      "run": 3,
+      "warmup": false,
+      "readyMs": 537,
+      "requests": [
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "expired",
+      "run": 0,
+      "warmup": true,
+      "readyMs": 545,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "expired",
+      "run": 1,
+      "warmup": false,
+      "readyMs": 462,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "expired",
+      "run": 2,
+      "warmup": false,
+      "readyMs": 483,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "expired",
+      "run": 3,
+      "warmup": false,
+      "readyMs": 510,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "revoked",
+      "run": 0,
+      "warmup": true,
+      "readyMs": 510,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "revoked",
+      "run": 1,
+      "warmup": false,
+      "readyMs": 494,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "revoked",
+      "run": 2,
+      "warmup": false,
+      "readyMs": 590,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "revoked",
+      "run": 3,
+      "warmup": false,
+      "readyMs": 456,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "new",
+      "run": 0,
+      "warmup": true,
+      "readyMs": 295,
+      "requests": []
+    },
+    {
+      "variant": "after",
+      "visitor": "new",
+      "run": 1,
+      "warmup": false,
+      "readyMs": 265,
+      "requests": []
+    },
+    {
+      "variant": "after",
+      "visitor": "new",
+      "run": 2,
+      "warmup": false,
+      "readyMs": 279,
+      "requests": []
+    },
+    {
+      "variant": "after",
+      "visitor": "new",
+      "run": 3,
+      "warmup": false,
+      "readyMs": 295,
+      "requests": []
+    },
+    {
+      "variant": "after",
+      "visitor": "returning",
+      "run": 0,
+      "warmup": true,
+      "readyMs": 495,
+      "requests": [
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "returning",
+      "run": 1,
+      "warmup": false,
+      "readyMs": 533,
+      "requests": [
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "returning",
+      "run": 2,
+      "warmup": false,
+      "readyMs": 467,
+      "requests": [
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "returning",
+      "run": 3,
+      "warmup": false,
+      "readyMs": 491,
+      "requests": [
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "expired",
+      "run": 0,
+      "warmup": true,
+      "readyMs": 467,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "expired",
+      "run": 1,
+      "warmup": false,
+      "readyMs": 462,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "expired",
+      "run": 2,
+      "warmup": false,
+      "readyMs": 491,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "expired",
+      "run": 3,
+      "warmup": false,
+      "readyMs": 416,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "revoked",
+      "run": 0,
+      "warmup": true,
+      "readyMs": 499,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "revoked",
+      "run": 1,
+      "warmup": false,
+      "readyMs": 467,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "revoked",
+      "run": 2,
+      "warmup": false,
+      "readyMs": 392,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "revoked",
+      "run": 3,
+      "warmup": false,
+      "readyMs": 393,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "me-first",
+      "visitor": "returning",
+      "run": 0,
+      "warmup": true,
+      "readyMs": 577,
+      "requests": [
+        "/api/auth/me",
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "me-first",
+      "visitor": "returning",
+      "run": 1,
+      "warmup": false,
+      "readyMs": 528,
+      "requests": [
+        "/api/auth/me",
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "me-first",
+      "visitor": "returning",
+      "run": 2,
+      "warmup": false,
+      "readyMs": 594,
+      "requests": [
+        "/api/auth/me",
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "me-first",
+      "visitor": "returning",
+      "run": 3,
+      "warmup": false,
+      "readyMs": 552,
+      "requests": [
+        "/api/auth/me",
+        "/api/app",
+        "/api/updates"
+      ]
+    }
+  ],
+  "summary": [
+    {
+      "variant": "before",
+      "visitor": "new",
+      "medianMs": 460,
+      "minMs": 449,
+      "maxMs": 553,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "returning",
+      "medianMs": 476,
+      "minMs": 464,
+      "maxMs": 537,
+      "requests": [
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "expired",
+      "medianMs": 483,
+      "minMs": 462,
+      "maxMs": 510,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "before",
+      "visitor": "revoked",
+      "medianMs": 494,
+      "minMs": 456,
+      "maxMs": 590,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "new",
+      "medianMs": 279,
+      "minMs": 265,
+      "maxMs": 295,
+      "requests": []
+    },
+    {
+      "variant": "after",
+      "visitor": "returning",
+      "medianMs": 491,
+      "minMs": 467,
+      "maxMs": 533,
+      "requests": [
+        "/api/app",
+        "/api/updates"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "expired",
+      "medianMs": 462,
+      "minMs": 416,
+      "maxMs": 491,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "after",
+      "visitor": "revoked",
+      "medianMs": 393,
+      "minMs": 392,
+      "maxMs": 467,
+      "requests": [
+        "/api/app"
+      ]
+    },
+    {
+      "variant": "me-first",
+      "visitor": "returning",
+      "medianMs": 552,
+      "minMs": 528,
+      "maxMs": 594,
+      "requests": [
+        "/api/auth/me",
+        "/api/app",
+        "/api/updates"
+      ]
+    }
+  ],
+  "browserChecks": [
+    "network failure hides Dashboard",
+    "Retry restores valid session",
+    "Sign Out revokes session",
+    "reload after Sign Out stays signed out"
+  ],
+  "errors": []
+}
