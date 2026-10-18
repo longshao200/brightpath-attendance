@@ -26,7 +26,7 @@ async function prepare(t,postgres,options={},bookingState){
 for(const postgres of [false,true])for(const source of ['created','imported'])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])for(const entry of ['direct','approved','pending-linked','cancelled'])
 test(`${postgres?'native DATE/TIME PostgreSQL':'SQLite'} ${source} ${account} ${entry}: exact confirmed activation and idempotent refresh`,async t=>{
  const h=await prepare(t,postgres,{source,account},entry==='direct'?undefined:entry);
- if(entry==='direct')assert.equal((await h.cancel()).status,200);
+ if(entry==='direct')assert.equal((await h.legacyCancel()).status,200);
  const siblings=await h.read("SELECT * FROM lesson_instances WHERE id NOT IN ('synthetic-regular','synthetic-replacement') ORDER BY id"),history=await h.read('SELECT * FROM attendance_records ORDER BY id'),slots=await h.read('SELECT * FROM class_weekly_slots ORDER BY id');
  h.calls.length=0;
  const result=await h.run();assert.equal(result.status,200,JSON.stringify(result.body));
@@ -51,7 +51,7 @@ for(const postgres of [false,true])test(`${postgres?'native PostgreSQL':'SQLite'
 
 for(const postgres of [false,true])for(const entry of ['direct','approved'])for(const failure of ['POST','GET','lost POST','activation error','activation zero rows','changed guard'])
 test(`${postgres?'native PostgreSQL':'SQLite'} ${entry} / ${failure}: failure retains receipts and retries without duplicate generation`,async t=>{
- const h=await prepare(t,postgres,{},entry==='direct'?undefined:entry);if(entry==='direct')await h.cancel();h.calls.length=0;
+ const h=await prepare(t,postgres,{},entry==='direct'?undefined:entry);if(entry==='direct')await h.legacyCancel();h.calls.length=0;
  const original=h.db.prepare.bind(h.db);let block=true;
  if(failure.startsWith('activation'))h.db.prepare=sql=>{const statement=original(sql);if(sql.startsWith("UPDATE lesson_instances SET status='ACTIVE'")){const run=statement.run;statement.run=async()=>{if(block){if(failure==='activation error')throw new Error('Synthetic failed activation');return{meta:{changes:0}};}return run();};}return statement;};
  if(failure==='lost POST')h.loseCreate=true;

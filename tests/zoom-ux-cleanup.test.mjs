@@ -60,7 +60,7 @@ test("Replacement source and actor-specific semantics remain independent of sele
   assert.match(ui, /canApprove \? "Create Zoom Lesson" : "Request Zoom Slot"/);
   assert.match(ui, /canApprove \? "Create Zoom Lesson" : "Submit Request"/);
   assert.match(route, /const classId = clean\(body\.classId\), type = clean\(body\.type\), lessonDate = clean\(body\.lessonDate\)/);
-  assert.match(route, /accountConflicts\(schedule\.items, \{ date: lessonDate, start: startTime, end: endTime \}, providerAccountKey\)/);
+  assert.match(route, /accountConflicts\(\[\.\.\.schedule\.items,\.\.\.schedule\.providerReservations\], \{ date: lessonDate, start: startTime, end: endTime \}, providerAccountKey\)/);
   assert.match(route, /user\.role === "MAIN_ADMIN"[\s\S]*status: "BOOKED"/);
   assert.match(route, /status: "PENDING"/);
 });

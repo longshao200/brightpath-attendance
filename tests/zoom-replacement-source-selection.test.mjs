@@ -47,6 +47,6 @@ test("backend validates source identity and persists the exact replacement relat
 
 test("Zoom capacity uses the selected account and excludes the booking under review", async () => {
   const route = await read("app/api/zoom-schedule/route.ts");
-  assert.match(route, /accountConflicts\(schedule\.items, \{ date: lessonDate, start: startTime, end: endTime \}, providerAccountKey\)/);
-  assert.match(route, /accountConflicts\(schedule\.items,[\s\S]*providerAccountKey, bookingId\)/);
+  assert.match(route, /accountConflicts\(\[\.\.\.schedule\.items,\.\.\.schedule\.providerReservations\], \{ date: lessonDate, start: startTime, end: endTime \}, providerAccountKey\)/);
+  assert.match(route, /accountConflicts\(\[\.\.\.schedule\.items,\.\.\.schedule\.providerReservations\],[\s\S]*providerAccountKey, bookingId\)/);
 });

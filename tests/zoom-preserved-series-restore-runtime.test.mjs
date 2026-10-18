@@ -81,7 +81,7 @@ test('an uncertain pre-cycle Class receipt is adopted without duplicate POST and
  for(let cycle=0;cycle<2;cycle++){await archive(h);assert.equal((await restore(h)).status,200);assert.equal(h.calls.filter(row=>row.method==='CREATE').length,cycle+2);assert.deepEqual(h.sqlite.prepare("SELECT metadata FROM audit_logs WHERE id='zoom-restored-series:qa-class:qa-slot'").get(),original);}
 });
 test('Class-restored one-off uses the current saved Class name and retains the recorded host',async t=>{
- const h=zoomRestoreFixture(t);await h.cancel();assert.equal((await h.restore()).status,200);await archive(h);h.sqlite.exec("UPDATE classes SET name='Renamed synthetic Class' WHERE id='qa-class'");assert.equal((await restore(h)).status,200);
+ const h=zoomRestoreFixture(t);await h.legacyCancel();assert.equal((await h.restore()).status,200);await archive(h);h.sqlite.exec("UPDATE classes SET name='Renamed synthetic Class' WHERE id='qa-class'");assert.equal((await restore(h)).status,200);
  const projected=(await h.restored.restoredZoomLessonProjection([h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='synthetic-regular'").get()]))[0];const meeting=h.meetings.get(h.resource(projected.provider_account_key,projected.zoom_meeting_id));assert.equal(meeting.topic,'Renamed synthetic Class · Regular Lesson');assert.equal(meeting.host_id,'synthetic-host');assert.equal(meeting.start_time,'2026-10-18T02:00:00.000Z');
 });
 

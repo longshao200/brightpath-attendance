@@ -48,7 +48,7 @@ test("Teacher Create defaults self in the team and first schedule while admin st
 
 test("server retains account conflict validation and admin approval account choice", async () => {
   const route = await read("app/api/zoom-schedule/route.ts");
-  assert.match(route, /accountConflicts\(schedule\.items/);
+  assert.match(route, /accountConflicts\(\[\.\.\.schedule\.items,\.\.\.schedule\.providerReservations\]/);
   assert.match(route, /is unavailable at this time/);
   assert.match(route, /body\.providerAccountKey \?\? booking\.provider_account_key/);
 });

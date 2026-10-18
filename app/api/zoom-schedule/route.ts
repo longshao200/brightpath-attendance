@@ -113,6 +113,7 @@ async function scheduleRows(start: string, end: string, user: User) {
         teacher_id: regular ? regular.teacher_id : classRow.teacher_id, teacher_name: regular?.teacher_name ?? classRow.teacher_name,
         calendar_sync_enabled: regular?.calendar_sync_enabled ?? classRow.calendar_sync_enabled,
         created_at: regular?.created_at, updated_at: regular?.updated_at,
+        zoom_soft_cancelled:regular?.zoom_soft_cancelled,
         type: "REGULAR", status: regular?.status ?? "ACTIVE", lesson_date: date,
         start_time: regular?.start_time ?? classRow.start_time, end_time: regular?.end_time ?? classRow.end_time,
         provider_account_key: regular?.provider_account_key ?? classRow.provider_account_key, zoom_meeting_id: regular?.zoom_restore_state ? regular.zoom_meeting_id : regular?.zoom_meeting_id ?? classRow.zoom_meeting_id,
@@ -128,7 +129,7 @@ async function scheduleRows(start: string, end: string, user: User) {
       });
     }
   }
-  items.push(...lessonRows.filter((row) => row.type !== "REGULAR" || (v3&&String(row.lesson_date)>=start&&String(row.lesson_date)<=end&&!items.some(item=>item.occurrence_id===row.id))).map((row) => ({
+  items.push(...lessonRows.filter((row) => row.type !== "REGULAR" || (String(row.lesson_date)>=start&&String(row.lesson_date)<=end&&!items.some(item=>item.occurrence_id===row.id))).map((row) => ({
     ...row,
     attendance_state: zoomAttendanceState(row, attendanceSessions),
     can_request_booking: classes.results.find((classRow) => classRow.id === row.class_id)?.can_request_booking ?? 0,
@@ -137,12 +138,14 @@ async function scheduleRows(start: string, end: string, user: User) {
   items.push(...bookings.results.filter((row) => row.status === "PENDING" || !approvedLessonIds.has(String(row.approved_lesson_id))).map((row) => ({
     ...row, can_request_booking:classes.results.find(classRow=>classRow.id===row.class_id)?.can_request_booking ?? 0, id: `booking:${row.id}`, booking_id: row.id, type: row.status === "PENDING" ? "PENDING" : row.lesson_type, booking_type: row.lesson_type,
   })));
+  // A hidden BrightPath lesson still occupies its unchanged provider time.
+  const providerReservations=lessonRows.filter(item=>item.zoom_soft_cancelled===true).map(item=>({id:item.id,occurrence_id:item.occurrence_id??item.id,class_id:item.class_id,class_slot_id:item.class_slot_id,provider_account_key:item.provider_account_key,zoom_meeting_id:item.zoom_meeting_id,lesson_date:item.zoom_reserved_date,start_time:item.zoom_reserved_start_time,end_time:item.zoom_reserved_end_time,status:'ZOOM_RESERVED'}));
   const calendarItems=items.filter(item => !["CANCELLED","REPLACED","REJECTED"].includes(String(item.status))).map((item)=>{
     const rule=classes.results.find((row)=>row.id===item.class_id && String(row.class_slot_id??"")===String(item.class_slot_id??"")) ?? classes.results.find((row)=>row.id===item.class_id);
     if(!rule?.can_request_booking)return item;
     return {...item,...lessonCalendarState(item,rule,{assignment_mode:rule.assignment_mode},classTeachers.results.map((member)=>({...member,teacher_status:"ACTIVE"})),connections.results,links.results)};
   });
-  return { classes: classes.results.map((row) => ({ ...row, can_request_booking: row.can_request_booking })), items: calendarItems.map(withZoomAccountLabel), bookings: bookings.results, teachers: teachers.results, classTeachers: classTeachers.results };
+  return { classes: classes.results.map((row) => ({ ...row, can_request_booking: row.can_request_booking })), items: calendarItems.map(withZoomAccountLabel), providerReservations, bookings: bookings.results, teachers: teachers.results, classTeachers: classTeachers.results };
 }
 
 async function replacementSourceRows(user: User) {
@@ -368,7 +371,7 @@ export async function POST(request: Request) {
         if (!sameMutation) return Response.json({ error: "This booking mutation ID is already used by another request." }, { status: 409 });
         if(type==='REPLACEMENT'&&user.role==='MAIN_ADMIN'&&retriedRequest.status==='PENDING'){
           const schedule=await scheduleRows(lessonDate,lessonDate,user);
-          if(accountConflicts(schedule.items,{date:lessonDate,start:startTime,end:endTime},providerAccountKey,bookingId).length)return Response.json({error:'The selected Zoom account is now busy.',code:'ZOOM_ACCOUNT_BUSY',providerAccountKey},{status:409});
+          if(accountConflicts([...schedule.items,...schedule.providerReservations],{date:lessonDate,start:startTime,end:endTime},providerAccountKey,bookingId).length)return Response.json({error:'The selected Zoom account is now busy.',code:'ZOOM_ACCOUNT_BUSY',providerAccountKey},{status:409});
           const pending=await db.prepare("SELECT z.*,c.name AS class_name FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id WHERE z.id=?").bind(bookingId).first<Row>();
           return finishReplacementBooking(pending!,user);
         }
@@ -395,7 +398,7 @@ export async function POST(request: Request) {
       // the submit path just as GET does; omitting it made scheduleRows read
       // `user.role` from undefined for both Extra and Replacement requests.
       const schedule = await scheduleRows(lessonDate, lessonDate, user);
-      const conflicts = accountConflicts(schedule.items, { date: lessonDate, start: startTime, end: endTime }, providerAccountKey);
+      const conflicts = accountConflicts([...schedule.items,...schedule.providerReservations], { date: lessonDate, start: startTime, end: endTime }, providerAccountKey);
       if (conflicts.length) return Response.json({ error: `${ZOOM_PROVIDER_ACCOUNTS.find((account) => account.key === providerAccountKey)?.label ?? "The selected Zoom account"} is unavailable at this time.`, code: "ZOOM_ACCOUNT_BUSY", providerAccountKey }, { status: 409 });
       if (user.role === "MAIN_ADMIN") {
         const existing = await db.prepare("SELECT id,status,provider_status,provider_account_key,provider_meeting_id,approved_lesson_id FROM zoom_booking_requests WHERE id=? LIMIT 1").bind(bookingId).first<Row>();
@@ -465,7 +468,7 @@ export async function POST(request: Request) {
       await verifyBookingCalendarCapabilities(db);
       const providerAccountKey = requestedAccount(body.providerAccountKey ?? booking.provider_account_key);
       const schedule = await scheduleRows(String(booking.lesson_date), String(booking.lesson_date), user);
-      const conflicts = accountConflicts(schedule.items, { date: String(booking.lesson_date), start: String(booking.start_time), end: String(booking.end_time) }, providerAccountKey, bookingId);
+      const conflicts = accountConflicts([...schedule.items,...schedule.providerReservations], { date: String(booking.lesson_date), start: String(booking.start_time), end: String(booking.end_time) }, providerAccountKey, bookingId);
       if (conflicts.length) return Response.json({ error: "The selected Zoom account is now busy. Select an available account explicitly.", code: "ZOOM_ACCOUNT_BUSY", providerAccountKey }, { status: 409 });
       if (booking.provider_meeting_id && booking.provider_account_key !== providerAccountKey) return Response.json({ error: "A persisted Zoom meeting cannot be moved to another provider account." }, { status: 409 });
       let eligibleApprovalOriginal: Row | null = null;
