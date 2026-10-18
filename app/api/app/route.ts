@@ -1,3 +1,5 @@
+import { zoomV3LessonAction } from '@/lib/zoom-lifecycle-v3';
+import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
 import {confirmZoomReplacementCancellation} from "@/lib/zoom-replacement-cancellation";
 import {cancelRestoredZoomProvider,archiveRestoredZoomClassOccurrences,restoreArchivedZoomClassOverrides,restoredZoomLessonProjection} from "@/lib/zoom-restore-provider";
 import { studentBulkOperation } from "@/lib/student-bulk-operations";
@@ -437,6 +439,7 @@ function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanc
     const classInstances = instanceRows.filter((row) => String(row.class_id) === classId);
     const instances = classInstances.filter((row) => String(row.lesson_date) >= rangeStart && String(row.lesson_date) <= rangeEnd);
     const regularKeys = new Set(instances.filter((row) => row.type === "REGULAR").map((row) => `${String(row.class_slot_id ?? "legacy")}:${String(row.lesson_date)}`));
+    if(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled())for(const row of classInstances)if(row.type==='REGULAR'&&row.original_occurrence_date)regularKeys.add(`${String(row.class_slot_id??'legacy')}:${String(row.original_occurrence_date)}`);
     const regularById = new Map(classInstances.filter((row) => row.type === "REGULAR").map((row) => [String(row.id), row]));
     const replacementKeys = new Set(classInstances.filter((row) => row.type === "REPLACEMENT" && row.status !== "CANCELLED").map((row) => {
       const original = regularById.get(String(row.replaces_lesson_id ?? ""));
@@ -1612,6 +1615,19 @@ export async function POST(request: Request) {
         return Response.json({ ok: true, calendarSync: calendarSyncEnabled ? "PENDING" : "SKIPPED" }, { status: 201 });
       }
       case "edit_scheduled_lesson": {
+        if(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()){
+          const classId=required(body.classId,'Class'),occurrenceId=required(body.occurrenceId,'Lesson occurrence');
+          await ensureClassAccess(user,classId);
+          if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);
+          const occurrence=await db.prepare("SELECT li.* FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND li.class_id=? AND COALESCE(ws.platform_type,c.platform_type)='ZOOM'").bind(occurrenceId,classId).first<Record<string,unknown>>();
+          if(!occurrence)return Response.json({error:'Exact Zoom lesson not found.',code:'ZOOM_V3_BLOCKED'},{status:409});
+          const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
+          try{
+            const result=await zoomV3LessonAction('EDIT',occurrence,body,user.id,authorized);
+            waitUntil(syncLessonToGoogle(occurrenceId,{operation:'edit_scheduled_lesson'}).then(()=>undefined));
+            return Response.json(result);
+          }catch(error){return Response.json({error:error instanceof Error?error.message:'Occurrence edit is unverified.',code:'ZOOM_V3_BLOCKED'},{status:409});}
+        }
         return Response.json({ error: "Cancel the eligible lesson, then add a new schedule.", code: "MANUAL_REBOOKING_REQUIRED" }, { status: 409 });
       }
       case "ensure_regular_occurrence": {
@@ -1731,6 +1747,19 @@ export async function POST(request: Request) {
           const occurrence = requestedOccurrence;
           if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
           const replacementIsZoom=occurrence.type==='REPLACEMENT'&&(classRow.platform_type==='ZOOM'||Boolean(await db.prepare("SELECT 1 FROM lesson_instances li JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND ws.platform_type='ZOOM'").bind(occurrenceId).first())||Boolean(await db.prepare("SELECT 1 FROM zoom_booking_requests WHERE approved_lesson_id=? AND provider_account_key IS NOT NULL").bind(occurrenceId).first()));
+          if(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()&&occurrence.type!=='EXTRA'){
+            const zoom=await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND COALESCE(ws.platform_type,c.platform_type)='ZOOM'").bind(occurrenceId).first();
+            if(zoom||replacementIsZoom){
+              const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER'){await ensureLessonAttendanceAccess(user,occurrenceId);if(occurrence.replaces_lesson_id)await ensureLessonAttendanceAccess(user,String(occurrence.replaces_lesson_id));}return true;}catch{return false;}};
+              try{
+                const result=await zoomV3LessonAction(occurrence.type==='REPLACEMENT'?'CANCEL_REPLACEMENT':'CANCEL',occurrence,body,user.id,authorized);
+                const cleanup=await deleteOwnedFutureGoogleEvent(occurrenceId,malaysiaNow().date);
+                if(result.reactivatedOccurrence)deferLifecycleCalendarSync([String(result.reactivatedOccurrence.id)],'restore_lesson');
+                return Response.json({...result,...calendarCleanupFeedback(cleanup,'Lesson cancelled, but its Google Calendar event could not be removed.')});
+              }catch(error){return Response.json({error:error instanceof Error?error.message:'Occurrence cancellation is unverified.',code:'ZOOM_V3_BLOCKED',originalRestoreStatus:'BLOCKED'},{status:409});}
+            }
+          }
+
           if (["COMPLETED", "REPLACED"].includes(String(occurrence.status))) return Response.json({ error: "This historical lesson state cannot be cancelled." }, { status: 409 });
           if(replacementIsZoom){
             if(occurrence.status!=='CANCELLED'){
@@ -1829,6 +1858,14 @@ export async function POST(request: Request) {
           JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=c.id WHERE li.id=?`).bind(occurrenceId).first<Record<string, unknown>>();
         if (occurrence.class_slot_id && !platform?.class_slot_id) return Response.json({error:"The lesson slot does not belong to this Class.",code:"LESSON_SLOT_MISMATCH"},{status:409});
         const isZoom = platform?.platform_type === "ZOOM"||Boolean(occurrence.type==='REPLACEMENT'&&await db.prepare("SELECT 1 FROM zoom_booking_requests WHERE approved_lesson_id=? AND class_id=? AND provider_account_key IS NOT NULL").bind(occurrenceId,classId).first());
+        if(isZoom&&typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()&&occurrence.type==='REGULAR'){
+          const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
+          try{
+            const result=await zoomV3LessonAction('RESTORE',occurrence,body,user.id,authorized);
+            deferLifecycleCalendarSync([occurrenceId],'restore_lesson');
+            return Response.json(result);
+          }catch(error){return Response.json({error:error instanceof Error?error.message:'Exact original recovery is unsupported.',code:'ZOOM_V3_BLOCKED'},{status:409});}
+        }
         if (isZoom && occurrence.type !== 'REGULAR') return Response.json({ error: "Only Zoom Regular lessons can be restored. Replacement and Extra lessons require a new booking.", code: "MANUAL_ZOOM_BOOKING_REQUIRED" }, { status: 409 });
         if (!['ACTIVE', 'CANCELLED'].includes(String(occurrence.status)) && !(isZoom && occurrence.type === 'REGULAR' && occurrence.status === 'REPLACED')) return Response.json({ error: "Only a CANCELLED Lesson can be restored." }, { status: 409 });
         if(isZoom&&malaysiaLessonTiming(String(occurrence.lesson_date),String(occurrence.start_time),String(occurrence.end_time)).ended)return Response.json({error:'This Zoom lesson has ended and cannot be restored.',code:'LESSON_ALREADY_ENDED'},{status:409});

@@ -1,3 +1,4 @@
+import { captureZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '../../lib/zoom-occurrence-v3.mjs';
 import {readFileSync} from 'node:fs';
 import {zoomMeetingJoinUrl} from '../../lib/zoom-schedule-projection.mjs';
 import ts from 'typescript';
@@ -11,7 +12,13 @@ const restoreHelperNames=['createFreshZoomRestoreMeeting','cancelRestoredZoomPro
 const replacementHelperSource=readFileSync(new URL('../../lib/zoom-replacement-cancellation.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 
 const bookingLifecycleSource=readFileSync(new URL('../../lib/zoom-replacement-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
+const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 export function compile(source, dependencies = {}, result = '') {
+  if(source!==v3HelperSource&&(dependencies.getDb||dependencies.db)&&/zoomV3LessonAction|bookSameAccountZoomV3/.test(source)&&!dependencies.zoomV3LessonAction){
+    const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,bookSameAccountZoomV3,withCrossAccountZoomV3};');
+    dependencies={...helpers,...dependencies};
+  }
+
   if(source!==bookingLifecycleSource&&source.includes('bookZoomReplacement')&&!dependencies.bookZoomReplacement&&(dependencies.getDb||dependencies.db)){
     dependencies={...dependencies,bookZoomReplacement:compile(bookingLifecycleSource,{...dependencies,occurrenceAt},'return bookZoomReplacement;')};
   }

@@ -21,7 +21,7 @@ const [authSource, zoomSource, syncSource, oneOffSource, appSource, scheduleSour
   'lib/server-auth.ts', 'lib/zoom-api.ts', 'lib/zoom-class-sync.ts', 'lib/zoom-one-off-booking.ts', 'app/api/app/route.ts', 'app/api/zoom-schedule/route.ts', 'app/api/zoom-import/route.ts',
 ].map(read));
 
-export async function zoomRepairFixture(t, postgres = false) {
+export async function zoomRepairFixture(t, postgres = false, v3 = false) {
   const h = await crossAccountFixture(t, postgres);
   const auth = compile(strip(authSource), { env: {}, getDatabase: () => h.db, ...security }, 'return {getUser,requireUser,createTeacherViewCookie};');
   await h.exec("UPDATE teachers SET zoom_scheduling_enabled=1 WHERE id IN ('qa-junwei','qa-ngck','qa-outsider')");
@@ -36,7 +36,7 @@ export async function zoomRepairFixture(t, postgres = false) {
   for (const [slot, account, time] of [['qa-fixed-slot','ZOOM_ACCOUNT_1','09:00'], ['qa-zoom-sibling-slot','ZOOM_ACCOUNT_2','12:00']]) {
     await h.exec("INSERT INTO class_slot_provider_mappings(id,slot_id,provider,provider_account_key,external_resource_id,status)VALUES(?,?,'ZOOM',?,'5151','ACTIVE')", [`map-${slot}`, slot, account]);
     await h.exec("INSERT INTO zoom_class_mappings(provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state)VALUES(?,'5151','qa-fixed',?,'qa-host','QA Zoom · Math','LINKED','MATCHED')", [account, slot]);
-    meetings.set(`${account}:5151`, {id:5151, host_id:'qa-host',topic:'QA Zoom · Math',type:8,timezone:'Asia/Kuala_Lumpur',start_time:`${date}T${time}:00+08:00`,duration:60,recurrence:{type:2,repeat_interval:1,weekly_days:'2,4',end_times:20},occurrences:[{occurrence_id:`${account}-occ`,start_time:`${date}T${time}:00+08:00`,duration:60,status:'available'}]});
+    meetings.set(`${account}:5151`, {id:5151, join_url:'https://zoom.us/j/5151?pwd=qa', host_id:'qa-host',topic:'QA Zoom · Math',type:8,timezone:'Asia/Kuala_Lumpur',start_time:`${date}T${time}:00+08:00`,duration:60,recurrence:{type:2,repeat_interval:1,weekly_days:'2,4',end_times:20},occurrences:[{occurrence_id:`${account}-occ`,start_time:`${date}T${time}:00+08:00`,duration:60,status:'available'}]});
   }
   function populateOccurrences(meeting) {
     const start = new Date(/[Zz]|[+-]\d\d:\d\d$/.test(meeting.start_time) ? meeting.start_time : `${meeting.start_time}+08:00`);
@@ -70,14 +70,14 @@ export async function zoomRepairFixture(t, postgres = false) {
     if (id) {
       const meeting = meetings.get(`${account}:${id}`);
       if (!meeting) return Response.json({code:3001,message:'QA missing meeting'}, {status:404});
-      if (method === 'PATCH') { Object.assign(meeting,JSON.parse(init.body)); if (JSON.parse(init.body).recurrence) populateOccurrences(meeting); if (losePatchResponse) { losePatchResponse=false; return Response.json({code:500,message:'Synthetic response lost after PATCH'}, {status:502}); } return new Response(null,{status:204}); }
+      if (method === 'PATCH') { const occurrenceId=target.searchParams.get('occurrence_id'); if(occurrenceId){const row=meeting.occurrences.find(row=>row.occurrence_id===occurrenceId);assert.ok(row,'precise occurrence must exist');Object.assign(row,JSON.parse(init.body));}else Object.assign(meeting,JSON.parse(init.body)); if (JSON.parse(init.body).recurrence) populateOccurrences(meeting); if (losePatchResponse) { losePatchResponse=false; return Response.json({code:500,message:'Synthetic response lost after PATCH'}, {status:502}); } return new Response(null,{status:204}); }
       if (method === 'DELETE') { const occurrenceId=target.searchParams.get('occurrence_id'); if(occurrenceId)meeting.occurrences=meeting.occurrences.filter(row=>row.occurrence_id!==occurrenceId);else meetings.delete(`${account}:${id}`); if(lost==='DELETE'){lost=null;throw new Error('Synthetic lost DELETE response');} return new Response(null,{status:204}); }
       assert.equal(init.cache, 'no-store');
       return Response.json(meeting);
     }
     throw new Error(`Unexpected fake Zoom call: ${method} ${target.pathname}`);
   };
-  const zoom = compile(strip(zoomSource), {env:{ZOOM_ACCOUNT_ID:'account-1',ZOOM_CLIENT_ID:'qa-client',ZOOM_CLIENT_SECRET:'qa-secret',ZOOM_ACCOUNT_2_ACCOUNT_ID:'account-2',ZOOM_ACCOUNT_2_CLIENT_ID:'qa-client-2',ZOOM_ACCOUNT_2_CLIENT_SECRET:'qa-secret-2'},ZoomTokenCache,fetch}, 'return {getZoomAccessToken,getZoomMeeting,updateZoomMeeting,createZoomMeeting,deleteZoomMeeting,deleteZoomMeetingOccurrence,listZoomUsers,listZoomMeetings,ZOOM_ACCOUNT_1,ZOOM_ACCOUNT_2,ZoomApiError};');
+  const zoom = compile(strip(zoomSource), {env:{ZOOM_LIFECYCLE_V3:v3?'true':undefined,ZOOM_ACCOUNT_ID:'account-1',ZOOM_CLIENT_ID:'qa-client',ZOOM_CLIENT_SECRET:'qa-secret',ZOOM_ACCOUNT_2_ACCOUNT_ID:'account-2',ZOOM_ACCOUNT_2_CLIENT_ID:'qa-client-2',ZOOM_ACCOUNT_2_CLIENT_SECRET:'qa-secret-2'},ZoomTokenCache,fetch}, 'return {getZoomAccessToken,getZoomMeeting,updateZoomMeeting,createZoomMeeting,deleteZoomMeeting,deleteZoomMeetingOccurrence,listZoomUsers,listZoomMeetings,ZOOM_ACCOUNT_1,ZOOM_ACCOUNT_2,ZoomApiError,zoomLifecycleV3Enabled,patchZoomMeetingOccurrence};');
   const sync = compile(strip(syncSource), {...classFeedback,...h.deps,...zoom,...recurrence,...lifecycle,...importModel,shouldReconcileZoomSlot}, 'return {prepareZoomClassImport,reconcileZoomClassSlots,syncZoomClassMeetingNames,safeReconcileZoomClassMeeting,removeZoomClassOccurrence,restoreZoomClassOccurrence};');
   const oneOff = compile(strip(oneOffSource), {...h.deps,...zoom}, 'return {createOrVerifyZoomBookingMeeting};');
   const deps = {...classFeedback,...h.deps,...auth,...zoom,...sync,...oneOff,...permissions,...scheduling,...replacement,...occupancy,...accounts,...projection,...importModel,mapWithConcurrency};

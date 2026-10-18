@@ -224,3 +224,16 @@ export async function deleteZoomMeeting(providerAccountKey: ZoomProviderAccountK
 export async function deleteZoomMeetingOccurrence(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number, occurrenceId: string) {
   return zoomRequest<void>(providerAccountKey, `/meetings/${meetingId}?occurrence_id=${encodeURIComponent(occurrenceId)}`, token, { method: "DELETE" });
 }
+
+/** V3 is opt-in on the server. Never enable before separately authorized QA. */
+export function zoomLifecycleV3Enabled(runtime: { ZOOM_LIFECYCLE_V3?: string } = env as unknown as { ZOOM_LIFECYCLE_V3?: string }) {
+  return runtime.ZOOM_LIFECYCLE_V3 === "true";
+}
+
+/** Single occurrence only: this wrapper cannot accept recurrence or series fields. */
+export async function patchZoomMeetingOccurrence(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number, occurrenceId: string, input: {startTime: string; duration: number}) {
+  if (!Number.isSafeInteger(meetingId) || meetingId <= 0 || !occurrenceId.trim() || !/[Zz]|[+-]\d\d:\d\d$/.test(input.startTime) || !Number.isFinite(Date.parse(input.startTime)) || !Number.isInteger(input.duration) || input.duration <= 0) throw new Error("zoom_occurrence_patch_invalid");
+  return zoomRequest<void>(providerAccountKey, `/meetings/${meetingId}?occurrence_id=${encodeURIComponent(occurrenceId)}`, token, {
+    method: "PATCH", body: JSON.stringify({start_time: input.startTime, duration: input.duration}),
+  });
+}

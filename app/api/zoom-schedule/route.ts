@@ -1,3 +1,4 @@
+import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
 import { bookZoomReplacement } from "@/lib/zoom-replacement-booking-lifecycle";
 import {restoredZoomLessonProjection} from "@/lib/zoom-restore-provider";
 import { lessonCalendarState } from "@/lib/lesson-calendar-state.mjs";
@@ -44,6 +45,7 @@ function weekBounds(request: Request) {
 
 async function scheduleRows(start: string, end: string, user: User) {
   const db = getDb();
+  const v3=typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled();
   const [classes, lessons, bookings, teachers, classTeachers] = await Promise.all([
     db.prepare(`SELECT c.id,c.name,c.subject,c.calendar_sync_enabled,ws.assignment_mode,CASE WHEN ws.assignment_mode='TEAM' THEN NULL ELSE COALESCE(st.teacher_id,CASE WHEN ws.id IS NULL OR ws.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id,
       COALESCE(ws.weekday,c.weekly_day) AS weekly_day,COALESCE(ws.start_date,c.start_date) AS start_date,
@@ -62,7 +64,7 @@ async function scheduleRows(start: string, end: string, user: User) {
       LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND m.class_slot_id=ws.id AND m.disposition='LINKED'
       WHERE c.status='ACTIVE' AND (ws.id IS NOT NULL OR (c.platform_type='ZOOM' AND NOT EXISTS (SELECT 1 FROM class_weekly_slots any_ws WHERE any_ws.class_id=c.id AND any_ws.status='ACTIVE')))
       ORDER BY c.name,weekly_day,start_time`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Row>(),
-    db.prepare(`SELECT li.id,li.id AS occurrence_id,li.class_id,li.class_slot_id,li.teacher_id,li.substitute_teacher_id,li.substitute_reason,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.replaces_lesson_id,li.reason,li.calendar_sync_enabled,
+    db.prepare(`SELECT li.id,li.id AS occurrence_id,li.class_id,li.class_slot_id,li.teacher_id,li.substitute_teacher_id,li.substitute_reason,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.replaces_lesson_id,li.reason,li.calendar_sync_enabled,li.updated_at,li.created_at,
       c.name AS class_name,c.subject,t.english_name AS regular_teacher_name,t.english_name AS teacher_name,st.english_name AS substitute_teacher_name,
       ats.id AS attendance_session_id,ats.status AS attendance_status,
       CASE WHEN li.type='REGULAR' THEN COALESCE(pm.provider_account_key,m.provider_account_key) ELSE booking.provider_account_key END AS provider_account_key,
@@ -74,7 +76,7 @@ async function scheduleRows(start: string, end: string, user: User) {
       LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND (m.class_slot_id=li.class_slot_id OR (m.class_slot_id IS NULL AND li.class_slot_id IS NULL)) AND m.disposition='LINKED'
       LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=li.class_slot_id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
       LEFT JOIN zoom_booking_requests booking ON booking.approved_lesson_id=li.id AND booking.status='BOOKED'
-      WHERE c.status='ACTIVE' AND (c.platform_type='ZOOM' OR EXISTS (SELECT 1 FROM class_weekly_slots zoom_ws WHERE zoom_ws.id=li.class_slot_id AND zoom_ws.platform_type='ZOOM')) AND li.lesson_date>=? AND li.lesson_date<=? ORDER BY li.lesson_date,li.start_time`).bind(start, end).all<Row>(),
+      WHERE c.status='ACTIVE' AND (c.platform_type='ZOOM' OR EXISTS (SELECT 1 FROM class_weekly_slots zoom_ws WHERE zoom_ws.id=li.class_slot_id AND zoom_ws.platform_type='ZOOM')) AND ((li.lesson_date>=? AND li.lesson_date<=?) ${v3 ? "OR (li.original_occurrence_date>=? AND li.original_occurrence_date<=? AND li.type='REGULAR')" : ''}) ORDER BY li.lesson_date,li.start_time`).bind(...(v3?[start,end,start,end]:[start,end])).all<Row>(),
     db.prepare(`SELECT z.*,c.name AS class_name,c.subject,t.english_name AS teacher_name
       FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id LEFT JOIN teachers t ON t.id=z.teacher_id
       WHERE c.status='ACTIVE' AND z.lesson_date>=? AND z.lesson_date<=? AND z.status IN ('PENDING','BOOKED') ORDER BY z.lesson_date,z.start_time`).bind(start, end).all<Row>(),
@@ -105,6 +107,7 @@ async function scheduleRows(start: string, end: string, user: User) {
     for (let date = start; date <= end; date = addDays(date, 1)) {
       if (date < String(classRow.start_date) || new Date(`${date}T00:00:00Z`).getUTCDay() !== Number(classRow.weekly_day)) continue;
       const regular = lessonRows.find((row) => row.class_id === classRow.id && row.type === "REGULAR" && String(row.lesson_date) === date && String(row.class_slot_id ?? "") === String(classRow.class_slot_id ?? ""));
+      if(v3&&!regular&&lessonRows.some(row=>row.type==='REGULAR'&&row.class_id===classRow.id&&String(row.class_slot_id??'')===String(classRow.class_slot_id??'')&&row.original_occurrence_date===date))continue;
       items.push({
         id: regular?.id ?? `regular:${classRow.id}:${String(classRow.class_slot_id ?? "legacy")}:${date}`, occurrence_id: regular?.id ?? null, class_id: classRow.id, class_slot_id: classRow.class_slot_id, class_name: classRow.name, subject: classRow.subject,
         teacher_id: regular ? regular.teacher_id : classRow.teacher_id, teacher_name: regular?.teacher_name ?? classRow.teacher_name,
@@ -125,7 +128,7 @@ async function scheduleRows(start: string, end: string, user: User) {
       });
     }
   }
-  items.push(...lessonRows.filter((row) => row.type !== "REGULAR").map((row) => ({
+  items.push(...lessonRows.filter((row) => row.type !== "REGULAR" || (v3&&String(row.lesson_date)>=start&&String(row.lesson_date)<=end&&!items.some(item=>item.occurrence_id===row.id))).map((row) => ({
     ...row,
     attendance_state: zoomAttendanceState(row, attendanceSessions),
     can_request_booking: classes.results.find((classRow) => classRow.id === row.class_id)?.can_request_booking ?? 0,
@@ -218,7 +221,8 @@ async function finishReplacementBooking(booking: Row,user: User,status=200) {
     const result=await bookZoomReplacement(booking,user.id,()=>approvalOriginalLesson(booking),()=>selectedBookingTeacherAuthorized(String(booking.class_id),String(booking.teacher_id)));
     if(!result.retried)waitUntil(syncLessonToGoogle(String(result.lessonId),{operation:"zoom_booking_approved"}).then(()=>undefined));
     return Response.json(result,{status});
-  }catch{
+  }catch(error){
+    if(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()&&((error instanceof Error&&'code' in error&&error.code==='ZOOM_V3_BLOCKED')||await getDb().prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3:booking-${String(booking.id)}`).first()))return Response.json({ok:false,error:error instanceof Error?error.message:'Occurrence move is unverified; retry the same booking.',code:'ZOOM_V3_BLOCKED',id:booking.id,status:'PENDING',bookingSaved:true},{status:409});
     await getDb().prepare("UPDATE zoom_booking_requests SET provider_status='FAILED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(booking.id).run().catch(()=>undefined);
     const saved=await getDb().prepare("SELECT provider_meeting_id FROM zoom_booking_requests WHERE id=?").bind(booking.id).first<Row>();
     return Response.json({ok:false,error:"Replacement booking is incomplete. The original Zoom cancellation must be confirmed. Retry the same booking safely.",code:"ZOOM_REPLACEMENT_INCOMPLETE",id:booking.id,status:"PENDING",bookingSaved:true,providerMeetingId:saved?.provider_meeting_id??null},{status:502});
@@ -262,7 +266,7 @@ export async function GET(request: Request) {
     await authorize(user);
     const { start, end } = weekBounds(request);
     const [schedule, replacementSourceLessons] = await Promise.all([scheduleRows(start, end, user), replacementSourceRows(user)]);
-    return Response.json({ ...schedule, replacementSourceLessons, providerAccounts: ZOOM_PROVIDER_ACCOUNTS, accountCapacity: ZOOM_PROVIDER_ACCOUNTS.length, weekStart: start, weekEnd: end, capacity: capacity(), canApprove: user.role === "MAIN_ADMIN", teacherId: user.teacherId }, { headers: { "Cache-Control": "private, no-store" } });
+    return Response.json({ ...schedule, ...(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()?{zoomLifecycleV3:true}:{}), replacementSourceLessons, providerAccounts: ZOOM_PROVIDER_ACCOUNTS, accountCapacity: ZOOM_PROVIDER_ACCOUNTS.length, weekStart: start, weekEnd: end, capacity: capacity(), canApprove: user.role === "MAIN_ADMIN", teacherId: user.teacherId }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof Response) return error;
     return Response.json({ error: error instanceof Error ? error.message : "Unable to load Zoom Schedule." }, { status: 500 });
