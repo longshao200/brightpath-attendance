@@ -1,6 +1,6 @@
 import {zoomMeetingJoinUrl} from "@/lib/zoom-schedule-projection.mjs";
 import { getDb } from "@/lib/server-auth";
-import { createZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey, type CreateZoomMeetingInput } from "@/lib/zoom-api";
+import { createZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, deleteZoomMeeting, ZoomApiError, zoomLifecycleV3Enabled, type ZoomProviderAccountKey, type CreateZoomMeetingInput } from "@/lib/zoom-api";
 
 type Row=Record<string,unknown>;
 type RestoreInput={key:string;entityId:string;entityType:string;classId:string;actorId:string;providerAccountKey:string;oldMeetingId:string;oldHostId?:string;input:CreateZoomMeetingInput;guard:()=>Promise<boolean>;replacementRecoveryId?:string;supersededMeetingId?:string;requireSavedHost?:boolean;restoreTarget?:Row;singleRegularRestore?:boolean};
@@ -98,6 +98,7 @@ export async function cancelRestoredZoomProvider(occurrenceId:string,guard?:()=>
 
 export async function restoredZoomLessonProjection<T extends Row>(rows:T[]):Promise<T[]>{
   const states=new Map<string,Row>();
+  const pointers=new Map<string,Row>();
   // Retain the 64-identity query size and input order, with at most three
   // independent receipt reads at once. Never turn a failed read into a partial
   // meeting projection or an unbounded database request burst.
@@ -108,9 +109,30 @@ export async function restoredZoomLessonProjection<T extends Row>(rows:T[]):Prom
       reads.push(getDb().prepare(`SELECT entity_id,metadata FROM audit_logs WHERE action='ZOOM_RESTORE_PROVIDER' AND entity_type='LESSON_INSTANCE' AND entity_id IN (${ids.map(()=>"?").join(",")})`).bind(...ids).all<Row>());
     }
     for(const result of await Promise.all(reads))for(const row of result.results)states.set(String(row.entity_id),JSON.parse(String(row.metadata)) as Row);
+    if(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()){
+      const ids=rows.slice(offset,offset+64*3).map(row=>`zoom-v3-resource:${String(row.occurrence_id??row.id)}`);
+      // Keep the existing bounded query size for D1 as well as PostgreSQL.
+      for(let index=0;index<ids.length;index+=64){
+        const batch=ids.slice(index,index+64);
+        const result=await getDb().prepare(`SELECT entity_id,metadata FROM audit_logs WHERE action='ZOOM_LIFECYCLE_V3' AND id IN (${batch.map(()=>'?').join(',')})`).bind(...batch).all<Row>();
+        for(const row of result.results)pointers.set(String(row.entity_id),JSON.parse(String(row.metadata)) as Row);
+      }
+    }
   }
   return rows.map(row=>{
-    const state=states.get(String(row.occurrence_id??row.id));if(!state)return row;
+    const state=states.get(String(row.occurrence_id??row.id));
+    const pointer=pointers.get(String(row.occurrence_id??row.id));
+    // Class Archive/Restore owns its existing creation receipts. A newer receipt
+    // must not be shadowed by a stale lesson pointer after that independent flow.
+    const resource=pointer?.resource as Row|undefined;
+    if(pointer&&(pointer.cancelled||(resource?.meetingType===2&&(!state||(state.phase==='VERIFIED'&&String(state.meetingId)===String(resource.meetingId)))))){
+      const resource=pointer.resource as Row,schedule=pointer.schedule as Row;
+      const minutes=(value:unknown)=>Number(String(value).slice(0,2))*60+Number(String(value).slice(3,5));
+      const duration=(minutes(row.end_time)-minutes(row.start_time)+1440)%1440;
+      const verified=!pointer.cancelled&&Number(schedule.duration)===duration&&zoomMeetingJoinUrl(resource.joinUrl)&&Date.parse(String(schedule.startTime))===Date.parse(`${String(row.lesson_date)}T${String(row.start_time).slice(0,5)}:00+08:00`);
+      return {...row,zoom_restore_state:verified?'VERIFIED':'CANCELLED',provider_account_key:resource.account,zoom_host_id:verified?resource.hostId:null,zoom_meeting_id:verified?resource.meetingId:null,provider_meeting_id:verified?resource.meetingId:null,zoom_join_url:verified?resource.joinUrl:null};
+    }
+    if(!state)return row;
     const input=state.input as Row;
     const duration=(Number(String(row.end_time).slice(0,2))*60+Number(String(row.end_time).slice(3,5))-Number(String(row.start_time).slice(0,2))*60-Number(String(row.start_time).slice(3,5))+1440)%1440||1440;
     const currentSchedule=state.classId===row.class_id&&input.startTime===`${String(row.lesson_date)}T${String(row.start_time).slice(0,5)}:00`&&input.duration===duration;

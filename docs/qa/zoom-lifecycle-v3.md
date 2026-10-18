@@ -43,20 +43,30 @@ URL, including its password query; never put full URLs or tokens into public QA 
   verifies it, then atomically publishes Regular REPLACED, a distinct linked
   REPLACEMENT and the booking's shared provider meeting identity.
 - Replacement Edit preserves its type/source. Cancellation moves the verified
-  occurrence back to the frozen Regular schedule and verifies identity, duration
+  occurrence back to the linked Regular’s latest authoritative schedule and verifies identity, duration
   and link before atomically cancelling Replacement and reactivating Regular.
 - Regular Cancel captures exact identity and deletes only that occurrence. A
   retry verifies its durable receipt; it never deletes the parent meeting.
-- Regular Restore verifies an externally recovered original occurrence. There is
-  no verified occurrence-only Recover API. An absent/deleted occurrence remains
-  BLOCKED; meeting-level Recover, series PATCH and fresh-meeting fallback are not
-  attempted by this path.
+- Regular Restore uses the existing CAS/marker-based fresh one-off creation
+  service. It first confirms the old resource is still cancelled and snapshots
+  the parent/siblings, then verifies the new account, host, ID, link and schedule
+  before guarded atomic activation. It never calls Recover or reuses the deleted
+  occurrence. Provider success followed by DB failure retains the creation
+  receipt and resumes without another POST. Original cancellation receipts remain.
+- Subsequent Edit, same-account Replacement and PATCH-back use the new verified
+  type-2 identity through the same V3 state machine. A one-off uses meeting PATCH
+  without occurrence_id, because it has no recurring siblings; a type-8 meeting
+  always uses the exact occurrence_id. Whole-series schedule PATCH is forbidden.
+  Regular cancellation of a restored one-off deletes that exact one-off only.
+  The current provider pointer and fresh creation receipt advance atomically;
+  the stable Weekly Slot and its recurring mapping are never replaced.
 - Cross-account booking reuses the established durable creation/cleanup service
   under the selected target credentials. A shared source-series lock prevents it
   racing a same-account move. Existing creation/cleanup markers preserve retry
   behavior and account-qualified identities.
 - Imported shared-series members use their explicit account/series/slot mapping.
-  No import-origin exception can create a same-account meeting.
+  Import origin does not change these rules; only Regular Restore creates a
+  same-account fresh meeting. Add Replacement on that account uses PATCH.
 - Extra and non-Zoom behavior remain on their existing paths. Class Archive and
   Restore services are unchanged. A changed Class mapping blocks use of obsolete
   V3 resources. Google Calendar retains its existing ownership/sync services.
@@ -83,15 +93,15 @@ still refreshes if browser storage is unavailable. Stale edit snapshots are reje
 
 ## Remaining BLOCKED cases
 
-1. Deleted Regular occurrence absent from authoritative GET: exact recovery has
-   no verified supported API. External recovery followed by exact GET verification
-   is supported, but is not claimed proven against real Zoom.
+1. Fresh Restore cannot establish the original account/host/cancellation identity,
+   the original occurrence has become available again, or the old parent/siblings
+   change during recovery. No fallback Recover or series rewrite is attempted.
 2. Legacy cancellation without a V3 original link/host receipt; legacy restored
-   one-off sources; legacy/in-flight same-account replacements; or missing,
-   ambiguous, changed or inaccessible account/host/series/slot identities.
+   one-off sources without a V3 pointer; legacy/in-flight same-account replacements;
+   missing, ambiguous, changed or inaccessible account/host/series/slot identities.
 3. Cancellation/Edit of a Replacement without a V3 occurrence pointer (including
-   existing cross-account one-offs): V3 refuses to invent a recurring source. No
-   false Regular activation or silent fresh-meeting fallback occurs.
+   legacy cross-account bookings) retain the pre-existing V3 BLOCKED behavior.
+   The established cross-account creation and source cleanup flow remains intact.
 4. Unknown PATCH/DELETE outcome with no verified intended result, inconsistent
    siblings/link/recurrence, ambiguous occurrence ID rotation, changed local state
    or protected Attendance. A definitive provider failure does not authorize a
@@ -106,7 +116,8 @@ Reviewed PRs #182, #187, #202, #209, #220, #224, #229 and #230. The array-versus
 meeting error, series-PATCH false recovery, missing-occurrence limitation, deliberate
 fresh-meeting policy, native date/time guards and PostgreSQL text/time comparison
 repair are separate historical findings. None proves real occurrence PATCH/link
-preservation. V3 supersedes lesson-level fresh-meeting policy only behind its flag;
+preservation. The final approved rules reinstate fresh-meeting Regular Restore inside V3,
+while same-account Edit/Replacement preserve the current active provider identity.
 Class-level fresh Restore remains the approved existing design.
 
 Also inspected current #236/#237 imported-series ownership and Replacement cleanup
@@ -120,8 +131,9 @@ Protected invariants: stable Weekly Slots, exact teacher/Class authorization,
 Attendance/Notes, source linkage, sibling occurrence identity, account isolation.
 Conditional integrations: Zoom and existing Calendar hooks. No Calendar ownership,
 OAuth, Class Archive/Restore, Extra, enrolment or Reports redesign.
-QA families LES/ZM/CLS; selected downstream cases `HIS-03`, `QR-01`, `TIM-01`,
-`RF-01`, `RF-04`, `CAL-03`. These are acceptance identifiers, not staging PASS claims.
+QA cases: `LES-01`, `LES-02`, `LES-05`, `LES-06`, `LES-07`, `ZM-04`, `ZM-05`,
+`ZM-06`, `ZM-07`, `ZM-08`; downstream `HIS-03`, `QR-01`, `TIM-01`, `RF-01`,
+`RF-04`, `CAL-03`, `CAL-05`. These are acceptance identifiers, not staging PASS claims.
 
 ## Exact staging QA handoff — NOT RUN
 
@@ -158,18 +170,23 @@ Do not run live operations from this implementation task. Do not enable producti
    and only then Regular ACTIVE. Repeat cancel, double-click and retry from a second
    browser; require no duplicate provider mutation or local lesson.
 6. On a separate disposable occurrence, Regular Cancel: require exact DELETE only,
-   parent/link/host receipt retained and siblings unchanged. Restore while absent
-   must return `ZOOM_V3_BLOCKED`, leave it CANCELLED, and issue no POST, Recover or
-   series PATCH. Only if independently authorized external recovery is available,
-   recover outside BrightPath and verify that the exact original ID/schedule/link
-   can pass GET-based Restore. Changed IDs/links must remain BLOCKED.
+   parent/link/host cancellation receipt retained and siblings unchanged. Restore
+   must use one fresh type-2 CREATE under the same account/saved host, never Recover
+   or series PATCH. Confirm old target remains deleted and sibling snapshots match.
+   Require the same BrightPath Lesson/Slot IDs and unchanged history. Verify the
+   new meeting ID/Join URL only appear after confirmed activation. Repeat Restore
+   and double-click: one POST. Edit the restored Regular; add and edit a same-account
+   Replacement; cancel it back to the latest authoritative source schedule. All
+   those operations must PATCH only the new one-off, preserve its verified link
+   and never touch the old recurring series. Repeat on both accounts, imported
+   shared-slot fixtures, and a second Cancel/Restore cycle.
 7. Cross-account Replacement: source Account 1, target Account 2, then reverse on
    a separate fixture. Require selected-target-only creation, exact source-only
    cleanup, durable source/target receipts and no target sibling reuse even when
    numeric IDs coincide. Retry the same booking after simulated response loss;
    verify one target meeting. V3 cancellation of legacy/cross-account one-offs
    without a V3 pointer must BLOCK rather than guess source recovery.
-8. Use controlled staging fault injection: lost PATCH response, failed post-GET,
+8. Use controlled staging fault injection: lost PATCH/CREATE response, failed post-GET,
    provider success + DB publication failure, lost DB commit response, permission/
    source/mapping change before commit, and concurrent same-/cross-account bookings.
    Retry identical intent after reload. Inspect receipt phase and series owner;
@@ -198,11 +215,7 @@ permission boundaries and committed UI refresh. Legacy regression fixtures freez
 12 October 2026 because their hard-coded 18/19 October lessons otherwise expire;
 this changes test clocks only and leaves production guards intact.
 
-Final local results: V3 focused **24/24 PASS**; full `npm test` **1,836/1,836
-PASS**, zero failures/skips; independent `npm run build` PASS; full/relevant lint
-PASS (zero errors, two inherited full-repository warnings); staged/working diff
-whitespace and tracked conflict-marker scans PASS. Standalone TypeScript is not
-clean: **39 inherited diagnostics on both base and feature**, with no new
-categories/counts or diagnostics in the new V3 modules. Native SQLite CLI and local
-Worker test networking were supplied only to the execution environment. Provider,
-staging/browser QA and release remain **NOT RUN / BLOCKED**, not inferred from tests.
+Finalization validation results are recorded in this task’s Draft PR. The earlier
+PR #242 results apply to its earlier contract, not this final Restore redesign.
+Real provider, staging/browser QA and release remain NOT RUN. V3 stays disabled
+by default until separately authorized staging validation passes.
