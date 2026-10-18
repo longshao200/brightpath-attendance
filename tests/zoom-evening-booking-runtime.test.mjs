@@ -149,7 +149,8 @@ test('Teacher 6–7 pm request reserves the account; approval rechecks seconds-f
 test('6–7 pm Replacement uses the same strict boundary check and preserves the exact original relationship', async t => {
   const h = harness(t);
   h.sqlite.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES ('original','qa-class','qa-slot','alice','REGULAR','ACTIVE','2026-10-18','17:00:00','18:00:00')");
-  assert.equal((await h.submit({ type: 'REPLACEMENT', originalLessonId: 'original' })).status, 201);
+  const submitted=await h.submit({ type: 'REPLACEMENT', originalLessonId: 'original' });
+  assert.equal(submitted.status, 201, JSON.stringify(await submitted.clone().json()));
   assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='original'").get().status, 'REPLACED');
   const lesson = h.sqlite.prepare("SELECT * FROM lesson_instances WHERE type='REPLACEMENT'").get(); assert.equal(lesson.replaces_lesson_id, 'original'); assert.equal(lesson.class_slot_id, 'qa-slot');
   const patch=h.calls.find(c=>c.method==='PATCH');assert.equal(JSON.parse(patch.body).duration,60);assert.equal(h.calls.filter(c=>c.method==='POST'&&c.path.endsWith('/meetings')).length,0);
@@ -212,7 +213,7 @@ for (const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2']) for (const type of ['
  assert.equal(h.sqlite.prepare("SELECT COUNT(*) n FROM lesson_instances WHERE type IN ('EXTRA','REPLACEMENT')").get().n,0);
  if(original)assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='original'").get().status,original.status);
  h.sqlite.exec('ALTER TABLE lesson_instances ADD COLUMN calendar_sync_enabled INTEGER NOT NULL DEFAULT 0');
- const approved=await h.post({action:'approve',bookingId:booking.id,providerAccountKey:account});assert.equal(approved.status,200);
+ const approved=await h.post({action:'approve',bookingId:booking.id,providerAccountKey:account});assert.equal(approved.status,200,JSON.stringify(await approved.clone().json()));
  const confirmed=await approved.json();assert.equal(h.sqlite.prepare('SELECT calendar_sync_enabled FROM lesson_instances WHERE id=?').get(confirmed.lessonId).calendar_sync_enabled,1);
  assert.equal(h.sqlite.prepare('SELECT teacher_id FROM lesson_instances WHERE id=?').get(confirmed.lessonId).teacher_id,'alice');
  assert.equal(h.calls.filter(call=>call.method==='POST'&&call.path.endsWith('/meetings')).length,type==='REPLACEMENT'?0:1);
