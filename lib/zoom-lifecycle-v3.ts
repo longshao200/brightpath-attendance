@@ -184,7 +184,7 @@ async function publish(state: Receipt,actorId: string,authorized: ()=>Promise<bo
 
 /** Caller must establish current server-side Class + exact Lesson access first. */
 export async function executeZoomLifecycleV3(options: {kind: string; operationId: string; lesson: Row; target?: Row; booking?: Row; original?: Row; actorId: string; authorized: ()=>Promise<boolean>}) {
-  if(!zoomLifecycleV3Enabled())return blocked('Zoom lifecycle V3 is disabled.');
+  if(!zoomLifecycleV3Enabled()&&options.kind!=='REPLACE'&&!(options.kind==='CANCEL_REPLACEMENT'&&await read(pointerKey(options.lesson.id))))return blocked('Zoom lifecycle V3 is disabled.');
   const {kind,lesson,actorId,authorized}=options;
   if(!/^[a-zA-Z0-9_-]{8,120}$/.test(options.operationId))return blocked('A stable operation ID is required for safe retries.');
   const key=`zoom-v3:${options.operationId}`,target=options.target??lesson;
@@ -278,8 +278,8 @@ export async function bookSameAccountZoomV3(booking: Row,actorId: string,getOrig
   const full=eligible?await getDb().prepare('SELECT * FROM lesson_instances WHERE id=?').bind(eligible.id).first<Row>():null;
   const original=saved?.lesson??(full&&eligible?{...full,...eligible}:null);
   if(!original)return blocked('An eligible exact Regular occurrence is required.');
-  if(!saved&&!decode<Pointer>(await read(pointerKey(original.id)))&&await getDb().prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(`zoom-restored-provider:${String(original.id)}`).first())return blocked('Legacy restored one-off source must be reconciled before V3 booking.');
   if(!saved&&original.original_provider_account_key&&booking.provider_account_key!==original.original_provider_account_key)return null;
+  if(!saved&&!decode<Pointer>(await read(pointerKey(original.id)))&&await getDb().prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(`zoom-restored-provider:${String(original.id)}`).first())return blocked('Legacy restored one-off source must be reconciled before V3 booking.');
   const pointer=saved?{resource:saved.resource}:await resolve(original);
   if(booking.provider_account_key!==pointer.resource.account)return null;
   if(!saved&&(booking.provider_meeting_id||await getDb().prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_REPLACEMENT_BOOKING'").bind(`zoom-replacement-booking:${String(booking.id)}`).first()))return blocked('Legacy in-flight Replacement must be reconciled before V3 can move its source.');

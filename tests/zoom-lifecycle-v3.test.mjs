@@ -163,9 +163,9 @@ test('permission boundary and stale client reject before provider writes',async 
  assert.equal((await h.call('qa-outsider','app',request)).status,403);
  const changed={...f.source,start_time:'08:00'};assert.equal((await f.edit(f.source.id,{},crypto.randomUUID(),changed)).status,409);assert.equal(writes(h).length,0);
 });
-test('disabled V3 retains legacy edit and replacement behavior',async t=>{
+test('disabled V3 retains legacy Regular edit but always PATCHes same-account Replacement',async t=>{
  const f=await setup(t,false,false);assert.equal((await f.edit(f.source.id)).body.code,'MANUAL_REBOOKING_REQUIRED');
- const booked=await f.h.call('qa-admin','zoom-schedule',f.body);assert.equal(booked.status,201,JSON.stringify(booked));assert.ok(writes(f.h).some(c=>c.method==='POST'));assert.ok(writes(f.h).some(c=>c.method==='DELETE'));assert.ok(!writes(f.h).some(c=>c.method==='PATCH'));
+ const booked=await f.h.call('qa-admin','zoom-schedule',f.body);assert.equal(booked.status,201,JSON.stringify(booked));assert.deepEqual(writes(f.h).map(c=>c.method),['PATCH']);
 });
 
 test('imported shared-series member preserves exact source identity and siblings',async t=>{
@@ -229,9 +229,31 @@ test('confirmed edit refreshes without reload even when browser storage is unava
 });
 
 
-test('Teacher PENDING preserves original; Main Admin approval moves it exactly once',async t=>{
- const f=await setup(t),{h}=f;const pending=await h.call('ngck','zoom-schedule',f.body);assert.equal(pending.status,201,JSON.stringify(pending));assert.equal(pending.body.status,'PENDING');assert.equal(writes(h).length,0);assert.deepEqual(f.meeting,f.initial);assert.equal((await row(h,f.source.id)).status,'ACTIVE');
- const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:f.body.bookingId,providerAccountKey:'ZOOM_ACCOUNT_1'});assert.equal(approved.status,200,JSON.stringify(approved));assert.equal(approved.body.providerMeetingId,'5151');assert.deepEqual(writes(h).map(c=>c.method),['PATCH']);assert.equal((await row(h,f.source.id)).status,'REPLACED');
+for(const postgres of [false,true])for(const v3 of [false,true])test(`Teacher PENDING → approval → cancel preserves recurring identity (Postgres=${postgres}, V3=${v3})`,async t=>{
+ const f=await setup(t,postgres,v3),{h}=f;
+ f.meeting.password='original-passcode';f.initial.password='original-passcode';
+ const pending=await h.call('ngck','zoom-schedule',f.body);
+ assert.equal(pending.status,201,JSON.stringify(pending));assert.equal(pending.body.status,'PENDING');
+ assert.equal(writes(h).length,0);assert.deepEqual(f.meeting,f.initial);assert.equal((await row(h,f.source.id)).status,'ACTIVE');
+ const approve={action:'approve',bookingId:f.body.bookingId,providerAccountKey:'ZOOM_ACCOUNT_1'};
+ assert.equal((await h.call('ngck','zoom-schedule',approve)).status,403);
+ const approved=await h.call('qa-admin','zoom-schedule',approve);
+ assert.equal(approved.status,200,JSON.stringify(approved));assert.equal(approved.body.providerMeetingId,'5151');
+ assert.equal((await row(h,f.source.id)).status,'REPLACED');
+ const replacement=await row(h,approved.body.lessonId);assert.equal(replacement.replaces_lesson_id,f.source.id);
+ assert.equal((await h.call('qa-admin','zoom-schedule',approve)).status,200);
+ assert.deepEqual(writes(h).map(c=>c.method),['PATCH']);
+ const schedule=await h.call('qa-admin','zoom-schedule');
+ const item=schedule.body.items.find(r=>r.occurrence_id===replacement.id);
+ assert.equal(item.zoom_meeting_id,'5151');assert.equal(item.zoom_join_url,f.initial.join_url);
+ assert.equal(f.meeting.password,'original-passcode');assert.deepEqual(f.meeting.occurrences[1],f.initial.occurrences[1]);
+ assert.equal((await f.cancel(replacement.id)).status,200);
+ assert.equal((await f.cancel(replacement.id)).status,200);
+ assert.equal((await row(h,f.source.id)).status,'ACTIVE');assert.equal((await row(h,replacement.id)).status,'CANCELLED');
+ assert.deepEqual(f.meeting,f.initial);
+ assert.deepEqual(writes(h).map(c=>c.method),['PATCH','PATCH']);
+ assert.ok(writes(h).every(c=>c.query==='?occurrence_id=ZOOM_ACCOUNT_1-occ'));
+ for(const call of writes(h))assert.deepEqual(Object.keys(call.body).sort(),['duration','start_time']);
 });
 test('Class mapping change after a V3 edit blocks reuse of obsolete provider resources',async t=>{
  const f=await setup(t),{h}=f;assert.equal((await f.edit(f.source.id)).status,200);
@@ -257,4 +279,20 @@ test('confirmed Regular edit publishes refresh scopes to the saved Class team',a
  const response=await withDatabaseUpdates(time=>tasks.push(h.publication.publishCommittedUpdate(h.db,h.env,capture,body,{ok:true},time)),()=>f.edit(f.source.id));
  assert.equal(response.status,200);await Promise.all(tasks);
  assert.ok(h.notices.some(notice=>notice.account==='qa-ngck'&&notice.scopes.includes('zoom')&&notice.scopes.includes('app')));assert.ok(h.notices.some(notice=>notice.account==='qa-junwei'));assert.ok(!h.notices.some(notice=>notice.account==='qa-outsider'));
+});
+
+for(const action of ['approve','cancel_lesson'])test(`Replacement ${action} publishes immediate Class/Zoom/Timetable invalidation with V3 off`,async t=>{
+ const f=await setup(t,false,false),{h}=f;
+ await h.call('ngck','zoom-schedule',f.body);
+ let body={action:'approve',bookingId:f.body.bookingId,providerAccountKey:'ZOOM_ACCOUNT_1'},path='/api/zoom-schedule';
+ if(action==='cancel_lesson'){
+  const approved=await h.call('qa-admin','zoom-schedule',body);assert.equal(approved.status,200);
+  body={action,classId:f.source.class_id,occurrenceId:approved.body.lessonId,lessonDate:f.body.lessonDate};path='/api/app';
+ }
+ h.notices.length=0;
+ const capture=await h.publication.captureUpdateRecipients(h.db,path,body,false,'qa-admin'),tasks=[];
+ const response=await withDatabaseUpdates(time=>tasks.push(h.publication.publishCommittedUpdate(h.db,h.env,capture,body,{ok:true},time)),()=>h.call('qa-admin',path==='/api/app'?'app':'zoom-schedule',body));
+ assert.equal(response.status,200,JSON.stringify(response));await Promise.all(tasks);
+ assert.ok(h.notices.some(n=>n.account==='qa-ngck'&&n.scopes.includes('zoom')&&n.scopes.includes('app')));
+ assert.ok(h.notices.some(n=>n.account==='qa-junwei'));assert.ok(!h.notices.some(n=>n.account==='qa-outsider'));
 });

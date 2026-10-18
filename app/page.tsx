@@ -2886,7 +2886,7 @@ export default function Home() {
     if (payload.action === "edit_class" && result.classSaved === true) showNotice(classSaveNotice(result), result.zoomSync === "FAILED" || result.calendarSync === "FAILED" ? "error" : "success");
     else if (result.refreshWarning) showNotice(String(result.refreshWarning), "error");
     else if (result.originalRestoreWarning) showNotice(String(result.originalRestoreWarning), "error");
-    else if (result.originalRestoreStatus === "RESTORED") showNotice("Replacement cancelled. Original Regular restored with a new Zoom meeting.");
+    else if (result.originalRestoreStatus === "RESTORED") showNotice("Replacement cancelled. Original Regular restored.");
     else if (lifecycleNotice && !result.zoomCleanupWarning && result.zoomSync !== "FAILED") showNotice(lifecycleNotice, ["FAILED","PARTIAL_FAILED"].includes(String(result.calendarSync)) || result.calendarNotConnected || result.calendarCleanupWarning ? "error" : "success");
     else if (result.zoomCleanupWarning) showNotice(String(result.zoomCleanupWarning), "error");
     else if (result.zoomSync === "FAILED" && payload.action === "add_class") showNotice("Class created. Zoom setup failed. Retry from Class details.", "error");

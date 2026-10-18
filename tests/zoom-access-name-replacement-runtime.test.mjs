@@ -105,7 +105,7 @@ for(const postgres of [false,true])test(`${postgres?'PostgreSQL':'SQLite'} Repla
   const lesson=(await h.exec('SELECT * FROM lesson_instances WHERE id=?',[approved.body.lessonId])).results[0];assert.equal(lesson.type,'REPLACEMENT');assert.equal(lesson.teacher_id,'qa-ngck');assert.equal(lesson.class_slot_id,'qa-zoom-sibling-slot');assert.equal(lesson.replaces_lesson_id,'qa-zoom-sibling');
   assert.equal((await h.exec("SELECT status FROM lesson_instances WHERE id='qa-zoom-source'")).results[0].status,'ACTIVE');
   assert.equal((await h.exec("SELECT status FROM lesson_instances WHERE id='qa-zoom-sibling'")).results[0].status,'REPLACED');
-  assert.equal(h.calls.filter(call=>call.method==='POST').length,1);assert.equal(h.calls.find(call=>call.method==='POST').account,'ZOOM_ACCOUNT_2');
+  assert.equal(h.calls.filter(call=>call.method==='POST').length,0);assert.equal(h.calls.filter(call=>call.method==='DELETE').length,0);const patch=h.calls.filter(call=>call.method==='PATCH');assert.equal(patch.length,1);assert.equal(patch[0].account,'ZOOM_ACCOUNT_2');assert.equal(patch[0].query,'?occurrence_id=ZOOM_ACCOUNT_2-occ');
 });
 
 for(const state of ['OPEN','CLOSED','CANCELLED','mapping-account','mapping-meeting','slot-archived'])test(`Replacement submit/approval rejects stale ${state} source before provider writes`,async t=>{
