@@ -60,8 +60,17 @@ for(const action of ['cancel_lesson','restore_lesson'])test(`${action} publishes
  const response=await withDatabaseUpdates(time=>tasks.push(h.publication.publishCommittedUpdate(h.db,h.env,capture,body,{ok:true},time)),()=>h.call('qa-admin','app',body));
  assert.equal(response.status,200,JSON.stringify(response));await Promise.all(tasks);assert.ok(h.notices.some(n=>n.account==='qa-ngck'&&n.scopes.includes('app')&&n.scopes.includes('zoom')));assert.ok(h.notices.some(n=>n.account==='qa-junwei'));assert.ok(!h.notices.some(n=>n.account==='qa-outsider'));
 });
-test('warnings appear before cancellation; Class Detail hides Soft Cancelled rows by default',async()=>{
- for(const path of ['app/page.tsx','components/zoom-schedule.tsx']){const source=await readFile(new URL(`../${path}`,import.meta.url),'utf8');assert.match(source,/Cancelling in BrightPath does not cancel the actual Zoom meeting/);}
+test('Soft Cancel/Restore frozen snapshots tolerate Postgres microsecond timestamps',async t=>{
+ const f=await setup(t,true),{h}=f;
+ for(const table of ['accounts','teachers','classes','class_weekly_slots','class_slot_provider_mappings','zoom_class_mappings','lesson_instances','audit_logs'])
+  for(const column of ['created_at','updated_at'])await h.exec(`UPDATE ${table} SET ${column}='2026-01-01T00:00:00.123456Z' WHERE ${column} IS NOT NULL`).catch(()=>undefined);
+ const cancelled=await f.cancel();assert.equal(cancelled.status,200,JSON.stringify(cancelled));assert.equal((await row(h,f.id)).status,'CANCELLED');
+ const restored=await f.restore();assert.equal(restored.status,200,JSON.stringify(restored));assert.equal((await row(h,f.id)).status,'ACTIVE');
+ assert.equal(writes(h).length,0);assert.deepEqual(f.meeting,f.initial);
+});
+test('Cancel Lesson dialogs stay simple; Class Detail hides Soft Cancelled rows by default',async()=>{
+ for(const path of ['app/page.tsx','components/zoom-schedule.tsx']){const source=await readFile(new URL(`../${path}`,import.meta.url),'utf8');assert.doesNotMatch(source,/Cancelling in BrightPath does not cancel the actual Zoom meeting/);}
+ const dialog=(await readFile(new URL('../app/page.tsx',import.meta.url),'utf8')).split('<AlertDialogTitle>Cancel Lesson?</AlertDialogTitle>')[1].split('</AlertDialogFooter>')[0];assert.doesNotMatch(dialog,/Reason|Textarea/);for(const text of ['Class','Date','Time','Cancel','Replacement','Back','Continue'])assert.ok(dialog.includes(text),text);
  const page=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');assert.match(page,/showCancelledLessons \|\| !row.zoom_soft_cancelled/);assert.match(page,/Show cancelled lessons/);
 });
 test('concurrent Soft Cancel/Restore converge without provider writes',async t=>{

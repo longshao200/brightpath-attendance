@@ -258,6 +258,19 @@ for(const postgres of [false,true])for(const v3 of [false,true])test(`Teacher PE
  assert.ok(writes(h).every(c=>c.query==='?occurrence_id=ZOOM_ACCOUNT_1-occ'));
  for(const call of writes(h))assert.deepEqual(Object.keys(call.body).sort(),['duration','start_time']);
 });
+test('Teacher Submit → Admin Approve → Cancel Replacement tolerates Postgres microsecond timestamps in frozen snapshots',async t=>{
+ const f=await setup(t,true),{h}=f;
+ const pending=await h.call('ngck','zoom-schedule',f.body);assert.equal(pending.status,201,JSON.stringify(pending));assert.equal(pending.body.status,'PENDING');
+ // The JS driver truncates timestamptz to milliseconds; real Postgres stores microseconds.
+ for(const table of ['accounts','teachers','classes','class_weekly_slots','class_slot_provider_mappings','zoom_class_mappings','lesson_instances','zoom_booking_requests','audit_logs'])
+  for(const column of ['created_at','updated_at'])await h.exec(`UPDATE ${table} SET ${column}='2026-01-01T00:00:00.123456Z' WHERE ${column} IS NOT NULL`).catch(()=>undefined);
+ const approve={action:'approve',bookingId:f.body.bookingId,providerAccountKey:'ZOOM_ACCOUNT_1'};
+ const approved=await h.call('qa-admin','zoom-schedule',approve);assert.equal(approved.status,200,JSON.stringify(approved));
+ assert.equal((await row(h,f.source.id)).status,'REPLACED');
+ assert.equal((await f.cancel(approved.body.lessonId)).status,200);
+ assert.equal((await row(h,f.source.id)).status,'ACTIVE');assert.equal((await row(h,approved.body.lessonId)).status,'CANCELLED');
+ assert.deepEqual(writes(h).map(c=>c.method),['PATCH','PATCH']);assert.deepEqual(f.meeting,f.initial);
+});
 test('Class mapping change after a V3 edit blocks reuse of obsolete provider resources',async t=>{
  const f=await setup(t),{h}=f;assert.equal((await f.edit(f.source.id)).status,200);
  await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='9999' WHERE slot_id='qa-fixed-slot'");
