@@ -3411,37 +3411,34 @@ export default function Home() {
             </div>
           )}
           {view === "settings" && (
-            <section className="max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="grid items-start gap-6 lg:grid-cols-2">
               {user.teacherId && <QrExpirySettings key={user.teacherId}/>}
-              <div className="flex items-start gap-3">
-                <div className="rounded-xl bg-sky-50 p-2.5 text-sky-700"><CalendarDays className="size-5" /></div>
-                <div className="min-w-0 flex-1">
-                  <h2 className="font-semibold">Google Calendar</h2>
-                  {user.actorRole === "MAIN_ADMIN" ? (
-                    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                      Google Calendar is not available in Enter Teacher View. The Teacher must sign in and connect their own Google account.
-                    </div>
-                  ) : calendarConnection?.connected ? (
-                    <div className="mt-3 space-y-4">
-                      <StatusPill value="CONNECTED" />
-                      <dl className="grid gap-3 text-sm sm:grid-cols-[150px_1fr]">
-                        <dt className="text-slate-500">Google Account</dt><dd className="font-medium">{String(calendarConnection.googleAccountEmail ?? "Not available")}</dd>
-                        <dt className="text-slate-500">Calendar</dt><dd className="font-medium">{String(calendarConnection.calendarName ?? calendarConnection.calendarId ?? "Primary calendar")}</dd>
-                      </dl>
-                      <label className="flex items-center justify-between gap-4 rounded-xl border p-3 text-sm font-medium"><span>Automatically sync new lessons</span><Checkbox checked={Boolean(calendarConnection.calendarSyncDefaultEnabled)} disabled={calendarBusy} onCheckedChange={async(value)=>{const enabled=value===true;setCalendarBusy(true);try{await api("/api/google-calendar",{method:"PATCH",body:JSON.stringify({calendarSyncDefaultEnabled:enabled})});setCalendarConnection((current)=>({...current,calendarSyncDefaultEnabled:enabled}));showNotice("Calendar preference saved.");}catch(error){showNotice(error instanceof Error?error.message:"Unable to save Calendar preference.","error");}finally{setCalendarBusy(false);}}}/></label>
-                      {Boolean(calendarConnection.needsReconnect) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Google access has expired and no refresh token is available. Reconnect to restore access.</div>}
-                      {Boolean(calendarConnection.needsReconnect) && <Button asChild><a href="/api/google-calendar/connect">Reconnect Google Calendar</a></Button>}
-                      <Button variant="outline" disabled={calendarBusy} onClick={async()=>{setCalendarBusy(true);try{await api("/api/google-calendar/disconnect",{method:"POST"});setCalendarConnection({connected:false});showNotice("Google Calendar disconnected.");}catch(error){showNotice(error instanceof Error?error.message:"Unable to disconnect Google Calendar.","error");}finally{setCalendarBusy(false);}}}>Disconnect</Button>
-                    </div>
-                  ) : (
-                    <div className="mt-3 space-y-4">
-                      <p className="text-sm text-slate-500">Not connected</p>
-                      <Button asChild><a href="/api/google-calendar/connect">Connect Google Calendar</a></Button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </section>
+              <section aria-labelledby="google-calendar-heading" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <h2 id="google-calendar-heading" className="text-lg font-semibold text-slate-900">Google Calendar</h2>
+                {user.actorRole === "MAIN_ADMIN" ? (
+                  <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                    Google Calendar is not available in Enter Teacher View. The Teacher must sign in and connect their own Google account.
+                  </div>
+                ) : calendarConnection?.connected ? (
+                  <div className="mt-6 space-y-5">
+                    <StatusPill value="CONNECTED" />
+                    <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
+                      <dt className="text-slate-500">Google Account</dt><dd className="break-words font-medium text-slate-900">{String(calendarConnection.googleAccountEmail ?? "Not available")}</dd>
+                      <dt className="text-slate-500">Calendar</dt><dd className="break-words font-medium text-slate-900">{String(calendarConnection.calendarName ?? calendarConnection.calendarId ?? "Primary calendar")}</dd>
+                    </dl>
+                    <label className="flex items-center justify-between gap-4 rounded-xl border p-3 text-sm font-medium"><span>Automatically sync new lessons</span><Checkbox checked={Boolean(calendarConnection.calendarSyncDefaultEnabled)} disabled={calendarBusy} onCheckedChange={async(value)=>{const enabled=value===true;setCalendarBusy(true);try{await api("/api/google-calendar",{method:"PATCH",body:JSON.stringify({calendarSyncDefaultEnabled:enabled})});setCalendarConnection((current)=>({...current,calendarSyncDefaultEnabled:enabled}));showNotice("Calendar preference saved.");}catch(error){showNotice(error instanceof Error?error.message:"Unable to save Calendar preference.","error");}finally{setCalendarBusy(false);}}}/></label>
+                    {Boolean(calendarConnection.needsReconnect) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Google access expired. Reconnect to restore access.</div>}
+                    {Boolean(calendarConnection.needsReconnect) && <Button asChild><a href="/api/google-calendar/connect">Reconnect Google Calendar</a></Button>}
+                    <Button variant="outline" disabled={calendarBusy} onClick={async()=>{setCalendarBusy(true);try{await api("/api/google-calendar/disconnect",{method:"POST"});setCalendarConnection({connected:false});showNotice("Google Calendar disconnected.");}catch(error){showNotice(error instanceof Error?error.message:"Unable to disconnect Google Calendar.","error");}finally{setCalendarBusy(false);}}}>Disconnect</Button>
+                  </div>
+                ) : (
+                  <div className="mt-6 space-y-5">
+                    <p className="text-sm text-slate-500">Not connected</p>
+                    <Button asChild><a href="/api/google-calendar/connect">Connect Google Calendar</a></Button>
+                  </div>
+                )}
+              </section>
+            </div>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
           {view === "zoom" && (user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled) && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createClassFromZoom={reviewZoomClasses} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} onOccurrenceCancelled={applyZoomCancellation} />}
