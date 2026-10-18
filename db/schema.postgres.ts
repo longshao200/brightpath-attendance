@@ -22,6 +22,7 @@ const timestamps = {
 
 export const teachers = brightpath.table("teachers", {
   id: text("id").primaryKey(),
+  qrExpiryMinutes: integer("qr_expiry_minutes").notNull().default(15),
   englishName: text("english_name").notNull(),
   chineseName: text("chinese_name"),
   email: text("email").notNull(),
@@ -31,6 +32,7 @@ export const teachers = brightpath.table("teachers", {
   ...timestamps,
 }, (table) => [
   uniqueIndex("teachers_email_unique").on(table.email),
+  check("teachers_qr_expiry_minutes_check", sql`${table.qrExpiryMinutes} in (5,10,15,20,30)`),
   check("teachers_status_check", sql`${table.status} in ('PENDING_ACTIVATION', 'ACTIVE', 'DISABLED')`),
 ]);
 
@@ -246,6 +248,7 @@ export const enrolments = brightpath.table("enrolments", {
 
 export const lessonInstances = brightpath.table("lesson_instances", {
   id: text("id").primaryKey(),
+  qrRevision: integer("qr_revision").notNull().default(0),
   classId: text("class_id").notNull().references(() => classes.id),
   classSlotId: text("class_slot_id").references(() => classWeeklySlots.id, { onDelete: "set null" }),
   teacherId: text("teacher_id").references(() => teachers.id),
@@ -449,3 +452,16 @@ export const studentRemovalOperations = brightpath.table("student_removal_operat
   check("student_removal_count_check", sql`${row.studentCount} BETWEEN 1 AND 200`),
   check("student_removal_status_check", sql`${row.completed} IN (0,1)`),
 ]);
+
+// Issuance and QR countdown only; attendance remains in attendanceSessions/attendanceRecords.
+export const lessonQrCredentials = brightpath.table("lesson_qr_credentials", {
+  lessonInstanceId: text("lesson_instance_id").primaryKey().references(() => lessonInstances.id, {onDelete:"cascade"}),
+  tokenHash: text("token_hash").notNull().unique(),
+  accessCode: text("access_code").notNull(),
+  revision: integer("revision").notNull(),
+  revoked: integer("revoked").notNull().default(0),
+  firstCheckInAt: timestamp("first_check_in_at", {withTimezone:true, mode:"string"}),
+  durationMinutes: integer("duration_minutes"),
+  qrExpiresAt: timestamp("qr_expires_at", {withTimezone:true, mode:"string"}),
+  lockVersion: integer("lock_version").notNull().default(0),
+}, (table) => [check("lesson_qr_credentials_lock_version_check", sql`${table.lockVersion} >= 0`)]);

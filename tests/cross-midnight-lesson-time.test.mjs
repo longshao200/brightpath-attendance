@@ -31,18 +31,18 @@ test("Lesson B 21:39-00:59 remains active across midnight", () => {
 
 test("23:59 remains on the saved lesson date while 00:59 may end next day", () => {
   assert.match(helper, /endDate/);
-  assert.match(appApi, /malaysiaLessonWindow\(lessonDate, startTime, endTime\)\.end\.toISOString\(\)/);
+  assert.match(appApi, /new Date\(qrWindow\(/);
   assert.match(appApi, /malaysiaLessonWindow\(targetDate, targetStart, targetEnd\)\.end\.toISOString\(\)/);
 });
 
 test("dashboard, class detail, live QR and student QR share full datetime timing", () => {
   assert.match(appApi, /malaysiaLessonTiming\(String\(row\.lesson_date\), String\(row\.start_time\), String\(row\.end_time\), now\)/);
-  assert.match(page, /malaysiaLessonTiming\(String\(session\.lesson_date\), String\(session\.start_time\), String\(session\.end_time\)\)\.active/);
-  assert.match(qrApi, /malaysiaLessonTiming\(String\(session\.lesson_date\), String\(session\.start_time\), String\(session\.end_time\)\)/);
+  assert.match(page, /setQrTimeValid\(qrWindow\(/);
+  assert.match(qrApi, /qrWindow\(row\)\.active/);
 });
 
 test("attendance actions distinguish upcoming, active, ended, open, and closed", () => {
   assert.match(appApi, /session\?\.status === "CLOSED" \? "CLOSED" : timing\.ended \? "NOT_RECORDED" : session\?\.status === "OPEN" \? "OPEN" : timing\.active \? "AVAILABLE" : "UPCOMING"/);
-  assert.match(appApi, /attendanceMode === "QR" && !timing\.active/);
+  assert.match(appApi, /attendanceMode === "QR" && !qrWindow/);
   assert.match(appApi, /attendanceMode === "MANUAL" && !timing\.ended/);
 });

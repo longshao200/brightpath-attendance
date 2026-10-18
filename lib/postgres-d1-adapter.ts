@@ -45,6 +45,9 @@ function replaceQuestionParameters(sql: string) {
 
 export function translateSqlForPostgres(source: string) {
   const portableAggregates = source
+    .replace(/\/\* qr-lock \*\//g, "FOR SHARE")
+    // QR guards must read the wall clock after waiting for an activation lock.
+    .replace(/strftime\(\s*'%Y-%m-%dT%H:%M:%fZ'\s*,\s*'now'\s*\)\s*\/\* qr-clock \*\//gi, "clock_timestamp()")
     .replace(/lower\(hex\(randomblob\(16\)\)\)/gi, "gen_random_uuid()::text")
     .replace(
       /GROUP_CONCAT\(\s*DISTINCT\s+([a-zA-Z0-9_.]+)\s*\)/gi,

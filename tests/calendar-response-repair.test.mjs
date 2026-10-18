@@ -38,7 +38,8 @@ for (const mode of ['QR','MANUAL']) test(`actual start_session ${mode} retains e
   h.sqlite.exec("DELETE FROM attendance_records; DELETE FROM attendance_sessions");
   let calendarCalls = 0;
   const loadAuthorizedOccurrenceRoster = compile(between(route, 'function loadAuthorizedOccurrenceRoster(', 'const sessionRosterSql'), {}, 'return loadAuthorizedOccurrenceRoster;');
-  const deps = { ...h.deps, loadAuthorizedOccurrenceRoster,
+  class QaDate extends Date { constructor(...args){super(...(args.length?args:[Date.parse("2026-10-08T12:30:00Z")]));} static now(){return Date.parse("2026-10-08T12:30:00Z");} }
+  const deps = { ...h.deps, Date:QaDate, loadAuthorizedOccurrenceRoster,
     request: new Request('https://qa.invalid/api/app'),
     randomToken: () => 'qa-new-token', sha256: async () => 'qa-new-hash',
     malaysiaLessonTiming: () => ({ active: mode === 'QR', ended: mode === 'MANUAL' }),

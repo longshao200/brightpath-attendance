@@ -1,0 +1,70 @@
+{
+  "date": "2026-10-18",
+  "environment": "local isolated fixtures only",
+  "baseline": "eac675e4049ff6dffcfbb11f9871d4497ea29673",
+  "branch": "feat/qr-download-auto-activation",
+  "focused": {
+    "command": "node --test --test-concurrency=2 tests/qr-workflow.test.mjs tests/qr-download-selection.test.mjs tests/qr-names-runtime.test.mjs",
+    "passed": 30,
+    "failed": 0
+  },
+  "full": {
+    "command": "npm run build && PATH=/tmp/brightpath-qr-tools/usr/bin:$PATH node --test --test-concurrency=8 tests/*.test.mjs",
+    "passed": 1874,
+    "failed": 0,
+    "skipped": 0
+  },
+  "lint": {
+    "status": "PASS",
+    "errors": 0,
+    "existingWarnings": 2,
+    "finalChangedRouteLint": "PASS"
+  },
+  "types": {
+    "status": "BASELINE NON-GREEN",
+    "baseDiagnostics": 39,
+    "featureDiagnostics": 39,
+    "sameFileAndErrorCodeCategories": true,
+    "newQrDiagnostics": 0
+  },
+  "build": "PASS",
+  "diffCheck": "PASS",
+  "conflictMarkers": "PASS",
+  "node22CleanNpmCi": "PASS in isolated /tmp copy; existing Cloudflare optional peer preserved",
+  "browser": {
+    "command": "npm run test:qr:browser",
+    "status": "PASS",
+    "viewports": [
+      390,
+      820,
+      1440
+    ],
+    "pngDimensions": [
+      1200,
+      1500
+    ],
+    "qrDecode": "PASS at full and half resolution",
+    "actualPngOcr": "Mathematics F4\n\n19 October 2026\n6:00 PM \u2014 6:30 PM\n\nRegular\n",
+    "zipEntries": [
+      "Mathematics-F4_2026-10-19_1800-1830.png",
+      "Mathematics-F4_2026-10-20_1800-1830.png",
+      "Mathematics-F4_2026-10-21_1800-1830.png"
+    ],
+    "typeLabels": "Regular / Replacement / Extra OCR PASS",
+    "consoleErrors": []
+  },
+  "productionOperations": {
+    "deployment": "NOT RUN",
+    "migration": "NOT RUN",
+    "realStudentCheckIn": "NOT RUN",
+    "providerWrites": "NOT RUN",
+    "merge": "NOT RUN"
+  },
+  "nextGates": [
+    "Draft PR review",
+    "CI",
+    "separately authorized staging migration/deployment",
+    "physical print and real camera QR / concurrent Student QA on deployed SHA",
+    "user approval before production release"
+  ]
+}
