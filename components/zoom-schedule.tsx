@@ -365,7 +365,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
         onOccurrenceCancelled?.(result);
         setData(current => applyScheduleResult(current,result,selected));
         signalMutation("zoom-cancel-lesson");
-        setCancelOpen(false); setDrawer(false); notify(String(result.originalRestoreWarning ?? (result.originalRestoreStatus === "RESTORED" ? "Replacement cancelled. Original Regular restored with a new Zoom meeting." : "Lesson cancelled.")),result.originalRestoreWarning ? "error" : "success");
+        setCancelOpen(false); setDrawer(false); notify(String(result.originalRestoreWarning ?? (result.originalRestoreStatus === "RESTORED" ? "Replacement cancelled. Original Regular restored." : "Lesson cancelled.")),result.originalRestoreWarning ? "error" : "success");
         const refreshStartedAt = performance.now();
         void load(true, true).then(() => console.info("brightpath_zoom_cancel_client_timing", { request_ms: Math.round(requestCompletedAt - requestStartedAt), refresh_ms: Math.round(performance.now() - refreshStartedAt) }));
         return;

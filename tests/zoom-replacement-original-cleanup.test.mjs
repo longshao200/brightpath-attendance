@@ -146,7 +146,12 @@ test('a verified standby Replacement deleted externally blocks source cancellati
 
 for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`${account}: Replacement can use the same account while preserving the recurring parent`,async t=>{
  const f=await setup(t,{account,source:'imported'}),{h}=f;f.body.providerAccountKey=account;
- const booked=await book(f);assert.equal(booked.body.status,'BOOKED',JSON.stringify(booked));assert.equal(posts(h).length,1);assert.equal(posts(h)[0].account,account);assert.notEqual(booked.body.providerMeetingId,f.meetingId);assert.ok(h.meetings.has(`${account}:${f.meetingId}`));assert.equal(deletes(h).length,1);assert.ok(deletes(h)[0].query.startsWith('?occurrence_id='));
+ const parent=h.meetings.get(`${account}:${f.meetingId}`),before=structuredClone(parent);
+ const booked=await book(f);assert.equal(booked.body.status,'BOOKED',JSON.stringify(booked));
+ assert.equal(posts(h).length,0);assert.equal(deletes(h).length,0);assert.equal(booked.body.providerMeetingId,String(f.meetingId));
+ const patches=h.calls.filter(c=>c.method==='PATCH');assert.equal(patches.length,1);assert.equal(patches[0].account,account);assert.ok(patches[0].query.startsWith('?occurrence_id='));
+ const cancelled=await h.call('qa-admin','app',{action:'cancel_lesson',classId:f.classId,occurrenceId:booked.body.lessonId,lessonDate:f.body.lessonDate});
+ assert.equal(cancelled.status,200,JSON.stringify(cancelled));const normalized=m=>({...m,occurrences:m.occurrences.map(o=>({...o,start_time:Date.parse(o.start_time)}))});assert.deepEqual(normalized(parent),normalized(before));assert.equal(posts(h).length,0);assert.equal(deletes(h).length,0);
 });
 
 test('concurrent Admin direct submissions resume the one registered operation',async t=>{

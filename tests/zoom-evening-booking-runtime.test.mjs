@@ -29,6 +29,9 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
   const h = fixture(t);
   h.sqlite.exec(`DELETE FROM attendance_records; DELETE FROM attendance_sessions; DELETE FROM lesson_instances;
     ALTER TABLE teachers ADD COLUMN zoom_scheduling_enabled INTEGER DEFAULT 1;
+    ALTER TABLE accounts ADD COLUMN teacher_id TEXT;
+    ALTER TABLE accounts ADD COLUMN status TEXT DEFAULT 'ACTIVE';
+    ALTER TABLE accounts ADD COLUMN session_version INTEGER DEFAULT 0;
     ALTER TABLE audit_logs ADD COLUMN created_at TEXT DEFAULT '';
     DROP TABLE zoom_booking_requests; DROP TABLE zoom_class_mappings;
     CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,class_id TEXT,teacher_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,
@@ -39,6 +42,7 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
   `);
   h.sqlite.prepare("UPDATE class_weekly_slots SET start_time=?,end_time=? WHERE id='qa-slot'").run(...existing);
   h.sqlite.prepare("INSERT INTO class_slot_provider_mappings(id,slot_id,provider,status,provider_account_key) VALUES ('evening','qa-slot','ZOOM','ACTIVE',?)").run(account);
+  h.sqlite.exec("UPDATE class_slot_provider_mappings SET external_resource_id='9202' WHERE id='evening'");
   h.sqlite.prepare("INSERT INTO zoom_class_mappings VALUES ('qa-class','qa-slot',?,'9202','licensed-fixture-host','LINKED','MATCHED')").run(account);
   const calendarDeps = zoomCalendarFixture(h);
   // The API's upcoming-original check uses Malaysia's current date. Keep it
@@ -51,7 +55,7 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
   }
   let auth = h.admin;
   const calls = [], meetings = new Map();
-  meetings.set(9202,{id:9202,host_id:'licensed-fixture-host',type:8,duration:60,occurrences:['2026-10-11','2026-10-18'].map(day=>({occurrence_id:day,start_time:`${day}T09:00:00Z`,duration:60}))});
+  meetings.set(9202,{join_url:'https://zoom.us/j/9202?pwd=unchanged',topic:'QA Regular',timezone:'Asia/Kuala_Lumpur',recurrence:{type:2},id:9202,host_id:'licensed-fixture-host',type:8,duration:60,occurrences:['2026-10-11','2026-10-18'].map(day=>({occurrence_id:day,start_time:`${day}T09:00:00Z`,duration:60}))});
   const fakeFetch = async (url, init = {}) => {
     const path = new URL(url).pathname;
     calls.push({ path, method: init.method ?? 'GET', body: init.body ? String(init.body) : null });
@@ -66,7 +70,7 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
       const meeting = { id: 6202, host_id:'licensed-fixture-host', topic:input.topic, agenda:input.agenda,join_url:'https://zoom.us/j/6202', start_time: `${date}T10:00:00Z`, duration: 60, timezone: 'Asia/Kuala_Lumpur', type: 2 };
       meetings.set(meeting.id, meeting); return Response.json(meeting, { status: 201 });
     }
-    if(path==='/v2/meetings/9202'){if(init.method==='DELETE'){const id=new URL(url).searchParams.get('occurrence_id');assert.ok(id,'must delete only an occurrence');meetings.get(9202).occurrences=meetings.get(9202).occurrences.filter(row=>row.occurrence_id!==id);return new Response(null,{status:204});}return Response.json(meetings.get(9202));}
+    if(path==='/v2/meetings/9202'){if(init.method==='PATCH'){const id=new URL(url).searchParams.get('occurrence_id');assert.ok(id);const row=meetings.get(9202).occurrences.find(row=>row.occurrence_id===id);assert.ok(row);Object.assign(row,JSON.parse(init.body));return new Response(null,{status:204});}if(init.method==='DELETE'){const id=new URL(url).searchParams.get('occurrence_id');assert.ok(id,'must delete only an occurrence');meetings.get(9202).occurrences=meetings.get(9202).occurrences.filter(row=>row.occurrence_id!==id);return new Response(null,{status:204});}return Response.json(meetings.get(9202));}
     if(path==='/v2/users/licensed-fixture-host/meetings'&&init.method!=='POST')return Response.json({meetings:[...meetings.values()]});
     if (path === '/v2/meetings/6202') return Response.json(meetings.get(6202));
     throw new Error(`Unexpected mocked provider request: ${path}`);
@@ -74,7 +78,7 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
   const zoom = compile(zoomSource, { env: {
     ZOOM_ACCOUNT_ID: 'account-1', ZOOM_CLIENT_ID: 'fake-client-1', ZOOM_CLIENT_SECRET: 'fake-secret-1',
     ZOOM_ACCOUNT_2_ACCOUNT_ID: 'account-2', ZOOM_ACCOUNT_2_CLIENT_ID: 'fake-client-2', ZOOM_ACCOUNT_2_CLIENT_SECRET: 'fake-secret-2',
-  }, ZoomTokenCache, fetch: fakeFetch }, 'return {getZoomAccessToken,listZoomUsers,createZoomMeeting,getZoomMeeting,listZoomMeetings,deleteZoomMeeting,deleteZoomMeetingOccurrence,ZoomApiError};');
+  }, ZoomTokenCache, fetch: fakeFetch }, 'return {getZoomAccessToken,listZoomUsers,createZoomMeeting,getZoomMeeting,listZoomMeetings,deleteZoomMeeting,deleteZoomMeetingOccurrence,ZoomApiError,zoomLifecycleV3Enabled,patchZoomMeetingOccurrence};');
   const provider = compile(providerSource, { ...zoom, getDb: () => h.db }, 'return {createOrVerifyZoomBookingMeeting};');
   const sync=compile(awaitSyncSource,{...h.deps,...zoom,...lifecycle},'return {removeZoomClassOccurrence};');
   const api = compile(apiSource, {
@@ -148,7 +152,7 @@ test('6–7 pm Replacement uses the same strict boundary check and preserves the
   assert.equal((await h.submit({ type: 'REPLACEMENT', originalLessonId: 'original' })).status, 201);
   assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='original'").get().status, 'REPLACED');
   const lesson = h.sqlite.prepare("SELECT * FROM lesson_instances WHERE type='REPLACEMENT'").get(); assert.equal(lesson.replaces_lesson_id, 'original'); assert.equal(lesson.class_slot_id, 'qa-slot');
-  assert.equal(createdPayload(h).duration, 60);
+  const patch=h.calls.find(c=>c.method==='PATCH');assert.equal(JSON.parse(patch.body).duration,60);assert.equal(h.calls.filter(c=>c.method==='POST'&&c.path.endsWith('/meetings')).length,0);
 });
 test('6–7 pm mocked provider rejection remains a 502 with HTTP/code evidence and no committed lesson', async t => {
   const h = harness(t, 'ZOOM_ACCOUNT_2', ['17:00', '18:00'], true);
@@ -211,7 +215,7 @@ for (const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2']) for (const type of ['
  const approved=await h.post({action:'approve',bookingId:booking.id,providerAccountKey:account});assert.equal(approved.status,200);
  const confirmed=await approved.json();assert.equal(h.sqlite.prepare('SELECT calendar_sync_enabled FROM lesson_instances WHERE id=?').get(confirmed.lessonId).calendar_sync_enabled,1);
  assert.equal(h.sqlite.prepare('SELECT teacher_id FROM lesson_instances WHERE id=?').get(confirmed.lessonId).teacher_id,'alice');
- assert.equal(h.calls.filter(call=>call.method==='POST'&&call.path.endsWith('/meetings')).length,1);
+ assert.equal(h.calls.filter(call=>call.method==='POST'&&call.path.endsWith('/meetings')).length,type==='REPLACEMENT'?0:1);
  if(original){const lesson=h.sqlite.prepare('SELECT * FROM lesson_instances WHERE id=?').get(confirmed.lessonId);assert.equal(lesson.replaces_lesson_id,original.id);assert.equal(lesson.class_slot_id,original.class_slot_id);assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='original'").get().status,'REPLACED');}
 });
 

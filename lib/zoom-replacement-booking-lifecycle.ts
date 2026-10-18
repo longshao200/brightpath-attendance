@@ -40,11 +40,18 @@ async function sourceFrames(original: Row,booking: Row): Promise<Frame[]> {
 
 /** Only used when a Replacement actually becomes booked; PENDING submission never calls it. */
 export async function bookZoomReplacement(booking: Row,actorId: string,getOriginal: ()=>Promise<Row|null>,teacherAllowed: ()=>Promise<boolean>) {
-  if(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()){
-    const preserved=await bookSameAccountZoomV3(booking,actorId,getOriginal,teacherAllowed);
-    if(preserved)return preserved;
-    return withCrossAccountZoomV3(booking,actorId,getOriginal,()=>bookZoomReplacementLegacy(booking,actorId,getOriginal,teacherAllowed));
+  const prior=decode(await read(`zoom-replacement-booking:${String(booking.id)}`));
+  // A cross-account operation keeps its frozen target even if the request's
+  // account selection changes or its source becomes ineligible during retry.
+  if(prior&&prior.account!==prior.resource?.account){
+    if(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled())return withCrossAccountZoomV3(booking,actorId,getOriginal,()=>bookZoomReplacementLegacy(booking,actorId,getOriginal,teacherAllowed));
+    return bookZoomReplacementLegacy(booking,actorId,getOriginal,teacherAllowed);
   }
+  // Same-account approval always moves the owned occurrence. The broader V3
+  // rollout flag must never send a new Replacement through create/delete.
+  const preserved=await bookSameAccountZoomV3(booking,actorId,getOriginal,teacherAllowed);
+  if(preserved)return preserved;
+  if(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled())return withCrossAccountZoomV3(booking,actorId,getOriginal,()=>bookZoomReplacementLegacy(booking,actorId,getOriginal,teacherAllowed));
   return bookZoomReplacementLegacy(booking,actorId,getOriginal,teacherAllowed);
 }
 

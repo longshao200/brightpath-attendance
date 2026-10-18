@@ -173,9 +173,9 @@ test('retired/non-Zoom slot and another Class relationship cannot grant booking 
   assert.equal((await h.submit({})).status, 403);
 });
 
-test('V2 Replacement persists and approves exact source, slot and account, preserving same-day sibling', async t => {
+test('V2 cross-account Replacement persists exact source, slot and account, preserving same-day sibling', async t => {
   const h = qa(t), bookingId = crypto.randomUUID();
-  const response = await h.submit({ bookingId, type: 'REPLACEMENT', originalLessonId: 'qa-occurrence' });
+  const response = await h.submit({ bookingId, type: 'REPLACEMENT', originalLessonId: 'qa-occurrence', providerAccountKey:'ZOOM_ACCOUNT_1' });
   assert.equal(response.status, 201, JSON.stringify(await response.clone().json()));
   const booking = h.sqlite.prepare('SELECT * FROM zoom_booking_requests WHERE id=?').get(bookingId);
   const original = await h.booking.approvalOriginalLesson(booking);

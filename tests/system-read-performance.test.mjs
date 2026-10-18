@@ -68,10 +68,11 @@ for(const failed of ['classes','lessons'])test(`failed Class PDF ${failed} read 
 const restoreSource=strip(await readFile(new URL('../lib/zoom-restore-provider.ts',import.meta.url),'utf8'));
 for(const length of [0,1,64,65,192,193,257])test(`restore projection preserves order and 64-item queries with at most three concurrent reads (${length} rows)`,async()=>{
  const rows=Array.from({length},(_,i)=>({id:`lesson-${i}`,class_id:'class',lesson_date:'2026-10-20',start_time:'09:00',end_time:'10:00',provider_account_key:'ZOOM_ACCOUNT_1',zoom_meeting_id:'old',status:'ACTIVE'}));
- const batches=[];let active=0,peak=0;
- const project=compile(restoreSource,{zoomMeetingJoinUrl,getDb:()=>({prepare(sql){assert.match(sql,/action='ZOOM_RESTORE_PROVIDER'/);let ids;return{bind(...values){ids=values;return this;},async all(){batches.push(ids);peak=Math.max(peak,++active);await new Promise(resolve=>setImmediate(resolve));active--;return{results:ids.map(id=>({entity_id:id,metadata:JSON.stringify({classId:'class',phase:'VERIFIED',providerAccountKey:Number(id.split('-')[1])%2?'ZOOM_ACCOUNT_2':'ZOOM_ACCOUNT_1',hostId:'host',meetingId:'new-'+id,joinUrl:'https://zoom.us/j/9000',input:{startTime:'2026-10-20T09:00:00',duration:60}})}))};}};}})},'return restoredZoomLessonProjection;');
+ const batches=[],pointerBatches=[];let active=0,peak=0;
+ const project=compile(restoreSource,{zoomMeetingJoinUrl,getDb:()=>({prepare(sql){if(sql.includes("action='ZOOM_LIFECYCLE_V3'"))return{bind(...ids){pointerBatches.push(ids);return this;},async all(){return{results:[]};}};assert.match(sql,/action='ZOOM_RESTORE_PROVIDER'/);let ids;return{bind(...values){ids=values;return this;},async all(){batches.push(ids);peak=Math.max(peak,++active);await new Promise(resolve=>setImmediate(resolve));active--;return{results:ids.map(id=>({entity_id:id,metadata:JSON.stringify({classId:'class',phase:'VERIFIED',providerAccountKey:Number(id.split('-')[1])%2?'ZOOM_ACCOUNT_2':'ZOOM_ACCOUNT_1',hostId:'host',meetingId:'new-'+id,joinUrl:'https://zoom.us/j/9000',input:{startTime:'2026-10-20T09:00:00',duration:60}})}))};}};}})},'return restoredZoomLessonProjection;');
  const result=await project(rows);
  assert.deepEqual(result.map(row=>row.id),rows.map(row=>row.id));assert.equal(batches.length,Math.ceil(length/64));assert.deepEqual(batches.flat(),rows.map(row=>row.id));assert.ok(batches.every(ids=>ids.length<=64));assert.equal(peak,Math.min(3,Math.ceil(length/64)));assert.ok(result.every(row=>row.zoom_restore_state==='VERIFIED'&&row.zoom_meeting_id==='new-'+row.id));
+ assert.equal(pointerBatches.length,Math.ceil(length/64));assert.ok(pointerBatches.every(ids=>ids.length<=64));
  if(length>1)assert.equal(result[1].provider_account_key,'ZOOM_ACCOUNT_2');
 });
 
