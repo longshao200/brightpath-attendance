@@ -22,6 +22,8 @@ The same migration adds nullable `zoom_booking_requests.provider_account_key` wi
 
 The booking field is added as nullable with a check constraint. No booking row is backfilled because existing BrightPath-only Extra/Replacement bookings were never provider-backed.
 
+`zoom_booking_requests.provider_meeting_kind` now distinguishes one-off identities from recurring-series references. A recurring meeting ID may appear on multiple Replacement records because same-account Replacements reuse the same source series; the account-qualified unique index continues to protect one-off identities. Cancelled Replacement rows remain unchanged as history.
+
 ## Provider configuration
 
 `ZOOM_ACCOUNT_1` resolves only to the legacy credential names. `ZOOM_ACCOUNT_2` resolves only to `ZOOM_ACCOUNT_2_ACCOUNT_ID`, `ZOOM_ACCOUNT_2_CLIENT_ID`, and `ZOOM_ACCOUNT_2_CLIENT_SECRET`. Credentials remain server-only and provider responses expose no credential material.

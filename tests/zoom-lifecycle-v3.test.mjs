@@ -72,6 +72,8 @@ test('PostgreSQL repeated same-account Replacement reuses recurring identity and
  assert.deepEqual(f.meeting.occurrences[1],originalMeeting.occurrences[1]);
  assert.deepEqual(writes(h).map(call=>call.method),['PATCH','PATCH','PATCH']);
  assert.ok(writes(h).every(call=>call.account==='ZOOM_ACCOUNT_1'&&call.query==='?occurrence_id=ZOOM_ACCOUNT_1-occ'));
+ await h.exec("INSERT INTO zoom_booking_requests(id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,status,provider_account_key,provider_meeting_id)VALUES('one-off-a','qa-fixed','qa-junwei','EXTRA',?,'10:00','11:00','BOOKED','ZOOM_ACCOUNT_2','9001')",[h.date]);
+ await assert.rejects(h.exec("INSERT INTO zoom_booking_requests(id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,status,provider_account_key,provider_meeting_id)VALUES('one-off-b','qa-fixed','qa-junwei','EXTRA',?,'11:00','12:00','BOOKED','ZOOM_ACCOUNT_2','9001')",[h.date]),/zoom_booking_requests_provider_identity_unique/);
 });
 for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`Legacy provider Cancel → fresh Restore → Edit → Replacement → Cancel Replacement (${account}, ${postgres?'Postgres':'SQLite'})`,async t=>{
  const f=await setup(t,postgres),{h}=f;
