@@ -25,7 +25,7 @@ export function compile(source, dependencies = {}, result = '') {
   // Source fixtures strip imports. Link the real new module so routes exercise
   // its actual SQL instead of inventing successful provider/receipt stubs.
   if(source!==restoreHelperSource&&(dependencies.getDb||dependencies.db)&&restoreHelperNames.some(name=>source.includes(name)&&!dependencies[name])){
-    const imports={getDb:dependencies.getDb??(()=>dependencies.db),zoomMeetingJoinUrl,...Object.fromEntries(['createZoomMeeting','getZoomAccessToken','getZoomMeeting','listZoomMeetings','listZoomUsers','deleteZoomMeeting','ZoomApiError'].map(name=>[name,dependencies[name]]))};
+    const imports={getDb:dependencies.getDb??(()=>dependencies.db),zoomMeetingJoinUrl,...Object.fromEntries(['createZoomMeeting','getZoomAccessToken','getZoomMeeting','listZoomMeetings','listZoomUsers','deleteZoomMeeting','ZoomApiError','zoomLifecycleV3Enabled'].map(name=>[name,dependencies[name]]))};
     const helpers=new Function(...Object.keys(imports),restoreHelperJavascript+'\nreturn {'+restoreHelperNames.join(',')+'};')(...Object.values(imports));
     dependencies={...helpers,...dependencies};
   }

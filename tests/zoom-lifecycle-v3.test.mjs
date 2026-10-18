@@ -37,18 +37,52 @@ for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`same account Repl
  }
  const booked=await h.call('qa-admin','zoom-schedule',f.body);assert.equal(booked.status,201,JSON.stringify(booked));assert.equal(booked.body.providerMeetingId,'5151');
  const replacement=await row(h,booked.body.lessonId);assert.equal(replacement.replaces_lesson_id,f.source.id);assert.equal((await row(h,f.source.id)).status,'REPLACED');
- const edit=await f.edit(replacement.id,{lessonDate:replacement.lesson_date,startTime:'16:00',endTime:'17:00'});assert.equal(edit.status,200,JSON.stringify(edit));assert.equal((await row(h,replacement.id)).type,'REPLACEMENT');
+ const edit=await f.edit(replacement.id,{lessonDate:String(replacement.lesson_date).slice(0,10),startTime:'16:00',endTime:'17:00'});assert.equal(edit.status,200,JSON.stringify(edit));assert.equal((await row(h,replacement.id)).type,'REPLACEMENT');
  const cancelled=await f.cancel(replacement.id);assert.equal(cancelled.status,200,JSON.stringify(cancelled));assert.equal((await row(h,replacement.id)).status,'CANCELLED');assert.equal((await row(h,f.source.id)).status,'ACTIVE');
  const target=h.meetings.get(`${account}:5151`);assert.equal(Date.parse(target.occurrences[0].start_time),Date.parse(f.initial.occurrences[0].start_time));assert.equal(target.join_url,f.initial.join_url);
  assert.deepEqual(writes(h).map(c=>c.method),['PATCH','PATCH','PATCH']);assert.ok(writes(h).every(c=>c.account===account));
  const retry=await f.cancel(replacement.id);assert.equal(retry.status,200,JSON.stringify(retry));assert.equal(writes(h).length,3);
 });
-test('Regular Cancel deletes only exact occurrence; Restore blocks absent target and verifies external exact recovery',async t=>{
- const f=await setup(t),{h}=f;const first=await f.cancel();assert.equal(first.status,200,JSON.stringify(first));
- assert.equal((await row(h,f.source.id)).status,'CANCELLED');assert.equal(f.meeting.occurrences.length,1);assert.deepEqual(writes(h).map(c=>c.method),['DELETE']);
- assert.equal((await f.cancel()).status,200);assert.equal(writes(h).length,1);
- const blocked=await f.restore();assert.equal(blocked.status,409,JSON.stringify(blocked));assert.equal(blocked.body.code,'ZOOM_V3_BLOCKED');assert.equal((await row(h,f.source.id)).status,'CANCELLED');
- f.meeting.occurrences.unshift(structuredClone(f.initial.occurrences[0]));assert.equal((await f.restore()).status,200);assert.equal((await row(h,f.source.id)).status,'ACTIVE');assert.equal(writes(h).length,1);
+for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`Cancel → fresh Restore → Edit → Replacement → Cancel Replacement (${account}, ${postgres?'Postgres':'SQLite'})`,async t=>{
+ const f=await setup(t,postgres),{h}=f;
+ if(account==='ZOOM_ACCOUNT_2'){
+  await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='6161' WHERE slot_id='qa-zoom-sibling-slot'");
+  await h.exec("UPDATE zoom_class_mappings SET zoom_meeting_id='6161' WHERE class_slot_id='qa-zoom-sibling-slot'");
+  await h.exec("UPDATE class_slot_provider_mappings SET provider_account_key=? WHERE slot_id='qa-fixed-slot'",[account]);
+  await h.exec("UPDATE zoom_class_mappings SET provider_account_key=? WHERE class_slot_id='qa-fixed-slot'",[account]);
+  h.meetings.set(`${account}:5151`,structuredClone(f.meeting));
+ }
+ // Imported shared-series membership and another Weekly Slot/account must survive.
+ await h.exec("UPDATE zoom_class_mappings SET class_slot_id=NULL WHERE class_slot_id='qa-fixed-slot'");
+ await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='zoom-series:5151:slot:qa-fixed-slot' WHERE slot_id='qa-fixed-slot'");
+ const mappings=await h.identity(),sibling=await row(h,'qa-zoom-sibling'),other=structuredClone(h.meetings.get(`${account==='ZOOM_ACCOUNT_1'?'ZOOM_ACCOUNT_2':'ZOOM_ACCOUNT_1'}:5151`));
+ await h.exec('INSERT INTO attendance_sessions(id,class_id,teacher_id,lesson_instance_id,status,qr_token_hash,qr_access_code,expires_at,lesson_note)VALUES(?,?,?,?,?,?,?,?,?)',[crypto.randomUUID(),f.source.class_id,f.source.teacher_id,'qa-fixed-occ','CLOSED',crypto.randomUUID(),crypto.randomUUID(),'2099-01-01T00:00:00Z','Historical Note retained through Restore']);
+ const history=await h.exec('SELECT * FROM attendance_sessions');
+ assert.equal((await f.cancel()).status,200);assert.equal((await f.cancel()).status,200);
+ const cancelReceipt=(await h.exec("SELECT metadata FROM audit_logs WHERE id=(SELECT id FROM audit_logs WHERE action='ZOOM_LIFECYCLE_V3' AND entity_id=? AND id LIKE 'zoom-v3:%' LIMIT 1)",[f.source.id])).results[0].metadata;
+ const restored=await f.restore();assert.equal(restored.status,200,JSON.stringify(restored));
+ const freshId=restored.body.providerMeetingId;assert.notEqual(freshId,'5151');assert.equal(restored.body.reactivatedOccurrence.zoom_meeting_id,freshId);
+ const fresh=h.meetings.get(`${account}:${freshId}`);assert.equal(fresh.type,2);assert.equal(fresh.host_id,'qa-host');const link=fresh.join_url;
+ assert.equal((await f.restore()).body.providerMeetingId,freshId);assert.equal(writes(h).filter(c=>c.method==='POST').length,1);
+ const edited=await f.edit(f.source.id,{lessonDate:h.date,startTime:'15:00',endTime:'16:30'});assert.equal(edited.status,200,JSON.stringify(edited));
+ assert.equal((await row(h,f.source.id)).type,'REGULAR');assert.equal(fresh.duration,90);
+ const projection=await h.call('qa-admin','zoom-schedule');const item=projection.body.items.find(r=>r.occurrence_id===f.source.id);assert.equal(item.zoom_meeting_id,freshId);
+ const body={...f.body,providerAccountKey:account,originalProviderAccountKey:account};
+ const booked=await h.call('qa-admin','zoom-schedule',body);assert.equal(booked.status,201,JSON.stringify(booked));assert.equal(booked.body.providerMeetingId,freshId);
+ const replacement=await row(h,booked.body.lessonId);assert.equal(replacement.replaces_lesson_id,f.source.id);assert.equal((await row(h,f.source.id)).status,'REPLACED');
+ assert.equal((await f.edit(replacement.id,{lessonDate:String(replacement.lesson_date).slice(0,10),startTime:'16:00',endTime:'17:00'})).status,200);
+ assert.equal((await row(h,replacement.id)).type,'REPLACEMENT');assert.equal((await row(h,replacement.id)).replaces_lesson_id,f.source.id);
+ // The latest authoritative Regular schedule, rather than the booking snapshot.
+ await h.exec("UPDATE lesson_instances SET start_time='13:00',end_time='14:30' WHERE id=?",[f.source.id]);
+ assert.equal((await f.cancel(replacement.id)).status,200);assert.equal((await row(h,f.source.id)).status,'ACTIVE');assert.equal((await row(h,replacement.id)).status,'CANCELLED');
+ assert.equal(Date.parse(fresh.start_time),Date.parse(`${h.date}T13:00:00+08:00`));assert.equal(fresh.duration,90);assert.equal(fresh.join_url,link);
+ assert.deepEqual(writes(h).map(c=>c.method),['DELETE','POST','PATCH','PATCH','PATCH','PATCH']);assert.ok(writes(h).every(c=>c.account===account));assert.ok(writes(h).slice(2).every(c=>c.path===`/v2/meetings/${freshId}`&&c.query===''));
+ assert.deepEqual(await h.identity(),mappings);assert.deepEqual(await row(h,'qa-zoom-sibling'),sibling);assert.deepEqual(h.meetings.get(`${account==='ZOOM_ACCOUNT_1'?'ZOOM_ACCOUNT_2':'ZOOM_ACCOUNT_1'}:5151`),other);
+ const original=h.meetings.get(`${account}:5151`);assert.deepEqual(original.occurrences,[f.initial.occurrences[1]]);
+ assert.equal(JSON.parse(cancelReceipt).resource.meetingId,'5151');
+ // A second cancellation/restoration cycle must create one new identity only.
+ assert.equal((await f.cancel()).status,200);assert.ok(!h.meetings.has(`${account}:${freshId}`));
+ const again=await f.restore();assert.equal(again.status,200,JSON.stringify(again));assert.notEqual(again.body.providerMeetingId,freshId);assert.equal(writes(h).filter(c=>c.method==='POST').length,2);assert.deepEqual(await h.exec('SELECT * FROM attendance_sessions'),history);
 });
 test('lost PATCH response reconciles once; duplicate approvals retain one Replacement',async t=>{
  const f=await setup(t),{h}=f;h.losePatchResponse();
@@ -56,6 +90,51 @@ test('lost PATCH response reconciles once; duplicate approvals retain one Replac
  assert.ok(responses.some(r=>r.status===201),JSON.stringify(responses));
  const retry=await h.call('qa-admin','zoom-schedule',f.body);assert.equal(retry.body.status,'BOOKED',JSON.stringify(retry));assert.equal(writes(h).length,1);
  assert.equal((await h.exec('SELECT COUNT(*) AS n FROM lesson_instances WHERE replaces_lesson_id=?',[f.source.id])).results[0].n,1);
+});
+test('fresh Restore reconciles lost POST and concurrent clicks without duplicate meetings',async t=>{
+ const f=await setup(t),{h}=f;assert.equal((await f.cancel()).status,200);h.loseResponse('POST');
+ const responses=await Promise.all([f.restore(),f.restore()]);assert.ok(responses.some(r=>r.status===409),JSON.stringify(responses));
+ const retry=await f.restore();assert.equal(retry.status,200,JSON.stringify(retry));assert.equal(writes(h).filter(c=>c.method==='POST').length,1);
+ assert.equal((await row(h,f.source.id)).status,'ACTIVE');assert.notEqual(retry.body.providerMeetingId,'5151');
+});
+for(const timing of ['before','after'])test(`fresh Restore survives DB publication failure ${timing}`,async t=>{
+ const f=await setup(t),{h}=f;assert.equal((await f.cancel()).status,200);
+ const db=h.deps.getDb();let fail=true;
+ const wrapped={prepare:sql=>db.prepare(sql),batch:async entries=>{if(fail&&timing==='before'){fail=false;throw new Error('Synthetic DB unavailable');}const result=await db.batch(entries);if(fail){fail=false;throw new Error('Synthetic lost commit response');}return result;}};
+ const source=strip(await readFile(new URL('../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8'));
+ const {executeZoomLifecycleV3}=compile(source,{...h.deps,...h.zoom,getDb:()=>wrapped,...await import('../lib/zoom-occurrence-v3.mjs')},'return {executeZoomLifecycleV3};');
+ const lesson=await db.prepare('SELECT * FROM lesson_instances WHERE id=?').bind(f.source.id).first();
+ const options={kind:'RESTORE',operationId:crypto.randomUUID(),lesson,actorId:'qa-admin',authorized:async()=>true};
+ await assert.rejects(executeZoomLifecycleV3(options));
+ assert.equal((await row(h,f.source.id)).status,timing==='before'?'CANCELLED':'ACTIVE');
+ const restored=await executeZoomLifecycleV3(options);assert.equal(restored.ok,true);assert.notEqual(restored.providerMeetingId,'5151');assert.equal(writes(h).filter(c=>c.method==='POST').length,1);
+});
+for(const mismatch of ['host','link','schedule','siblings','permission'])test(`fresh Restore fails closed on ${mismatch} and preserves its creation receipt`,async t=>{
+ const f=await setup(t),{h}=f;assert.equal((await f.cancel()).status,200);let created=false;
+ h.hook(async c=>{
+  if(c.method==='POST')created=true;
+  if(c.method==='GET'&&created){
+   const fresh=[...h.meetings.values()].find(m=>m.type===2);
+   if(fresh&&mismatch==='host')fresh.host_id='wrong-host';
+   if(fresh&&mismatch==='link')fresh.join_url='invalid-link';
+   if(fresh&&mismatch==='schedule')fresh.duration=15;
+   if(mismatch==='siblings')f.meeting.occurrences[0].duration=15;
+   if(mismatch==='permission')await h.exec("UPDATE accounts SET status='ARCHIVED' WHERE id='qa-admin'");
+  }
+ });
+ const failed=await f.restore();assert.notEqual(failed.status,200,JSON.stringify(failed));assert.equal((await row(h,f.source.id)).status,'CANCELLED');
+ h.hook(null);assert.notEqual((await f.restore()).status,200);assert.equal(writes(h).filter(c=>c.method==='POST').length,1);
+ const receipt=(await h.exec("SELECT metadata FROM audit_logs WHERE id=?",[`zoom-restored-provider:${f.source.id}`])).results[0];assert.ok(receipt);assert.ok(JSON.parse(receipt.metadata).meetingId);
+});
+test('externally recovered old occurrence blocks fresh Restore before creation',async t=>{
+ const f=await setup(t),{h}=f;assert.equal((await f.cancel()).status,200);f.meeting.occurrences.unshift(structuredClone(f.initial.occurrences[0]));
+ assert.equal((await f.restore()).status,409);assert.deepEqual(writes(h).map(c=>c.method),['DELETE']);assert.equal((await row(h,f.source.id)).status,'CANCELLED');
+});
+test('fresh Restore permission and Attendance guards preserve historical records and Notes',async t=>{
+ const f=await setup(t),{h}=f;assert.equal((await f.cancel()).status,200);
+ const restore={action:'restore_lesson',classId:f.source.class_id,occurrenceId:f.source.id};assert.equal((await h.call('qa-outsider','app',restore)).status,403);
+ await h.exec('INSERT INTO attendance_sessions(id,class_id,teacher_id,lesson_instance_id,status,qr_token_hash,qr_access_code,expires_at,lesson_note)VALUES(?,?,?,?,?,?,?,?,?)',[crypto.randomUUID(),f.source.class_id,f.source.teacher_id,f.source.id,'CLOSED',crypto.randomUUID(),crypto.randomUUID(),'2099-01-01T00:00:00Z','Preserved historical Note']);
+ const before=await h.exec('SELECT * FROM attendance_sessions');assert.equal((await f.restore()).status,409);assert.deepEqual(await h.exec('SELECT * FROM attendance_sessions'),before);assert.equal(writes(h).filter(c=>c.method==='POST').length,0);
 });
 for(const fail of ['link','siblings','schedule'])test(`unverified ${fail} after PATCH fails closed`,async t=>{
  const f=await setup(t),{h}=f;let fired=false;
@@ -66,6 +145,13 @@ test('provider rejects PATCH-back: original never falsely ACTIVE',async t=>{
  const f=await setup(t),{h}=f;const booked=await h.call('qa-admin','zoom-schedule',f.body);assert.equal(booked.status,201,JSON.stringify(booked));
  h.fail(c=>c.method==='PATCH');const failed=await f.cancel(booked.body.lessonId);assert.equal(failed.status,409);assert.equal((await row(h,f.source.id)).status,'REPLACED');assert.equal((await row(h,booked.body.lessonId)).status,'ACTIVE');
  assert.equal((await f.cancel(booked.body.lessonId)).status,409);assert.equal(writes(h).length,2);
+});
+test('restored one-off PATCH-back failure never reactivates the source or repeats the write',async t=>{
+ const f=await setup(t),{h}=f;assert.equal((await f.cancel()).status,200);assert.equal((await f.restore()).status,200);
+ const booked=await h.call('qa-admin','zoom-schedule',f.body);assert.equal(booked.status,201,JSON.stringify(booked));
+ const count=writes(h).length;h.fail(c=>c.method==='PATCH');
+ assert.equal((await f.cancel(booked.body.lessonId)).status,409);assert.equal((await f.cancel(booked.body.lessonId)).status,409);
+ assert.equal((await row(h,f.source.id)).status,'REPLACED');assert.equal((await row(h,booked.body.lessonId)).status,'ACTIVE');assert.equal(writes(h).length,count+1);
 });
 for(const status of ['OPEN','CLOSED'])test(`Attendance ${status} prevents mutation and keeps historical Notes`,async t=>{
  const f=await setup(t),{h}=f;await h.exec('INSERT INTO attendance_sessions(id,class_id,teacher_id,lesson_instance_id,status,qr_token_hash,qr_access_code,expires_at,lesson_note)VALUES(?,?,?,?,?,?,?,?,?)',[crypto.randomUUID(),f.source.class_id,f.source.teacher_id,f.source.id,status,crypto.randomUUID(),crypto.randomUUID(),'2099-01-01T00:00:00Z','Historical lesson note']);
@@ -96,6 +182,17 @@ test('cross-account creation uses only target credentials and retains source cle
  assert.deepEqual(h.meetings.get('ZOOM_ACCOUNT_2:5151'),sibling);
  const retry=await h.call('qa-admin','zoom-schedule',f.body);assert.equal(retry.body.status,'BOOKED');assert.equal(writes(h).filter(c=>c.method==='POST').length,1);
  const receipt=(await h.exec("SELECT metadata FROM audit_logs WHERE action='ZOOM_REPLACEMENT_BOOKING' AND entity_id=?",[f.body.bookingId])).results[0];assert.equal(JSON.parse(receipt.metadata).resource.account,'ZOOM_ACCOUNT_1');
+});
+test('cross-account Replacement after fresh Restore cleans up the new source identity only',async t=>{
+ const f=await setup(t),{h}=f;assert.equal((await f.cancel()).status,200);const restored=await f.restore();assert.equal(restored.status,200,JSON.stringify(restored));
+ const sourceId=restored.body.providerMeetingId;
+ assert.equal((await f.edit(f.source.id,{lessonDate:h.date,startTime:'11:00',endTime:'12:00'})).status,200);
+ const original=structuredClone(f.meeting),other=structuredClone(h.meetings.get('ZOOM_ACCOUNT_2:5151'));
+ const booked=await h.call('qa-admin','zoom-schedule',{...f.body,providerAccountKey:'ZOOM_ACCOUNT_2'});assert.equal(booked.status,201,JSON.stringify(booked));
+ assert.ok(!h.meetings.has(`ZOOM_ACCOUNT_1:${sourceId}`));assert.deepEqual(f.meeting,original);assert.deepEqual(h.meetings.get('ZOOM_ACCOUNT_2:5151'),other);
+ assert.equal((await row(h,f.source.id)).status,'REPLACED');assert.equal(writes(h).filter(c=>c.method==='POST').length,2);
+ assert.ok(writes(h).some(c=>c.method==='DELETE'&&c.account==='ZOOM_ACCOUNT_1'&&c.path===`/v2/meetings/${sourceId}`&&c.query===''));
+ const retry=await h.call('qa-admin','zoom-schedule',{...f.body,providerAccountKey:'ZOOM_ACCOUNT_2'});assert.equal(retry.body.status,'BOOKED');assert.equal(writes(h).filter(c=>c.method==='POST').length,2);
 });
 test('provider occurrence ID rotation is reconciled; cancel uses the new exact ID',async t=>{
  const f=await setup(t),{h}=f;let changed=false;
@@ -140,6 +237,16 @@ test('Class mapping change after a V3 edit blocks reuse of obsolete provider res
  const f=await setup(t),{h}=f;assert.equal((await f.edit(f.source.id)).status,200);
  await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='9999' WHERE slot_id='qa-fixed-slot'");
  const blocked=await f.cancel();assert.equal(blocked.status,409);assert.equal(writes(h).length,1);assert.equal((await row(h,f.source.id)).status,'ACTIVE');
+});
+test('Class Restore receipt supersedes a stale one-off projection without changing slot ownership guards',async t=>{
+ const f=await setup(t),{h}=f;assert.equal((await f.cancel()).status,200);assert.equal((await f.restore()).status,200);
+ const key=`zoom-restored-provider:${f.source.id}`,saved=(await h.exec('SELECT metadata FROM audit_logs WHERE id=?',[key])).results[0];
+ const newer={...JSON.parse(saved.metadata),meetingId:'9998',joinUrl:'https://zoom.us/j/9998'};
+ await h.exec('UPDATE audit_logs SET metadata=? WHERE id=?',[JSON.stringify(newer),key]);
+ await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='9999' WHERE slot_id='qa-fixed-slot'");
+ await h.exec("UPDATE zoom_class_mappings SET zoom_meeting_id='9999' WHERE class_slot_id='qa-fixed-slot'");
+ const projection=await h.call('qa-admin','zoom-schedule');assert.equal(projection.body.items.find(r=>r.occurrence_id===f.source.id).zoom_meeting_id,'9998');
+ const before=writes(h).length;assert.equal((await f.edit(f.source.id)).status,409);assert.equal(writes(h).length,before);
 });
 
 
