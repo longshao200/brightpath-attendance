@@ -39,7 +39,8 @@ test("Replacement mutation retries are idempotent and current reservations do no
   assert.match(route, /const retriedRequest = await db\.prepare/);
   assert.match(route, /retried: true/);
   assert.match(route, /eligibleApprovalOriginal = await approvalOriginalLesson\(booking\)/);
-  assert.match(route, /eligibleOriginalLesson\(String\(booking\.class_id\), String\(source\.originalLessonId[\s\S]*String\(booking\.id\)/);
+  assert.match(route, /const originalLessonId = String\(booking\.original_lesson_id \?\? source\.originalLessonId/);
+  assert.match(route, /eligibleOriginalLesson\(String\(booking\.class_id\), originalLessonId, String\(booking\.id\)\)/);
   assert.match(route, /approvalOriginalLesson\(\{ \.\.\.providerBooking, id: bookingId \}\)/);
   assert.match(route, /booking\.id!=\?/);
   assert.match(route, /provider_status IN \('DISABLED','FAILED','PROVIDER_MISSING'\)/);

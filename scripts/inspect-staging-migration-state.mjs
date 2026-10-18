@@ -126,7 +126,7 @@ export async function inspectStagingMigrationState(connectionString = process.en
       provider_status_constraint: providerStatusConstraint?.definition ?? "MISSING",
       provider_status_phase4_states: expectedStates.every((state) => String(providerStatusConstraint?.definition ?? "").includes(state)),
       provider_identity_index_exists: Boolean(providerIdentityIndex),
-      provider_identity_index_is_partial_unique: /CREATE UNIQUE INDEX[\s\S]*\(provider_account_key, provider_meeting_id\)[\s\S]*WHERE \(provider_meeting_id IS NOT NULL\)/i.test(String(providerIdentityIndex?.indexdef ?? "")),
+      provider_identity_index_is_partial_unique: /CREATE UNIQUE INDEX[\s\S]*\(provider_account_key, provider_meeting_id\)[\s\S]*WHERE[\s\S]*provider_meeting_id IS NOT NULL[\s\S]*provider_meeting_kind[\s\S]*ONE_OFF/i.test(String(providerIdentityIndex?.indexdef ?? "")),
     }]);
 
     console.log("=== MIGRATION HISTORY TABLES ===");

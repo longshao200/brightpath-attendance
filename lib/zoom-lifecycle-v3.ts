@@ -113,8 +113,20 @@ async function resolve(lesson: Row, allowRestored=false): Promise<Pointer> {
 }
 // Audit timestamps are not identity. Postgres stores microseconds but drivers return milliseconds, so exact equality would reject unchanged rows.
 const frameColumns=(row: Row)=>Object.keys(row).filter(column=>!/_at$/.test(column));
+async function pendingReplacementForSource(lesson: Row) {
+  const db=getDb();
+  const requests=await db.prepare("SELECT id FROM zoom_booking_requests WHERE class_id=? AND lesson_type='REPLACEMENT' AND status='PENDING' AND (original_lesson_id=? OR (original_lesson_id IS NULL AND original_occurrence_date=?))").bind(lesson.class_id,lesson.id,lesson.lesson_date).all<Row>();
+  for(const request of requests.results){
+    const audit=await db.prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_BOOKING_SOURCE' AND entity_type='ZOOM_BOOKING' AND entity_id=? ORDER BY created_at DESC LIMIT 1").bind(request.id).first<Row>();
+    if(!audit)return true;
+    try{if(String((JSON.parse(String(audit.metadata)) as Row).originalLessonId??'')===String(lesson.id))return true;}
+    catch{return true;}
+  }
+  return false;
+}
 async function guard(state: Receipt, authorized: ()=>Promise<boolean>) {
   if(!await authorized()||!await currentMapping(state.resource,state.lesson))return false;
+  if(state.lesson.type==='REGULAR'&&state.kind!=='REPLACE'&&await pendingReplacementForSource(state.lesson))return false;
   if(state.lesson.type==='REGULAR'&&await getDb().prepare("SELECT 1 FROM lesson_instances WHERE replaces_lesson_id=? AND type='REPLACEMENT' AND status!='CANCELLED' LIMIT 1").bind(state.lesson.id).first())return false;
   for(const frame of state.frames){
     const columns=frameColumns(frame.row),where=columns.map(column=>`(${column}=? OR (${column} IS NULL AND CAST(? AS TEXT) IS NULL))`).join(' AND ');
@@ -163,7 +175,7 @@ async function publish(state: Receipt,actorId: string,authorized: ()=>Promise<bo
     const booking=state.booking!;
     statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED',reason='Replacement scheduled',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(state.lesson.id));
     statements.push(db.prepare("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled) VALUES (?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,?)").bind(state.lessonId,booking.class_id,state.lesson.class_slot_id??null,booking.teacher_id,booking.lesson_date,booking.start_time,booking.end_time,state.lesson.lesson_date,state.lesson.id,booking.notes??null,booking.calendar_sync_enabled??0));
-    statements.push(db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',provider_status='BOOKED',provider_meeting_id=?,approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(resource.meetingId,state.lessonId,actorId,booking.id));
+    statements.push(db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',provider_status='BOOKED',provider_meeting_id=?,provider_meeting_kind=?,approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(resource.meetingId,resource.meetingType===2?'ONE_OFF':'RECURRING',state.lessonId,actorId,booking.id));
     statements.push(pointerStatement(state.lessonId,{...pointer,source:state.lesson},actorId));
     statements.push(pointerStatement(state.lesson.id,{...pointer,schedule:state.before,source:undefined},actorId));
   }else if(state.kind==='CANCEL_REPLACEMENT'){

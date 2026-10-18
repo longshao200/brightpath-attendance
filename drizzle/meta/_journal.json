@@ -113,6 +113,20 @@
       "when": 1792281600000,
       "tag": "0019_lesson_qr_credentials",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1792356000000,
+      "tag": "0020_zoom_provider_meeting_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1792356000002,
+      "tag": "0021_zoom_replacement_source_identity",
+      "breakpoints": true
     }
   ]
 }

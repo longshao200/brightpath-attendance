@@ -45,7 +45,7 @@ export function fixture(context) {
     CREATE TABLE recovery_snapshots(id TEXT PRIMARY KEY,entity_type TEXT,entity_id TEXT,snapshot_version INTEGER,snapshot_json TEXT,
       deleted_by_account_id TEXT,deleted_by_role TEXT,expires_at TEXT,restore_status TEXT,calendar_cleanup_status TEXT,restored_at TEXT,restored_by_account_id TEXT);
     CREATE TABLE lesson_calendar_links(id TEXT,lesson_instance_id TEXT,teacher_id TEXT,provider TEXT,google_calendar_id TEXT,google_event_id TEXT,sync_status TEXT,last_error_code TEXT);
-    CREATE TABLE zoom_booking_requests(id TEXT,class_id TEXT,provider_account_key TEXT,provider_meeting_id TEXT,provider_status TEXT,status TEXT);
+    CREATE TABLE zoom_booking_requests(id TEXT,class_id TEXT,lesson_type TEXT,lesson_date TEXT,original_occurrence_date TEXT,original_lesson_id TEXT,provider_account_key TEXT,provider_meeting_id TEXT,provider_meeting_kind TEXT,provider_status TEXT,status TEXT);
     CREATE TABLE zoom_class_mappings(id TEXT,class_id TEXT);
     INSERT INTO teachers VALUES ('alice','QA Alice','ACTIVE'),('bob','QA Bob','ACTIVE'),('outsider','QA Outsider','ACTIVE');
     INSERT INTO accounts VALUES ('alice','TEACHER'),('bob','TEACHER'),('outsider','TEACHER'),('admin','MAIN_ADMIN');
