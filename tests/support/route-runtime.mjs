@@ -14,6 +14,19 @@ const replacementHelperSource=readFileSync(new URL('../../lib/zoom-replacement-c
 const bookingLifecycleSource=readFileSync(new URL('../../lib/zoom-replacement-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 export function compile(source, dependencies = {}, result = '') {
+  if(!dependencies.__qrLinked && /qrWindow|issueLessonQr|findQrLesson/.test(source)){
+    const qrDeps={...dependencies,__qrLinked:true};
+    const timing=compile(readFileSync(new URL('../../lib/lesson-time.ts',import.meta.url),'utf8').replace(/^export /gm,''),qrDeps,'return {malaysiaLessonWindow};');
+    Object.assign(qrDeps,timing);
+    const window=compile(readFileSync(new URL('../../lib/lesson-qr-window.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,''),qrDeps,'return {qrWindow};');
+    dependencies={...window,...dependencies,__qrLinked:true};
+    if(dependencies.getDb){
+      const service=readFileSync(new URL('../../lib/lesson-qr.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export \{.*from.*\n/gm,'').replace(/^export /gm,'');
+      const qr=compile(service,dependencies,'return {findQrLesson,issueLessonQr,qrLessonEligible,qrPolicyTeacherSql};');
+      dependencies={...qr,...dependencies};
+    }
+  }
+
   if(source!==v3HelperSource&&(dependencies.getDb||dependencies.db)&&/zoomV3LessonAction|bookSameAccountZoomV3/.test(source)&&!dependencies.zoomV3LessonAction){
     const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,bookSameAccountZoomV3,withCrossAccountZoomV3};');
     dependencies={...helpers,...dependencies};

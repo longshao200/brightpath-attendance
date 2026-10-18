@@ -38,7 +38,7 @@ test("OPEN and CLOSED Dashboard actions never call start_session", () => {
 
 test("past missing attendance remains manual and live timing remains server enforced", () => {
   assert.match(page, /timing\.ended && state === "NOT_RECORDED" \? "MANUAL" : null/);
-  assert.match(api, /attendanceMode === "QR" && !timing\.active/);
+  assert.match(api, /attendanceMode === "QR" && !qrWindow/);
   assert.match(api, /attendanceMode === "MANUAL" && !timing\.ended/);
 });
 

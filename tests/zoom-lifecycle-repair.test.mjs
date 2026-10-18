@@ -34,7 +34,7 @@ function qa(t) {
     CREATE TABLE zoom_class_mappings(class_id TEXT,class_slot_id TEXT,provider_account_key TEXT,zoom_meeting_id TEXT,zoom_host_id TEXT,disposition TEXT,reconciliation_state TEXT,updated_at TEXT);
     UPDATE class_weekly_slots SET platform_type='ZOOM';
     UPDATE lesson_instances SET lesson_date='2099-10-08';
-    INSERT INTO teachers VALUES ('slot-teacher','QA Slot Teacher','ACTIVE',1);
+    INSERT INTO teachers(id,english_name,status,zoom_scheduling_enabled) VALUES ('slot-teacher','QA Slot Teacher','ACTIVE',1);
     INSERT INTO accounts VALUES ('slot-teacher','TEACHER');
     INSERT INTO class_slot_teachers(slot_id,teacher_id) VALUES ('qa-slot','slot-teacher');
     INSERT INTO class_slot_provider_mappings(id,slot_id,provider,status,provider_account_key) VALUES
@@ -341,7 +341,7 @@ test(`${mode}/${account}: Replacement cancel recovers exact Regular; Replacement
  const cancel=h.run('cancel_lesson','restore_lesson',{...sync,removeZoomBookingMeeting:async booking=>{assert.equal(booking.provider_account_key,account);if(booking.provider_status!=='CANCELLED')deleted++;await h.db.prepare("UPDATE zoom_booking_requests SET provider_status='CANCELLED' WHERE id=?").bind(booking.id).run();}});
  const body={classId:'qa-class',occurrenceId:'qa-replacement',lessonDate:'2099-10-09'};
  await assert.rejects(cancel(h.teacher('outsider'),body),e=>e instanceof Response&&e.status===403);
- for(const teacher of ['bob','alice']){const r=await cancel(h.teacher(teacher),body);assert.equal(r.status,200);assert.equal((await r.json()).originalRestoreStatus,'RESTORED');const actual=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get();assert.deepEqual({...actual},{...source,status:'ACTIVE',reason:null,updated_at:actual.updated_at});}
+ for(const teacher of ['bob','alice']){const r=await cancel(h.teacher(teacher),body);assert.equal(r.status,200);assert.equal((await r.json()).originalRestoreStatus,'RESTORED');const actual=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get();assert.deepEqual({...actual},{...source,status:'ACTIVE',reason:null,updated_at:actual.updated_at,qr_revision:source.qr_revision+1});}
  assert.equal(deleted,0);
  const recoveredSource=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-occurrence'").get();
  const restore=h.run('restore_lesson','start_session',sync);for(const teacher of ['alice','bob']){const r=await restore(h.teacher(teacher),body);assert.equal(r.status,409);assert.equal((await r.json()).code,'MANUAL_ZOOM_BOOKING_REQUIRED');}

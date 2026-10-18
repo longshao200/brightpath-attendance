@@ -1,3 +1,4 @@
+import { issueLessonQr, qrWindow } from "@/lib/lesson-qr";
 import { zoomV3LessonAction } from '@/lib/zoom-lifecycle-v3';
 import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
 import {confirmZoomReplacementCancellation} from "@/lib/zoom-replacement-cancellation";
@@ -289,6 +290,7 @@ function loadAuthorizedOccurrenceRoster(db: ReturnType<typeof getDb>, classId: s
 }
 
 const sessionRosterSql = `SELECT s.id AS session_id, s.class_id, s.lesson_note,
+  (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id) AS qr_expires_at,
   st.id AS student_id, st.english_full_name,
   CASE WHEN ar.status='LEAVE' THEN 'ABSENT' WHEN ar.status='LATE' THEN 'PRESENT' ELSE ar.status END AS attendance_status, ar.status AS raw_status, ar.method, ar.check_in_time,
   EXISTS(SELECT 1 FROM audit_logs correction WHERE correction.entity_id=ar.id
@@ -646,10 +648,11 @@ export async function GET(request: Request) {
         .all(),
       db
         .prepare(
-          `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.opened_at, s.expires_at, s.qr_access_code,
+          `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.opened_at, s.expires_at, COALESCE((SELECT q.access_code FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id AND q.revoked=0),s.qr_access_code) AS qr_access_code,
         li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name, c.subject, t.english_name AS teacher_name,
         s.status AS display_status,
-        CASE WHEN s.expires_at > CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS qr_available,
+        (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id) AS qr_expires_at,
+        CASE WHEN COALESCE((SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id),s.expires_at) > CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS qr_available,
         (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id AND ar.status IN ('PRESENT','LATE')) AS present_count,
         (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=s.class_id AND e.status='ACTIVE' AND st.status='ACTIVE') AS roster_count,
         (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id AND (ar.status!='PENDING' OR ar.method IS NOT NULL OR ar.check_in_time IS NOT NULL)) AS meaningful_count
@@ -2007,7 +2010,32 @@ export async function POST(request: Request) {
           lessonId = id();
         }
         const timing = malaysiaLessonTiming(lessonDate, startTime, endTime);
-        if (attendanceMode === "QR" && !timing.active) {
+        const duplicateSessionSql = `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.lesson_note, COALESCE((SELECT q.access_code FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id AND q.revoked=0),s.qr_access_code) AS qr_access_code, s.expires_at, s.closed_at,
+          (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id) AS qr_expires_at,
+          li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name,
+          (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id AND ar.status IN ('PRESENT','LATE')) AS present_count,
+          (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id) AS total_count,
+          (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=s.class_id AND e.status='ACTIVE' AND st.status='ACTIVE') AS roster_count
+          FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id
+          WHERE s.lesson_instance_id=? LIMIT 1`;
+        const duplicateSession = await measureLookup(() => db.prepare(duplicateSessionSql).bind(lessonId).first<Record<string, unknown>>());
+        if (duplicateSession) {
+          if (duplicateSession.status === "OPEN" && qrWindow(duplicateSession).downloadable) {
+            const credential = await issueLessonQr(user,lessonId);
+            duplicateSession.qr_access_code = credential.access_code;
+            duplicateSession.qr_expires_at = credential.qr_expires_at;
+          }
+          return respond({
+            ok: true,
+            existing: true,
+            session: {
+              ...duplicateSession,
+              display_status: duplicateSession.status,
+              qr_available: duplicateSession.status === "OPEN" && qrWindow(duplicateSession).active ? 1 : 0,
+            },
+          });
+        }
+        if (attendanceMode === "QR" && !qrWindow({lesson_date:lessonDate,start_time:startTime,end_time:endTime}).active) {
           return respond(
             {
               error: timing.ended ? "This lesson has ended. Start Manual Attendance to complete the records." : "QR Attendance can be started during the effective lesson time (Malaysia time).",
@@ -2023,27 +2051,10 @@ export async function POST(request: Request) {
             { status: 400 },
           );
         }
-        const duplicateSessionSql = `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.lesson_note, s.qr_access_code, s.expires_at, s.closed_at,
-          li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name,
-          (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id AND ar.status IN ('PRESENT','LATE')) AS present_count,
-          (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id) AS total_count,
-          (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=s.class_id AND e.status='ACTIVE' AND st.status='ACTIVE') AS roster_count
-          FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id
-          WHERE s.lesson_instance_id=? LIMIT 1`;
-        const duplicateSession = await measureLookup(() => db.prepare(duplicateSessionSql).bind(lessonId).first<Record<string, unknown>>());
-        if (duplicateSession)
-          return respond({
-            ok: true,
-            existing: true,
-            session: {
-              ...duplicateSession,
-              display_status: duplicateSession.status,
-              qr_available: duplicateSession.status === "OPEN" && timing.active ? 1 : 0,
-            },
-          });
         const sessionId = id();
-        const qrToken = randomToken();
-        const expiry = malaysiaLessonWindow(lessonDate, startTime, endTime).end.toISOString();
+        const printable = occurrenceId && qrWindow({lesson_date:lessonDate,start_time:startTime,end_time:endTime}).downloadable ? await issueLessonQr(user, occurrenceId) : null;
+        const qrToken = printable ? String(printable.access_code) : randomToken();
+        const expiry = new Date(qrWindow({lesson_date:lessonDate,start_time:startTime,end_time:endTime}).cutoff).toISOString();
         const roster = occurrenceId ? await measureLookup(() => loadAuthorizedOccurrenceRoster(db,classId)) : await measureLookup(() => loadActiveClassRoster(db, user, classId));
         const actualTeacherId = classRow.teacher_id ?? user.teacherId ?? null;
         // The responsible Teacher may change while roster/token work is awaited.
@@ -2070,9 +2081,10 @@ export async function POST(request: Request) {
         if (occurrenceId && Number(writes[0].meta.changes) !== 1) {
           if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, lessonId);
           const existing = await measureLookup(() => db.prepare(duplicateSessionSql).bind(lessonId).first<Record<string, unknown>>());
-          if (existing) return respond({ ok: true, existing: true, session: { ...existing, display_status: existing.status, qr_available: existing.status === "OPEN" && timing.active ? 1 : 0 } });
+          if (existing) return respond({ ok: true, existing: true, session: { ...existing, display_status: existing.status, qr_available: existing.status === "OPEN" && qrWindow(existing).active ? 1 : 0 } });
           return respond({ error: "This lesson assignment or state changed before Attendance opened. Refresh and try again.", code: "ATTENDANCE_OCCURRENCE_CHANGED" }, { status: 409 });
         }
+        if (createLesson && qrWindow({lesson_date:lessonDate,start_time:startTime,end_time:endTime}).downloadable) await issueLessonQr(user,lessonId);
         const calendarStartedAt = performance.now();
         const sync = await syncLessonToGoogle(lessonId);
         calendarMs = performance.now() - calendarStartedAt;
@@ -2189,6 +2201,12 @@ export async function POST(request: Request) {
         const expiry = malaysiaLessonWindow(targetDate, targetStart, targetEnd).end.toISOString();
         const statements = [];
         if (createLesson) statements.push(db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, lesson_date, start_time, end_time) VALUES (?, ?, ?, 'REGULAR', ?, ?, ?)").bind(targetLessonId, targetClassId, targetTeacherId, targetDate, targetStart, targetEnd));
+        // Serialize against public QR and reject a check-in committed while the
+        // retarget form was open. The constraint rolls the whole batch back.
+        statements.push(db.prepare(`UPDATE lesson_qr_credentials SET lock_version=CASE WHEN EXISTS
+          (SELECT 1 FROM attendance_records ar WHERE ar.attendance_session_id=? AND (ar.status!='PENDING' OR ar.method IS NOT NULL OR ar.check_in_time IS NOT NULL))
+          THEN -1 ELSE lock_version+1 END WHERE lesson_instance_id=?`).bind(sessionId,session.lesson_instance_id));
+        statements.push(db.prepare("UPDATE lesson_qr_credentials SET revoked=1 WHERE lesson_instance_id=?").bind(session.lesson_instance_id));
         statements.push(db.prepare("DELETE FROM attendance_records WHERE attendance_session_id=?").bind(sessionId));
         statements.push(
           db
@@ -2201,6 +2219,7 @@ export async function POST(request: Request) {
         if (session.type === "REGULAR" && session.lesson_instance_id !== targetLessonId) statements.push(db.prepare("UPDATE lesson_instances SET status='CANCELLED', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(session.lesson_instance_id));
         statements.push(operationAudit(db,user,"ATTENDANCE_RETARGETED",sessionId,{targetLessonId,scheduledTeacherId:targetTeacherId}));
         await db.batch(statements);
+        if (qrWindow({lesson_date:targetDate,start_time:targetStart,end_time:targetEnd}).downloadable) await issueLessonQr(user,targetLessonId);
         const sync = createLesson ? await syncLessonToGoogle(targetLessonId) : await syncLessonToGoogle(String(targetOccurrenceId));
         return Response.json({ ok: true, ...calendarSyncFeedback(sync), sessionId, qrTokenRegenerated: true });
       }
@@ -2212,7 +2231,7 @@ export async function POST(request: Request) {
         const sessionId = required(body.sessionId, "Session");
         const result = await sessionRosterStatement(db, user, sessionId).all<Record<string, unknown>>();
         if (!result.results.length) return Response.json({ error: "Open session not found or access denied." }, { status: 404 });
-        return Response.json({ roster: projectSessionRoster(result.results), lessonNote: result.results[0].lesson_note ?? "" });
+        return Response.json({ roster: projectSessionRoster(result.results), lessonNote: result.results[0].lesson_note ?? "", qrExpiresAt: result.results[0].qr_expires_at ?? null });
       }
       case "set_attendance": {
         const stageStartedAt = performance.now();

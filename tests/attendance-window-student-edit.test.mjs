@@ -8,9 +8,9 @@ const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8")
 
 test("QR uses the full effective lesson window", () => {
   assert.doesNotMatch(appApi, /timeMinutes\(startTime\) - 60/);
-  assert.match(appApi, /malaysiaLessonWindow\(lessonDate, startTime, endTime\)/);
-  assert.match(qrApi, /lessonTiming/);
-  assert.match(qrApi, /This lesson has ended\. QR attendance is no longer available\./);
+  assert.match(appApi, /qrWindow/);
+  assert.match(qrApi, /qrWindow/);
+  assert.match(qrApi, /closed or expired/);
 });
 
 test("missed lessons use the same Attendance Session manual flow", () => {

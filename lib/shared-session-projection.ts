@@ -9,7 +9,8 @@ export async function sharedSessionProjection(db: ApplicationDatabase, user: Use
   const selection = postgres ? "SELECT jsonb_array_elements_text(CAST(? AS jsonb))" : "SELECT value FROM json_each(?)";
   const access = `NOT EXISTS(SELECT 1 FROM recovery_snapshots r WHERE r.entity_type='CLASS' AND r.entity_id=c.id AND r.snapshot_version=3 AND r.restore_status IN ('AVAILABLE','RESTORING') AND c.status='ARCHIVED') AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))`;
   const values = [JSON.stringify(selected), user.role, user.teacherId, user.teacherId];
-  const sessions = await db.prepare(`SELECT s.id,s.class_id,s.lesson_instance_id,s.teacher_id,s.status,s.lesson_note,s.closed_at,s.qr_access_code,
+  const sessions = await db.prepare(`SELECT s.id,s.class_id,s.lesson_instance_id,s.teacher_id,s.status,s.lesson_note,s.closed_at,COALESCE((SELECT q.access_code FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id AND q.revoked=0),s.qr_access_code) AS qr_access_code,
+    (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id) AS qr_expires_at,
     li.id AS occurrence_id,li.status AS lesson_status,li.class_slot_id,li.type,li.lesson_date,li.start_time,li.end_time,c.name AS class_name,t.english_name AS teacher_name,
     (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=s.class_id AND e.status='ACTIVE' AND st.status='ACTIVE') AS roster_count,
     COUNT(ar.id) AS total_count,SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,

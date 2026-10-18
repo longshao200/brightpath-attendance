@@ -1,0 +1,48 @@
+import { getDb, requireUser } from "@/lib/server-auth";
+import { prepareLessonQrIssuance, qrLessonEligible, qrLessonSql, qrWindow } from "@/lib/lesson-qr";
+
+async function classAccess(user: Awaited<ReturnType<typeof requireUser>>, classId: string) {
+  const row=await getDb().prepare(`SELECT c.id,c.name FROM classes c WHERE c.id=? AND c.status='ACTIVE' AND
+    (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)
+      OR EXISTS(SELECT 1 FROM lesson_instances li WHERE li.class_id=c.id AND li.status='ACTIVE' AND li.substitute_teacher_id=?))`)
+    .bind(classId,user.role,user.teacherId,user.teacherId,user.teacherId).first<Record<string,unknown>>();
+  if(!row)throw new Response(JSON.stringify({error:"Class not found or access denied."}),{status:403,headers:{"content-type":"application/json"}});
+  return row;
+}
+export async function GET(request:Request){
+  try{
+    const user=await requireUser(request);const classId=new URL(request.url).searchParams.get('classId')??'';
+    const classRow=await classAccess(user,classId);
+    // Use existing materialized exact occurrences. Listing/export never remaps or
+    // edits schedules and never invokes a Calendar/Zoom provider.
+    const rows=await getDb().prepare(`${qrLessonSql} WHERE li.class_id=? AND c.status='ACTIVE' AND li.status='ACTIVE'
+      AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR li.substitute_teacher_id=?)
+      ORDER BY li.lesson_date,li.start_time,li.end_time,li.id`).bind(classId,user.role,user.teacherId,user.teacherId,user.teacherId).all<Record<string,unknown>>();
+    return Response.json({class:classRow,occurrences:rows.results.filter(row=>qrLessonEligible(row)&&qrWindow(row).downloadable).map(row=>({id:row.id,lesson_date:row.lesson_date,start_time:row.start_time,end_time:row.end_time,type:row.type,teacher_name:row.teacher_name,status:row.session_status??'UPCOMING'}))},{headers:{'cache-control':'no-store'}});
+  }catch(error){return error instanceof Response?error:Response.json({error:'Unable to load lesson QR downloads.'},{status:500});}
+}
+export async function POST(request:Request){
+  try{
+    const user=await requireUser(request);const body=await request.json();
+    if(typeof body.classId!=='string'||!Array.isArray(body.occurrenceIds)||body.occurrenceIds.length<1||body.occurrenceIds.length>200||body.occurrenceIds.some((id:unknown)=>typeof id!=='string'||id.length>200))return Response.json({error:'Select between 1 and 200 lessons per download.'},{status:400});
+    await classAccess(user,body.classId);
+    const ids=[...new Set<string>(body.occurrenceIds)];
+    const load=async()=>getDb().prepare(`${qrLessonSql} WHERE li.id IN (${ids.map(()=>'?').join(',')}) AND li.class_id=?
+      AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR li.substitute_teacher_id=?)`)
+      .bind(...ids,body.classId,user.role,user.teacherId,user.teacherId,user.teacherId).all<Record<string,unknown>>();
+    const reject=(rows:Record<string,unknown>[],issued=false)=>ids.flatMap((id,index)=>{
+      const row=rows.find(row=>row.id===id);
+      return !row||!qrLessonEligible(row)||!qrWindow(row).downloadable||(issued&&(row.revoked||row.credential_revision!==row.qr_revision||!row.access_code))
+        ?[{id,label:`Selected lesson ${index+1}`,error:'Unavailable or access changed. Refresh the lesson list.'}]:[];
+    });
+    const before=await load();let rejected=reject(before.results);
+    if(rejected.length)return Response.json({error:'Some selected lessons could not be exported. No images were downloaded.',rejected},{status:409});
+    // One transactional issuance batch bounds database round trips on mobile
+    // and for larger classes. Issuance never writes Attendance state.
+    await getDb().batch(await Promise.all(before.results.map(row=>prepareLessonQrIssuance(user,row))));
+    const after=await load();rejected=reject(after.results,true);
+    if(rejected.length)return Response.json({error:'Some selected lessons could not be exported. No images were downloaded.',rejected},{status:409});
+    const exports=ids.map(id=>{const row=after.results.find(row=>row.id===id)!;return {id:row.id,className:row.class_name,lessonDate:row.lesson_date,startTime:row.start_time,endTime:row.end_time,type:row.type,url:`${new URL(request.url).origin}/qr?token=${encodeURIComponent(String(row.access_code))}`};});
+    return Response.json({exports},{headers:{'cache-control':'no-store'}});
+  }catch(error){return error instanceof Response?error:Response.json({error:'Unable to prepare QR downloads.'},{status:500});}
+}

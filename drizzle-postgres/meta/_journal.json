@@ -127,6 +127,13 @@
       "when": 1791936000001,
       "tag": "0022_student_removal_operations",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1792281600000,
+      "tag": "0023_lesson_qr_credentials",
+      "breakpoints": true
     }
   ]
 }

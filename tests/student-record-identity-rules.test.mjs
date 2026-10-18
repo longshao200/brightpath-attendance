@@ -34,7 +34,7 @@ test("each created Student receives a fresh internal ID used by the insert", () 
 
 test("QR selection uses the active Class roster and preserves legacy unique-name lookup", () => {
   assert.match(qr, /e\.class_id=\? AND e\.status='ACTIVE' AND st\.status='ACTIVE'/);
-  assert.match(qr, /selectionValue\(body\.token/);assert.match(qr,/student\.normalized_english_name===normalizeStudentName\(entered\)/);
+  assert.match(qr, /selectionValue\(token/);assert.match(qr,/st\.normalized_english_name===normalizeStudentName\(entered\)/);
 });
 
 test("QR duplicate-name ambiguity stops before attendance can be recorded", () => {

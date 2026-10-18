@@ -1,4 +1,6 @@
 "use client";
+import { QrExpirySettings } from "@/components/qr-expiry-settings";
+import { qrWindow } from "@/lib/lesson-qr-window";
 import { useSessionPresence } from "@/lib/session-presence";
 import { StudentBulkList, type StudentBulkExecutor } from "@/components/student-bulk-list";
 import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertStudentRemovalUnreserved, savedPermanentRemovalRuns, studentBulkVerificationBlocked } from "@/lib/student-bulk-client.mjs";
@@ -22,7 +24,7 @@ import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
+import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download, ClipboardCheck, Copy, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/password-input";
@@ -709,6 +711,7 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
   const [enlargedQr, setEnlargedQr] = useState(false);
   const [sessionLive, setSessionLive] = useState(true);
   const [qrTimeValid, setQrTimeValid] = useState(true);
+  const [qrExpiresAt, setQrExpiresAt] = useState(session.qr_expires_at);
   const attendanceMutationLock = useRef(false);
   const requestVersion = useRef(0);
   const appliedVersion = useRef(0);
@@ -742,6 +745,7 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
       if (version >= appliedVersion.current) {
         appliedVersion.current = version;
         setRoster(result.roster);
+        setQrExpiresAt(result.qrExpiresAt);
         lastRosterRead.current = Date.now();
         setRosterLoading(false);
         draft.current.receive(result.lessonNote);
@@ -796,11 +800,11 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
     return () => window.clearTimeout(timer);
   }, [note, session.id, isOpen, remoteNote]);
   useEffect(() => {
-    const check = () => setQrTimeValid(malaysiaLessonTiming(String(session.lesson_date), String(session.start_time), String(session.end_time)).active);
+    const check = () => setQrTimeValid(qrWindow({lesson_date:session.lesson_date,start_time:session.start_time,end_time:session.end_time,qr_expires_at:qrExpiresAt}).active);
     check();
     const timer = window.setInterval(check, 2000);
     return () => window.clearInterval(timer);
-  }, [session.lesson_date, session.start_time, session.end_time]);
+  }, [session.lesson_date, session.start_time, session.end_time, qrExpiresAt]);
   const qrUrl = typeof window === "undefined" ? "" : `${window.location.origin}/qr?token=${session.qr_access_code}`;
   const qrAvailable = Boolean(Number(session.qr_available ?? 1)) && sessionLive && isOpen && qrTimeValid;
   const pendingCount = roster.filter((row) => (row.status === "PENDING" || row.status === "PENDING_ACTIVATION")).length;
@@ -2360,7 +2364,7 @@ function ClassDetail({ classRow, data, post, close, schedule, scheduleReplacemen
     {!removed && Boolean(classRow.calendar_sync_enabled) && <div className="flex items-center gap-2 text-xs text-slate-600"><Button size="sm" variant="outline" disabled={busy === "calendar-sync"} onClick={() => void retryCalendarSync()}>{busy === "calendar-sync" ? "Retrying Calendar…" : "Retry Calendar sync"}</Button><span>Future Regular lessons only</span></div>}
     {slotProviderInfo.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500">{slotProviderInfo.map(({ slot, mapping }) => <span key={String(slot.id)} className={mapping?.status === "ACTIVE" && (mapping.zoom_topic_snapshot === undefined || mapping.zoom_topic_snapshot === `${String(classRow.name)} · ${String(classRow.subject)}`) ? "text-emerald-700" : "text-amber-700"}>Zoom · {WEEKDAYS[Number(slot.weekday)]} · {String(mapping?.provider_account_key ?? "Account pending")}{mapping?.status === "ACTIVE" && (mapping.zoom_topic_snapshot === undefined || mapping.zoom_topic_snapshot === `${String(classRow.name)} · ${String(classRow.subject)}`) ? <>{" · Meeting ••••"}{String(mapping.external_resource_id).slice(-4)}</> : " · Sync failed"}</span>)}{!removed&&failedSlotProviderSync&&<Button size="sm" variant="outline" disabled={busy==="zoom-setup"} onClick={()=>void retryZoomSetup()}>{busy==="zoom-setup"?"Retrying…":"Retry Zoom setup"}</Button>}</div>}
     {classRow.platform_type === "ZOOM" && slotProviderInfo.length === 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500"><span className={`font-semibold ${zoomSyncFailed ? "text-rose-700" : "text-emerald-700"}`}>Zoom · {zoomProviderState === "MISSING" ? "Meeting missing" : zoomProviderState === "FAILED" ? "Select Zoom host to create meeting" : "Connected"}</span>{zoomMeetingId && <span>Meeting ••••{zoomMeetingId.slice(-4)}</span>}{!removed && zoomProviderState === "HEALTHY" && <Button size="sm" variant="ghost" disabled={busy === "zoom-check"} onClick={() => void checkZoomMeeting()}>{busy === "zoom-check" ? "Checking…" : "Check Zoom status"}</Button>}{!removed && zoomSyncFailed && <><select aria-label="Zoom Host" className="h-8 rounded-md border bg-white px-2 text-xs" value={retryZoomHostId} onChange={(event)=>setRetryZoomHostId(event.target.value)}><option value="">Select Zoom host</option>{retryZoomHosts.map((host)=><option key={String(host.id)} value={String(host.id)}>{String(host.name)}</option>)}</select><Button size="sm" variant="ghost" disabled={busy === "zoom-setup" || !retryZoomHostId} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Recreating…" : zoomProviderState === "MISSING" ? "Recreate Zoom Meeting" : "Retry Zoom setup"}</Button></>}</div>}
-    {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Archived Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
+    {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Archived Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" asChild><a aria-label="Download QR" href={`/qr-download?classId=${encodeURIComponent(String(classRow.id))}`}><Download/> Download QR</a></Button><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)]">
       <section className="min-w-0"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-sky-700" /> Lessons & Attendance</h3><div className="flex flex-wrap gap-2">{!removed && <Button size="sm" variant="outline" onClick={schedule}><Plus /> Add Schedule</Button>}</div></div>
         <div className="space-y-2">{visibleLessons.length ? visibleLessons.map((row) => { const state=String(row.attendance_state); const session=row.session as Record<string,unknown>|undefined; return <article id={`lesson-${String(row.occurrence_key)}`} key={String(row.occurrence_key)} className={`grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto] sm:items-center ${state==="NOT_RECORDED"?"border-rose-200 bg-rose-50/70":state==="OPEN"?"border-emerald-200 bg-emerald-50/60":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{lessonLabel(row.lesson_date)}</span><StatusPill value={row.type}/><StatusPill value={state}/></div><p className="mt-1 text-sm text-slate-600">{String(row.start_time)}–{String(row.end_time)}{Boolean(row.reason)?` · ${String(row.reason)}`:""}</p>{row.type==="REPLACEMENT"&&Boolean(row.original_occurrence_date)&&<p className="mt-1 text-xs text-slate-500">Replaces: {lessonLabel(row.original_occurrence_date)}</p>}<div className="mt-2 flex flex-wrap items-center gap-2"><LessonTeacherBadge name={String(row.teacher_name ?? "Teaching Team")}/><span className="text-xs text-slate-500">{platformLabel({...classRow,...row})}</span></div>{state==="NOT_RECORDED"&&<p className="mt-2 text-sm font-medium text-rose-700">Attendance still needs to be completed.</p>}</div><div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 sm:border-t-0 sm:pt-0 sm:justify-end">{lessonActions(row,state,session)}{!removed && ["UPCOMING","AVAILABLE"].includes(state) && lessonAccess(row).canOperate && Boolean(row.occurrence_id) && <label className="flex items-center gap-1 text-xs"><input type="checkbox" aria-label="Lesson Calendar sync" checked={Boolean(row.calendar_sync_enabled)} disabled={busy==="calendar-sync"} onChange={(event)=>void setLessonCalendar(row,event.target.checked)}/>Calendar</label>}<LessonCalendarIndicator status={row.calendar_sync_status} canRetry={!removed && ["UPCOMING","AVAILABLE"].includes(state) && lessonAccess(row).canOperate && Boolean(row.occurrence_id)} disabled={busy === "calendar-sync"} processing={calendarRetryOccurrence === String(row.occurrence_id)} onRetry={()=>void retryCalendarSync(row.occurrence_id)} recipients={Array.isArray(row.calendar_recipients) ? (row.calendar_recipients as Array<{teacherId:string;status:string}>).map(recipient=>({name:String(data.teachers.find(teacher=>teacher.id===recipient.teacherId)?.english_name ?? "Teacher"),status:recipient.status})) : []}/></div></article>; }) : <EmptyState icon={CalendarDays} title="No lessons found" detail="Effective Regular, Replacement and Extra lessons will appear here."/>}</div>
@@ -2633,6 +2637,17 @@ export default function Home() {
     const kickoff = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(kickoff);
   }, [load, sessionPresent]);
+  useEffect(() => {
+    if (!data) return;
+    const qrReturnClass = new URLSearchParams(window.location.search).get("qrClass");
+    if (!qrReturnClass) return;
+    const returned = data.classes.find(row => String(row.id) === qrReturnClass);
+    const timer = window.setTimeout(() => {
+      if (returned) { setSelectedClass(returned); setView("classes"); }
+      window.history.replaceState({}, "", window.location.pathname);
+    },0);
+    return () => window.clearTimeout(timer);
+  },[data]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const result = params.get("calendar");
@@ -3393,6 +3408,7 @@ export default function Home() {
           )}
           {view === "settings" && (
             <section className="max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              {user.teacherId && <QrExpirySettings key={user.teacherId}/>}
               <div className="flex items-start gap-3">
                 <div className="rounded-xl bg-sky-50 p-2.5 text-sky-700"><CalendarDays className="size-5" /></div>
                 <div className="min-w-0 flex-1">

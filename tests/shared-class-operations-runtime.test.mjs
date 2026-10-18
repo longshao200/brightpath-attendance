@@ -9,7 +9,8 @@ import { lessonCalendarSyncRequested } from '../lib/lesson-calendar-preference.m
 
 function harness(t, overrides={}) {
   const h = fixture(t);h.sqlite.exec("ALTER TABLE zoom_booking_requests ADD COLUMN updated_at TEXT; CREATE TABLE teacher_calendar_connections(teacher_id TEXT,calendar_id TEXT,provider TEXT,calendar_sync_default_enabled INTEGER)"); let queue=Promise.resolve(); const batch=h.db.batch.bind(h.db); h.db.batch=statements=>{const result=queue.then(()=>batch(statements));queue=result.catch(()=>{});return result;}; let actor = h.teacher('bob'); const tasks=[];
-  const deps={ lessonCalendarState, ...h.deps, requireUser:async()=>actor, randomToken:()=>crypto.randomUUID(), sha256:async value=>`hash:${value}`,
+  class QaDate extends Date { constructor(...args){super(...(args.length?args:[Date.parse("2026-10-08T12:30:00Z")]));} static now(){return Date.parse("2026-10-08T12:30:00Z");} }
+  const deps={ Date:QaDate, lessonCalendarState, ...h.deps, requireUser:async()=>actor, randomToken:()=>crypto.randomUUID(), sha256:async value=>`hash:${value}`,
     malaysiaLessonTiming:(date,start,end)=>malaysiaLessonTiming(date,start,end,Date.parse('2026-10-08T12:30:00Z')), malaysiaLessonWindow,
     attendanceSessionForOccurrence, lessonCalendarSyncRequested, syncLessonToGoogle:async()=>({status:'SKIPPED'}),
     removeZoomClassOccurrence:async()=>({status:'SKIPPED'}),deleteOwnedFutureGoogleEvent:async()=>({status:'SKIPPED'}), waitUntil:task=>tasks.push(task), env:{},...overrides };
