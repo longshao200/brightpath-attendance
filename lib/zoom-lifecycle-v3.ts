@@ -163,7 +163,7 @@ async function publish(state: Receipt,actorId: string,authorized: ()=>Promise<bo
     const booking=state.booking!;
     statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED',reason='Replacement scheduled',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(state.lesson.id));
     statements.push(db.prepare("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled) VALUES (?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,?)").bind(state.lessonId,booking.class_id,state.lesson.class_slot_id??null,booking.teacher_id,booking.lesson_date,booking.start_time,booking.end_time,state.lesson.lesson_date,state.lesson.id,booking.notes??null,booking.calendar_sync_enabled??0));
-    statements.push(db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',provider_status='BOOKED',provider_meeting_id=?,approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(resource.meetingId,state.lessonId,actorId,booking.id));
+    statements.push(db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',provider_status='BOOKED',provider_meeting_id=?,provider_meeting_kind=?,approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(resource.meetingId,resource.meetingType===2?'ONE_OFF':'RECURRING',state.lessonId,actorId,booking.id));
     statements.push(pointerStatement(state.lessonId,{...pointer,source:state.lesson},actorId));
     statements.push(pointerStatement(state.lesson.id,{...pointer,schedule:state.before,source:undefined},actorId));
   }else if(state.kind==='CANCEL_REPLACEMENT'){

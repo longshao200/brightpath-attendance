@@ -20,8 +20,9 @@ test("one-off provider identity is represented consistently in both schemas and 
 
   for (const source of [sqliteSchema, postgresSchema]) {
     assert.match(source, /providerMeetingId: text\("provider_meeting_id"\)/);
+    assert.match(source, /providerMeetingKind: text\("provider_meeting_kind"\)/);
     assert.match(source, /zoom_booking_requests_provider_identity_unique/);
-    assert.match(source, /providerMeetingId} is not null/);
+    assert.match(source, /providerMeetingId} is not null[^`]*providerMeetingKind} = 'ONE_OFF'/);
   }
   for (const migration of [sqliteMigration, postgresMigration]) {
     assert.match(migration, /provider_meeting_id/);

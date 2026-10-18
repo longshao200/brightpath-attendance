@@ -255,6 +255,7 @@ export const zoomBookingRequests = sqliteTable("zoom_booking_requests", {
   providerStatus: text("provider_status", { enum: ["DISABLED", "CREATING", "BOOKED", "PROVIDER_MISSING", "FAILED", "CANCELLED"] }).notNull().default("DISABLED"),
   providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"] }),
   providerMeetingId: text("provider_meeting_id"),
+  providerMeetingKind: text("provider_meeting_kind", { enum: ["ONE_OFF", "RECURRING"] }).notNull().default("ONE_OFF"),
   approvedLessonId: text("approved_lesson_id").references(() => lessonInstances.id),
   reviewedByAccountId: text("reviewed_by_account_id").references(() => accounts.id),
   reviewedAt: text("reviewed_at"),
@@ -262,8 +263,9 @@ export const zoomBookingRequests = sqliteTable("zoom_booking_requests", {
 }, (table) => [
   index("zoom_booking_requests_schedule_idx").on(table.lessonDate, table.status),
   index("zoom_booking_requests_teacher_idx").on(table.teacherId),
-  uniqueIndex("zoom_booking_requests_provider_identity_unique").on(table.providerAccountKey, table.providerMeetingId).where(sql`${table.providerMeetingId} is not null`),
+  uniqueIndex("zoom_booking_requests_provider_identity_unique").on(table.providerAccountKey, table.providerMeetingId).where(sql`${table.providerMeetingId} is not null and ${table.providerMeetingKind} = 'ONE_OFF'`),
   uniqueIndex("zoom_booking_requests_live_replacement_source_unique").on(table.classId, table.originalOccurrenceDate).where(sql`${table.lessonType} = 'REPLACEMENT' and ${table.status} in ('PENDING', 'BOOKED')`),
+  check("zoom_booking_requests_provider_meeting_kind_check", sql`${table.providerMeetingKind} in ('ONE_OFF', 'RECURRING')`),
 ]);
 
 export const lessonCalendarLinks = sqliteTable("lesson_calendar_links", {

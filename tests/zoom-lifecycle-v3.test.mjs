@@ -46,6 +46,33 @@ for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`same account Repl
  assert.deepEqual(writes(h).map(c=>c.method),['PATCH','PATCH','PATCH']);assert.ok(writes(h).every(c=>c.account===account));
  const retry=await f.cancel(replacement.id);assert.equal(retry.status,200,JSON.stringify(retry));assert.equal(writes(h).length,3);
 });
+test('PostgreSQL repeated same-account Replacement reuses recurring identity and preserves cancelled history',async t=>{
+ const f=await setup(t,true),{h}=f,originalMeeting=structuredClone(f.meeting),mappings=await h.identity();
+ await h.exec("INSERT INTO attendance_sessions(id,class_id,teacher_id,lesson_instance_id,status,qr_token_hash,qr_access_code,expires_at,lesson_note)VALUES('retained-history','qa-fixed','qa-ngck','qa-zoom-sibling','CLOSED','history-token','history-code','2099-01-01T00:00:00Z','Retained sibling lesson note')");
+ const history=await h.exec('SELECT * FROM attendance_sessions ORDER BY id');
+ const first=await h.call('qa-admin','zoom-schedule',f.body);assert.equal(first.status,201,JSON.stringify(first));assert.equal(first.body.providerMeetingId,'5151');
+ const firstBooking=(await h.exec('SELECT * FROM zoom_booking_requests WHERE id=?',[f.body.bookingId])).results[0];
+ assert.equal(firstBooking.provider_meeting_kind,'RECURRING');
+ const firstReplacement=await row(h,first.body.lessonId);
+ assert.equal((await f.cancel(firstReplacement.id)).status,200);
+ const cancelled=await h.exec('SELECT * FROM zoom_booking_requests WHERE id=?',[f.body.bookingId]);
+ assert.equal(cancelled.results[0].status,'CANCELLED');assert.equal(cancelled.results[0].provider_meeting_id,'5151');
+ f.body.bookingId=crypto.randomUUID();
+ const second=await h.call('qa-admin','zoom-schedule',f.body);assert.equal(second.status,201,JSON.stringify(second));assert.equal(second.body.providerMeetingId,'5151');
+ const secondReplacement=await row(h,second.body.lessonId);
+ assert.equal(secondReplacement.replaces_lesson_id,f.source.id);
+ const bookings=await h.exec('SELECT id,status,provider_account_key,provider_meeting_id,provider_meeting_kind,approved_lesson_id FROM zoom_booking_requests ORDER BY id');
+ assert.equal(bookings.results.length,2);assert.ok(bookings.results.every(booking=>booking.provider_account_key==='ZOOM_ACCOUNT_1'&&booking.provider_meeting_id==='5151'&&booking.provider_meeting_kind==='RECURRING'));
+ assert.equal(bookings.results.find(booking=>booking.id===f.body.bookingId).status,'BOOKED');
+ assert.equal(bookings.results.find(booking=>booking.id!==f.body.bookingId).status,'CANCELLED');
+ const projection=await h.call('qa-admin','zoom-schedule'),projected=projection.body.items.find(item=>item.occurrence_id===secondReplacement.id);
+ assert.equal(projected.zoom_meeting_id,'5151');assert.equal(projected.zoom_join_url,originalMeeting.join_url);
+ assert.deepEqual(await h.identity(),mappings);assert.deepEqual(await h.exec('SELECT * FROM attendance_sessions ORDER BY id'),history);
+ assert.equal(f.meeting.id,originalMeeting.id);assert.equal(f.meeting.join_url,originalMeeting.join_url);
+ assert.deepEqual(f.meeting.occurrences[1],originalMeeting.occurrences[1]);
+ assert.deepEqual(writes(h).map(call=>call.method),['PATCH','PATCH','PATCH']);
+ assert.ok(writes(h).every(call=>call.account==='ZOOM_ACCOUNT_1'&&call.query==='?occurrence_id=ZOOM_ACCOUNT_1-occ'));
+});
 for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`Legacy provider Cancel → fresh Restore → Edit → Replacement → Cancel Replacement (${account}, ${postgres?'Postgres':'SQLite'})`,async t=>{
  const f=await setup(t,postgres),{h}=f;
  if(account==='ZOOM_ACCOUNT_2'){
