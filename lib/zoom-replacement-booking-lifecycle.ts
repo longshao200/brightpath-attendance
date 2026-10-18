@@ -1,3 +1,5 @@
+import { bookSameAccountZoomV3, withCrossAccountZoomV3 } from '@/lib/zoom-lifecycle-v3';
+import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
 import { getDb } from "@/lib/server-auth";
 import { createFreshZoomRestoreMeeting, cancelRestoredZoomProvider } from "@/lib/zoom-restore-provider";
 import { createOrVerifyZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
@@ -38,6 +40,15 @@ async function sourceFrames(original: Row,booking: Row): Promise<Frame[]> {
 
 /** Only used when a Replacement actually becomes booked; PENDING submission never calls it. */
 export async function bookZoomReplacement(booking: Row,actorId: string,getOriginal: ()=>Promise<Row|null>,teacherAllowed: ()=>Promise<boolean>) {
+  if(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()){
+    const preserved=await bookSameAccountZoomV3(booking,actorId,getOriginal,teacherAllowed);
+    if(preserved)return preserved;
+    return withCrossAccountZoomV3(booking,actorId,getOriginal,()=>bookZoomReplacementLegacy(booking,actorId,getOriginal,teacherAllowed));
+  }
+  return bookZoomReplacementLegacy(booking,actorId,getOriginal,teacherAllowed);
+}
+
+async function bookZoomReplacementLegacy(booking: Row,actorId: string,getOriginal: ()=>Promise<Row|null>,teacherAllowed: ()=>Promise<boolean>) {
   const db=getDb(),key=`zoom-replacement-booking:${String(booking.id)}`;
   const payload=Object.fromEntries(['id','class_id','teacher_id','lesson_type','lesson_date','start_time','end_time','notes','calendar_sync_enabled'].map(field=>[field,booking[field]??null]));
   let state=decode(await read(key));

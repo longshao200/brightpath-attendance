@@ -12,6 +12,11 @@ const strip=s=>s.replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const [restoreSource,syncSource]=await Promise.all(['zoom-restore-provider.ts','zoom-class-sync.ts'].map(file=>readFile(new URL(`../../lib/${file}`,import.meta.url),'utf8')));
 export class FakeZoomError extends Error{constructor(status,zoomCode){super('Synthetic Zoom failure');this.status=status;this.zoomCode=zoomCode;}}
 export function zoomRestoreFixture(t){
+ // These fixtures deliberately use 18/19 October 2026 occurrences. Keep their
+ // provider and route clocks aligned so future-only guards remain meaningful
+ // after that date; the test context restores the real clock automatically.
+ try{t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-10-12T00:00:00Z')});}
+ catch(error){if(error.code!=='ERR_INVALID_STATE')throw error;} // Some cases create several fixtures in the same test context.
  const h=fixture(t);h.sqlite.exec(`ALTER TABLE audit_logs RENAME TO permissive_audit_fixture;CREATE TABLE audit_logs(id TEXT PRIMARY KEY,account_id TEXT,action TEXT NOT NULL,entity_type TEXT,entity_id TEXT,metadata TEXT);INSERT INTO audit_logs SELECT * FROM permissive_audit_fixture;DROP TABLE permissive_audit_fixture;DROP TABLE zoom_class_mappings;DROP TABLE zoom_booking_requests;
  CREATE TABLE zoom_class_mappings(provider_account_key TEXT,zoom_meeting_id TEXT,class_id TEXT,class_slot_id TEXT,zoom_host_id TEXT,zoom_topic_snapshot TEXT,disposition TEXT,reconciliation_state TEXT,acted_by_account_id TEXT,last_seen_at TEXT,updated_at TEXT,UNIQUE(provider_account_key,zoom_meeting_id));
  CREATE UNIQUE INDEX linked_slot ON zoom_class_mappings(class_slot_id) WHERE disposition='LINKED' AND class_slot_id IS NOT NULL;

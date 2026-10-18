@@ -1,3 +1,4 @@
+import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
 import type { ApplicationDatabase } from "@/lib/database";
 import { deterministicRegularLessonId, futureRegularDates } from "@/lib/regular-lesson-dates.mjs";
 import { syncLessonToGoogle } from "@/lib/google-calendar-sync";
@@ -28,6 +29,10 @@ export async function materializeFutureRegularLessons(
   // V2 is authoritative whenever at least one active Slot exists. Otherwise the
   // unchanged Class columns remain the single legacy recurrence definition.
   const rules = slotRows.results.length ? slotRows.results : [{ ...classRule, id: null }];
+  const protectedV3=typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()
+    ? (await db.prepare("SELECT li.id,li.class_slot_id,li.lesson_date,li.original_occurrence_date FROM lesson_instances li JOIN audit_logs a ON a.entity_id=li.id AND a.id='zoom-v3-resource:' || li.id AND a.action='ZOOM_LIFECYCLE_V3' WHERE li.class_id=? AND li.type='REGULAR'").bind(classId).all<Record<string,unknown>>()).results : [];
+  const protectedIds=new Set(protectedV3.map(row=>String(row.id)));
+
   const existing = await db.prepare(`SELECT li.id, li.class_slot_id, li.lesson_date, li.teacher_id, li.start_time, li.end_time, li.status, li.reason,
     EXISTS (SELECT 1 FROM audit_logs a WHERE a.action='CLASS_SCHEDULE_RETIREMENT' AND a.entity_type='LESSON' AND a.entity_id=li.id) AS retired_by_schedule,
     EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('OPEN','CLOSED')) AS has_finalized_attendance
@@ -48,6 +53,7 @@ export async function materializeFutureRegularLessons(
   const preexistingIds = new Set(existing.results.map((row) => String(row.id)));
 
   for (const row of existing.results) {
+    if(protectedIds.has(String(row.id)))continue;
     const date = String(row.lesson_date);
     const key = `${String(row.class_slot_id ?? "legacy")}:${date}`;
     if (validKeys.has(key) || row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)) continue;
@@ -62,6 +68,7 @@ export async function materializeFutureRegularLessons(
 
   for (const { rule, date } of targets) {
     const slotId = rule.id ? String(rule.id) : null;
+    if(protectedV3.some(row=>String(row.class_slot_id??'')===String(slotId??'')&&(String(row.original_occurrence_date??row.lesson_date)===date||String(row.lesson_date)===date)))continue;
     const row = byRuleDate.get(`${slotId ?? "legacy"}:${date}`);
     if (row) {
       if ((row.status !== "ACTIVE" && !canResume(row)) || Boolean(row.has_finalized_attendance)) continue;
