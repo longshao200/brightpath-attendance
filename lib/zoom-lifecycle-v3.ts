@@ -111,11 +111,13 @@ async function resolve(lesson: Row, allowRestored=false): Promise<Pointer> {
   if(lesson.status==='CANCELLED')return blocked('Original V3 cancellation identity/link receipt is missing. Exact recovery is unsupported.');
   return {resource:captureZoomOccurrence(meeting,resource,schedule,undefined),schedule,cancelled:false,generation:'initial'};
 }
+// Audit timestamps are not identity. Postgres stores microseconds but drivers return milliseconds, so exact equality would reject unchanged rows.
+const frameColumns=(row: Row)=>Object.keys(row).filter(column=>!/_at$/.test(column));
 async function guard(state: Receipt, authorized: ()=>Promise<boolean>) {
   if(!await authorized()||!await currentMapping(state.resource,state.lesson))return false;
   if(state.lesson.type==='REGULAR'&&await getDb().prepare("SELECT 1 FROM lesson_instances WHERE replaces_lesson_id=? AND type='REPLACEMENT' AND status!='CANCELLED' LIMIT 1").bind(state.lesson.id).first())return false;
   for(const frame of state.frames){
-    const columns=Object.keys(frame.row),where=columns.map(column=>`(${column}=? OR (${column} IS NULL AND CAST(? AS TEXT) IS NULL))`).join(' AND ');
+    const columns=frameColumns(frame.row),where=columns.map(column=>`(${column}=? OR (${column} IS NULL AND CAST(? AS TEXT) IS NULL))`).join(' AND ');
     const values=columns.flatMap(column=>[frame.row[column],frame.row[column]]);
     if(!await getDb().prepare(`SELECT 1 FROM ${frame.table} WHERE ${where}`).bind(...values).first())return false;
   }
@@ -146,7 +148,7 @@ async function publish(state: Receipt,actorId: string,authorized: ()=>Promise<bo
   // Lock and validate each frozen source inside the publication transaction.
   // audit_logs.action is NOT NULL: a failed predicate aborts the entire batch.
   for(const frame of state.frames){
-    const columns=Object.keys(frame.row),where=columns.map(column=>`(${column}=? OR (${column} IS NULL AND CAST(? AS TEXT) IS NULL))`).join(' AND '),values=columns.flatMap(column=>[frame.row[column],frame.row[column]]);
+    const columns=frameColumns(frame.row),where=columns.map(column=>`(${column}=? OR (${column} IS NULL AND CAST(? AS TEXT) IS NULL))`).join(' AND '),values=columns.flatMap(column=>[frame.row[column],frame.row[column]]);
     statements.push(db.prepare(`UPDATE ${frame.table} SET ${columns[0]}=${columns[0]} WHERE ${where}`).bind(...values));
     statements.push(db.prepare(`UPDATE audit_logs SET action=CASE WHEN EXISTS(SELECT 1 FROM ${frame.table} WHERE ${where}) THEN action ELSE NULL END WHERE id=?`).bind(...values,state.key));
   }

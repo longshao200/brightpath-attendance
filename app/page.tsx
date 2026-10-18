@@ -2130,11 +2130,10 @@ function CancelLessonDialog({ classRow, lessonRow, post, close, createReplacemen
   const [error, setError] = useState("");
   const canCreateReplacement = String(lessonRow.type) === "REGULAR";
   const [choice, setChoice] = useState<"cancel" | "replacement" | null>(canCreateReplacement ? null : "cancel");
-  const [reason, setReason] = useState("");
   async function continueFlow() {
     if (!choice) return;
     if (choice === "replacement") {
-      createReplacement(lessonRow, reason);
+      createReplacement(lessonRow, "");
       return;
     }
     setBusy(true);
@@ -2151,7 +2150,6 @@ function CancelLessonDialog({ classRow, lessonRow, post, close, createReplacemen
         classId: classRow.id,
         occurrenceId: occurrenceId ?? "",
         lessonDate: lessonRow.lesson_date,
-        reason,
       });
       close();
     } catch (err) {
@@ -2180,8 +2178,6 @@ function CancelLessonDialog({ classRow, lessonRow, post, close, createReplacemen
             <span className="flex items-center gap-2 font-semibold text-slate-900"><CalendarDays className="size-5 text-sky-700" /> Replacement</span>
           </button>
         </div></>}
-        {lessonRow.type==='REGULAR'&&(lessonRow.platform_type??classRow.platform_type)==='ZOOM'&&<p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Cancelling in BrightPath does not cancel the actual Zoom meeting. It remains scheduled and joinable.</p>}
-        <label className="text-sm font-medium text-slate-700">Reason <span className="font-normal text-slate-400">(optional)</span><Textarea value={reason} onChange={(event) => setReason(event.target.value)} className="mt-2 min-h-20 rounded-xl" placeholder="Teacher unavailable, public holiday, or other reason" /></label>
         {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm leading-6 text-rose-800"><strong>Cancellation blocked.</strong> {error}</p>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Back</AlertDialogCancel>
