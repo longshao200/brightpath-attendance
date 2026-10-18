@@ -141,6 +141,13 @@
       "when": 1792356000001,
       "tag": "0024_zoom_provider_meeting_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1792356000003,
+      "tag": "0025_zoom_replacement_source_identity",
+      "breakpoints": true
     }
   ]
 }

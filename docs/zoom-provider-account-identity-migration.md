@@ -24,6 +24,8 @@ The booking field is added as nullable with a check constraint. No booking row i
 
 `zoom_booking_requests.provider_meeting_kind` now distinguishes one-off identities from recurring-series references. A recurring meeting ID may appear on multiple Replacement records because same-account Replacements reuse the same source series; the account-qualified unique index continues to protect one-off identities. Cancelled Replacement rows remain unchanged as history.
 
+Live Replacement reservations are keyed by the exact `original_lesson_id`, not only the Class/date. This allows separate Regular occurrences, including same-date Weekly Slots, to remain pending independently while preventing two live requests from claiming the same source. Existing legacy requests retain a null source ID and are handled conservatively by the application.
+
 ## Provider configuration
 
 `ZOOM_ACCOUNT_1` resolves only to the legacy credential names. `ZOOM_ACCOUNT_2` resolves only to `ZOOM_ACCOUNT_2_ACCOUNT_ID`, `ZOOM_ACCOUNT_2_CLIENT_ID`, and `ZOOM_ACCOUNT_2_CLIENT_SECRET`. Credentials remain server-only and provider responses expose no credential material.

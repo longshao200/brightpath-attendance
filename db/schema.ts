@@ -249,6 +249,7 @@ export const zoomBookingRequests = sqliteTable("zoom_booking_requests", {
   startTime: text("start_time").notNull(),
   endTime: text("end_time").notNull(),
   originalOccurrenceDate: text("original_occurrence_date"),
+  originalLessonId: text("original_lesson_id"),
   notes: text("notes"),
   status: text("status", { enum: ["PENDING", "BOOKED", "REJECTED", "CANCELLED"] }).notNull().default("PENDING"),
   calendarSyncEnabled: integer("calendar_sync_enabled").notNull().default(0),
@@ -264,7 +265,7 @@ export const zoomBookingRequests = sqliteTable("zoom_booking_requests", {
   index("zoom_booking_requests_schedule_idx").on(table.lessonDate, table.status),
   index("zoom_booking_requests_teacher_idx").on(table.teacherId),
   uniqueIndex("zoom_booking_requests_provider_identity_unique").on(table.providerAccountKey, table.providerMeetingId).where(sql`${table.providerMeetingId} is not null and ${table.providerMeetingKind} = 'ONE_OFF'`),
-  uniqueIndex("zoom_booking_requests_live_replacement_source_unique").on(table.classId, table.originalOccurrenceDate).where(sql`${table.lessonType} = 'REPLACEMENT' and ${table.status} in ('PENDING', 'BOOKED')`),
+  uniqueIndex("zoom_booking_requests_live_replacement_source_unique").on(table.classId, table.originalLessonId).where(sql`${table.lessonType} = 'REPLACEMENT' and ${table.status} in ('PENDING', 'BOOKED') and ${table.originalLessonId} is not null`),
   check("zoom_booking_requests_provider_meeting_kind_check", sql`${table.providerMeetingKind} in ('ONE_OFF', 'RECURRING')`),
 ]);
 

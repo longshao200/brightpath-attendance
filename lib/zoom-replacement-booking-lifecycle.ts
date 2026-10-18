@@ -26,7 +26,7 @@ async function sourceFrames(original: Row,booking: Row): Promise<Frame[]> {
     if(!row)throw new Error("The exact original source changed.");
     frames.push({table,row});
   };
-  await add('zoom_booking_requests',"SELECT id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,notes,calendar_sync_enabled FROM zoom_booking_requests WHERE id=?",[booking.id]);
+  await add('zoom_booking_requests',"SELECT id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,original_lesson_id,notes,calendar_sync_enabled FROM zoom_booking_requests WHERE id=?",[booking.id]);
   await add('lesson_instances',"SELECT id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time FROM lesson_instances WHERE id=?",[original.id]);
   await add('classes',"SELECT id,status,teacher_id,name,subject,platform_type FROM classes WHERE id=?",[original.class_id]);
   if(original.class_slot_id){

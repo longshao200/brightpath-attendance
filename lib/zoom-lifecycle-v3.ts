@@ -113,8 +113,20 @@ async function resolve(lesson: Row, allowRestored=false): Promise<Pointer> {
 }
 // Audit timestamps are not identity. Postgres stores microseconds but drivers return milliseconds, so exact equality would reject unchanged rows.
 const frameColumns=(row: Row)=>Object.keys(row).filter(column=>!/_at$/.test(column));
+async function pendingReplacementForSource(lesson: Row) {
+  const db=getDb();
+  const requests=await db.prepare("SELECT id FROM zoom_booking_requests WHERE class_id=? AND lesson_type='REPLACEMENT' AND status='PENDING' AND (original_lesson_id=? OR (original_lesson_id IS NULL AND original_occurrence_date=?))").bind(lesson.class_id,lesson.id,lesson.lesson_date).all<Row>();
+  for(const request of requests.results){
+    const audit=await db.prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_BOOKING_SOURCE' AND entity_type='ZOOM_BOOKING' AND entity_id=? ORDER BY created_at DESC LIMIT 1").bind(request.id).first<Row>();
+    if(!audit)return true;
+    try{if(String((JSON.parse(String(audit.metadata)) as Row).originalLessonId??'')===String(lesson.id))return true;}
+    catch{return true;}
+  }
+  return false;
+}
 async function guard(state: Receipt, authorized: ()=>Promise<boolean>) {
   if(!await authorized()||!await currentMapping(state.resource,state.lesson))return false;
+  if(state.lesson.type==='REGULAR'&&state.kind!=='REPLACE'&&await pendingReplacementForSource(state.lesson))return false;
   if(state.lesson.type==='REGULAR'&&await getDb().prepare("SELECT 1 FROM lesson_instances WHERE replaces_lesson_id=? AND type='REPLACEMENT' AND status!='CANCELLED' LIMIT 1").bind(state.lesson.id).first())return false;
   for(const frame of state.frames){
     const columns=frameColumns(frame.row),where=columns.map(column=>`(${column}=? OR (${column} IS NULL AND CAST(? AS TEXT) IS NULL))`).join(' AND ');

@@ -21,8 +21,11 @@ test("one-off provider identity is represented consistently in both schemas and 
   for (const source of [sqliteSchema, postgresSchema]) {
     assert.match(source, /providerMeetingId: text\("provider_meeting_id"\)/);
     assert.match(source, /providerMeetingKind: text\("provider_meeting_kind"/);
+    assert.match(source, /originalLessonId: text\("original_lesson_id"\)/);
     assert.match(source, /zoom_booking_requests_provider_identity_unique/);
     assert.match(source, /providerMeetingId} is not null[^`]*providerMeetingKind} = 'ONE_OFF'/);
+    assert.match(source, /zoom_booking_requests_live_replacement_source_unique/);
+    assert.match(source, /originalLessonId} is not null/);
   }
   for (const migration of [sqliteMigration, postgresMigration]) {
     assert.match(migration, /provider_meeting_id/);
@@ -57,6 +60,20 @@ test("provider identity migration permits shared recurring IDs but keeps one-off
     assert.match(migration, /provider_meeting_kind[^;]+DEFAULT ['"]ONE_OFF['"]/);
     assert.match(migration, /DROP INDEX[^;]+zoom_booking_requests_provider_identity_unique/);
     assert.match(migration, /CREATE UNIQUE INDEX[^;]+zoom_booking_requests_provider_identity_unique[^;]+provider_meeting_id[^;]+provider_meeting_kind[^;]+ONE_OFF/is);
+    assert.doesNotMatch(migration, /\b(?:DELETE|UPDATE)\s+[`"]?(?:brightpath[`"]?\.)?[`"]?zoom_booking_requests\b/i);
+  }
+});
+
+test("Replacement reservation migration keys live requests by exact source lesson", async () => {
+  const [sqliteMigration, postgresMigration] = await Promise.all([
+    read("drizzle/0021_zoom_replacement_source_identity.sql"),
+    read("drizzle-postgres/0025_zoom_replacement_source_identity.sql"),
+  ]);
+  for (const migration of [sqliteMigration, postgresMigration]) {
+    assert.match(migration, /ADD(?: COLUMN)?[^;]+original_lesson_id/);
+    assert.match(migration, /DROP INDEX[^;]+zoom_booking_requests_live_replacement_source_unique/);
+    assert.match(migration, /CREATE UNIQUE INDEX[^;]+zoom_booking_requests_live_replacement_source_unique[^;]+class_id[^;]+original_lesson_id/is);
+    assert.match(migration, /original_lesson_id[^;]+IS NOT NULL/i);
     assert.doesNotMatch(migration, /\b(?:DELETE|UPDATE)\s+[`"]?(?:brightpath[`"]?\.)?[`"]?zoom_booking_requests\b/i);
   }
 });
