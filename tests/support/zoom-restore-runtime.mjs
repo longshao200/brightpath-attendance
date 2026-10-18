@@ -22,7 +22,7 @@ export function zoomRestoreFixture(t){
  CREATE TABLE zoom_class_mappings(provider_account_key TEXT,zoom_meeting_id TEXT,class_id TEXT,class_slot_id TEXT,zoom_host_id TEXT,zoom_topic_snapshot TEXT,disposition TEXT,reconciliation_state TEXT,acted_by_account_id TEXT,last_seen_at TEXT,updated_at TEXT,UNIQUE(provider_account_key,zoom_meeting_id));
  CREATE UNIQUE INDEX linked_slot ON zoom_class_mappings(class_slot_id) WHERE disposition='LINKED' AND class_slot_id IS NOT NULL;
  ALTER TABLE accounts ADD COLUMN teacher_id TEXT;ALTER TABLE accounts ADD COLUMN status TEXT DEFAULT 'ACTIVE';ALTER TABLE accounts ADD COLUMN session_version INTEGER DEFAULT 0;ALTER TABLE audit_logs ADD COLUMN created_at TEXT DEFAULT '';
- CREATE TABLE zoom_booking_requests(id TEXT,class_id TEXT,approved_lesson_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,original_occurrence_date TEXT,original_lesson_id TEXT,provider_account_key TEXT,provider_meeting_id TEXT,provider_status TEXT,status TEXT,updated_at TEXT);
+ CREATE TABLE zoom_booking_requests(id TEXT,class_id TEXT,approved_lesson_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,original_occurrence_date TEXT,original_lesson_id TEXT,provider_account_key TEXT,provider_meeting_id TEXT,provider_meeting_kind TEXT,provider_status TEXT,status TEXT,updated_at TEXT);
  UPDATE classes SET platform_type='ZOOM',weekly_day=0,start_date='2026-10-04',start_time='10:00',end_time='11:00',calendar_sync_enabled=0 WHERE id='qa-class';
  UPDATE class_weekly_slots SET platform_type='ZOOM',weekday=0,start_date='2026-10-04',start_time='10:00',end_time='11:00' WHERE id='qa-slot';
  UPDATE class_weekly_slots SET status='ARCHIVED' WHERE id='qa-sibling-slot';
