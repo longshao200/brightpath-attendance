@@ -125,6 +125,12 @@ export async function restoredZoomLessonProjection<T extends Row>(rows:T[]):Prom
     // Class Archive/Restore owns its existing creation receipts. A newer receipt
     // must not be shadowed by a stale lesson pointer after that independent flow.
     const resource=pointer?.resource as Row|undefined;
+    if(pointer?.softCancelled===true&&row.status==='CANCELLED'){
+      const schedule=pointer.schedule as Row,start=Date.parse(String(schedule.startTime))+8*60*60*1000;
+      if(!Number.isFinite(start)||!Number.isFinite(Number(schedule.duration))||Number(schedule.duration)<=0)throw new Error('The saved Soft Cancel provider schedule is invalid.');
+      return {...row,zoom_soft_cancelled:true,zoom_restore_state:'SOFT_CANCELLED',provider_account_key:resource?.account,zoom_meeting_id:resource?.meetingId,provider_meeting_id:resource?.meetingId,zoom_join_url:resource?.joinUrl,
+        zoom_reserved_date:new Date(start).toISOString().slice(0,10),zoom_reserved_start_time:new Date(start).toISOString().slice(11,16),zoom_reserved_end_time:new Date(start+Number(schedule.duration)*60_000).toISOString().slice(11,16)};
+    }
     const currentRecurring=resource?.meetingType!==2&&String(row.provider_account_key??'')===String(resource?.account)&&String(row.zoom_meeting_id??row.provider_meeting_id??'')===String(resource?.meetingId);
     if(pointer&&(pointer.cancelled||((resource?.meetingType===2||currentRecurring)&&(!state||(state.phase==='VERIFIED'&&String(state.meetingId)===String(resource?.meetingId)))))){
       const resource=pointer.resource as Row,schedule=pointer.schedule as Row;

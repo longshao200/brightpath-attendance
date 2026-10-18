@@ -1,5 +1,5 @@
 import { issueLessonQr, qrWindow } from "@/lib/lesson-qr";
-import { zoomV3LessonAction } from '@/lib/zoom-lifecycle-v3';
+import { zoomV3LessonAction, zoomRegularSoftAction } from '@/lib/zoom-lifecycle-v3';
 import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
 import {confirmZoomReplacementCancellation} from "@/lib/zoom-replacement-cancellation";
 import {cancelRestoredZoomProvider,archiveRestoredZoomClassOccurrences,restoreArchivedZoomClassOverrides,restoredZoomLessonProjection} from "@/lib/zoom-restore-provider";
@@ -1749,6 +1749,14 @@ export async function POST(request: Request) {
           if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user,occurrenceId);
           const occurrence = requestedOccurrence;
           if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
+          if(occurrence.type==='REGULAR'&&(await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND COALESCE(ws.platform_type,c.platform_type)='ZOOM'").bind(occurrenceId).first()||await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first())){
+            const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
+            try{
+              const result=await zoomRegularSoftAction('CANCEL',occurrence,{...body,reason},user.id,authorized);
+              const cleanup=await deleteOwnedFutureGoogleEvent(occurrenceId,malaysiaNow().date);
+              return Response.json({...result,...calendarCleanupFeedback(cleanup,'Lesson cancelled in BrightPath, but its Google Calendar event could not be removed.')});
+            }catch(error){return Response.json({error:error instanceof Error?error.message:'Soft Cancel is blocked.',code:'ZOOM_SOFT_CANCEL_BLOCKED'},{status:409});}
+          }
           const replacementIsZoom=occurrence.type==='REPLACEMENT'&&(classRow.platform_type==='ZOOM'||Boolean(await db.prepare("SELECT 1 FROM lesson_instances li JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND ws.platform_type='ZOOM'").bind(occurrenceId).first())||Boolean(await db.prepare("SELECT 1 FROM zoom_booking_requests WHERE approved_lesson_id=? AND provider_account_key IS NOT NULL").bind(occurrenceId).first()));
           if(occurrence.type!=='EXTRA'&&((typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled())||(replacementIsZoom&&await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first()))){
             const zoom=await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND COALESCE(ws.platform_type,c.platform_type)='ZOOM'").bind(occurrenceId).first();
@@ -1861,7 +1869,14 @@ export async function POST(request: Request) {
           JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=c.id WHERE li.id=?`).bind(occurrenceId).first<Record<string, unknown>>();
         if (occurrence.class_slot_id && !platform?.class_slot_id) return Response.json({error:"The lesson slot does not belong to this Class.",code:"LESSON_SLOT_MISMATCH"},{status:409});
         const isZoom = platform?.platform_type === "ZOOM"||Boolean(occurrence.type==='REPLACEMENT'&&await db.prepare("SELECT 1 FROM zoom_booking_requests WHERE approved_lesson_id=? AND class_id=? AND provider_account_key IS NOT NULL").bind(occurrenceId,classId).first());
-        if(isZoom&&typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()&&occurrence.type==='REGULAR'){
+        if(occurrence.type==='REGULAR'&&(isZoom||await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first())){
+          const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
+          try{
+            const result=await zoomRegularSoftAction('RESTORE',occurrence,body,user.id,authorized);
+            if(result){deferLifecycleCalendarSync([occurrenceId],'restore_lesson');return Response.json(result);}
+          }catch(error){return Response.json({error:error instanceof Error?error.message:'Original Zoom occurrence verification failed.',code:'ZOOM_SOFT_RESTORE_BLOCKED'},{status:409});}
+        }
+        if(isZoom&&typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()&&occurrence.type==='REGULAR'&&await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first()){
           const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
           try{
             const result=await zoomV3LessonAction('RESTORE',occurrence,body,user.id,authorized);

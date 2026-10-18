@@ -32,7 +32,7 @@ test("Extra and Replacement preferences are preserved rather than overwritten fr
 test("individual supported lesson restore is also deferred and never recreates history", () => {
   const legacyRestore=restoreLesson.slice(restoreLesson.indexOf("const alreadyActive"));
   assert.ok(legacyRestore.indexOf("UPDATE lesson_instances SET status='ACTIVE'") < legacyRestore.indexOf("deferLifecycleCalendarSync"));
-  assert.ok(restoreLesson.indexOf("await zoomV3LessonAction") < restoreLesson.indexOf("deferLifecycleCalendarSync"));
+  assert.ok(restoreLesson.indexOf("await zoomRegularSoftAction") < restoreLesson.indexOf("deferLifecycleCalendarSync"));
   assert.match(restoreLesson, /lesson_date\) >= malaysiaNow\(\)\.date/);
   assert.match(restoreLesson, /"restore_lesson"/);
 });

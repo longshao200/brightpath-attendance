@@ -24,7 +24,7 @@ test("half-open boundaries are shared by Extra, Replacement and approval capacit
   const existing = [{ provider_account_key: "ZOOM_ACCOUNT_1", lesson_date: "2026-10-06", start_time: "06:00", end_time: "07:00", status: "ACTIVE" }];
   assert.equal(zoomAccountAvailability(existing, { date: "2026-10-06", start: "07:00", end: "08:00" }).states[0].busy, false);
   assert.equal(zoomAccountAvailability(existing, { date: "2026-10-06", start: "06:30", end: "07:30" }).states[0].busy, true);
-  assert.match(zoomRoute, /accountConflicts\(schedule\.items/);
+  assert.match(zoomRoute, /accountConflicts\(\[\.\.\.schedule\.items,\.\.\.schedule\.providerReservations\]/);
 });
 
 test("Archive processes every mapping concurrently, preserves evidence and reports partial failure", () => {

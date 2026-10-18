@@ -1,3 +1,4 @@
+import {seedLegacyDeletedRegular} from './legacy-zoom-cancel.mjs';
 import {zoomMeetingJoinUrl} from '../../lib/zoom-schedule-projection.mjs';
 import {readFile} from 'node:fs/promises';
 import {compile} from './route-runtime.mjs';
@@ -20,6 +21,7 @@ export function zoomRestoreFixture(t){
  const h=fixture(t);h.sqlite.exec(`ALTER TABLE audit_logs RENAME TO permissive_audit_fixture;CREATE TABLE audit_logs(id TEXT PRIMARY KEY,account_id TEXT,action TEXT NOT NULL,entity_type TEXT,entity_id TEXT,metadata TEXT);INSERT INTO audit_logs SELECT * FROM permissive_audit_fixture;DROP TABLE permissive_audit_fixture;DROP TABLE zoom_class_mappings;DROP TABLE zoom_booking_requests;
  CREATE TABLE zoom_class_mappings(provider_account_key TEXT,zoom_meeting_id TEXT,class_id TEXT,class_slot_id TEXT,zoom_host_id TEXT,zoom_topic_snapshot TEXT,disposition TEXT,reconciliation_state TEXT,acted_by_account_id TEXT,last_seen_at TEXT,updated_at TEXT,UNIQUE(provider_account_key,zoom_meeting_id));
  CREATE UNIQUE INDEX linked_slot ON zoom_class_mappings(class_slot_id) WHERE disposition='LINKED' AND class_slot_id IS NOT NULL;
+ ALTER TABLE accounts ADD COLUMN teacher_id TEXT;ALTER TABLE accounts ADD COLUMN status TEXT DEFAULT 'ACTIVE';ALTER TABLE accounts ADD COLUMN session_version INTEGER DEFAULT 0;ALTER TABLE audit_logs ADD COLUMN created_at TEXT DEFAULT '';
  CREATE TABLE zoom_booking_requests(id TEXT,class_id TEXT,approved_lesson_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,provider_account_key TEXT,provider_meeting_id TEXT,provider_status TEXT,status TEXT,updated_at TEXT);
  UPDATE classes SET platform_type='ZOOM',weekly_day=0,start_date='2026-10-04',start_time='10:00',end_time='11:00',calendar_sync_enabled=0 WHERE id='qa-class';
  UPDATE class_weekly_slots SET platform_type='ZOOM',weekday=0,start_date='2026-10-04',start_time='10:00',end_time='11:00' WHERE id='qa-slot';
@@ -55,6 +57,9 @@ export function zoomRestoreFixture(t){
  h.call=async(body,user=h.admin)=>{try{const response=await actions[body.action](user,body);return{status:response.status,body:await response.json()};}catch(error){if(error instanceof Response)return{status:error.status,body:await error.json()};throw error;}};
  h.restore=(id='synthetic-regular',user)=>h.call({action:'restore_lesson',classId:'qa-class',occurrenceId:id},user);
  h.cancel=(id='synthetic-regular',user)=>h.call({action:'cancel_lesson',classId:'qa-class',occurrenceId:id,lessonDate:id==='synthetic-regular'?'2026-10-18':'2026-10-19'},user);
+ // Explicit historical fixture setup: the former implementation deleted this
+ // provider resource. Production h.cancel() continues to exercise Soft Cancel.
+ h.legacyCancel=(id='synthetic-regular')=>seedLegacyDeletedRegular(h.db,{...restored,...sync},id);
  h.sdk=sdk;h.restored=restored;h.sync=sync;h.resource=resource;
  h.replacement=()=>{h.sqlite.exec("UPDATE lesson_instances SET status='REPLACED' WHERE id='synthetic-regular'; INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,replaces_lesson_id)VALUES('synthetic-replacement','qa-class','qa-slot','alice','REPLACEMENT','ACTIVE','2026-10-19','14:00','15:00','synthetic-regular');INSERT INTO zoom_booking_requests VALUES('synthetic-booking','qa-class','synthetic-replacement','REPLACEMENT','2026-10-19','14:00','15:00','ZOOM_ACCOUNT_2','202','BOOKED','BOOKED',NULL)");h.meetings.set(resource('ZOOM_ACCOUNT_2',202),{id:202,type:2,host_id:'synthetic-host',duration:60,start_time:'2026-10-19T06:00:00Z',join_url:'https://zoom.us/j/202'});};
  return h;

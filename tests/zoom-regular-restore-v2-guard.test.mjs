@@ -11,7 +11,7 @@ for(const source of ['created','imported'])for(const entry of ['restore','cancel
 test(`${source} / ${entry} / ${account} / ${variant}: exact V2 Regular gets one verified fresh meeting`,async t=>{
  const h=await v2Fixture(t,{source,account,nullStart:variant!=='SQLite time',seconds:variant!=='date fallback'});
  const before={classes:h.sqlite.prepare('SELECT * FROM classes').all(),slots:h.sqlite.prepare('SELECT * FROM class_weekly_slots').all(),mappings:h.sqlite.prepare('SELECT * FROM zoom_class_mappings').all(),slotMappings:h.sqlite.prepare('SELECT * FROM class_slot_provider_mappings').all(),history:h.sqlite.prepare('SELECT * FROM attendance_records').all(),siblings:h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id!='synthetic-regular'").all()};
- if(entry==='restore')assert.equal((await h.cancel()).status,200);else h.replacement();
+ if(entry==='restore')assert.equal((await h.legacyCancel()).status,200);else h.replacement();
  const providerSiblings=[...h.meetings].map(([key,value])=>[key,structuredClone(value)]).filter(([key])=>entry==='restore'||key!==h.resource('ZOOM_ACCOUNT_2',202));
  const sessions=h.sqlite.prepare('SELECT * FROM attendance_sessions').all();
  h.calls.length=0;
@@ -57,7 +57,7 @@ const changes=[
  ['mapping status',"UPDATE class_slot_provider_mappings SET status='FAILED' WHERE slot_id='qa-slot'"],
 ];
 for(const phase of ['TOKEN','GET'])for(const [name,sql]of changes)test(`repeated guard rejects changed ${name} at ${phase}; no duplicate or success`,async t=>{
- const h=await v2Fixture(t);await h.cancel();h.calls.length=0;let changed=false;
+ const h=await v2Fixture(t);await h.legacyCancel();h.calls.length=0;let changed=false;
  h.fail=call=>{if(!changed&&call.method===phase){changed=true;h.sqlite.exec(sql);}return null;};
  const result=await h.restore();assert.notEqual(result.status,200,JSON.stringify(result.body));assert.equal(posts(h).length,phase==='TOKEN'?0:1);assert.notEqual(target(h).status,'ACTIVE');
  if(phase==='GET'){assert.equal(receipt(h).phase,'CREATED');const count=posts(h).length;await h.restore();assert.equal(posts(h).length,count,'a new authorized snapshot may reconcile, but never re-POST');}
@@ -71,7 +71,7 @@ test(`cancelled Replacement guard retains exact status/linkage/Attendance: ${sql
 });
 
 for(const entry of ['restore','cancel-replacement'])test(`${entry}: unavailable original host refuses creation rather than choosing a different host`,async t=>{
- const h=await v2Fixture(t);if(entry==='restore')await h.cancel();else h.replacement();h.calls.length=0;h.users.ZOOM_ACCOUNT_1=[{id:'other-host',type:2}];
+ const h=await v2Fixture(t);if(entry==='restore')await h.legacyCancel();else h.replacement();h.calls.length=0;h.users.ZOOM_ACCOUNT_1=[{id:'other-host',type:2}];
  const result=entry==='restore'?await h.restore():await h.cancel('synthetic-replacement');
  assert.equal(posts(h).length,0);assert.notEqual(target(h).status,'ACTIVE');if(entry==='restore')assert.notEqual(result.status,200);else assert.notEqual(result.body.originalRestoreStatus,'RESTORED');
 });
@@ -81,7 +81,7 @@ for(const source of ['created','imported'])for(const entry of ['restore','cancel
  if(entry==='cancel-replacement')h.replacement();
  const {pg}=await attachNativePostgres(t,h);
  const history=(await pg.query('SELECT * FROM attendance_records ORDER BY id')).rows,siblings=(await pg.query("SELECT * FROM lesson_instances WHERE id NOT IN ('synthetic-regular','synthetic-replacement') ORDER BY id")).rows;
- if(entry==='restore')assert.equal((await h.cancel()).status,200);h.calls.length=0;
+ if(entry==='restore')assert.equal((await h.legacyCancel()).status,200);h.calls.length=0;
  const result=entry==='restore'?await h.restore('synthetic-regular',h.bob):await h.cancel('synthetic-replacement',h.bob);
  assert.equal(result.status,200,JSON.stringify(result.body));if(entry==='cancel-replacement')assert.equal(result.body.originalRestoreStatus,'RESTORED',JSON.stringify(result.body));
  assert.equal(result.body.reactivatedOccurrence.provider_account_key,account);assert.equal(result.body.reactivatedOccurrence.zoom_host_id,'synthetic-host');assert.equal((await pg.query("SELECT status FROM lesson_instances WHERE id='synthetic-regular'")).rows[0].status,'ACTIVE');assert.equal(posts(h).length,1);
@@ -90,24 +90,24 @@ for(const source of ['created','imported'])for(const entry of ['restore','cancel
 });
 
 for(const entry of ['restore','cancel-replacement'])test(`multi-slot ${entry}: lost POST retry reconciles one receipt; next cancellation creates a new generation`,async t=>{
- const h=await v2Fixture(t,{account:'ZOOM_ACCOUNT_2'});if(entry==='restore')await h.cancel();else h.replacement();h.calls.length=0;h.loseCreate=true;
+ const h=await v2Fixture(t,{account:'ZOOM_ACCOUNT_2'});if(entry==='restore')await h.legacyCancel();else h.replacement();h.calls.length=0;h.loseCreate=true;
  const run=()=>entry==='restore'?h.restore():h.cancel('synthetic-replacement');
  const failed=await run();if(entry==='restore')assert.equal(failed.status,502);else{assert.equal(failed.body.cancellationStatus,'CANCELLED');assert.equal(failed.body.originalRestoreStatus,'UNCONFIRMED');}
  assert.notEqual(target(h).status,'ACTIVE');assert.equal(receipt(h).phase,'CREATING');const operation=receipt(h).operationId;
  const recovered=await run();assert.equal(recovered.status,200);assert.equal(target(h).status,'ACTIVE');assert.equal(receipt(h).operationId,operation);assert.equal(posts(h).length,1);
- const first=receipt(h).meetingId;assert.equal((await h.cancel()).status,200);assert.equal(receipt(h).phase,'CANCELLED');
+ const first=receipt(h).meetingId;assert.equal((await h.legacyCancel()).status,200);assert.equal(receipt(h).phase,'CANCELLED');
  const next=await h.restore();assert.equal(next.status,200);assert.notEqual(receipt(h).meetingId,first);assert.notEqual(receipt(h).operationId,operation);assert.equal(posts(h).length,2);assert.equal(receipt(h).supersededMeetingId,first);
 });
 
 test('a changed saved host rejects a created receipt without another POST or false success',async t=>{
- const h=await v2Fixture(t);await h.cancel();h.loseCreate=true;await h.restore();assert.equal(receipt(h).phase,'CREATING');
+ const h=await v2Fixture(t);await h.legacyCancel();h.loseCreate=true;await h.restore();assert.equal(receipt(h).phase,'CREATING');
  h.sqlite.exec("UPDATE zoom_class_mappings SET zoom_host_id='other-host' WHERE class_slot_id='qa-slot'");h.users.ZOOM_ACCOUNT_1.push({id:'other-host',type:2});
  const result=await h.restore();assert.equal(result.status,409);assert.equal(posts(h).length,1);assert.equal(target(h).status,'CANCELLED');assert.equal(receipt(h).phase,'CREATING');
 });
 
 for(const mutation of ["UPDATE class_weekly_slots SET start_date='2026-10-19' WHERE id='qa-slot'","UPDATE class_weekly_slots SET start_time='10:00:01' WHERE id='qa-slot'"])
 test(`V2 restore retains exact schedule protection: ${mutation}`,async t=>{
- const h=await v2Fixture(t);await h.cancel();h.sqlite.exec(mutation);h.calls.length=0;
+ const h=await v2Fixture(t);await h.legacyCancel();h.sqlite.exec(mutation);h.calls.length=0;
  const row=target(h),result=await h.sync.restoreZoomClassOccurrence('qa-class',row.lesson_date,row.start_time,'qa-slot',row.end_time,row.id,'admin');
  assert.equal(result.status,'FAILED');assert.equal(posts(h).length,0);assert.equal(target(h).status,'CANCELLED');
 });

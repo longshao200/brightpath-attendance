@@ -43,6 +43,7 @@ function qa(t) {
       ('qa-class','qa-slot','ZOOM_ACCOUNT_2','202','qa-host','LINKED','MATCHED',NULL),
       ('qa-class','qa-sibling-slot','ZOOM_ACCOUNT_1','101','qa-host','LINKED','MATCHED',NULL);
   `);
+  h.sqlite.exec("ALTER TABLE accounts ADD COLUMN teacher_id TEXT;ALTER TABLE accounts ADD COLUMN status TEXT DEFAULT 'ACTIVE';ALTER TABLE accounts ADD COLUMN session_version INTEGER DEFAULT 0");
   const calendarDeps = zoomCalendarFixture(h);
   h.providerCalls = [];
   h.auth = h.teacher('bob');
@@ -130,7 +131,7 @@ test('Cancel failure and ambiguous 404 cannot cancel a target still present; ini
 });
 
 test('Archive partial success persists Account 1 receipt, blocks Class archive and retries Account 2 alone', async t => {
-  const h = qa(t); let fail = true; const deleted = [];
+  const h = qa(t);h.sqlite.exec("UPDATE class_slot_provider_mappings SET external_resource_id='202' WHERE slot_id='qa-slot'"); let fail = true; const deleted = [];
   const sync = h.sync({ getZoomMeeting: async (account,token,id) => ({ status: 200, data: { id,host_id:'qa-host',type: 8, occurrences: [occurrence()] } }), removeFutureZoomOccurrences: async ({ deleteOccurrence }) => deleteOccurrence('qa-target'), deleteZoomMeetingOccurrence: async (account, token, id) => {
     deleted.push({ account, id }); if (account === 'ZOOM_ACCOUNT_2' && fail) throw new ZoomApiError(403); return { status: 204 };
   } });
@@ -224,21 +225,21 @@ test('Remove Zoom Replacement restores original with fresh provider identity, re
   assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get(), before);
 });
 
-test('Cancel provider failure preserves active state and retries the exact QA occurrence', async t => {
-  const h = qa(t); let fail = true; let rows = [occurrence(), occurrence('qa-sibling', '2099-10-08T10:00:00Z')]; const deleted = [];
-  const sync = h.sync({ getZoomMeeting: async () => ({ status: 200, data: { occurrences: rows } }),
+test('Soft Cancel verification failure preserves active state; retry never deletes the Zoom occurrence', async t => {
+  const h = qa(t);h.sqlite.exec("UPDATE class_slot_provider_mappings SET external_resource_id='202' WHERE slot_id='qa-slot'"); let fail = true; let rows = [occurrence(), occurrence('qa-sibling', '2099-10-08T10:00:00Z')]; const deleted = [];
+  const sync = h.sync({ getZoomMeeting: async () => {if(fail)throw new ZoomApiError(403);return{status:200,data:{id:202,host_id:'qa-host',type:8,join_url:'https://zoom.us/j/202',occurrences:rows.map(row=>({...row,duration:60}))}};},
     deleteZoomMeetingOccurrence: async (account, token, meetingId, occurrenceId) => {
       deleted.push({ account, meetingId, occurrenceId }); if (fail) throw new ZoomApiError(403);
       rows = rows.filter(row => row.occurrence_id !== occurrenceId); return { status: 204 };
     } });
   const run = h.run('cancel_lesson', 'restore_lesson', sync), body = { classId: 'qa-class', occurrenceId: 'qa-occurrence', lessonDate: '2099-10-08' };
-  assert.equal((await run(h.admin, body)).status, 502);
+  assert.equal((await run(h.admin, body)).status, 409);
   assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status, 'ACTIVE');
   fail = false;
   assert.equal((await run(h.admin, body)).status, 200);
   assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status, 'CANCELLED');
   assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-sibling'").get().status, 'ACTIVE');
-  assert.deepEqual(deleted, Array(2).fill({ account: 'ZOOM_ACCOUNT_2', meetingId: 202, occurrenceId: 'qa-target' }));
+  assert.deepEqual(deleted, []);assert.equal(rows.length,2);
 });
 
 test('Replacement rejects non-Regular, cancelled, finalized and foreign Class source IDs', async t => {
