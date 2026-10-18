@@ -50,7 +50,7 @@ test("single occurrence cancellation is authorized and Attendance-safe", () => {
 test("cancel and replacement is one guided BrightPath flow", () => {
   const cancelDialog = page.match(/function CancelLessonDialog[\s\S]*?function ReplacedLessonDialog/)?.[0] ?? "";
   assert.ok(cancelDialog.indexOf('choice === "replacement"') < cancelDialog.indexOf('action: "cancel_lesson"'));
-  assert.match(page, /createReplacement\(lessonRow, reason\)/);
+  assert.match(page, /createReplacement\(lessonRow, ""\)/);
   assert.match(page, /replacementOnly/);
   assert.match(page, /Create Replacement Lesson/);
   assert.match(page, /Replacement Date \*/);
