@@ -1,3 +1,4 @@
+import { finalizeAttendanceStatements } from "@/lib/attendance-finalization";
 import { getDb, normalizeStudentName, sha256 } from "@/lib/server-auth";
 import { findQrLesson, qrLessonEligible, qrWindow, qrPolicyTeacherSql, qrIdentityLessonSql } from "@/lib/lesson-qr";
 
@@ -54,15 +55,17 @@ export async function POST(request: Request) {
     const writes=await db.batch([
       // Shared parent/roster locks prevent cancellation, archival, reassignment
       // or enrolment removal between validation and the committed QR Present.
-      // D1 batch already serializes the transaction; PostgreSQL uses FOR SHARE.
+      // D1 serializes the batch; PostgreSQL locks the exact lessons exclusively
+      // and shares parent/roster locks, matching Finalize lock order.
       db.prepare("SELECT id FROM classes WHERE id=? /* qr-lock */").bind(row.class_id),
-      db.prepare("SELECT id FROM lesson_instances WHERE id IN (?,?) ORDER BY id /* qr-lock */").bind(row.qr_identity_id,row.id),
+      db.prepare("SELECT id FROM lesson_instances WHERE id IN (?,?) ORDER BY id /* attendance-lock */").bind(row.qr_identity_id,row.id),
       db.prepare("SELECT id FROM students WHERE id=? /* qr-lock */").bind(student.id),
       db.prepare("SELECT id FROM enrolments WHERE class_id=? AND student_id=? /* qr-lock */").bind(row.class_id,student.id),
       db.prepare(`UPDATE lesson_qr_credentials SET lock_version=lock_version+1 WHERE lesson_instance_id=? AND token_hash=?`).bind(row.qr_identity_id,tokenHash),
       db.prepare(`INSERT INTO attendance_sessions(id,lesson_instance_id,class_id,teacher_id,qr_token_hash,qr_access_code,status,expires_at)
         SELECT ?,li.id,li.class_id,${qrPolicyTeacherSql},?,?,'OPEN',? FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? AND ${guard}
         ON CONFLICT(lesson_instance_id) DO NOTHING`).bind(sessionId,tokenHash,token,new Date(window.cutoff).toISOString(),row.id,...bindings),
+      db.prepare("UPDATE attendance_sessions SET status=status WHERE lesson_instance_id=? AND status='OPEN'").bind(row.id),
       db.prepare(`INSERT INTO attendance_records(id,attendance_session_id,student_id,class_id,student_name_snapshot,status,method,check_in_time)
         SELECT ?,s.id,st.id,s.class_id,st.english_full_name,'PRESENT','QR',? FROM attendance_sessions s JOIN students st ON st.id=?
         WHERE s.lesson_instance_id=? AND s.status='OPEN' AND ${guard}
@@ -81,10 +84,11 @@ export async function POST(request: Request) {
         AND EXISTS(SELECT 1 FROM attendance_sessions WHERE id=?)
         AND NOT EXISTS(SELECT 1 FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.id=? AND ar.student_id=? AND ar.method='QR' AND ar.check_in_time=?)`)
         .bind(row.qr_identity_id,sessionId,sessionId,student.id,now),
+      ...finalizeAttendanceStatements(db,{lessonId:String(row.id),automatic:true,cutoff:new Date(window.cutoff).toISOString(),schedule:row}),
     ]);
     // Acceptance is decided by the committed transaction. A teacher may close
     // the Session immediately afterwards; that cannot undo this valid Present.
-    if(writes[6].meta.changes)return Response.json({success:true,studentName:student.english_full_name,className:row.class_name,checkInTime:now},{status:201});
+    if(writes[7].meta.changes)return Response.json({success:true,studentName:student.english_full_name,className:row.class_name,checkInTime:now},{status:201});
     const current=await findQrLesson(token);
     if(!current||current.revoked||current.qr_active_lesson_id!==current.id||current.credential_revision!==current.qr_revision||!qrLessonEligible(current)||!qrWindow(current).active)return Response.json({error:"This QR attendance link is closed or expired."},{status:410});
     const existing=await db.prepare(`SELECT ar.status,ar.check_in_time FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.lesson_instance_id=? AND ar.student_id=? AND s.status='OPEN' AND ${guard}`).bind(row.id,student.id,...bindings).first<Record<string,unknown>>();

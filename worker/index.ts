@@ -3,10 +3,12 @@ import type { D1Database, ScheduledController } from "@cloudflare/workers-types/
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
 import { withDatabaseUpdates } from "../lib/database-update-context";
+import { findQrLesson } from "../lib/lesson-qr";
 import { getDb, requireUser } from "../lib/server-auth";
 import { captureUpdateRecipients, publishCommittedUpdate, updateScopes, type UpdatesEnvironment } from "../lib/teacher-update-publication";
 export { TeacherUpdates } from "../lib/teacher-updates-object";
 import { PostgresD1Database } from "../lib/postgres-d1-adapter";
+import { finalizeDueQrAttendance } from "../lib/attendance-auto-finalize";
 import { processDueReminders, stagingEmailConfiguration } from "../lib/email-notifications";
 import { maintainRegularLessonWindow } from "../lib/regular-lesson-materialization";
 import { currentMalaysiaDate } from "../lib/regular-lesson-dates.mjs";
@@ -78,6 +80,16 @@ const worker = {
     }
     let body: Record<string, unknown> | null = null;
     let capture: Awaited<ReturnType<typeof captureUpdateRecipients>> = null;
+    if (env.TEACHER_UPDATES && request.method === "POST" && url.pathname === "/api/qr") {
+      try {
+        const submitted = await request.clone().json() as Record<string,unknown>;
+        const lesson = typeof submitted.token === "string" ? await findQrLesson(submitted.token) : null;
+        if (lesson) {
+          body = {action:"set_attendance",classId:lesson.class_id};
+          capture = await captureUpdateRecipients(getDb(),"/api/app",body,env.BRIGHTPATH_DATABASE === "postgres");
+        }
+      } catch { /* The QR transaction remains the authority for acceptance. */ }
+    }
     if (env.TEACHER_UPDATES && request.method === "POST" && ["/api/app", "/api/zoom-schedule"].includes(url.pathname)) {
       try {
         body = await request.clone().json() as Record<string, unknown>;
@@ -108,15 +120,24 @@ const worker = {
     return response;
   },
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    if (env.ENVIRONMENT !== "staging" || env.BRIGHTPATH_DATABASE !== "postgres" || !env.HYPERDRIVE?.connectionString) return;
-    const db = new PostgresD1Database(env.HYPERDRIVE.connectionString);
+    const db = env.BRIGHTPATH_DATABASE === "postgres"
+      ? env.HYPERDRIVE?.connectionString ? new PostgresD1Database(env.HYPERDRIVE.connectionString) : null
+      : env.DB;
+    if (!db) return;
+    ctx.waitUntil(finalizeDueQrAttendance(db,Date.now(),async classId=>{
+      const body={action:"close_session",classId};
+      const capture=await captureUpdateRecipients(db,"/api/app",body,env.BRIGHTPATH_DATABASE === "postgres");
+      await publishCommittedUpdate(db,env,capture,body,{ok:true},Date.now());
+    }).catch(()=>console.error("scheduled_task_failed",{task:"attendance_auto_finalize"})));
+    // Preserve the existing environment gates and cadence for unrelated work.
+    if (env.ENVIRONMENT !== "staging" || env.BRIGHTPATH_DATABASE !== "postgres") return;
     const minute = new Date().getUTCMinutes();
     const backupTask = env.SYSTEM_BACKUPS && minute % 30 === 0
       ? createSystemRecoveryPoint(db, env.SYSTEM_BACKUPS, { environment: env.ENVIRONMENT, applicationVersion: env.APPLICATION_VERSION ?? "unknown", trigger: "SCHEDULED" })
       : Promise.resolve({ status: "SKIPPED" });
     ctx.waitUntil(Promise.allSettled([
-      processDueReminders(db, stagingEmailConfiguration(env as unknown as Record<string, unknown>)),
-      maintainRegularLessonWindow(db, currentMalaysiaDate(), 10),
+      minute % 5 === 0 ? processDueReminders(db, stagingEmailConfiguration(env as unknown as Record<string, unknown>)) : Promise.resolve(),
+      minute % 5 === 0 ? maintainRegularLessonWindow(db, currentMalaysiaDate(), 10) : Promise.resolve(),
       backupTask,
     ]).then((results) => {
       results.forEach((result, index) => {

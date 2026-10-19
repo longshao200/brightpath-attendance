@@ -87,13 +87,17 @@ export async function findQrLesson(token: string) {
     // A printed Regular QR follows its exact Replacement automatically. Routing
     // alone does not open Attendance or start/reset the countdown. Once any
     // Attendance exists for the previous target it can never be reassigned.
-    await getDb().prepare(`UPDATE lesson_qr_credentials SET active_lesson_instance_id=?,revision=?
+    await qrTargetAlignmentStatement(getDb(),row,hash).run();
+    row=await load();
+  }
+  return row;
+}
+
+export function qrTargetAlignmentStatement(db: ReturnType<typeof getDb>, row: Record<string,unknown>, hash: string) {
+  return db.prepare(`UPDATE lesson_qr_credentials SET active_lesson_instance_id=?,revision=?
       WHERE lesson_instance_id=? AND token_hash=? AND revoked=0 AND first_check_in_at IS NULL
       AND COALESCE(active_lesson_instance_id,lesson_instance_id)=?
       AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id))
       AND EXISTS(SELECT 1 FROM lesson_instances li WHERE li.id=? AND li.qr_revision=? AND li.status='ACTIVE' AND (${qrIdentityLessonSql})=lesson_qr_credentials.lesson_instance_id)`)
-      .bind(row.id,row.qr_revision,row.qr_identity_id,hash,row.qr_active_lesson_id,row.id,row.qr_revision).run();
-    row=await load();
-  }
-  return row;
+      .bind(row.id,row.qr_revision,row.qr_identity_id,hash,row.qr_active_lesson_id,row.id,row.qr_revision);
 }

@@ -23,6 +23,7 @@ export async function qrHarness(t,{pg=false,seed=true,legacy=false,legacyRecords
   // Override only the explicit QR wall clock, never business predicates.
   sql=sql.replace(/\/\* qr-lock \*\//g,pg?"FOR SHARE":"");
   sql=sql.replace(/strftime\('%Y-%m-%dT%H:%M:%fZ','now'\) \/\* qr-clock \*\//g,pg?`CAST('${clock.toISOString()}' AS timestamptz)`:`'${clock.toISOString()}'`);
+  sql=sql.replace(/\/\* attendance-lock \*\//g,pg?"FOR UPDATE":"");
   if(pg){const result=await postgres.query(helpers.translateSqlForPostgres(sql),values);return {results:result.rows.map(helpers.normalizePostgresRow),meta:{changes:result.affectedRows??result.rows.length}};}
   const statement=sqlite.prepare(sql);return statement.columns().length?{results:statement.all(...values),meta:{changes:0}}:{results:[],meta:{changes:Number(statement.run(...values).changes)}};
  }
@@ -43,11 +44,13 @@ export async function qrHarness(t,{pg=false,seed=true,legacy=false,legacyRecords
  for(const file of later){if(file.includes('qr_effective_lesson')&&beforeEffectiveMigration)await beforeEffectiveMigration({exec,pg});const next=await read(`${folder}/${file}`);if(pg)await postgres.exec(next);else sqlite.exec(next);}
  const deps={...time,env:{BRIGHTPATH_DATABASE:pg?"postgres":"d1"},waitUntil:()=>{},syncLessonToGoogle:async()=>({status:"SKIPPED"}),getDb:()=>db,randomToken,sha256,Date:FixtureDate,normalizeStudentName:s=>s.trim().toLowerCase(),requireUser:async()=>actor};
  Object.assign(deps,compile(await read('lib/lesson-qr-window.ts'),{...time,Date:FixtureDate},'return {qrWindow};'));
- Object.assign(deps,compile(await read('lib/lesson-qr.ts'),deps,'return {QR_DURATIONS,qrPolicyTeacherSql,qrIdentityLessonSql,prepareLessonQrIssuance,qrLessonSql,authorizedQrLesson,qrLessonEligible,issueLessonQr,findQrLesson};'));
+ Object.assign(deps,compile(await read('lib/lesson-qr.ts'),deps,'return {QR_DURATIONS,qrPolicyTeacherSql,qrIdentityLessonSql,prepareLessonQrIssuance,qrLessonSql,authorizedQrLesson,qrLessonEligible,issueLessonQr,findQrLesson,qrTargetAlignmentStatement};'));
+ Object.assign(deps,compile(await read('lib/attendance-finalization.ts'),deps,'return {attendanceSessionLocks,finalizeAttendanceStatements};'));
+ const finalizeDueQrAttendance=compile(await read('lib/attendance-auto-finalize.ts'),deps,'return finalizeDueQrAttendance;');
  const app=compile(await read('app/api/app/route.ts'),deps,'return POST;');
  const qr=compile(await read('app/api/qr/route.ts'),deps,'return {GET,POST};');
  const download=compile(await read('app/api/qr-download/route.ts'),deps,'return {GET,POST};');
  const settings=compile(await read('app/api/qr-settings/route.ts'),deps,'return {GET,POST};');
  async function call(handler,body,url='https://qa.example.test/api/qr'){const response=await handler(new Request(url,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{}));return{status:response.status,body:await response.json()};}
- return {sqlite,postgres,db,exec,deps,app:body=>call(app,body,"https://qa.example.test/api/app"),clock:value=>{clock=new Date(value);},actor:value=>{actor=value;},failAt:value=>{failAt=value;},issue:(id='lesson')=>deps.issueLessonQr(actor,id),get:token=>call(qr.GET,null,`https://qa.example.test/api/qr?token=${token}`),post:body=>call(qr.POST,body),download:ids=>call(download.POST,{classId:'class',occurrenceIds:ids}),list:()=>call(download.GET,null,'https://qa.example.test/api/qr-download?classId=class'),settings:minutes=>call(minutes===undefined?settings.GET:settings.POST,minutes===undefined?null:{minutes}),call};
+ return {sqlite,postgres,db,exec,deps,auto:callback=>finalizeDueQrAttendance(db,clock.getTime(),callback),app:body=>call(app,body,"https://qa.example.test/api/app"),clock:value=>{clock=new Date(value);},actor:value=>{actor=value;},failAt:value=>{failAt=value;},issue:(id='lesson')=>deps.issueLessonQr(actor,id),get:token=>call(qr.GET,null,`https://qa.example.test/api/qr?token=${token}`),post:body=>call(qr.POST,body),download:ids=>call(download.POST,{classId:'class',occurrenceIds:ids}),list:()=>call(download.GET,null,'https://qa.example.test/api/qr-download?classId=class'),settings:minutes=>call(minutes===undefined?settings.GET:settings.POST,minutes===undefined?null:{minutes}),call};
 }

@@ -5,6 +5,7 @@ import { performance } from "node:perf_hooks";
 
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const finalization = await readFile(new URL("../lib/attendance-finalization.ts", import.meta.url), "utf8");
 const materialization = await readFile(new URL("../lib/regular-lesson-materialization.ts", import.meta.url), "utf8");
 
 function action(name, next) {
@@ -60,5 +61,5 @@ test("manual, QR, mixed, enrolment refresh, and reopen retain their distinct mea
   assert.match(page, /sessions: current\.sessions\.map[\s\S]*roster_count: roster\.length/);
   assert.match(page, /window\.setTimeout\(poll, hasInitialRoster \? 5000 : 0\)/);
   assert.match(api, /method=CASE WHEN attendance_records\.method='QR'/);
-  assert.match(api, /method=COALESCE\(method, 'FINALIZED'\)/);
+  assert.match(finalization, /method=COALESCE\(method,\s*'FINALIZED'\)/);
 });

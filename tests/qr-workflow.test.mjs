@@ -75,15 +75,16 @@ for(const pg of [false,true])test(`${pg?'PostgreSQL':'SQLite'} legacy migration 
  assert.equal((await h.issue()).access_code,'legacy-token');h.clock('2026-10-19T10:30:00Z');assert.equal((await h.get('legacy-token')).status,410);assert.equal((await h.issue()).access_code,'legacy-token');assert.equal(await count(h,'attendance_sessions'),1);assert.equal(await count(h,'attendance_records'),0);
 });
 
-for(const pg of [false,true])test(`${pg?'PostgreSQL':'SQLite'} actual manual Start QR and automatic QR share session; expiry preserves Manual, Note and Finalize`,async t=>{
+for(const pg of [false,true])test(`${pg?'PostgreSQL':'SQLite'} actual manual Start QR and automatic QR share session; expiry finalizes while preserving the saved Note`,async t=>{
  const h=await qrHarness(t,{pg});await h.settings(5);const printed=await h.issue();
  const opened=await h.app({action:'start_session',classId:'class',occurrenceId:'lesson',lessonDate:'2026-10-19'});assert.equal(opened.status,201,JSON.stringify(opened.body));assert.equal(opened.body.session.qr_access_code,printed.access_code);assert.equal((await h.exec('SELECT first_check_in_at FROM lesson_qr_credentials')).results[0].first_check_in_at,null);
  const names=(await h.get(printed.access_code)).body.students;assert.equal((await h.post({token:printed.access_code,selection:names[0].selection})).status,201);
  const sessionId=opened.body.session.id;assert.equal((await h.app({action:'start_session',classId:'class',occurrenceId:'lesson',lessonDate:'2026-10-19'})).body.session.id,sessionId);
+ assert.equal((await h.app({action:'save_lesson_note',sessionId,lessonNote:'Protected QR lesson note',expectedLessonNote:''})).status,200);
  h.clock('2026-10-19T10:05:00Z');assert.equal((await h.get(printed.access_code)).status,410);
  assert.equal((await h.app({action:'set_attendance',sessionId,studentId:'a',status:'PRESENT'})).status,200);
- assert.equal((await h.app({action:'save_lesson_note',sessionId,lessonNote:'Protected QR lesson note',expectedLessonNote:''})).status,200);
- const final=await h.app({action:'close_session',sessionId,lessonNote:'Protected QR lesson note',preserveSavedLessonNote:true});assert.equal(final.status,200,JSON.stringify(final.body));assert.equal((await h.exec('SELECT status,lesson_note FROM attendance_sessions')).results[0].status,'CLOSED');assert.equal((await h.exec('SELECT lesson_note FROM attendance_sessions')).results[0].lesson_note,'Protected QR lesson note');assert.equal(await count(h,'attendance_records'),3);assert.equal((await h.get(printed.access_code)).status,410);
+ assert.equal((await h.app({action:'save_lesson_note',sessionId,lessonNote:'After expiry'})).status,409);
+ const final=await h.app({action:'close_session',sessionId,lessonNote:'Protected QR lesson note',preserveSavedLessonNote:true});assert.equal(final.status,404,JSON.stringify(final.body));assert.equal((await h.exec('SELECT status,lesson_note FROM attendance_sessions')).results[0].status,'CLOSED');assert.equal((await h.exec('SELECT lesson_note FROM attendance_sessions')).results[0].lesson_note,'Protected QR lesson note');assert.equal(await count(h,'attendance_records'),3);assert.equal((await h.get(printed.access_code)).status,410);
 });
 
 test('unassigned TEAM policy resolves active responsible Teacher then earliest active saved team; downloading Teacher never changes it',async t=>{

@@ -23,8 +23,8 @@ test("durable claim deduplicates retries and failed sends remain retryable", () 
   assert.match(service, /SET status='FAILED'/);
 });
 
-test("only staging PostgreSQL receives a five-minute scheduled handler", () => {
+test("reminders retain staging PostgreSQL gates and five-minute cadence alongside minute QR expiry checks", () => {
   assert.match(worker, /ENVIRONMENT !== "staging"[\s\S]*BRIGHTPATH_DATABASE !== "postgres"/);
-  assert.match(staging, /"crons": \["\*\/5 \* \* \* \*"\]/);
-  assert.doesNotMatch(worker, /env\.DB[\s\S]*processDueReminders/);
+  assert.match(staging, /"crons": \["\* \* \* \* \*"\]/);
+  assert.match(worker, /minute % 5 === 0 \? processDueReminders/);
 });

@@ -719,6 +719,7 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [enlargedQr, setEnlargedQr] = useState(false);
+  const [confirmFinalize, setConfirmFinalize] = useState(false);
   const [sessionLive, setSessionLive] = useState(true);
   const [qrTimeValid, setQrTimeValid] = useState(true);
   const [qrExpiresAt, setQrExpiresAt] = useState(session.qr_expires_at);
@@ -837,6 +838,7 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
         setRoster(result.roster as Record<string, unknown>[]);
       }
       setSelected([]);
+      if (result && typeof result === "object" && "finalized" in result && result.finalized) await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update attendance.");
     } finally {
@@ -885,7 +887,7 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
                 <div className="mx-auto grid aspect-square max-w-[220px] place-items-center rounded-2xl bg-white p-3 shadow-sm">
                   <img alt="QR attendance code" className="h-full w-full" src={`https://quickchart.io/qr?size=320&margin=1&text=${encodeURIComponent(qrUrl)}`} />
                 </div>
-                <p className="mt-3 text-xs text-slate-500">Student QR closes at the lesson end time.</p>
+                <p className="mt-3 text-xs text-slate-500">Attendance finalizes when everyone is marked or the QR deadline expires.</p>
                 <Button variant="outline" className="mt-4 w-full" onClick={() => setEnlargedQr(true)}>
                   <Maximize2 /> Enlarge QR
                 </Button>
@@ -894,7 +896,7 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-left text-amber-900">
                 <AlertCircle className="size-6" />
                 <p className="mt-3 font-semibold">Student QR is closed</p>
-                <p className="mt-2 text-sm leading-6">The lesson has ended. You can still finish Manual Attendance, add the Lesson Note and close this Session.</p>
+                <p className="mt-2 text-sm leading-6">The QR deadline has passed or Attendance was finalized. Open Attendance History to edit finalized statuses and Lesson Notes.</p>
               </div>
             )}
             <div className="mt-4">
@@ -967,8 +969,9 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
         {remoteNote !== null && <div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><p>Lesson Note changed elsewhere. Your draft was kept.</p><details><summary>Latest saved Note</summary><p className="whitespace-pre-wrap">{remoteNote}</p></details><div className="mt-2 flex gap-2"><Button size="sm" variant="outline" onClick={()=>draft.current.useRemote()}>Use latest saved Note</Button>{isOpen && <Button size="sm" variant="outline" onClick={()=>{draft.current.keepDraft();void draft.current.save().catch(err=>setError(err instanceof Error?err.message:"Note could not be saved."));}}>Keep my draft</Button>}</div></div>}
         {error && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
         <div className="flex justify-end">
-          {status === "CLOSED" && viewHistory ? <Button onClick={viewHistory}><History/> View History</Button> : <Button variant="destructive" disabled={busy || !isOpen || remoteNote !== null} onClick={finish}>Close Session & Finalize</Button>}
+          {status === "CLOSED" && viewHistory ? <Button onClick={viewHistory}><History/> View History</Button> : <Button variant="destructive" disabled={busy || !isOpen || remoteNote !== null} onClick={() => setConfirmFinalize(true)}>Close Session & Finalize</Button>}
         </div>
+        {confirmFinalize && <ConfirmationDialog title="Finalize Attendance?" description="Remaining Pending students will be marked Absent. You can edit statuses and Lesson Notes later in Attendance History." confirmLabel="Finalize" workingLabel="Finalizing…" icon={CheckCircle2} onConfirm={finish} close={() => setConfirmFinalize(false)}/>}
         <Dialog open={enlargedQr} onOpenChange={setEnlargedQr}>
           <DialogContent className="max-h-[96vh] overflow-y-auto rounded-2xl sm:max-w-3xl">
             <DialogHeader><DialogTitle className="text-center text-2xl">{String(session.class_name || "Class")}</DialogTitle><DialogDescription className="text-center">Scan to Check In</DialogDescription></DialogHeader>

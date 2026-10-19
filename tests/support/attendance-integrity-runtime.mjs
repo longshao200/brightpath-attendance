@@ -75,6 +75,8 @@ export function fixture(context) {
   const queries = [];
   const db = {
     prepare(sql) {
+      // This fixture represents a lesson in progress, independent of host time.
+      sql=sql.replace(/strftime\('%Y-%m-%dT%H:%M:%fZ','now'\) \/\* qr-clock \*\//g,"'2026-10-08T12:05:00.000Z'");
       queries.push(sql);
       let bindings = [];
       const execute = () => {

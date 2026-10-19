@@ -14,6 +14,11 @@ const replacementHelperSource=readFileSync(new URL('../../lib/zoom-replacement-c
 const bookingLifecycleSource=readFileSync(new URL('../../lib/zoom-replacement-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 export function compile(source, dependencies = {}, result = '') {
+  if (!dependencies.finalizeAttendanceStatements && /finalizeAttendanceStatements|attendanceSessionLocks/.test(source)) {
+    const finalizationSource=readFileSync(new URL('../../lib/attendance-finalization.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
+    const js=ts.transpileModule(finalizationSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+    dependencies={...new Function(js+';return {finalizeAttendanceStatements,attendanceSessionLocks};')(),...dependencies};
+  }
   if(!dependencies.__qrLinked && /qrWindow|issueLessonQr|findQrLesson/.test(source)){
     const qrDeps={...dependencies,__qrLinked:true};
     const timing=compile(readFileSync(new URL('../../lib/lesson-time.ts',import.meta.url),'utf8').replace(/^export /gm,''),qrDeps,'return {malaysiaLessonWindow};');

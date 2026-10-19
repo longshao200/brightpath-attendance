@@ -33,7 +33,7 @@ test("manual attendance and close use atomic batches rather than per-student awa
   assert.match(setAttendance, /await db\.batch\(statements\)/);
   assert.doesNotMatch(setAttendance, /for \([^)]*\) \{[\s\S]*?await db/);
   const close = api.slice(api.indexOf('case "close_session"'));
-  assert.match(close, /INSERT INTO attendance_records[\s\S]*SELECT/);
+  assert.match(close, /finalizeAttendanceStatements/);
   assert.match(close, /await db\.batch/);
   assert.doesNotMatch(close, /roster\.results\.map/);
 });

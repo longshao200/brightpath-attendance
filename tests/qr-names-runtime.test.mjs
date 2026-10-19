@@ -46,8 +46,8 @@ test('QR GET lists only current active enrolled names and selection uses the exi
   assert.equal(body.students.length,1);assert.equal(body.students[0].englishFullName,'Same Name');assert.ok(body.students[0].selection);
   assert.equal((await h.call({ englishFullName: body.students[0].englishFullName })).status, 201);
   h.sqlite.exec("UPDATE enrolments SET status='INACTIVE' WHERE student_id='a'");
-  assert.deepEqual((await (await h.get()).json()).students, []);
-  assert.equal((await h.call({ selection:body.students[0].selection })).status,409);
+  assert.equal((await h.get()).status,410,'the only active Student was marked, so Attendance auto-finalized');
+  assert.equal((await h.call({ selection:body.students[0].selection })).status,410);
 });
 
 test('closed, expired and invalid QR links do not expose enrolled names', async t => {

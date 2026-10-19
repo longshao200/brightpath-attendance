@@ -44,7 +44,7 @@
   "durable_objects": { "bindings": [{ "name": "TEACHER_UPDATES", "class_name": "TeacherUpdates" }] },
   "migrations": [{ "tag": "teacher-updates-v1", "new_sqlite_classes": ["TeacherUpdates"] }],
   "triggers": {
-    "crons": ["*/5 * * * *"]
+    "crons": ["* * * * *"]
   },
   "observability": {
     "enabled": true
