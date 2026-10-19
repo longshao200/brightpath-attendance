@@ -832,6 +832,14 @@ export async function POST(request: Request) {
   let operation = "unknown";
   let studentOperationId: string | undefined;
   let authMs = 0;
+  function cancellationResponse(result: Record<string, unknown>, lifecycleStarted: number, lifecycleCompleted: number) {
+    const finished = performance.now();
+    const phases = { auth: authMs, preflight: lifecycleStarted - startedAt - authMs,
+      lifecycle: lifecycleCompleted - lifecycleStarted, calendar_cleanup: finished - lifecycleCompleted, total: finished - startedAt };
+    console.info("brightpath_cancel_lesson_stages", { operation, ...Object.fromEntries(Object.entries(phases).map(([key, value]) => [`${key}_ms`, Math.round(value)])) });
+    return Response.json(result, { headers: { "Server-Timing": Object.entries(phases).map(([key, value]) => `${key};dur=${Math.max(0, value).toFixed(1)}`).join(", ") } });
+  }
+
   try {
     const authStartedAt = performance.now();
     const user = await requireUser(request);
@@ -1256,7 +1264,7 @@ export async function POST(request: Request) {
         if (requestedHostId && user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can select a Zoom host." }, { status: 403 });
         const slotSync = await reconcileZoomClassSlots(classId, user.id, []);
         const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id, requestedHostId);
-        return Response.json({ ok: zoomSync.status !== "FAILED", classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...(zoomSync.status === "FAILED" ? { error: "Class saved. Zoom update is incomplete. Retry Zoom setup from Class details." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
+        return Response.json({ ok: zoomSync.status !== "FAILED", classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...(zoomSync.status === "FAILED" ? { error: "failureReason" in zoomSync && zoomSync.failureReason ? zoomSync.failureReason : "Zoom setup is unconfirmed. The original association is retained. Review the saved meeting and account before retrying." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
       }
       case "reconcile_zoom_class_provider": {
         const classId = required(body.classId, "Class");
@@ -1752,11 +1760,13 @@ export async function POST(request: Request) {
           if(occurrence.type==='REGULAR'&&(await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND COALESCE(ws.platform_type,c.platform_type)='ZOOM'").bind(occurrenceId).first()||await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first())){
             const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
             try{
+              const lifecycleStarted=performance.now();
               const work=zoomRegularSoftAction('CANCEL',occurrence,{...body,reason},user.id,authorized);
               waitUntil(work.then(()=>undefined,()=>undefined));
               const result=await work;
+              const lifecycleCompleted=performance.now();
               const cleanup=await deleteOwnedFutureGoogleEvent(occurrenceId,malaysiaNow().date);
-              return Response.json({...result,...calendarCleanupFeedback(cleanup,'Lesson cancelled in BrightPath, but its Google Calendar event could not be removed.')});
+              return cancellationResponse({...result,...calendarCleanupFeedback(cleanup,'Lesson cancelled in BrightPath, but its Google Calendar event could not be removed.')},lifecycleStarted,lifecycleCompleted);
             }catch(error){return Response.json({error:error instanceof Error?error.message:'Soft Cancel is blocked.',code:'ZOOM_SOFT_CANCEL_BLOCKED'},{status:409});}
           }
           const replacementIsZoom=occurrence.type==='REPLACEMENT'&&(classRow.platform_type==='ZOOM'||Boolean(await db.prepare("SELECT 1 FROM lesson_instances li JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND ws.platform_type='ZOOM'").bind(occurrenceId).first())||Boolean(await db.prepare("SELECT 1 FROM zoom_booking_requests WHERE approved_lesson_id=? AND provider_account_key IS NOT NULL").bind(occurrenceId).first()));
@@ -1765,12 +1775,14 @@ export async function POST(request: Request) {
             if(zoom||replacementIsZoom){
               const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER'){await ensureLessonAttendanceAccess(user,occurrenceId);if(occurrence.replaces_lesson_id)await ensureLessonAttendanceAccess(user,String(occurrence.replaces_lesson_id));}return true;}catch{return false;}};
               try{
+                const lifecycleStarted=performance.now();
                 const work=zoomV3LessonAction(occurrence.type==='REPLACEMENT'?'CANCEL_REPLACEMENT':'CANCEL',occurrence,body,user.id,authorized);
                 waitUntil(work.then(()=>undefined,()=>undefined));
                 const result=await work;
+                const lifecycleCompleted=performance.now();
                 const cleanup=await deleteOwnedFutureGoogleEvent(occurrenceId,malaysiaNow().date);
                 if(result.reactivatedOccurrence)deferLifecycleCalendarSync([String(result.reactivatedOccurrence.id)],'restore_lesson');
-                return Response.json({...result,...calendarCleanupFeedback(cleanup,'Lesson cancelled, but its Google Calendar event could not be removed.')});
+                return cancellationResponse({...result,...calendarCleanupFeedback(cleanup,'Lesson cancelled, but its Google Calendar event could not be removed.')},lifecycleStarted,lifecycleCompleted);
               }catch(error){return Response.json({error:error instanceof Error?error.message:'Occurrence cancellation is unverified.',code:'ZOOM_V3_BLOCKED',originalRestoreStatus:'BLOCKED'},{status:409});}
             }
           }

@@ -1,0 +1,40 @@
+{
+  "fixture": "800ms GET latency, six 100ms focus triggers plus WebSocket ready; real local routes; no external traffic",
+  "root": "/workspace/brightpath-attendance",
+  "results": [
+    {
+      "role": "qa-admin",
+      "home": true,
+      "open_ms": 894,
+      "app_gets": 1,
+      "app_aborts": 0,
+      "initial_gets": 1,
+      "initial_aborts": 0,
+      "links_during_three_refreshes": 1,
+      "links_after_reopen": 2,
+      "focusInSheet": true,
+      "focusInConfirm": true,
+      "backFocus": true,
+      "returnFocus": true,
+      "aria_hidden_warnings": 0,
+      "compatMode": "CSS1Compat"
+    },
+    {
+      "role": "ngck",
+      "home": true,
+      "open_ms": 878,
+      "app_gets": 1,
+      "app_aborts": 0,
+      "initial_gets": 1,
+      "initial_aborts": 0,
+      "links_during_three_refreshes": 1,
+      "links_after_reopen": 2,
+      "focusInSheet": true,
+      "focusInConfirm": true,
+      "backFocus": true,
+      "returnFocus": true,
+      "aria_hidden_warnings": 0,
+      "compatMode": "CSS1Compat"
+    }
+  ]
+}

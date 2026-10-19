@@ -1,0 +1,21 @@
+{
+  "fixture": "real local components/handlers, 350ms controlled mutation latency; no external traffic",
+  "results": [
+    {
+      "role": "qa-admin",
+      "retry_success_and_failure": "PASS",
+      "posts_per_click": 1,
+      "authoritative_reads_per_outcome": 1
+    },
+    {
+      "role": "ngck",
+      "retry_success_and_failure": "PASS",
+      "posts_per_click": 1,
+      "authoritative_reads_per_outcome": 1
+    },
+    {
+      "role": "ngck",
+      "foreign_occupancy_link_requests": 0
+    }
+  ]
+}

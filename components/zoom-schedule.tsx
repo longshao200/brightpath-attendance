@@ -59,7 +59,7 @@ function ZoomLessonStatus({ selected, meetingUrl, meetingUrlState }: { selected:
     </dl>
     {meetingUrlState === "AVAILABLE" && meetingUrl
       ? <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-2 rounded-md bg-[#0e3a5a] px-3 text-sm font-medium text-white hover:bg-[#164d73]"><ExternalLink className="size-4"/>Join / Open Meeting</a>
-      : <span className="text-xs text-slate-500">{meetingUrlState === "LOADING" ? "Resolving meeting link…" : meetingUrlState === "FAILED" ? "Meeting link could not be verified." : meetingUrlState === "UNAVAILABLE" ? "Meeting link unavailable." : ""}</span>}
+      : <span className="text-xs text-slate-500">{meetingUrlState === "LOADING" ? "Resolving meeting link…" : meetingUrlState === "FAILED" ? "Meeting link could not be verified." : meetingUrlState === "UNAVAILABLE" ? "Meeting link unavailable." : meetingUrlState === "RESTRICTED" ? "This slot is reserved. Meeting links are available to its Class teaching team." : ""}</span>}
   </section>;
 }
 
@@ -230,12 +230,15 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   }, [load, permissions.canRequest]);
   const classes = (data?.classes as Row[] | undefined) ?? [], items = (data?.items as Row[] | undefined) ?? [];
   const activeItems = [...items,...((data?.providerReservations as Row[]|undefined)??[])];
+  const canApprove = permissions.canApprove && data?.canApprove === true;
   const selectedMeetingKey = selected ? zoomMeetingRequestKey(selectionVersion, selected) : "";
   const selectedMeetingLink = meetingLink.key === selectedMeetingKey ? meetingLink : null;
-  const selectedCanHaveMeeting = Boolean(drawer && selected && ["ACTIVE", "BOOKED"].includes(String(selected.status)));
+  // Occupancy cards are visible across Classes; their links remain private.
+  const selectedCanReadMeeting = Boolean(selected && (canApprove || selected.can_request_booking));
+  const selectedCanHaveMeeting = Boolean(drawer && selectedCanReadMeeting && selected && ["ACTIVE", "BOOKED"].includes(String(selected.status)));
   const selectedHasMeeting = Boolean(selected?.zoom_meeting_id ?? selected?.provider_meeting_id);
   const meetingUrl = selectedMeetingLink?.url ?? "";
-  const meetingUrlState = !selectedCanHaveMeeting ? "IDLE"
+  const meetingUrlState = selected && !selectedCanReadMeeting ? "RESTRICTED" : !selectedCanHaveMeeting ? "IDLE"
     : !selectedHasMeeting ? "UNAVAILABLE"
       : selectedMeetingLink?.status ?? "LOADING";
   // Provider identity is static application metadata, so account labels need
@@ -439,7 +442,6 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   }
   if (!permissions.roleKnown) return <section className="mx-auto max-w-[1480px]" aria-busy="true"><p className="text-sm text-slate-500">Loading Zoom Schedule access…</p></section>;
 
-  const canApprove = permissions.canApprove && data?.canApprove === true;
   const selectedTiming = selected ? malaysiaLessonTiming(String(selected.lesson_date), String(selected.start_time), String(selected.end_time)) : null;
   const selectedAttendanceOpen = String(selected?.attendance_state ?? selected?.attendance_status ?? "") === "OPEN";
   const selectedCompleted = selected?.status === "COMPLETED" || selected?.attendance_state === "CLOSED" || selected?.attendance_status === "CLOSED";

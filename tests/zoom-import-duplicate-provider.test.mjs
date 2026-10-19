@@ -141,3 +141,24 @@ test('retiring an independent mapped slot still deletes only its account-qualifi
   assert.equal(h.meetings.has('ZOOM_ACCOUNT_2:5151'),true);assert.equal(posts(h).length,0);
   assert.deepEqual(await h.exec('SELECT * FROM attendance_records ORDER BY id'),history);
 });
+
+for(const mismatch of ['topic','duration','weekly_days','occurrence_dates'])test(`imported Retry reports ${mismatch} verification failure, retains identity and cannot falsely publish success`,async t=>{
+ const f=await imported(t),{h}=f,before=await h.identity();
+ const saved=await edit(f,f.body.weeklySlots.map(s=>({...s,startTime:'19:00',endTime:'20:00'})));assert.equal(saved.status,200);
+ let patched=false;
+ h.hook(call=>{
+  if(call.path!=='/v2/meetings/9191')return;
+  if(call.method==='PATCH')patched=true;
+  if(call.method==='GET'&&patched){const m=h.meetings.get('ZOOM_ACCOUNT_1:9191');
+   if(mismatch==='topic')m.topic='Provider returned an old title';
+   if(mismatch==='duration')m.duration=61;
+   if(mismatch==='weekly_days')m.recurrence.weekly_days='1';
+   if(mismatch==='occurrence_dates')m.occurrences=m.occurrences.slice(8);
+  }
+ });
+ const failed=await retry(f);assert.equal(failed.status,502);assert.equal(failed.body.ok,false);assert.equal(failed.body.zoomSync,'FAILED');
+ assert.match(failed.body.error,new RegExp(mismatch));assert.deepEqual(await h.identity(),before);
+ const pointers=await h.exec('SELECT status FROM class_slot_provider_mappings WHERE slot_id IN (?,?)',f.body.weeklySlots.map(s=>s.id));assert.ok(pointers.results.every(row=>row.status==='DISABLED'));
+ assert.equal(posts(h).length,0);h.hook(null);
+ assert.equal((await retry(f)).body.zoomSync,'MATCHED');assert.deepEqual(await h.identity(),before);assert.equal(posts(h).length,0);
+});
