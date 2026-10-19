@@ -17,10 +17,11 @@ export function stagingEmailConfiguration(runtime: Record<string, unknown>): Ema
   return { apiKey, from, baseUrl };
 }
 
-export async function deliverEmail(configuration: EmailConfiguration, message: { to: string; subject: string; text: string; html: string }) {
+export async function deliverEmail(configuration: EmailConfiguration, message: { to: string; subject: string; text: string; html: string }, options: { idempotencyKey?: string; signal?: AbortSignal } = {}) {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    headers: { authorization: `Bearer ${configuration.apiKey}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${configuration.apiKey}`, "content-type": "application/json", ...(options.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : {}) },
+    ...(options.signal ? { signal: options.signal } : {}),
     body: JSON.stringify({ from: configuration.from, ...message, to: [message.to] }),
   });
   if (!response.ok) throw new Error(`Resend rejected the email (${response.status}).`);
