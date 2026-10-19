@@ -17,7 +17,7 @@ for(const actor of ['alice','bob','admin'])test(`${actor}: actual monthly PDF an
  const h=fixture(t);completed(h);const user=actor==='admin'?{role:'MAIN_ADMIN'}:h.teacher(actor);let render;
  const get=reportHandler(h,user,'pdf',(...args)=>{render=args;return makeReportPdf(...args);});
  for(const type of ['class','student'])for(const id of ['all',type==='class'?'qa-class':'qa-student']){
-  const response=await get(request(type,id));assert.equal(response.status,200);const bytes=Buffer.from(await response.arrayBuffer()).toString();assert.match(bytes,/MediaBox \[0 0 1191 842\]/);assert.equal(render[2][0].headers.length,32);assert.ok(render[2].flatMap(section=>section.rows.flat()).some(cell=>/^#\d+ [PA]$/.test(cell)));assert.doesNotMatch(JSON.stringify(render[2]),/UUID|LEAVE|Regular|Replacement/);
+  const response=await get(request(type,id));assert.equal(response.status,200);const bytes=Buffer.from(await response.arrayBuffer()).toString();assert.match(bytes,/MediaBox \[0 0 1191 842\]/);assert.equal(render[2][0].headers.length,32);assert.ok(render[2].flatMap(section=>section.rows.flat()).some(cell=>/^#\d+ [PA]$/.test(cell)));assert.doesNotMatch(JSON.stringify(render[2]),/UUID|LEAVE|Replacement/);
  }
  const excel=reportHandler(h,user,'excel');for(const id of ['all','qa-class']){const response=await excel(request('class_students',id));assert.equal(response.status,200);const book=new ExcelJS.Workbook();await book.xlsx.load(await response.arrayBuffer());assert.equal(book.worksheets.length,1);assert.equal(book.worksheets[0].getCell('A2').value,'Student');assert.equal(book.worksheets[0].views[0].ySplit,2);}
  assert.equal(h.sqlite.prepare("SELECT status FROM attendance_records WHERE student_id='qa-untouched'").get().status,'LEAVE');

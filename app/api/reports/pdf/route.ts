@@ -1,5 +1,5 @@
 import { classRosterReport } from "@/lib/class-roster-report";
-import { effectiveAttendance, monthlyPdfSections, attendanceDateGrid, reportNameMatches, reportRangeLabel } from "@/lib/monthly-attendance.mjs";
+import { effectiveAttendance, monthlyPdfSections, attendanceDateGrid, reportNameMatches, reportRangeLabel, attendanceReportLabel } from "@/lib/monthly-attendance.mjs";
 import { attendanceStatus } from "@/lib/attendance-status.mjs";
 import { getDb, requireUser } from "@/lib/server-auth";
 import { buildTeacherReport, type TeacherReportClass, type TeacherReportInstance, type TeacherReportSession } from "@/lib/teacher-report-model";
@@ -7,7 +7,7 @@ import { buildStudentAttendanceSummary, formatAttendanceRate } from "@/lib/atten
 import { makeReportPdf, reportSlug } from "@/lib/report-pdf-renderer.mjs";
 import { reportMonthWindow } from "@/lib/report-month.mjs";
 
-type AttendanceRow = { session_id:string; class_id:string; student_id:string; lesson_date:string; start_time:string; end_time:string; lesson_note:string|null; class_name:string; teacher_name:string|null; student_name:string; status:string };
+type AttendanceRow = { session_id:string; class_id:string; student_id:string; lesson_date:string; start_time:string; end_time:string; type:string; lesson_note:string|null; class_name:string; teacher_name:string|null; student_name:string; status:string };
 type Section = { heading:string; headers:string[]; rows:string[][]; widths:number[]; newPage?:boolean; meta?:string[] };
 
 function malaysiaNow(){const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kuala_Lumpur",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const part=(key:string)=>parts.find(value=>value.type===key)?.value??"00";return{date:`${part("year")}-${part("month")}-${part("day")}`,time:`${part("hour")}:${part("minute")}`}}
@@ -54,7 +54,7 @@ export async function GET(request:Request) {
     // effective Teacher View. Do not rely on the historical session snapshot.
     if(user.role==="TEACHER"){conditions.push("(c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers report_team WHERE report_team.class_id=c.id AND report_team.teacher_id=?))");values.push(String(user.teacherId),String(user.teacherId))}
     if(id!=="all"){conditions.push(type==="class"?"s.class_id=?":"ar.student_id=?");values.push(id)}
-    const result=await db.prepare(`SELECT s.id session_id,s.class_id,ar.student_id,li.lesson_date,li.start_time,li.end_time,s.lesson_note,c.name class_name,t.english_name teacher_name,ar.student_name_snapshot student_name,ar.status,li.id occurrence_id,li.status lesson_status,s.status session_status FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id LEFT JOIN teachers t ON t.id=s.teacher_id WHERE ${conditions.join(" AND ")} ORDER BY c.name,ar.student_name_snapshot,li.lesson_date`).bind(...values).all<AttendanceRow>();
+    const result=await db.prepare(`SELECT s.id session_id,s.class_id,ar.student_id,li.lesson_date,li.start_time,li.end_time,li.type,s.lesson_note,c.name class_name,t.english_name teacher_name,ar.student_name_snapshot student_name,ar.status,li.id occurrence_id,li.status lesson_status,s.status session_status FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id LEFT JOIN teachers t ON t.id=s.teacher_id WHERE ${conditions.join(" AND ")} ORDER BY c.name,ar.student_name_snapshot,li.lesson_date`).bind(...values).all<AttendanceRow>();
     const rows=effectiveAttendance(result.results,start,end,today).map(row=>({...row,status:attendanceStatus(row.status)})) as AttendanceRow[], sections:Section[]=[];
     if(type==="student" && id!=="all" && user.role==="TEACHER" && !rows.length){
       const allowed=await db.prepare("SELECT e.id FROM enrolments e JOIN classes c ON c.id=e.class_id WHERE e.student_id=? AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)) LIMIT 1").bind(id,user.teacherId,user.teacherId).first();
@@ -77,7 +77,7 @@ export async function GET(request:Request) {
         // reads are independent inputs to the same unchanged report projection.
         const [classRows,lessonRows]=await Promise.all([
           db.prepare(`SELECT c.id,c.name FROM classes c WHERE c.status='ACTIVE'${access}${id==="all"?"":" AND c.id=?"} ORDER BY c.name,c.id`).bind(...values,...(id==="all"?[]:[id])).all<{id:string;name:string}>(),
-          db.prepare(`SELECT s.id,s.status,s.class_id,s.lesson_note,c.name class_name,li.id occurrence_id,li.status lesson_status,li.lesson_date,li.start_time,li.end_time FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id WHERE ${conditions.join(" AND ")}`).bind(...lessonValues).all<Record<string,unknown>>(),
+          db.prepare(`SELECT s.id,s.status,s.class_id,s.lesson_note,c.name class_name,li.id occurrence_id,li.status lesson_status,li.lesson_date,li.start_time,li.end_time,li.type FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id WHERE ${conditions.join(" AND ")}`).bind(...lessonValues).all<Record<string,unknown>>(),
         ]);
         entities=classRows.results;lessons=lessonRows.results;
       }
@@ -92,13 +92,13 @@ export async function GET(request:Request) {
     }
     if(type==="class"){
       const groups=id==="all"?Array.from(new Map(rows.map(row=>[row.class_id,{name:row.class_name,teacher:row.teacher_name,rows:rows.filter(item=>item.class_id===row.class_id)}])).values()):[{name:rows[0]?.class_name??"Class",teacher:rows[0]?.teacher_name,rows}];
-      groups.forEach((group,index)=>{const summary=Array.from(group.rows.reduce((map,row)=>{const value=map.get(row.student_id)??[row.student_name,"0","0","0"];if(["PRESENT","LATE"].includes(row.status))value[1]=String(+value[1]+1);else if(row.status==="ABSENT")value[2]=String(+value[2]+1);else if(row.status==="LEAVE")value[3]=String(+value[3]+1);map.set(row.student_id,value);return map},new Map<string,string[]>()).values());sections.push({heading:`${group.name} - ${group.teacher??"Unassigned"}`,headers:["Student","Present","Absent"],rows:summary.map(row=>row.slice(0,3)),widths:[351,80,80],newPage:index>0});const lessons=Array.from(new Map(group.rows.map(row=>[row.session_id,row])).values());sections.push({heading:"Attendance by Lesson",headers:["Date","P","A","Lesson Note"],rows:lessons.map(lesson=>{const own=group.rows.filter(row=>row.session_id===lesson.session_id);return[lesson.lesson_date,String(own.filter(row=>["PRESENT","LATE"].includes(row.status)).length),String(own.filter(row=>row.status==="ABSENT").length),lesson.lesson_note??"-"]}),widths:[75,35,35,366]})});
+      groups.forEach((group,index)=>{const summary=Array.from(group.rows.reduce((map,row)=>{const value=map.get(row.student_id)??[row.student_name,"0","0","0"];if(["PRESENT","LATE"].includes(row.status))value[1]=String(+value[1]+1);else if(row.status==="ABSENT")value[2]=String(+value[2]+1);else if(row.status==="LEAVE")value[3]=String(+value[3]+1);map.set(row.student_id,value);return map},new Map<string,string[]>()).values());sections.push({heading:`${group.name} - ${group.teacher??"Unassigned"}`,headers:["Student","Present","Absent"],rows:summary.map(row=>row.slice(0,3)),widths:[351,80,80],newPage:index>0});const lessons=Array.from(new Map(group.rows.map(row=>[row.session_id,row])).values());sections.push({heading:"Attendance by Lesson",headers:["Date","P","A","Lesson Note"],rows:lessons.map(lesson=>{const own=group.rows.filter(row=>row.session_id===lesson.session_id);return[`${lesson.lesson_date} · ${attendanceReportLabel(lesson.type)} · ${lesson.start_time.slice(0,5)}–${lesson.end_time.slice(0,5)}`,String(own.filter(row=>["PRESENT","LATE"].includes(row.status)).length),String(own.filter(row=>row.status==="ABSENT").length),lesson.lesson_note??"-"]}),widths:[150,35,35,291]})});
     } else {
       const groups=Array.from(new Map(rows.map(row=>[row.student_id,{id:row.student_id,name:row.student_name}])).values()).sort((a,b)=>a.name.localeCompare(b.name,"en")||a.id.localeCompare(b.id,"en"));
       groups.forEach((student,index)=>{
         const own=rows.filter(row=>row.student_id===student.id),summary=buildStudentAttendanceSummary(own);
         sections.push({heading:student.name,newPage:index>0,headers:["Total Lessons","Present","Absent","Attendance Rate"],rows:summary.map(row=>[String(row.totalLessons),String(row.present),String(row.absent),formatAttendanceRate(row.attendanceRate)]),widths:[150,100,100,161]});
-        sections.push({heading:`${student.name} · Detailed attendance`,headers:["Date","Class","Status"],rows:own.map(row=>[row.lesson_date,row.class_name,row.status]),widths:[100,310,101]});
+        sections.push({heading:`${student.name} · Detailed attendance`,headers:["Date","Class","Status"],rows:own.map(row=>[`${row.lesson_date} · ${attendanceReportLabel(row.type)} · ${row.start_time.slice(0,5)}–${row.end_time.slice(0,5)}`,row.class_name,row.status]),widths:[180,230,101]});
       });
     }
     const subject=id==="all"?`All ${type[0].toUpperCase()+type.slice(1)}s`:type==="class"?rows[0]?.class_name:rows[0]?.student_name; const title=`${type[0].toUpperCase()+type.slice(1)} Attendance Report`;

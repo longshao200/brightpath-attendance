@@ -8,8 +8,8 @@ test('Malaysia Monday-Sunday and month selection presets include boundary dates 
  const now=new Date('2026-10-18T16:00:00Z');assert.deepEqual(qrSelectionPreset(rows,'week',now),['1','2']);assert.deepEqual(qrSelectionPreset(rows,'month',now),['0','1','2','3','4']);assert.equal(rows.length,6);assert.equal(QR_PAGE_SIZE,10);
 });
 test('PNG filenames are safe, unique for identical times and never contain internal identities; visible labels are separate',()=>{
- const base={id:'internal-private-uuid',className:'../Mathematics F4 / “A”',lessonDate:'2026-10-19',startTime:'18:00:00',endTime:'18:30:00',type:'REPLACEMENT',url:'https://qa.example.test/qr?token=opaque-secret'};
- const names=qrImageFilenames([base,{...base,type:'EXTRA'},{...base}]);assert.equal(new Set(names).size,3);assert.ok(names.every(name=>!/[/.]{2}|secret|uuid|token/.test(name)));assert.equal(names[1],names[0].replace('.png','_2.png'));assert.deepEqual(qrImageLabels(base),{date:'19 October 2026',time:'6:00 PM – 6:30 PM',type:'Replacement'});
+ const base={id:'internal-private-uuid',className:'../Mathematics F4 / “A”',lessonDate:'2026-10-19',startTime:'18:00:00',endTime:'18:30:00',type:'REPLACEMENT',validityMinutes:15,url:'https://qa.example.test/qr?token=opaque-secret'};
+ const names=qrImageFilenames([base,{...base,type:'EXTRA'},{...base}]);assert.equal(new Set(names).size,3);assert.ok(names.every(name=>!/[/.]{2}|secret|uuid|token/.test(name)));assert.equal(names[1],names[0].replace('.png','_2.png'));assert.deepEqual(qrImageLabels(base),{date:'19 October 2026',time:'6:00 PM – 6:30 PM',type:'Replacement',validity:'QR validity: 15 minutes from first successful check-in'});
 });
 test('exact same-day V2 lessons export with Replacement source identity; cancelled/expired rows are excluded and stale batches fail completely',async t=>{
  const h=await qrHarness(t);await h.exec("INSERT INTO class_weekly_slots(id,class_id,weekday,start_date,start_time,end_time,assignment_mode,platform_type)VALUES('slot-a','class',1,'2026-10-19','18:00','18:30','FIXED','OTHER'),('slot-b','class',1,'2026-10-19','18:00','18:30','TEAM','ZOOM')");
