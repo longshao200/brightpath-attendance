@@ -58,7 +58,7 @@ function harness(role = 'MAIN_ADMIN', today = '2026-10-11') {
     ...reportDeps, useState: panelState.useState, ...helpers, ...teacherModel, ...attendanceModel, ...dateModel,
     getMalaysiaDefaults: () => ({ date: today }), ReportDateFilter,
     Button: 'button', Input: 'input', Select: 'select', SelectTrigger: 'trigger', SelectValue: 'value', SelectContent: 'content', SelectItem: 'option',
-    ExportFileButton:'export-button',MonthlyAttendanceTable:'monthly-table',downloadReport:async url=>{requests.push(new URL(url,'https://example.test'));downloads.push('selected-report.pdf');},ReportTable: 'report-table', StatusPill: 'status', EmptyState: 'empty', Download: () => null, BarChart3: () => null, Search:()=>null,
+    ExportFileButton:'export-button',MonthlyAttendanceTable:'monthly-table',downloadReport:async url=>{requests.push(new URL(url,'https://example.test'));downloads.push('selected-report.pdf');},ReportTable: 'report-table', StatusPill: 'status', EmptyState: 'empty', Download: () => null, BarChart3: () => null, Search:()=>null, BookOpen:()=>null, UserRound:()=>null, Users:()=>null, GraduationCap:()=>null,
     fetch: async url => { requests.push(new URL(url, 'https://example.test')); return new Response(new Blob(['%PDF-fixture'], { type: 'application/pdf' }), { headers: { 'content-disposition': 'attachment; filename="selected-report.pdf"' } }); },
     URL: { createObjectURL: () => 'blob:fixture', revokeObjectURL() {} },
     document: { createElement: () => ({ click() { downloads.push(this.download); }, remove() {} }), body: { appendChild() {} } },

@@ -16,6 +16,23 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const out=process.env.QA_OUTPUT_DIR??`${root}/work/report-period-search-evidence`;
 await mkdir(out,{recursive:true});
 const cleanups=[],t={after:fn=>cleanups.push(fn)},errors=[];
+async function verifyStickyGrid(page) {
+ // Finish popover focus restoration before moving its formerly focused mark
+ // offscreen; otherwise the browser can scroll back to that mark mid-check.
+ await page.waitForFunction(()=>!document.querySelector('[data-slot="popover-content"]'));
+ const grid=page.locator('[aria-label$="attendance"] > table').first();
+ await grid.evaluate(table=>table.parentElement.focus({preventScroll:true}));
+ const cells=[grid.locator('thead th').first(),grid.locator('tbody th[scope="row"]').first()];
+ const before=await Promise.all(cells.map(cell=>cell.boundingBox()));
+ const contents=await grid.textContent();
+ await grid.evaluate(table=>{table.parentElement.scrollLeft=table.scrollWidth;});
+ const after=await Promise.all(cells.map(cell=>cell.boundingBox()));
+ assert.ok(await grid.evaluate(table=>table.parentElement.scrollLeft>0));
+ for(let i=0;i<cells.length;i++)assert.ok(Math.abs(before[i].x-after[i].x)<1,'Header and row identity must stay visible through day 31');
+ assert.equal(await grid.textContent(),contents,'Scrolling must preserve dates, marks and lesson numbers');
+ assert.equal((await grid.locator('thead th').last().textContent()).trim(),'31');
+ await grid.evaluate(table=>{table.parentElement.scrollLeft=0;});
+}
 try{
  const h=await crossAccountFixture(t),month=h.today.slice(0,7),date=`${month}-01`;
  for(const [id,mode]of[['qa-fixed','FIXED'],['qa-team','TEAM']]){
@@ -75,14 +92,17 @@ try{
   }
   await page.getByLabel('Report month',{exact:true}).fill(month);
   await page.getByRole('button',{name:'Apply',exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector('[data-slot="popover-content"]'));
   await page.screenshot({path:`${out}/${actor}-class-attendance.png`});
   const mark=page.getByRole('button',{name:/lesson times/}).first();await mark.click();
   await page.getByText('Malaysia local time (MYT)',{exact:true}).last().waitFor();
   await page.screenshot({path:`${out}/${actor}-lesson-times.png`});await page.keyboard.press('Escape');
   checks.push({actor,monthLengths:[28,29,30,31],lessonPopover:true,collapsedCalendar:true});
   assert.equal(await page.locator('table').first().locator('thead th').count(),32);
+  await verifyStickyGrid(page);
   await page.getByRole('button',{name:'Student',exact:true}).click();await page.waitForTimeout(250);await page.screenshot({path:`${out}/${actor}-student-attendance.png`});
   assert.equal(await page.locator('table').first().locator('thead th').count(),32);
+  await verifyStickyGrid(page);
   if(actor==='qa-admin'){
    // A single student PDF, via the actual per-table icon.
    const download=page.waitForEvent('download');await page.getByRole('button',{name:'Export PDF · QA Student 1',exact:true}).click();const file=await download;await file.saveAs(`${out}/student-attendance.pdf`);saved.push('student-attendance.pdf');
@@ -139,6 +159,14 @@ try{
   const overflow=await page.evaluate(()=>({page:document.documentElement.scrollWidth,viewport:innerWidth,table:document.querySelector('table')?.scrollWidth}));assert.ok(overflow.page<=overflow.viewport+1,JSON.stringify(overflow));assert.ok(overflow.table>overflow.viewport);
   const first=page.locator('table').first().locator('thead th').first(),before=await first.boundingBox();await page.locator('table').first().evaluate(table=>table.parentElement.scrollLeft=300);const after=await first.boundingBox();assert.ok(Math.abs(before.x-after.x)<1);
   await page.locator('table').first().evaluate(table=>table.parentElement.scrollLeft=0);
+  await verifyStickyGrid(page);
+  await page.getByRole('button',{name:'Student',exact:true}).click();await page.waitForTimeout(100);
+  await verifyStickyGrid(page);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.screenshot({path:`${out}/${actor}-mobile-student-attendance.png`});
+  await page.setViewportSize({width:768,height:1024});await page.waitForTimeout(100);
+  await verifyStickyGrid(page);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.screenshot({path:`${out}/${actor}-tablet-student-attendance.png`});
+  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Class',exact:true}).click();
   await page.getByRole('button',{name:'Choose report month',exact:true}).click();await page.waitForTimeout(250);await page.screenshot({path:`${out}/${actor}-mobile-month.png`});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.keyboard.press('Escape');
   // Keyboard focus stays visible on the common toolbar control.
   await page.getByRole('button',{name:'Export PDF',exact:true}).focus();assert.equal(await page.getByRole('button',{name:'Export PDF',exact:true}).evaluate(el=>el===document.activeElement),true);

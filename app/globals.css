@@ -2,6 +2,116 @@
 @import "tw-animate-css";
 @import "../vendor/shadcn-tailwind-4.13.0.css";
 
+/* Reports presentation only; shared controls and exported documents keep their styles. */
+.reports-panel {
+  --report-border: #dce7f3;
+  --report-blue: #0866ff;
+  color: #142235;
+  border-radius: 20px;
+  background: linear-gradient(145deg, #f5faff 0%, #f8fbff 55%, #fff 100%);
+  padding: clamp(16px, 2.2vw, 32px);
+  border: 1px solid #e8eff7;
+}
+.reports-panel .reports-header { align-items: flex-start; margin-bottom: 24px; }
+.reports-panel h2 { font-size: clamp(22px, 2vw, 28px); letter-spacing: -.025em; }
+.reports-panel .reports-header p { color: #60758e; }
+.reports-panel .reports-title-icon,
+.reports-panel .reports-entity-icon,
+.reports-panel .reports-detail-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--report-blue);
+  background: #e8f2ff;
+  border-radius: 14px;
+}
+.reports-panel .reports-title-icon { width: 64px; height: 64px; border: 1px solid #d5e6ff; }
+.reports-panel .reports-title-icon svg { width: 32px; height: 32px; stroke-width: 2.5; }
+.reports-panel [data-date-filter] { row-gap: 8px; }
+.reports-panel [data-date-filter] > div { border-color: var(--report-border); border-radius: 14px; padding: 4px; }
+.reports-panel .reports-tabs { max-width: 760px; gap: 10px; margin-bottom: 20px; }
+.reports-panel .reports-tabs > button {
+  flex: 1 1 138px;
+  min-width: 138px;
+  min-height: 76px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 20px;
+  border: 1px solid var(--report-border);
+  border-radius: 13px;
+  background: #ffffffa8;
+  color: #334155;
+  box-shadow: none;
+}
+.reports-panel .reports-tabs > button svg { width: 22px; height: 22px; }
+.reports-panel .reports-tabs > button[aria-pressed="true"] { background: #e6f1ff; border-color: #c9dfff; color: var(--report-blue); }
+.reports-panel .reports-tabs > button:hover { background: #eff6ff; }
+.reports-panel .reports-toolbar { gap: 16px; padding: 20px; margin-bottom: 16px; border-color: var(--report-border); border-radius: 16px; }
+.reports-panel .reports-toolbar > label { flex: 1 1 240px; max-width: 380px; }
+.reports-panel .reports-toolbar [data-slot="select-trigger"] { width: 100%; min-height: 48px; border-color: var(--report-border); border-radius: 12px; box-shadow: none; }
+.reports-panel .reports-actions { gap: 10px; }
+.reports-panel .reports-actions button,
+.reports-panel .reports-group-heading button { min-height: 48px; min-width: 48px; border-color: var(--report-border); border-radius: 12px; }
+.reports-panel .reports-group { margin-top: 24px; margin-bottom: 28px; }
+.reports-panel .reports-group-heading { align-items: center; margin-bottom: 14px; gap: 12px; }
+.reports-panel .reports-group-heading h3 { display: flex; align-items: center; gap: 12px; font-size: 19px; line-height: 1.4; }
+.reports-panel .reports-group-heading h3 > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.reports-panel .reports-entity-icon { width: 42px; height: 42px; border-radius: 12px; }
+.reports-panel .reports-entity-icon svg { width: 25px; height: 25px; }
+.reports-panel .reports-attendance-grid,
+.reports-panel .reports-group > div:has(> [data-slot="table-container"]) { border-color: var(--report-border); border-radius: 15px; background: white; }
+.reports-panel .reports-attendance-grid { scrollbar-color: #b2c5da #f0f5fb; }
+.reports-panel .reports-attendance-grid:focus-visible { outline: 2px solid var(--report-blue); outline-offset: 3px; }
+.reports-panel .reports-attendance-grid th,
+.reports-panel .reports-attendance-grid td { border-color: var(--report-border); }
+.reports-panel .reports-attendance-grid thead th { background: #f3f7fc; height: 52px; font-size: 13px; }
+.reports-panel .reports-attendance-grid tbody th { background: white; font-size: 13px; line-height: 1.5; }
+.reports-panel .reports-attendance-grid th.sticky { box-shadow: 1px 0 0 var(--report-border); }
+.reports-panel .reports-attendance-grid tbody tr:hover > th,
+.reports-panel .reports-attendance-grid tbody tr:hover > td { background: #f8fbff; }
+.reports-panel .reports-attendance-grid td > button { border-radius: 9px; }
+.reports-panel .reports-group [data-slot="table"] th,
+.reports-panel .reports-group [data-slot="table"] td { padding: 16px 20px; border-color: var(--report-border); }
+.reports-panel .reports-group [data-slot="table"] th { background: #f3f7fc; font-weight: 600; }
+.reports-panel .reports-group [data-slot="table"] tr { border-color: var(--report-border); }
+.reports-panel .reports-group [data-slot="table"] tr > :first-child { position: sticky; left: 0; z-index: 1; background: white; }
+.reports-panel .reports-group [data-slot="table"] thead tr > :first-child { z-index: 2; background: #f3f7fc; }
+.reports-panel .reports-lesson-times,
+.reports-panel .reports-lesson-notes { padding: 16px 20px; margin-top: 16px; border-color: var(--report-border); border-radius: 15px; }
+.reports-panel .reports-detail-icon { width: 36px; height: 36px; border-radius: 10px; }
+.reports-panel .reports-detail-icon svg { width: 21px; height: 21px; }
+.reports-panel .reports-lesson-times summary { list-style: none; font-size: 15px; font-weight: 600; }
+.reports-panel .reports-lesson-times summary::-webkit-details-marker { display: none; }
+.reports-panel .reports-lesson-times[open] .reports-disclosure { transform: rotate(180deg); }
+.reports-panel .reports-lesson-times ul { margin-top: 14px; border-top: 1px solid var(--report-border); padding-top: 6px; }
+.reports-panel .reports-lesson-times li { padding: 10px 0; border-bottom: 1px solid #edf2f8; line-height: 1.7; color: #52657d; }
+.reports-panel .reports-lesson-times li:last-child { border: 0; }
+.reports-panel .reports-note { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 18px; padding: 20px 0; border-bottom: 1px solid #edf2f8; line-height: 1.7; }
+.reports-panel .reports-note:last-child { border: 0; padding-bottom: 4px; }
+.reports-panel .reports-note-date { align-self: start; padding: 8px 4px; border-radius: 10px; background: #f3f7fc; text-align: center; font-size: 12px; font-weight: 600; color: #52657d; }
+@media (max-width: 639px) {
+  .reports-panel { padding: 14px; border-radius: 16px; }
+  .reports-panel .reports-header { gap: 16px; margin-bottom: 18px; }
+  .reports-panel .reports-title-icon { width: 48px; height: 48px; border-radius: 12px; }
+  .reports-panel .reports-title-icon svg { width: 26px; height: 26px; }
+  .reports-panel .reports-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .reports-panel .reports-tabs:has(> button:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reports-panel .reports-tabs > button { min-width: 0; min-height: 76px; height: auto; padding: 10px 4px; white-space: normal; line-height: 1.3; text-align: center; }
+  .reports-panel .reports-toolbar { padding: 14px; gap: 14px; }
+  .reports-panel .reports-toolbar > label { flex-basis: 100%; max-width: none; }
+  .reports-panel .reports-actions { margin-left: 0; width: 100%; gap: 8px; }
+  .reports-panel .reports-actions #report-search { flex: 1 1 100%; order: 1; }
+  .reports-panel .reports-actions #report-search input { width: 100%; min-width: 0; }
+  .reports-panel .reports-group-heading h3 { gap: 8px; font-size: 16px; }
+  .reports-panel .reports-entity-icon { width: 34px; height: 34px; }
+  .reports-panel .reports-group-heading { gap: 8px; }
+  .reports-panel .reports-lesson-times,
+  .reports-panel .reports-lesson-notes { padding: 12px; }
+  .reports-panel .reports-note { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 16px 0; }
+  .reports-panel .reports-note-date { justify-self: start; padding: 5px 10px; }
+}
+
 @utility scrollbar-thin {
   scrollbar-width: thin;
 }
