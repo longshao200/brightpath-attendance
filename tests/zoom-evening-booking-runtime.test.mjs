@@ -100,6 +100,8 @@ function uiBooking(h, items) {
   let drawer = false; const notifications = [];
   const common = { ...formatters, ...board, ...occupancy, START_HOUR: board.ZOOM_SCHEDULE_START_HOUR, END_HOUR: board.ZOOM_SCHEDULE_END_HOUR,
     timeValue: total => `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`,
+    // FocusScope behavior is exercised by the real Chromium dialog regression.
+    releaseModalOrigin() {}, drawerOrigin:{current:null},
     clearZoomReplacementSource, clearContext() {}, activeItems: items, initialContext: null, activeRescheduleDraft: null, normalizeZoomRescheduleDraft: () => null,
     form, bookableClasses: [{ id: 'qa-class', teacher_id: 'alice' }], setActiveRescheduleDraft() {}, setSelected() {},
     setForm: update => Object.assign(form, update(form)), setDrawer: value => { drawer = value; },

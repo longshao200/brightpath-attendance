@@ -49,7 +49,7 @@ test("Extra and Replacement drawer selectors do not depend on an unsafe role rea
 test("every occupancy query receives the authenticated user", () => {
   assert.match(route, /scheduleRows\(start, end, user\)/);
   assert.match(route, /scheduleRows\(lessonDate, lessonDate, user\)/);
-  assert.match(route, /scheduleRows\(String\(booking\.lesson_date\), String\(booking\.lesson_date\), user\)/);
+  assert.match(route, /scheduleRows\(String\(booking\.lesson_date\), String\(booking\.lesson_date\), user, false\)/);
   assert.doesNotMatch(route, /scheduleRows\(lessonDate, lessonDate\)/);
 });
 

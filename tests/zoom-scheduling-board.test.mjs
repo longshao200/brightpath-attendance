@@ -145,7 +145,7 @@ test("Zoom week navigation uses the range trigger and clears stale date focus", 
 test("Zoom Schedule ignores stale week loads and serializes booking mutations", async () => {
   const ui = await read("components/zoom-schedule.tsx");
   assert.match(ui, /const loadVersion = useRef\(0\), mutationInFlight = useRef\(false\)/);
-  assert.match(ui, /const loadsInFlight = useRef\(0\)/);
+  assert.match(ui, /const scheduleRead = useRef</);
   assert.match(ui, /const version = \+\+loadVersion\.current/);
   assert.match(ui, /if \(version === loadVersion\.current\) \{[\s\S]*?setData\(nextData\)/);
   assert.match(ui, /if \(version === loadVersion\.current\) setError/);

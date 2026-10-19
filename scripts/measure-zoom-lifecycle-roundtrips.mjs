@@ -15,7 +15,7 @@ for(const variant of ['baseline','repair'])test(variant,async t=>{
  const actor='qa-admin',authorized=async()=>true;
  await measure('Regular Soft Cancel',()=>svc.zoomRegularSoftAction('CANCEL',source,{reason:'test'},actor,authorized));
  const cancelled=(await h.exec('SELECT * FROM lesson_instances WHERE id=?',[source.id])).results[0];
- await svc.zoomRegularSoftAction('RESTORE',cancelled,{},actor,authorized);
+ await measure('Regular Restore',()=>svc.zoomRegularSoftAction('RESTORE',cancelled,{},actor,authorized));
  const bookingId=crypto.randomUUID();await h.call('ngck','zoom-schedule',{action:'submit',bookingId,classId:source.class_id,teacherId:'qa-ngck',type:'REPLACEMENT',lessonDate:h.deps.addDays(h.date,1),startTime:'14:00',endTime:'15:00',originalLessonId:source.id,classSlotId:source.class_slot_id,originalProviderAccountKey:'ZOOM_ACCOUNT_1',originalMeetingId:'5151',providerAccountKey:'ZOOM_ACCOUNT_1',calendarSyncEnabled:false});
  const booking=(await h.exec('SELECT * FROM zoom_booking_requests WHERE id=?',[bookingId])).results[0];let booked;
  await measure('Replacement Approve',async()=>{booked=await svc.bookSameAccountZoomV3(booking,actor,()=>h.schedule.approvalOriginalLesson(booking),authorized);});

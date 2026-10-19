@@ -14,7 +14,7 @@ function clientHarness(){
 }
 test('two isolated update clients receive peer changes without shared storage; dedupe, gaps and reconnect reconcile authority',()=>{
  const a=clientHarness(),b=clientHarness();a.changed(1);b.changed(1);b.changed(1);assert.equal(b.events.filter(e=>e.reason==='notification').length,1);b.changed(3);assert.deepEqual(b.events.at(-1).scopes,['app','attendance','zoom']);
- const old=b.sockets[0];b.visibility(false);assert.equal(old.readyState,3);b.visibility(true);assert.equal(b.sockets.length,2);old.message({type:'changed',epoch:'qa-epoch',revision:999,scopes:['app']});b.sockets[1].open();b.sockets[1].message({type:'ready',epoch:'new-epoch',revision:0});assert.equal(b.events.at(-1).reason,'reconnect');b.client.dispose();a.client.dispose();
+ const old=b.sockets[0];b.visibility(false);assert.equal(old.readyState,3);b.visibility(true);assert.equal(b.sockets.length,2);old.message({type:'changed',epoch:'qa-epoch',revision:999,scopes:['app']});b.sockets[1].open();b.sockets[1].message({type:'ready',epoch:'new-epoch',revision:0});assert.equal(b.events.at(-1).reason,'reconnect');assert.equal(b.events.at(-1).cursorChanged,true);b.client.dispose();a.client.dispose();
 });
 test('self request echoes are ignored only locally; concurrent peer notifications are reread after own write settles',()=>{
  const h=clientHarness(),mutation=h.client.mutation('/api/app',{method:'POST',body:JSON.stringify({action:'set_attendance'})});h.changed(1,{mutationId:mutation.id});assert.equal(h.events.filter(e=>e.reason==='notification').length,0);
@@ -66,4 +66,33 @@ test('authoritative CLOSED projection updates History/Reports and disables QR wi
  const data={sessions:[{id:'one',lesson_instance_id:'occ',teacher_id:'actual',qr_available:1},{id:'other'}],history:[],historyRecords:[{session_id:'other',student_id:'keep'}],attendanceLessons:[{occurrence_id:'occ',teacher_id:'fixed'},{occurrence_id:'sibling',teacher_id:'other'}],upcoming:[],summary:{attendanceRate:0},substituteDuties:[]};
  const result={sessions:[{id:'one',lesson_instance_id:'occ',status:'CLOSED',lesson_note:'peer note',teacher_id:'actual',qr_available:0}],records:[{session_id:'one',student_id:'student',status:'PRESENT'}],missingSessionIds:[],attendanceRate:100};
  const next=applySharedSessions(data,result);assert.deepEqual(next.sessions,[{id:'other'}]);assert.equal(next.history[0].status,'CLOSED');assert.equal(next.history[0].qr_available,0);assert.equal(next.attendanceLessons[0].teacher_id,'fixed');assert.equal(next.attendanceLessons[0].attendance_state,'CLOSED');assert.equal(next.attendanceLessons[1],data.attendanceLessons[1]);assert.equal(next.historyRecords.length,2);assert.equal(next.summary.attendanceRate,100);
+});
+
+test('focus/visible/fallback/unchanged reconnect share an active authority read instead of aborting it',async()=>{
+ const pending=deferred();let reads=0,aborts=0,invalidations=0;
+ const refresh=createUpdateRefresh(async(_scopes,event)=>{reads++;event.signal.addEventListener('abort',()=>aborts++);await pending.promise;},{delayMs:0,invalidate:()=>invalidations++});
+ refresh.request({type:'invalidate',scopes:['app','zoom'],reason:'focus'});await wait(5);
+ for(const reason of ['visible','fallback','reconnect','focus','subscribe'])refresh.request({type:'invalidate',scopes:['app','zoom'],reason});
+ await wait(5);assert.equal(reads,1);assert.equal(aborts,0);assert.equal(invalidations,0);pending.resolve();await wait(5);assert.equal(reads,1);refresh.dispose();
+});
+test('a changed reconnect cursor fences a passive read, while an uncovered passive scope gets one trailing read',async()=>{
+ let release;const calls=[];let invalidations=0;
+ const refresh=createUpdateRefresh(async(scopes,event)=>{calls.push({scopes,reason:event.reason});if(calls.length===1)await new Promise((resolve,reject)=>{release=resolve;event.signal.addEventListener('abort',()=>reject(new DOMException('stale','AbortError')));});},{delayMs:0,invalidate:()=>invalidations++});
+ refresh.request({type:'invalidate',scopes:['app'],reason:'focus'});await wait(5);
+ refresh.request({type:'invalidate',scopes:['zoom'],reason:'visible'});release();await wait(10);
+ assert.deepEqual(calls,[{scopes:['app'],reason:'focus'},{scopes:['zoom'],reason:'visible'}]);assert.equal(invalidations,0);
+ refresh.request({type:'invalidate',scopes:['app'],reason:'reconnect',cursorChanged:true});await wait(5);assert.equal(invalidations,1);refresh.dispose();
+});
+test('passive polling after a committed change keeps its own reason and does not pretend to be another notification',async()=>{
+ const reasons=[];let invalidations=0;
+ const refresh=createUpdateRefresh(async(_scopes,event)=>{reasons.push(event.reason);},{delayMs:0,invalidate:()=>invalidations++});
+ for(const reason of ['notification','fallback','focus']){refresh.request({type:'invalidate',scopes:['app'],reason});await wait(5);}
+ assert.deepEqual(reasons,['notification','fallback','focus']);assert.equal(invalidations,1);refresh.dispose();
+});
+test('a reconnect with a changed cursor supersedes an active passive snapshot',async()=>{
+ const calls=[];let invalidations=0;
+ const refresh=createUpdateRefresh(async(scopes,event)=>{calls.push({scopes,signal:event.signal});if(calls.length===1)await new Promise(resolve=>event.signal.addEventListener('abort',resolve,{once:true}));},{delayMs:0,invalidate:()=>invalidations++});
+ refresh.request({type:'invalidate',reason:'focus',scopes:['app','zoom']});await wait(5);
+ refresh.request({type:'invalidate',reason:'reconnect',cursorChanged:true,scopes:['app']});await wait(10);
+ assert.equal(calls[0].signal.aborted,true);assert.deepEqual(calls[1].scopes,['app','zoom']);assert.equal(invalidations,1);refresh.dispose();
 });

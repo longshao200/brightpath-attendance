@@ -31,7 +31,7 @@ test("Teacher and Main Admin Zoom controls are derived from server authorization
   assert.match(permissions, /user && \(user\.role === "MAIN_ADMIN" \|\| user\.role === "TEACHER"\)/);
   assert.doesNotMatch(component, /data\.user\.role/);
   assert.match(schedule, /scheduleRows\(lessonDate, lessonDate, user\)/);
-  assert.match(schedule, /scheduleRows\(String\(booking\.lesson_date\), String\(booking\.lesson_date\), user\)/);
+  assert.match(schedule, /scheduleRows\(String\(booking\.lesson_date\), String\(booking\.lesson_date\), user, false\)/);
 });
 
 test("create and retry preserve ordinary Zoom reconciliation without duplicating imported meetings", () => {
