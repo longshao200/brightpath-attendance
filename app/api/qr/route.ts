@@ -6,8 +6,10 @@ async function selectionValue(token: string, occurrenceId: unknown, studentId: u
   return sha256(`qr-choice:${token}:${String(occurrenceId)}:${String(studentId)}`);
 }
 function unavailable(row: Record<string, unknown> | null) {
-  if (!row) return Response.json({error:"This QR attendance link is invalid."},{status:404});
-  if (row.revoked || row.qr_active_lesson_id !== row.id || row.credential_revision !== row.qr_revision || !qrLessonEligible(row) || !qrWindow(row).active) return Response.json({error:Date.now()<qrWindow(row).start?"This lesson has not started yet. QR attendance is not available.":"This QR attendance link is closed or expired. Ask your teacher for help."},{status:410});
+  // A temporary rejection must not survive the effective lesson starting (or a
+  // Regular identity moving to its Replacement). HTTP 410 is cacheable by default.
+  if (!row) return Response.json({error:"This QR attendance link is invalid."},{status:404,headers:{"cache-control":"no-store"}});
+  if (row.revoked || row.qr_active_lesson_id !== row.id || row.credential_revision !== row.qr_revision || !qrLessonEligible(row) || !qrWindow(row).active) return Response.json({error:Date.now()<qrWindow(row).start?"This lesson has not started yet. QR attendance is not available.":"This QR attendance link is closed or expired. Ask your teacher for help."},{status:410,headers:{"cache-control":"no-store"}});
   return null;
 }
 async function roster(classId: unknown) {
@@ -20,7 +22,7 @@ export async function GET(request: Request) {
     const lesson=await findQrLesson(token);const rejected=unavailable(lesson);if(rejected)return rejected;
     const row=lesson!;const students=await roster(row.class_id);
     return Response.json({students:await Promise.all(students.results.map(async st=>({englishFullName:st.english_full_name,selection:await selectionValue(token,row.id,st.id)}))),session:{className:row.class_name,subject:row.subject,lessonDate:row.lesson_date,startTime:row.start_time,endTime:row.end_time,type:row.type}},{headers:{"cache-control":"no-store"}});
-  } catch { return Response.json({error:"Unable to load this attendance session."},{status:500}); }
+  } catch { return Response.json({error:"Unable to load this attendance session."},{status:500,headers:{"cache-control":"no-store"}}); }
 }
 export async function POST(request: Request) {
   const startedAt=performance.now();

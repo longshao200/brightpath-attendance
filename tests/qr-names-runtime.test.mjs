@@ -73,7 +73,7 @@ test('actual QR page loads enrolled names, requires explicit choice, and submits
     useEffect: callback => { effect ??= callback; },
     window: { location: { search: '?token=token' }, setTimeout: callback => { callback(); return 1; }, clearTimeout() {} },
     fetch: async (url, options) => {
-      if (!options) { pendingLoad=h.get(); return pendingLoad; }
+      if (options?.method !== 'POST') { assert.equal(options.cache,'no-store'); pendingLoad=h.get(); return pendingLoad; }
       const body = JSON.parse(options.body);
       requests.push(body);
       const result = await h.call(body);
