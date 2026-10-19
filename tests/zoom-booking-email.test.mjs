@@ -28,10 +28,12 @@ for(const pg of [false,true])for(const type of ['EXTRA','REPLACEMENT'])test(`${t
  const request=body(type),saved=await h.call('ngck','zoom-schedule',request);assert.equal(saved.status,201,JSON.stringify(saved));assert.equal(saved.body.status,'PENDING');await h.drain();
  assert.equal(registrations(),1);assert.equal(deliveries.length,1);
  const {url,init,body:message}=deliveries[0];assert.equal(url,'https://api.resend.com/emails');assert.deepEqual(message.to,['admin@example.test']);assert.equal(message.from,runtime.NOTIFICATION_FROM_EMAIL);
+ assert.equal(message.subject,"BrightPath — New Zoom Booking request");
  assert.equal(init.headers['Idempotency-Key'],`zoom-booking-pending/${request.bookingId}`);assert.ok(init.signal instanceof AbortSignal);
  for(const value of ['Class <script> & "A"','NG CHUN KIAT',type,request.lessonDate,'20:00–21:00','Zoom Account 1','Sign in','Approve or Reject'])assert.ok(message.text.includes(value),value);
  assert.ok(!message.html.includes('<script>'));assert.ok(message.html.includes('&lt;script&gt;'));assert.ok(message.html.includes('&amp;'));
  const review=new URL(message.text.match(/Review request: (.+)/)[1]);assert.equal(review.origin,runtime.APP_BASE_URL);assert.deepEqual(zoomBookingReviewTarget(review.search),{bookingId:request.bookingId,lessonDate:request.lessonDate});assert.ok(!review.search.includes('token'));assert.ok(!review.search.includes('action'));
+ assert.equal(message.text,`A new Zoom Booking request is pending approval.\n\nClass: Class <script> & "A"\nTeacher: NG CHUN KIAT\nBooking Type: ${type}\nDate: ${request.lessonDate}\nTime: 20:00–21:00 (Malaysia time)\nZoom Account: Zoom Account 1\n\nSign in to BrightPath as Main Admin to review this request and Approve or Reject. This email is notification only.\n\nReview request: ${review.href}`);
  assert.equal((await h.call('ngck','zoom-schedule',request)).status,200);await h.drain();assert.equal(deliveries.length,1);assert.equal(h.calls.length,0,'Teacher requests do not create or modify Zoom meetings');
  assert.equal((await h.call('qa-admin','zoom-schedule',{action:'reject',bookingId:request.bookingId})).status,200);await h.drain();assert.equal(deliveries.length,1,'review is not another notification');
  const second=body(type);assert.equal((await h.call('ngck','zoom-schedule',second)).status,201);await h.drain();assert.equal(deliveries.length,2,'a new request gets a new email');assert.notEqual(deliveries[0].init.headers['Idempotency-Key'],deliveries[1].init.headers['Idempotency-Key']);
