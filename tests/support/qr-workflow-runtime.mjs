@@ -13,7 +13,7 @@ export async function qrHarness(t,{pg=false,seed=true,legacy=false,legacyRecords
  const sqlite=pg?null:new DatabaseSync(':memory:');const postgres=pg?new PGlite():null;t.after(async()=>pg?postgres.close():sqlite.close());
  if(pg)await postgres.exec('CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;');else sqlite.exec('PRAGMA foreign_keys=ON');
  const folder=pg?'drizzle-postgres':'drizzle';const files=(await readdir(new URL(`../../${folder}/`,import.meta.url))).filter(name=>name.endsWith('.sql')).sort();
- const migration=files.pop();
+ const index=files.findIndex(name=>name.includes('lesson_qr_credentials'));const migration=files[index];const later=files.splice(index+1);files.splice(index);
  for(const file of files){const sql=await read(`${folder}/${file}`);if(pg)await postgres.exec(sql);else sqlite.exec(sql);}
  if(pg)await postgres.exec('SET search_path TO brightpath,public');
  let clock=new Date('2026-10-19T10:00:00Z');
@@ -40,6 +40,7 @@ export async function qrHarness(t,{pg=false,seed=true,legacy=false,legacyRecords
  if(legacy)await exec("INSERT INTO attendance_sessions(id,lesson_instance_id,class_id,teacher_id,qr_token_hash,qr_access_code,expires_at)VALUES('legacy','lesson','class','alice',?,'legacy-token','2026-10-19T10:30:00Z')",[await sha256('legacy-token')]);
  if(legacyRecords)await exec("INSERT INTO attendance_records(id,attendance_session_id,student_id,class_id,student_name_snapshot,status,method,check_in_time)VALUES('legacy-record','legacy','a','class','Same Name','PRESENT','QR','2026-10-19T10:00:00Z')");
  const sql=await read(`${folder}/${migration}`);if(pg)await postgres.exec(sql);else sqlite.exec(sql);
+ for(const file of later){const next=await read(`${folder}/${file}`);if(pg)await postgres.exec(next);else sqlite.exec(next);}
  const deps={...time,env:{BRIGHTPATH_DATABASE:pg?"postgres":"d1"},waitUntil:()=>{},syncLessonToGoogle:async()=>({status:"SKIPPED"}),getDb:()=>db,randomToken,sha256,Date:FixtureDate,normalizeStudentName:s=>s.trim().toLowerCase(),requireUser:async()=>actor};
  Object.assign(deps,compile(await read('lib/lesson-qr-window.ts'),{...time,Date:FixtureDate},'return {qrWindow};'));
  Object.assign(deps,compile(await read('lib/lesson-qr.ts'),deps,'return {QR_DURATIONS,qrPolicyTeacherSql,prepareLessonQrIssuance,qrLessonSql,authorizedQrLesson,qrLessonEligible,issueLessonQr,findQrLesson};'));
