@@ -2345,7 +2345,7 @@ export async function POST(request: Request) {
       }
       case "close_session": {
         const sessionId = required(body.sessionId, "Session");
-        const note = required(body.lessonNote, "Lesson Note");
+        const note = text(body.lessonNote);
         const session = await db.prepare("SELECT class_id, lesson_instance_id FROM attendance_sessions WHERE id=? AND status='OPEN'").bind(sessionId).first<Record<string, unknown>>();
         if (!session) return Response.json({ error: "Open session not found." }, { status: 404 });
         if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, String(session.lesson_instance_id));
@@ -2357,7 +2357,7 @@ export async function POST(request: Request) {
             WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' AND EXISTS(SELECT 1 FROM attendance_sessions finalize_guard WHERE finalize_guard.id=? AND finalize_guard.status='OPEN')
             ON CONFLICT(attendance_session_id, student_id) DO NOTHING`).bind(sessionId, session.class_id, session.class_id, sessionId),
           db.prepare("UPDATE attendance_records SET status='ABSENT', method=COALESCE(method, 'FINALIZED'), updated_at=CURRENT_TIMESTAMP WHERE attendance_session_id=? AND status='PENDING' AND EXISTS(SELECT 1 FROM attendance_sessions finalize_guard WHERE finalize_guard.id=? AND finalize_guard.status='OPEN')").bind(sessionId,sessionId),
-          db.prepare("UPDATE attendance_sessions SET lesson_note=CASE WHEN ?=1 AND LENGTH(TRIM(COALESCE(lesson_note,'')))>0 THEN lesson_note ELSE ? END, status='CLOSED', closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='OPEN'").bind(body.preserveSavedLessonNote === true ? 1 : 0, note, sessionId),
+          db.prepare("UPDATE attendance_sessions SET lesson_note=CASE WHEN ?=1 AND LENGTH(TRIM(COALESCE(lesson_note,'')))>0 THEN lesson_note ELSE ? END, status='CLOSED', closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='OPEN'").bind(body.preserveSavedLessonNote === true || body.lessonNote === undefined ? 1 : 0, note || null, sessionId),
           db.prepare("UPDATE lesson_instances SET status='COMPLETED', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(session.lesson_instance_id),
           ...closedAttendanceProjection(db, sessionId),
         ]);
