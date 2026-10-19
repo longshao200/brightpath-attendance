@@ -1,0 +1,91 @@
+{
+  "fixture": "Real notifyPendingZoomBooking HTML; fake database and email delivery; no external requests",
+  "checks": [
+    {
+      "width": 320,
+      "variant": "standard",
+      "horizontal_overflow": false,
+      "button_height": 56,
+      "passed": true
+    },
+    {
+      "width": 320,
+      "variant": "long",
+      "horizontal_overflow": false,
+      "button_height": 56,
+      "passed": true
+    },
+    {
+      "width": 320,
+      "variant": "gmail-style-fallback",
+      "horizontal_overflow": false,
+      "button_height": 56,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "variant": "standard",
+      "horizontal_overflow": false,
+      "button_height": 56,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "variant": "long",
+      "horizontal_overflow": false,
+      "button_height": 56,
+      "passed": true
+    },
+    {
+      "width": 375,
+      "variant": "gmail-style-fallback",
+      "horizontal_overflow": false,
+      "button_height": 56,
+      "passed": true
+    },
+    {
+      "width": 414,
+      "variant": "standard",
+      "horizontal_overflow": false,
+      "button_height": 56,
+      "passed": true
+    },
+    {
+      "width": 414,
+      "variant": "long",
+      "horizontal_overflow": false,
+      "button_height": 56,
+      "passed": true
+    },
+    {
+      "width": 414,
+      "variant": "gmail-style-fallback",
+      "horizontal_overflow": false,
+      "button_height": 56,
+      "passed": true
+    },
+    {
+      "width": 800,
+      "variant": "standard",
+      "horizontal_overflow": false,
+      "button_height": 56,
+      "passed": true
+    },
+    {
+      "width": 800,
+      "variant": "long",
+      "horizontal_overflow": false,
+      "button_height": 56,
+      "passed": true
+    },
+    {
+      "width": 800,
+      "variant": "gmail-style-fallback",
+      "horizontal_overflow": false,
+      "button_height": 56,
+      "passed": true
+    }
+  ],
+  "external_requests": 0,
+  "page_errors": []
+}

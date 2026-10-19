@@ -1,0 +1,17 @@
+{
+  "fixture": "real Home/login/schedule handlers, isolated users, future-week request; no external traffic",
+  "results": [
+    {
+      "mode": "login-required",
+      "passed": true
+    },
+    {
+      "mode": "signed-in-admin",
+      "passed": true
+    },
+    {
+      "mode": "teacher",
+      "passed": true
+    }
+  ]
+}
