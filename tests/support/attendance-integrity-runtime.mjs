@@ -14,7 +14,15 @@ export function action(name) {
  const marker = `case "${name}": {`; const begin=route.indexOf(marker);
  if(begin<0) throw new Error(`Retired action ${name} has no implementation`);
  const tail=route.slice(begin+marker.length); const end=tail.search(/\n      (?:case "|default:)/);
- return tail.slice(0,end).trim().slice(0,-1);
+ const body = tail.slice(0,end).trim().slice(0,-1);
+ // Sliced actions must include their real enclosing timing helper. The fixture
+ // supplies authentication directly, so its auth duration is zero.
+ if (body.includes("cancellationResponse(")) {
+  const helper=route.match(/  function cancellationResponse[\s\S]*?\n  }\n/)?.[0];
+  if(!helper)throw new Error("Cancel response helper was not linked");
+  return `const startedAt=performance.now();const authMs=0;const operation=${JSON.stringify(name)};${helper}\n${body}`;
+ }
+ return body;
 }
 export function fixture(context) {
   const sqlite = new DatabaseSync(':memory:');

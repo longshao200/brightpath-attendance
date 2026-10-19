@@ -45,8 +45,8 @@ test("create and retry preserve ordinary Zoom reconciliation without duplicating
 
 test("slot reconciliation persists real meeting identity and stays idempotent", () => {
   assert.match(sync, /class_slot_id/);
-  assert.match(sync, /if \(current\?\.zoom_meeting_id && current\.reconciliation_state !== "PROVIDER_MISSING"\)[\s\S]*updateZoomMeeting/);
-  assert.ok(sync.indexOf('current.reconciliation_state !== "PROVIDER_MISSING"') < sync.indexOf("const created = await createZoomMeeting", sync.indexOf("reconcileZoomClassSlots")));
+  assert.match(sync, /if \(current\?\.zoom_meeting_id\)[\s\S]*getZoomMeeting[\s\S]*updateZoomMeeting/);
+  assert.ok(sync.indexOf('const original = (await getZoomMeeting',sync.indexOf("reconcileZoomClassSlots")) < sync.indexOf("const created = await createZoomMeeting",sync.indexOf("reconcileZoomClassSlots")));
   assert.match(sync, /external_resource_id=\?,status='ACTIVE'/);
   assert.match(sync, /INSERT INTO zoom_class_mappings \(provider_account_key,zoom_meeting_id,class_id,class_slot_id/);
 });
@@ -109,8 +109,9 @@ test("confirmed cancellation updates only the exact occurrence and restores its 
 test("slot edits retire only stale mappings and failures remain truthful and retryable", () => {
   assert.match(sync, /existing\.results\.filter\(\(row\) => !sharedMappings\.has\(row\) && !wantedIds\.has/);
   assert.match(sync, /deleteSlotMeeting\(stale\)/);
-  assert.match(sync, /UPDATE class_slot_provider_mappings SET status='DISABLED'/);
-  assert.match(sync, /reconciliation_state='SCHEDULE_MISMATCH'/);
+  const slots=sync.slice(sync.indexOf("export async function reconcileZoomClassSlots"),sync.indexOf("function safeLog"));
+  assert.doesNotMatch(slots, /SET status='DISABLED'/);
+  assert.match(slots, /failureReason: syncFailure\(error\)\.message/);
   assert.match(appRoute, /UPDATE class_slot_provider_mappings SET status='DISABLED'/);
 });
 

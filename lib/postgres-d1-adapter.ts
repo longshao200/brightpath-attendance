@@ -157,10 +157,10 @@ export class PostgresD1Database implements ApplicationDatabase {
     // Hyperdrive may reuse PostgreSQL server connections, so session-level SET
     // state is not a safe boundary. A transaction pins these settings to the
     // same transaction as every application statement sent through this adapter.
-    await client.query("BEGIN");
     try {
-      await client.query("SET LOCAL search_path TO brightpath, public");
-      await client.query("SET LOCAL TIME ZONE 'UTC'");
+      // This constant, parameter-free simple query uses one wire round trip.
+      // Keep SET LOCAL inside BEGIN: pooled connections must not leak settings.
+      await client.query("BEGIN; SET LOCAL search_path TO brightpath, public; SET LOCAL TIME ZONE 'UTC'");
     } catch (error) {
       await client.query("ROLLBACK").catch(() => undefined);
       throw error;

@@ -36,7 +36,10 @@ test("multi-account Restore reports exact failures and activates only after orig
   assert.match(restore, /ZOOM_RESTORE_BLOCKED/);
   assert.match(restore, /ZOOM_RESTORE_INCOMPLETE/);
   assert.ok(restore.indexOf("zoomSync.status === \"FAILED\"") < restore.indexOf("UPDATE classes SET status='ACTIVE'"));
-  assert.match(sync, /reconciliation_state !== "PROVIDER_MISSING"/);
+  const verification=sync.slice(sync.indexOf("export async function verifyZoomClassRestore"),sync.indexOf("export async function commitZoomClassRestore"));
+  assert.match(verification, /ORIGINAL_MAPPING_MISSING_OR_AMBIGUOUS/);
+  assert.match(verification, /ORIGINAL_MAPPING_CHANGED/);
+  assert.match(verification, /await renewArchivedZoomSeries/);
   assert.match(sync, /UPDATE zoom_class_mappings SET zoom_meeting_id=\?/);
 });
 

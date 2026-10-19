@@ -71,7 +71,7 @@ test("normal add_class validates account ownership, maps existing meeting, and s
   assert.match(add, /const zoomSync = importingExistingZoomMeeting[\s\S]*await syncZoomClassMeetingNames/);
   assert.match(add, /hasV2ZoomSlots[\s\S]*await reconcileZoomClassSlots/);
   assert.doesNotMatch(add, /zoomImportSource|rawImportSource/);
-  assert.match(sync, /if \(current\?\.zoom_meeting_id && current\.reconciliation_state !== "PROVIDER_MISSING"\)[\s\S]*await updateZoomMeeting/);
+  assert.match(sync, /if \(current\?\.zoom_meeting_id\)[\s\S]*await getZoomMeeting[\s\S]*await updateZoomMeeting/);
   assert.ok(sync.indexOf("if (current?.zoom_meeting_id") < sync.indexOf("const created = await createZoomMeeting", sync.indexOf("reconcileZoomClassSlots")));
 });
 

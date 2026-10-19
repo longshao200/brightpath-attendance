@@ -35,7 +35,7 @@ test("PostgreSQL adapter preserves prepared statements and atomic batches", () =
   assert.match(adapter, /replaceQuestionParameters/);
   assert.match(adapter, /STRING_AGG/);
   assert.match(adapter, /CAST\(\? AS text\) IS NULL/);
-  assert.match(adapter, /await client\.query\("BEGIN"\)/);
+  assert.match(adapter, /await client\.query\("BEGIN; SET LOCAL search_path TO brightpath, public; SET LOCAL TIME ZONE 'UTC'"\)/);
   assert.match(adapter, /await client\.query\("COMMIT"\)/);
   assert.match(adapter, /await client\.query\("ROLLBACK"\)/);
   assert.match(adapter, /SET LOCAL search_path TO brightpath, public/);
@@ -43,7 +43,7 @@ test("PostgreSQL adapter preserves prepared statements and atomic batches", () =
 
 test("every PostgreSQL operation resolves tables in brightpath inside its transaction", () => {
   assert.doesNotMatch(adapter, /client\.query\("SET search_path/);
-  assert.match(adapter, /beginTransaction[\s\S]*?"BEGIN"[\s\S]*?"SET LOCAL search_path TO brightpath, public"/);
+  assert.match(adapter, /beginTransaction[\s\S]*?"BEGIN; SET LOCAL search_path TO brightpath, public; SET LOCAL TIME ZONE 'UTC'"/);
   const execute = adapter.match(/async execute<[\s\S]*?\n  async batch/)?.[0] ?? "";
   const batch = adapter.match(/async batch\(statements[\s\S]*?\n  }\n}/)?.[0] ?? "";
   for (const operation of [execute, batch]) {

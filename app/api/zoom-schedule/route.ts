@@ -326,13 +326,13 @@ export async function POST(request: Request) {
       let resource: Row | null = null;
       if (type === "REGULAR") {
         if (classSlotId) {
-          resource = await db.prepare(`SELECT pm.provider_account_key,m.zoom_meeting_id,ws.start_date,ws.weekday
+          resource = await db.prepare(`SELECT pm.provider_account_key,m.zoom_meeting_id,m.zoom_host_id,ws.start_date,ws.weekday
             FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
             JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
-            JOIN zoom_class_mappings m ON m.class_id=c.id AND (m.class_slot_id=ws.id OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||ws.id) AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED'
+            JOIN zoom_class_mappings m ON m.class_id=c.id AND ((m.class_slot_id=ws.id AND pm.external_resource_id=m.zoom_meeting_id) OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||ws.id) AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED'
             WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' AND c.status='ACTIVE' LIMIT 1`).bind(classSlotId,classId).first<Row>();
         } else {
-          resource = await db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,c.start_date,c.weekly_day AS weekday
+          resource = await db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id,c.start_date,c.weekly_day AS weekday
             FROM classes c JOIN zoom_class_mappings m ON m.class_id=c.id AND m.class_slot_id IS NULL AND m.disposition='LINKED'
             WHERE c.id=? AND c.status='ACTIVE' AND c.platform_type='ZOOM'
               AND NOT EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.class_id=c.id AND ws.status='ACTIVE') LIMIT 1`).bind(classId).first<Row>();
