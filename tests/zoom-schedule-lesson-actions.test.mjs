@@ -29,7 +29,9 @@ test("Open Class Detail resolves stable class_id through authoritative app state
   assert.match(zoom, /openClassDetail\(String\(selected\.class_id\)\)/);
   assert.match(app, /function openZoomClassDetail\(classId: string\)[\s\S]*findClass\(classId\)/);
   assert.match(app, /This Class is no longer available or you no longer have access/);
-  assert.doesNotMatch(zoom, /location\.reload|window\.location/);
+  // Email deep links read location.search; cross-view actions must still never
+  // reload, assign a new URL, or invoke location.assign/replace.
+  assert.doesNotMatch(zoom, /location\.reload|window\.location(?:\.(?:href|search|pathname))?\s*=(?!=)|window\.location\.(?:assign|replace)\s*\(/);
 });
 
 test("Regular cancellation offers Cancel Only and the shared Replacement flow", () => {

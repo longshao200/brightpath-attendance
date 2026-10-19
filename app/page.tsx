@@ -1,4 +1,5 @@
 "use client";
+import { zoomBookingReviewTarget } from "@/lib/zoom-booking-review.mjs";
 
 import { reconcileLessonRequest } from "@/lib/lesson-request-reconciliation.mjs";
 import { QrExpirySettings } from "@/components/qr-expiry-settings";
@@ -2479,6 +2480,11 @@ export default function Home() {
   const [loading, setLoading] = useState(sessionPresent);
   const [bootstrapUnavailable, setBootstrapUnavailable] = useState(false);
   const [view, setView] = useState<View>("dashboard");
+  useEffect(() => {
+    if (user?.role !== "MAIN_ADMIN" || !zoomBookingReviewTarget(window.location.search)) return;
+    const timer = window.setTimeout(() => setView("zoom"), 0);
+    return () => window.clearTimeout(timer);
+  }, [user?.role]);
   const [mobileNav, setMobileNav] = useState(false);
   const [dialog, setDialog] = useState<"student" | "teacher" | "class" | "enrol" | "session" | null>(null);
   const [importClassQueue, setImportClassQueue] = useState<ImportClassDraft[]>([]);

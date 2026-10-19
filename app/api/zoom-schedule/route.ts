@@ -1,3 +1,4 @@
+import { notifyPendingZoomBooking } from "@/lib/zoom-booking-email";
 import { zoomLifecycleStatus } from "@/lib/zoom-lifecycle-v3";
 import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
 import { bookZoomReplacement } from "@/lib/zoom-replacement-booking-lifecycle";
@@ -467,10 +468,12 @@ export async function POST(request: Request) {
       const completed = await db.prepare("SELECT provider_meeting_id FROM zoom_booking_requests WHERE id=? AND status='BOOKED' LIMIT 1").bind(bookingId).first<Row>();
         return Response.json({ ok: true, id: bookingId, status: "BOOKED", lessonId, providerStatus: "BOOKED", providerAccountKey, providerMeetingId: completed?.provider_meeting_id }, { status: 201 });
       }
+      let newPending = false;
       try {
-        await db.batch([db.prepare(`INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,original_lesson_id,notes,status,provider_status,provider_account_key,calendar_sync_enabled)
+        const [saved] = await db.batch([db.prepare(`INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,original_lesson_id,notes,status,provider_status,provider_account_key,calendar_sync_enabled)
           VALUES (?,?,?,?,?,?,?,?,?,?,'PENDING','DISABLED',?,?) ON CONFLICT(id) DO NOTHING`).bind(bookingId,classId,teacherId,type,lessonDate,startTime,endTime,originalDate || null,originalLessonId,bookingNotes || null,providerAccountKey,calendarSyncEnabled),
           bookingSourceAudit(bookingId, user, { originalLessonId: clean(body.originalLessonId), classSlotId: originalSlotId, originalProviderAccountKey, originalMeetingId, rescheduledFromBookingId, rescheduledFromOccurrenceId })]);
+        newPending = saved.meta.changes === 1;
       } catch (error) {
         const code = String((error as { code?: unknown })?.code ?? "");
         const message = error instanceof Error ? error.message : "";
@@ -478,6 +481,10 @@ export async function POST(request: Request) {
           return Response.json({ error: "The original lesson is already reserved by another live Replacement request." }, { status: 409 });
         }
         throw error;
+      }
+      if (newPending && user.role === "TEACHER") {
+        try { waitUntil(notifyPendingZoomBooking(db, env, bookingId)); }
+        catch { console.error("brightpath_zoom_booking_email", { outcome: "registration_failed" }); }
       }
       return Response.json({ ok: true, id: bookingId, status: "PENDING", providerStatus: "DISABLED" }, { status: 201 });
     }

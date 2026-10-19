@@ -22,7 +22,7 @@ const [authSource, zoomSource, syncSource, oneOffSource, appSource, scheduleSour
   'lib/server-auth.ts', 'lib/zoom-api.ts', 'lib/zoom-class-sync.ts', 'lib/zoom-one-off-booking.ts', 'app/api/app/route.ts', 'app/api/zoom-schedule/route.ts', 'app/api/zoom-import/route.ts',
 ].map(read));
 
-export async function zoomRepairFixture(t, postgres = false, v3 = false) {
+export async function zoomRepairFixture(t, postgres = false, v3 = false, notifications = {}) {
   const h = await crossAccountFixture(t, postgres);
   const auth = compile(strip(authSource), { env: {}, getDatabase: () => h.db, ...security }, 'return {getUser,requireUser,createTeacherViewCookie};');
   await h.exec("UPDATE teachers SET zoom_scheduling_enabled=1 WHERE id IN ('qa-junwei','qa-ngck','qa-outsider')");
@@ -83,7 +83,7 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false) {
   const oneOff = compile(strip(oneOffSource), {...h.deps,...zoom}, 'return {createOrVerifyZoomBookingMeeting};');
   const deps = {...classFeedback,...h.deps,...auth,...zoom,...sync,...oneOff,...permissions,...scheduling,...replacement,...occupancy,...accounts,...projection,...importModel,mapWithConcurrency};
   const app = compile(strip(appSource), deps, 'return {POST,GET};');
-  const scheduleDeps = { ...deps }; delete scheduleDeps.addDays;
+  const scheduleDeps = { ...deps, notifyPendingZoomBooking: async () => {}, ...notifications }; delete scheduleDeps.addDays;
   const schedule = compile(strip(scheduleSource), scheduleDeps, 'return {POST,GET,approvalOriginalLesson};');
   const bookReplacement=compile(strip(await read('lib/zoom-replacement-booking-lifecycle.ts')),{...deps,...lifecycle},'return bookZoomReplacement;');
   const imports = compile(strip(importSource), deps, 'return {POST,GET};');

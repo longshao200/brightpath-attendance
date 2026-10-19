@@ -1,5 +1,7 @@
 "use client";
 
+import { zoomBookingReviewTarget } from "@/lib/zoom-booking-review.mjs";
+
 import { reconcileLessonRequest } from "@/lib/lesson-request-reconciliation.mjs";
 
 import { subscribeTeacherUpdates, beginUpdateMutation, createUpdateRefresh, isPassiveUpdate } from "@/lib/teacher-update-client.mjs";
@@ -131,8 +133,9 @@ function ApprovalAccountSelector({ availability, value, onChange }: { availabili
 
 export function ZoomSchedule({ currentUser, initialContext, clearContext, notify, openClassDetail, createClassFromZoom, createReplacement, openAttendance, onOccurrenceCancelled }: { currentUser?: ZoomScheduleUser | null; initialContext: Context; clearContext: () => void; notify: (message: string, kind?: "success" | "error") => void; openClassDetail?: (classId: string) => void; createClassFromZoom?: (drafts: ZoomClassPrefill[]) => void; createReplacement?: (lesson: Row) => void; openAttendance?: (lesson: Row) => void; onOccurrenceCancelled?: (response: Record<string, unknown>) => void }) {
   const permissions = zoomSchedulePermissions(currentUser);
+  const reviewRequest = permissions.canApprove && typeof window !== "undefined" && window.location ? zoomBookingReviewTarget(window.location.search) : null;
   const today = malaysiaToday();
-  const [weekStart, setWeekStart] = useState(() => startOfWeek(today));
+  const [weekStart, setWeekStart] = useState(() => startOfWeek(reviewRequest?.lessonDate ?? today));
   const [datePickerOpen, setDatePickerOpen] = useState(false), [focusDate, setFocusDate] = useState<string | null>(null);
   const [data, setData] = useState<Row | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState("");
   const [drawer, setDrawer] = useState(false), [busy, setBusy] = useState(false), [selected, setSelected] = useState<Row | null>(null), [approvalAccount, setApprovalAccount] = useState("");
@@ -299,6 +302,19 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     setForm((current) => source ? { ...current, ...zoomReplacementContext(source), teacherId: "", calendarSyncEnabled: false } : clearZoomReplacementSource(current));
   }
   function inspect(row: Row) { releaseModalOrigin(drawerOrigin); setEditDraft(null); setSelectionVersion((version) => version + 1); setSelected(row); setApprovalAccount(String(row.provider_account_key ?? "")); setDrawer(true); }
+  const reviewedRequest = useRef("");
+  const reviewBookingId = reviewRequest?.bookingId, reviewDate = reviewRequest?.lessonDate;
+  useEffect(() => {
+    if (!reviewBookingId || !reviewDate || !data || data.weekStart !== startOfWeek(reviewDate) || reviewedRequest.current === reviewBookingId) return;
+    const row = ((data.items as Row[] | undefined) ?? []).find(item => item.booking_id === reviewBookingId);
+    if (!row) return;
+    const timer = window.setTimeout(() => {
+      reviewedRequest.current = reviewBookingId;
+      drawerOrigin.current = null;
+      setSelected(row); setApprovalAccount(String(row.provider_account_key ?? "")); setDrawer(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [data, reviewBookingId, reviewDate]);
   useEffect(() => {
     if (!selectedCanHaveMeeting || !selectedHasMeeting || !selected) return;
     let current = true;
