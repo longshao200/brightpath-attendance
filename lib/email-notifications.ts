@@ -17,6 +17,12 @@ export function stagingEmailConfiguration(runtime: Record<string, unknown>): Ema
   return { apiKey, from, baseUrl };
 }
 
+// A definite provider rejection can be retried; transport/5xx failures may have
+// delivered already and must never be treated as a definite failure by digests.
+export class EmailDeliveryRejectedError extends Error {
+  constructor(public readonly status: number) { super(`Resend rejected the email (${status}).`); }
+}
+
 export async function deliverEmail(configuration: EmailConfiguration, message: { to: string; subject: string; text: string; html: string }, options: { idempotencyKey?: string; signal?: AbortSignal } = {}) {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -24,7 +30,7 @@ export async function deliverEmail(configuration: EmailConfiguration, message: {
     ...(options.signal ? { signal: options.signal } : {}),
     body: JSON.stringify({ from: configuration.from, ...message, to: [message.to] }),
   });
-  if (!response.ok) throw new Error(`Resend rejected the email (${response.status}).`);
+  if (!response.ok) throw new EmailDeliveryRejectedError(response.status);
   return response.json().catch(() => ({})) as Promise<{ id?: string }>;
 }
 
@@ -55,7 +61,7 @@ export function reminderMessage(row: Occurrence, type: ReminderType, baseUrl = n
   const url = new URL("/", baseUrl);
   if (type === "CLASS_30_MIN") return { subject: "BrightPath — Class starts in 30 minutes", text: `${row.class_name}\n${details}\n\nYour class starts in 30 minutes.\n\nPrepare your attendance session.`, html: shell("Class starts in 30 minutes", `<p><strong>${escapeHtml(row.class_name)}</strong><br>${escapeHtml(details)}</p><p>Your class starts in 30 minutes.</p><p>Prepare your attendance session.</p>`, { label: "Open BrightPath", url: url.href }) };
   if (type === "CLASS_5_MIN") return { subject: "BrightPath — Class starts in 5 minutes", text: `${row.class_name}\n${details}\n\nOpen QR Attendance when you are ready.`, html: shell("Class starts in 5 minutes", `<p><strong>${escapeHtml(row.class_name)}</strong><br>${escapeHtml(details)}</p><p>Open QR Attendance when you are ready.</p>`, { label: "Open BrightPath", url: url.href }) };
-  return { subject: "BrightPath — Class ends in 10 minutes", text: `${row.class_name}\n\nBefore finishing:\n\nReview attendance\nComplete Lesson Note\nClose Attendance`, html: shell("Class ends in 10 minutes", `<p><strong>${escapeHtml(row.class_name)}</strong></p><p>Before finishing:</p><ul><li>Review attendance</li><li>Complete Lesson Note</li><li>Close Attendance</li></ul>`, { label: "Open Live Attendance", url: url.href }) };
+  return { subject: "BrightPath — Class ends in 10 minutes", text: `${row.class_name}\n\nBefore finishing:\n\nReview attendance\nAdd a Lesson Note (optional)\nClose Attendance`, html: shell("Class ends in 10 minutes", `<p><strong>${escapeHtml(row.class_name)}</strong></p><p>Before finishing:</p><ul><li>Review attendance</li><li>Add a Lesson Note (optional)</li><li>Close Attendance</li></ul>`, { label: "Open Live Attendance", url: url.href }) };
 }
 
 export async function processDueReminders(db: ApplicationDatabase, configuration: EmailConfiguration, now = new Date()) {
@@ -81,5 +87,88 @@ export async function processDueReminders(db: ApplicationDatabase, configuration
       failed++;
     }
   }
-  return { sent, failed };
+  const monthly = await processMonthlyNoteReminders(db, configuration, now);
+  return { sent: sent + monthly.sent, failed: failed + monthly.failed, unconfirmed: monthly.unconfirmed };
+}
+
+
+export const MONTHLY_NOTE_REMINDER = "MISSING_LESSON_NOTES_MONTHLY";
+type MissingNoteLesson = {
+  teacher_id: string; teacher_name: string; teacher_email: string;
+  class_name: string; lesson_date: string; start_time: string; end_time: string;
+};
+
+export function monthlyNotePeriod(now: Date) {
+  const local = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  if (!local.endsWith("-01")) return null;
+  const [year, month] = local.split("-").map(Number);
+  const start = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 10);
+  return { start, end: local, month: start.slice(0, 7), scheduledFor: new Date(`${local}T00:00:00+08:00`).toISOString() };
+}
+
+export function monthlyNoteMessage(teacherName: string, month: string, lessons: MissingNoteLesson[], baseUrl: URL) {
+  const title = `Lesson Notes missing — ${month}`;
+  const details = lessons.map(row => `${row.class_name} · ${row.lesson_date} · ${row.start_time.slice(0,5)}–${row.end_time.slice(0,5)} (Malaysia time)`);
+  const url = new URL("/", baseUrl).href;
+  return {
+    subject: `BrightPath — ${title}`,
+    text: `Hello ${teacherName},\n\nThese completed lessons from ${month} have no Lesson Note:\n\n${details.join("\n")}\n\nYou can add or edit Lesson Notes in Attendance History without reopening Attendance.\n\nOpen BrightPath: ${url}`,
+    html: shell(title, `<p>Hello ${escapeHtml(teacherName)},</p><p>These completed lessons have no Lesson Note:</p><ul>${details.map(detail=>`<li>${escapeHtml(detail)}</li>`).join("")}</ul><p>Add or edit Lesson Notes in Attendance History. Attendance stays finalized.</p>`, { label: "Open BrightPath", url }),
+  };
+}
+
+/** Runs through the existing reminder cron/transport/ledger, never an HTTP action. */
+export async function processMonthlyNoteReminders(db: ApplicationDatabase, configuration: EmailConfiguration, now = new Date()) {
+  const period = monthlyNotePeriod(now);
+  let sent = 0, failed = 0, unconfirmed = 0;
+  if (!period) return { sent, failed, unconfirmed };
+  // Use the saved actual Teacher, with legacy occurrence/class fallback only
+  // when absent. Do not email every current Teaching Team member for one lesson.
+  const rows = await db.prepare(`SELECT t.id AS teacher_id,t.english_name AS teacher_name,btrim(t.email) AS teacher_email,
+    c.name AS class_name,li.lesson_date::text,li.start_time::text,li.end_time::text
+    FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id
+    JOIN teachers t ON t.id=COALESCE(s.teacher_id,li.substitute_teacher_id,li.teacher_id,c.teacher_id)
+    WHERE s.status='CLOSED' AND li.status='COMPLETED' AND li.lesson_date>=?::date AND li.lesson_date<?::date
+      AND COALESCE(s.lesson_note,'') !~ '[^[:space:]]'
+      AND t.status='ACTIVE' AND btrim(t.email) ~ '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'
+      AND c.status IN ('ACTIVE','ARCHIVED','REMOVED')
+      AND NOT EXISTS(SELECT 1 FROM recovery_snapshots r WHERE r.entity_type='CLASS' AND r.entity_id=c.id AND r.snapshot_version=3 AND r.restore_status IN ('AVAILABLE','RESTORING') AND c.status='ARCHIVED')
+      AND (c.teacher_id=t.id OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=t.id))
+    ORDER BY t.id,li.lesson_date,li.start_time,c.name,li.id`).bind(period.start,period.end).all<MissingNoteLesson>();
+  const teachers = new Map<string, MissingNoteLesson[]>();
+  for (const row of rows.results) teachers.set(row.teacher_id, [...(teachers.get(row.teacher_id) ?? []), row]);
+  for (const [teacherId, lessons] of teachers) {
+    const teacher = lessons[0];
+    const key = `teacher:${teacherId}:missing-notes:${period.month}`;
+    const message = monthlyNoteMessage(teacher.teacher_name, period.month, lessons, configuration.baseUrl);
+    // The immutable snapshot makes any definite-rejection retry identical. The
+    // unique ledger key and conditional claim serialize concurrent cron runs.
+    const claim = await db.prepare(`INSERT INTO email_deliveries
+      (id,occurrence_key,reminder_type,recipient_email,status,scheduled_for,message_payload,attempt_count,last_attempt_at)
+      SELECT ?,?,?,?,'SENDING',?::timestamptz,?::jsonb,1,?::timestamptz FROM teachers t WHERE t.id=? AND t.status='ACTIVE' AND btrim(t.email)=?
+      ON CONFLICT (occurrence_key,reminder_type) DO UPDATE SET status='SENDING',attempt_count=email_deliveries.attempt_count+1,last_attempt_at=excluded.last_attempt_at
+      WHERE email_deliveries.status='FAILED' AND email_deliveries.recipient_email=excluded.recipient_email
+      RETURNING id,recipient_email,message_payload`)
+      .bind(crypto.randomUUID(),key,MONTHLY_NOTE_REMINDER,teacher.teacher_email,period.scheduledFor,JSON.stringify(message),now.toISOString(),teacherId,teacher.teacher_email)
+      .all<{ id: string; recipient_email: string; message_payload: ReturnType<typeof monthlyNoteMessage> }>();
+    if (!claim.results.length) continue;
+    const delivery = claim.results[0];
+    try {
+      const response = await deliverEmail(configuration, { to: delivery.recipient_email, ...delivery.message_payload }, {
+        idempotencyKey: `missing-lesson-notes/${teacherId}/${period.month}`, signal: AbortSignal.timeout(15_000),
+      });
+      if (!response?.id) throw new Error("Email result unconfirmed");
+      await db.prepare("UPDATE email_deliveries SET status='SENT',provider_message_id=?,sent_at=?::timestamptz,error_message=NULL WHERE id=? AND status='SENDING'")
+        .bind(response.id,now.toISOString(),delivery.id).run();
+      sent++;
+    } catch (error) {
+      // An accepted email with a lost response/DB acknowledgement must not be
+      // resent, even after the provider's idempotency retention has elapsed.
+      const rejected = error instanceof EmailDeliveryRejectedError && [400,401,403,404,405,413,415,422,429].includes(error.status);
+      await db.prepare("UPDATE email_deliveries SET status=?,error_message=? WHERE id=? AND status='SENDING'")
+        .bind(rejected ? "FAILED" : "SENDING",rejected ? error.message : "Delivery unconfirmed. Verify the provider before any manual retry.",delivery.id).run();
+      if (rejected) failed++; else unconfirmed++;
+    }
+  }
+  return { sent, failed, unconfirmed };
 }

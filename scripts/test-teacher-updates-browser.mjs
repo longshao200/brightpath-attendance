@@ -57,7 +57,7 @@ try{
   const mode=i%2?'team':'fixed',classId=`qa-${mode}`,occurrenceId=`qa-browser-${i}`;
   await h.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,calendar_sync_enabled)VALUES(?,?,?,?,'EXTRA','ACTIVE',?,'00:00','23:59',0)",[occurrenceId,classId,`${classId}-slot`,i%2?'qa-ngck':'qa-junwei',h.today]);
   const [a,b]=await Promise.all([call(pages[0],{action:'start_session',classId,occurrenceId,lessonDate:h.today}),call(pages[1],{action:'start_session',classId,occurrenceId,lessonDate:h.today})]);assert.equal(a.session.id,b.session.id);const sessionId=a.session.id;
-  for(const page of pages){await page.goto(`${origin}/?live=${sessionId}`);await page.getByText('Lesson Note *',{exact:true}).waitFor();await page.waitForFunction(()=>window.qaEvents.some(e=>e.status==='connected'));}
+  for(const page of pages){await page.goto(`${origin}/?live=${sessionId}`);await page.getByText('Lesson Note (optional)',{exact:true}).waitFor();await page.waitForFunction(()=>window.qaEvents.some(e=>e.status==='connected'));}
   const sender=pages[i%2],receiver=pages[1-i%2],note=`QA collaborative saved Note ${i}`;
   await measure('Manual attendance',sender,receiver,{action:'set_attendance',sessionId,studentIds:['qa-student-1'],status:'ABSENT'},`[...document.querySelectorAll('tr')].some(r=>r.innerText.includes('QA Student 1')&&r.querySelectorAll('td')[2]?.innerText==='ABSENT')`);
   await measure('Note',sender,receiver,{action:'save_lesson_note',sessionId,lessonNote:note,expectedLessonNote:''},`document.querySelector('textarea')?.value==='${note}'`);
