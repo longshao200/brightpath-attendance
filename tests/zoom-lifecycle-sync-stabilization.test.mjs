@@ -62,7 +62,7 @@ test("Zoom Schedule polls only its targeted endpoint while visible and refreshes
   assert.match(schedule, /subscribeTeacherUpdates/);
   assert.match(schedule, /!liveUpdatesConnected\.current/);
   assert.match(schedule, /loadSchedule\(`\/api\/zoom-schedule\?weekStart=/);
-  assert.match(schedule, /if \(silent && loadsInFlight\.current > 0 && !afterMutation\) return/);
+  assert.match(schedule, /if\(!afterMutation&&active\?\.week===weekStart&&active\.version===loadVersion\.current\)return active\.promise/);
   assert.doesNotMatch(schedule, /setInterval[\s\S]{0,300}\/api\/app/);
-  assert.ok((schedule.match(/await load\(\)/g) ?? []).length >= 4);
+  assert.ok((schedule.match(/await load\(/g) ?? []).length >= 4);
 });

@@ -1,0 +1,330 @@
+{
+  "environment": "isolated local SQLite / real Chromium; mocked Zoom, no staging/provider writes",
+  "base_sha": "80c4fbdf1cb5daee30716aac00b10f908a8bf17e",
+  "branch": "repair/zoom-schedule-refresh-approve",
+  "measured_date_utc": "2026-10-19",
+  "browser_before": {
+    "fixture": "800ms GET latency, six 100ms focus triggers plus WebSocket ready; real local routes; no external traffic",
+    "root": "/tmp/brightpath-perf-main",
+    "results": [
+      {
+        "role": "qa-admin",
+        "home": true,
+        "open_ms": 1989,
+        "app_gets": 6,
+        "app_aborts": 5,
+        "initial_gets": 8,
+        "initial_aborts": 6,
+        "links_during_three_refreshes": 1,
+        "links_after_reopen": 2,
+        "focusInSheet": true,
+        "focusInConfirm": true,
+        "backFocus": false,
+        "returnFocus": false,
+        "aria_hidden_warnings": 0,
+        "compatMode": "CSS1Compat"
+      },
+      {
+        "role": "ngck",
+        "home": true,
+        "open_ms": 2015,
+        "app_gets": 6,
+        "app_aborts": 5,
+        "initial_gets": 8,
+        "initial_aborts": 6,
+        "links_during_three_refreshes": 1,
+        "links_after_reopen": 2,
+        "focusInSheet": true,
+        "focusInConfirm": true,
+        "backFocus": false,
+        "returnFocus": false,
+        "aria_hidden_warnings": 0,
+        "compatMode": "CSS1Compat"
+      }
+    ]
+  },
+  "browser_after": {
+    "fixture": "800ms GET latency, six 100ms focus triggers plus WebSocket ready; real local routes; no external traffic",
+    "root": "/workspace/brightpath-attendance",
+    "results": [
+      {
+        "role": "qa-admin",
+        "home": true,
+        "open_ms": 933,
+        "app_gets": 1,
+        "app_aborts": 0,
+        "initial_gets": 1,
+        "initial_aborts": 0,
+        "links_during_three_refreshes": 1,
+        "links_after_reopen": 2,
+        "focusInSheet": true,
+        "focusInConfirm": true,
+        "backFocus": true,
+        "returnFocus": true,
+        "aria_hidden_warnings": 0,
+        "compatMode": "CSS1Compat"
+      },
+      {
+        "role": "ngck",
+        "home": true,
+        "open_ms": 842,
+        "app_gets": 1,
+        "app_aborts": 0,
+        "initial_gets": 1,
+        "initial_aborts": 0,
+        "links_during_three_refreshes": 1,
+        "links_after_reopen": 2,
+        "focusInSheet": true,
+        "focusInConfirm": true,
+        "backFocus": true,
+        "returnFocus": true,
+        "aria_hidden_warnings": 0,
+        "compatMode": "CSS1Compat"
+      }
+    ]
+  },
+  "database_before": [
+    {
+      "root": "/tmp/brightpath-perf-main",
+      "flow": "Schedule",
+      "actor": "qa-admin",
+      "samples": [
+        {
+          "sql_statements": 42,
+          "database_scopes": 42,
+          "ms": 47,
+          "sources": 31
+        },
+        {
+          "sql_statements": 42,
+          "database_scopes": 42,
+          "ms": 35,
+          "sources": 31
+        },
+        {
+          "sql_statements": 42,
+          "database_scopes": 42,
+          "ms": 19,
+          "sources": 31
+        }
+      ],
+      "median_ms": 35,
+      "provider_requests": 0
+    },
+    {
+      "root": "/tmp/brightpath-perf-main",
+      "flow": "Schedule",
+      "actor": "ngck",
+      "samples": [
+        {
+          "sql_statements": 43,
+          "database_scopes": 43,
+          "ms": 108,
+          "sources": 31
+        },
+        {
+          "sql_statements": 43,
+          "database_scopes": 43,
+          "ms": 30,
+          "sources": 31
+        },
+        {
+          "sql_statements": 43,
+          "database_scopes": 43,
+          "ms": 58,
+          "sources": 31
+        }
+      ],
+      "median_ms": 58,
+      "provider_requests": 0
+    },
+    {
+      "root": "/tmp/brightpath-perf-main",
+      "flow": "Imported Extra Approve",
+      "actor": "qa-admin",
+      "samples": [
+        {
+          "sql_statements": 20,
+          "database_scopes": 19,
+          "ms": 6,
+          "provider_requests": 3,
+          "provider_methods": [
+            "GET",
+            "POST",
+            "GET"
+          ]
+        },
+        {
+          "sql_statements": 18,
+          "database_scopes": 17,
+          "ms": 4,
+          "provider_requests": 3,
+          "provider_methods": [
+            "GET",
+            "POST",
+            "GET"
+          ]
+        },
+        {
+          "sql_statements": 18,
+          "database_scopes": 17,
+          "ms": 6,
+          "provider_requests": 3,
+          "provider_methods": [
+            "GET",
+            "POST",
+            "GET"
+          ]
+        }
+      ],
+      "median_ms": 6
+    }
+  ],
+  "database_after": [
+    {
+      "root": "/workspace/brightpath-attendance",
+      "flow": "Schedule",
+      "actor": "qa-admin",
+      "samples": [
+        {
+          "sql_statements": 12,
+          "database_scopes": 12,
+          "ms": 38,
+          "sources": 31
+        },
+        {
+          "sql_statements": 12,
+          "database_scopes": 12,
+          "ms": 15,
+          "sources": 31
+        },
+        {
+          "sql_statements": 12,
+          "database_scopes": 12,
+          "ms": 4,
+          "sources": 31
+        }
+      ],
+      "median_ms": 15,
+      "provider_requests": 0
+    },
+    {
+      "root": "/workspace/brightpath-attendance",
+      "flow": "Schedule",
+      "actor": "ngck",
+      "samples": [
+        {
+          "sql_statements": 13,
+          "database_scopes": 13,
+          "ms": 25,
+          "sources": 31
+        },
+        {
+          "sql_statements": 13,
+          "database_scopes": 13,
+          "ms": 3,
+          "sources": 31
+        },
+        {
+          "sql_statements": 13,
+          "database_scopes": 13,
+          "ms": 3,
+          "sources": 31
+        }
+      ],
+      "median_ms": 3,
+      "provider_requests": 0
+    },
+    {
+      "root": "/workspace/brightpath-attendance",
+      "flow": "Imported Extra Approve",
+      "actor": "qa-admin",
+      "samples": [
+        {
+          "sql_statements": 16,
+          "database_scopes": 14,
+          "ms": 7,
+          "provider_requests": 3,
+          "provider_methods": [
+            "GET",
+            "POST",
+            "GET"
+          ]
+        },
+        {
+          "sql_statements": 14,
+          "database_scopes": 12,
+          "ms": 4,
+          "provider_requests": 3,
+          "provider_methods": [
+            "GET",
+            "POST",
+            "GET"
+          ]
+        },
+        {
+          "sql_statements": 14,
+          "database_scopes": 12,
+          "ms": 3,
+          "provider_requests": 3,
+          "provider_methods": [
+            "GET",
+            "POST",
+            "GET"
+          ]
+        }
+      ],
+      "median_ms": 4
+    }
+  ],
+  "lifecycle_comparison": [
+    {
+      "variant": "baseline",
+      "name": "Regular Soft Cancel",
+      "connectionScopes": 25,
+      "applicationQueries": 48
+    },
+    {
+      "variant": "baseline",
+      "name": "Regular Restore",
+      "connectionScopes": 26,
+      "applicationQueries": 50
+    },
+    {
+      "variant": "baseline",
+      "name": "Replacement Approve",
+      "connectionScopes": 29,
+      "applicationQueries": 64
+    },
+    {
+      "variant": "baseline",
+      "name": "Replacement Cancel",
+      "connectionScopes": 25,
+      "applicationQueries": 58
+    },
+    {
+      "variant": "repair",
+      "name": "Regular Soft Cancel",
+      "connectionScopes": 25,
+      "applicationQueries": 48
+    },
+    {
+      "variant": "repair",
+      "name": "Regular Restore",
+      "connectionScopes": 26,
+      "applicationQueries": 50
+    },
+    {
+      "variant": "repair",
+      "name": "Replacement Approve",
+      "connectionScopes": 29,
+      "applicationQueries": 64
+    },
+    {
+      "variant": "repair",
+      "name": "Replacement Cancel",
+      "connectionScopes": 25,
+      "applicationQueries": 58
+    }
+  ]
+}

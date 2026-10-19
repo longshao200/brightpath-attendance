@@ -36,7 +36,8 @@ test("Replacement drawer submits exact lesson identity and keeps replacement sch
 
 test("backend validates source identity and persists the exact replacement relationship", async () => {
   const route = await read("app/api/zoom-schedule/route.ts");
-  assert.match(route, /li\.id=\? AND li\.class_id=\?/);
+  assert.ok(route.includes("AND (?='' OR li.class_id=?)"));
+  assert.match(route, /eligibleOriginalLessons\(\[lessonId\],classId,ignoredBookingId\)/);
   assert.match(route, /li\.type='REGULAR' AND li\.status='ACTIVE'/);
   assert.match(route, /attendance_sessions ats[\s\S]*ats\.status='CLOSED'/);
   assert.match(route, /replacement\.replaces_lesson_id=li\.id/);
