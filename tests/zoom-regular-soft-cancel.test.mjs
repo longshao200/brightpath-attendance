@@ -21,10 +21,15 @@ for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_
  const cancelled=await f.cancel();assert.equal(cancelled.status,200,JSON.stringify(cancelled));assert.equal(cancelled.body.softCancelled,true);assert.match(cancelled.body.zoomCancellationWarning,/actual Zoom meeting remains scheduled and joinable/);
  assert.equal((await row(h,f.id)).status,'CANCELLED');assert.equal((await f.cancel()).status,200);assert.deepEqual(f.meeting,f.initial);
  const schedule=await h.call('qa-admin','zoom-schedule');assert.equal(schedule.status,200,JSON.stringify(schedule));assert.ok(!schedule.body.items.some(r=>r.occurrence_id===f.id));
- const reservation=schedule.body.providerReservations.find(r=>r.occurrence_id===f.id);assert.ok(reservation);assert.equal(reservation.provider_account_key,account);
- assert.equal(zoomAccountAvailability(schedule.body.providerReservations,{date:h.date,start:f.source.start_time,end:f.source.end_time}).states.find(a=>a.key===account).busy,true);
- const collision=await h.call('qa-admin','zoom-schedule',{action:'submit',bookingId:crypto.randomUUID(),classId:f.source.class_id,teacherId:'qa-ngck',type:'EXTRA',lessonDate:h.date,startTime:String(f.source.start_time).slice(0,5),endTime:String(f.source.end_time).slice(0,5),providerAccountKey:account,calendarSyncEnabled:false});
- assert.equal(collision.status,409,JSON.stringify(collision));assert.equal(collision.body.code,'ZOOM_ACCOUNT_BUSY');
+ assert.ok(!schedule.body.providerReservations.some(r=>r.occurrence_id===f.id));
+ assert.equal(zoomAccountAvailability([...schedule.body.items,...schedule.body.providerReservations],{date:h.date,start:f.source.start_time,end:f.source.end_time}).states.find(a=>a.key===account).busy,false);
+ const bookingId=crypto.randomUUID();
+ const collision=await h.call('ngck','zoom-schedule',{action:'submit',bookingId,classId:f.source.class_id,teacherId:'qa-ngck',type:'EXTRA',lessonDate:h.date,startTime:String(f.source.start_time).slice(0,5),endTime:String(f.source.end_time).slice(0,5),providerAccountKey:account,calendarSyncEnabled:false});
+ assert.equal(collision.status,201,JSON.stringify(collision));assert.equal(collision.body.status,'PENDING');
+ const busyRestore=await f.restore();assert.equal(busyRestore.status,409,JSON.stringify(busyRestore));assert.match(busyRestore.body.error,/now booked/);assert.equal((await row(h,f.id)).status,'CANCELLED');
+ const duplicate=await h.call('ngck','zoom-schedule',{action:'submit',bookingId:crypto.randomUUID(),classId:f.source.class_id,teacherId:'qa-ngck',type:'EXTRA',lessonDate:h.date,startTime:String(f.source.start_time).slice(0,5),endTime:String(f.source.end_time).slice(0,5),providerAccountKey:account,calendarSyncEnabled:false});
+ assert.equal(duplicate.status,409);assert.equal(duplicate.body.code,'ZOOM_ACCOUNT_BUSY');
+ assert.equal((await h.call('ngck','zoom-schedule',{action:'cancel',bookingId})).status,200);
  const app=await h.call('qa-admin','app');assert.equal(app.status,200);assert.ok(app.body.upcoming.some(r=>r.occurrence_id===f.id&&r.zoom_soft_cancelled));
  const restored=await f.restore();assert.equal(restored.status,200,JSON.stringify(restored));assert.equal(restored.body.zoomRestoreMode,'ORIGINAL_OCCURRENCE');assert.equal(restored.body.providerMeetingId,'5151');assert.equal(restored.body.reactivatedOccurrence.zoom_join_url,f.initial.join_url);
  assert.equal((await row(h,f.id)).status,'ACTIVE');assert.equal((await f.restore()).status,200);assert.deepEqual(writes(h),[]);assert.deepEqual(f.meeting,f.initial);assert.deepEqual(await h.identity(),slots);assert.deepEqual(await h.exec('SELECT * FROM attendance_records ORDER BY id'),history);
@@ -40,7 +45,7 @@ for(const mismatch of ['missing','host','link','occurrence','schedule','mapping'
  if(mismatch==='schedule')f.meeting.occurrences[0].duration=90;
  if(mismatch==='platform')await h.exec("UPDATE class_weekly_slots SET platform_type='OTHER' WHERE id='qa-fixed-slot'");
  if(mismatch==='mapping')await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='9999' WHERE slot_id='qa-fixed-slot'");
- if(mismatch==='local schedule'){await h.exec("UPDATE lesson_instances SET start_time='08:00' WHERE id=?",[f.id]);const schedule=await h.call('qa-admin','zoom-schedule');assert.equal(schedule.body.providerReservations.find(r=>r.occurrence_id===f.id).start_time,'09:00');}
+ if(mismatch==='local schedule'){await h.exec("UPDATE lesson_instances SET start_time='08:00' WHERE id=?",[f.id]);const schedule=await h.call('qa-admin','zoom-schedule');assert.ok(!schedule.body.providerReservations.some(r=>r.occurrence_id===f.id));}
  const failed=await f.restore(mismatch==='permission'?'qa-outsider':'qa-admin');assert.equal(failed.status,mismatch==='permission'?403:409,JSON.stringify(failed));assert.equal((await row(h,f.id)).status,'CANCELLED');assert.deepEqual(writes(h),[]);
 });
 for(const status of ['OPEN','CLOSED'])test(`Attendance ${status} blocks Soft Cancel and preserves Note`,async t=>{
@@ -81,7 +86,7 @@ test('concurrent Soft Cancel/Restore converge without provider writes',async t=>
 for(const timing of ['before','after'])test(`Soft Restore survives ${timing} local commit failure without provider creation`,async t=>{
  const f=await setup(t),{h}=f;assert.equal((await f.cancel()).status,200);
  const batch=h.db.batch.bind(h.db);let fail=true;
- h.db.batch=async entries=>{if(fail&&timing==='before'){fail=false;throw new Error('Synthetic rollback');}const result=await batch(entries);if(fail){fail=false;throw new Error('Synthetic lost commit response');}return result;};
+ h.db.batch=async entries=>{if(entries.every(entry=>entry.sql.startsWith('SELECT')))return batch(entries);if(fail&&timing==='before'){fail=false;throw new Error('Synthetic rollback');}const result=await batch(entries);if(fail){fail=false;throw new Error('Synthetic lost commit response');}return result;};
  assert.equal((await f.restore()).status,409);assert.equal((await row(h,f.id)).status,timing==='before'?'CANCELLED':'ACTIVE');assert.equal((await f.restore()).status,200);assert.deepEqual(writes(h),[]);
 });
 test('mapping/permission changes during original verification cannot publish Soft Restore',async t=>{

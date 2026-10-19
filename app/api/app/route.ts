@@ -1752,7 +1752,9 @@ export async function POST(request: Request) {
           if(occurrence.type==='REGULAR'&&(await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND COALESCE(ws.platform_type,c.platform_type)='ZOOM'").bind(occurrenceId).first()||await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first())){
             const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
             try{
-              const result=await zoomRegularSoftAction('CANCEL',occurrence,{...body,reason},user.id,authorized);
+              const work=zoomRegularSoftAction('CANCEL',occurrence,{...body,reason},user.id,authorized);
+              waitUntil(work.then(()=>undefined,()=>undefined));
+              const result=await work;
               const cleanup=await deleteOwnedFutureGoogleEvent(occurrenceId,malaysiaNow().date);
               return Response.json({...result,...calendarCleanupFeedback(cleanup,'Lesson cancelled in BrightPath, but its Google Calendar event could not be removed.')});
             }catch(error){return Response.json({error:error instanceof Error?error.message:'Soft Cancel is blocked.',code:'ZOOM_SOFT_CANCEL_BLOCKED'},{status:409});}
@@ -1763,7 +1765,9 @@ export async function POST(request: Request) {
             if(zoom||replacementIsZoom){
               const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER'){await ensureLessonAttendanceAccess(user,occurrenceId);if(occurrence.replaces_lesson_id)await ensureLessonAttendanceAccess(user,String(occurrence.replaces_lesson_id));}return true;}catch{return false;}};
               try{
-                const result=await zoomV3LessonAction(occurrence.type==='REPLACEMENT'?'CANCEL_REPLACEMENT':'CANCEL',occurrence,body,user.id,authorized);
+                const work=zoomV3LessonAction(occurrence.type==='REPLACEMENT'?'CANCEL_REPLACEMENT':'CANCEL',occurrence,body,user.id,authorized);
+                waitUntil(work.then(()=>undefined,()=>undefined));
+                const result=await work;
                 const cleanup=await deleteOwnedFutureGoogleEvent(occurrenceId,malaysiaNow().date);
                 if(result.reactivatedOccurrence)deferLifecycleCalendarSync([String(result.reactivatedOccurrence.id)],'restore_lesson');
                 return Response.json({...result,...calendarCleanupFeedback(cleanup,'Lesson cancelled, but its Google Calendar event could not be removed.')});
@@ -1872,7 +1876,9 @@ export async function POST(request: Request) {
         if(occurrence.type==='REGULAR'&&(isZoom||await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first())){
           const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
           try{
-            const result=await zoomRegularSoftAction('RESTORE',occurrence,body,user.id,authorized);
+            const work=zoomRegularSoftAction('RESTORE',occurrence,body,user.id,authorized);
+            waitUntil(work.then(()=>undefined,()=>undefined));
+            const result=await work;
             if(result){deferLifecycleCalendarSync([occurrenceId],'restore_lesson');return Response.json(result);}
           }catch(error){return Response.json({error:error instanceof Error?error.message:'Original Zoom occurrence verification failed.',code:'ZOOM_SOFT_RESTORE_BLOCKED'},{status:409});}
         }

@@ -201,7 +201,7 @@ test('fresh Restore reconciles lost POST and concurrent clicks without duplicate
 for(const timing of ['before','after'])test(`fresh Restore survives DB publication failure ${timing}`,async t=>{
  const f=await setup(t),{h}=f;assert.equal((await f.legacyCancel()).status,200);
  const db=h.deps.getDb();let fail=true;
- const wrapped={prepare:sql=>db.prepare(sql),batch:async entries=>{if(fail&&timing==='before'){fail=false;throw new Error('Synthetic DB unavailable');}const result=await db.batch(entries);if(fail){fail=false;throw new Error('Synthetic lost commit response');}return result;}};
+ const wrapped={prepare:sql=>db.prepare(sql),batch:async entries=>{if(entries.every(entry=>entry.sql.startsWith('SELECT')))return db.batch(entries);if(fail&&timing==='before'){fail=false;throw new Error('Synthetic DB unavailable');}const result=await db.batch(entries);if(fail){fail=false;throw new Error('Synthetic lost commit response');}return result;}};
  const source=strip(await readFile(new URL('../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8'));
  const {executeZoomLifecycleV3}=compile(source,{...h.deps,...h.zoom,getDb:()=>wrapped,...await import('../lib/zoom-occurrence-v3.mjs')},'return {executeZoomLifecycleV3};');
  const lesson=await db.prepare('SELECT * FROM lesson_instances WHERE id=?').bind(f.source.id).first();
@@ -303,7 +303,7 @@ test('provider occurrence ID rotation is reconciled; cancel uses the new exact I
 });
 for(const timing of ['before','after'])test(`provider success followed by DB ${timing==='before'?'publication failure':'lost commit response'} reconciles without second PATCH`,async t=>{
  const f=await setup(t),{h}=f;const db=h.deps.getDb();let fail=true;
- const wrapped={prepare:sql=>db.prepare(sql),batch:async entries=>{if(fail&&timing==='before'){fail=false;throw new Error('Synthetic DB unavailable');}const result=await db.batch(entries);if(fail){fail=false;throw new Error('Synthetic lost commit response');}return result;}};
+ const wrapped={prepare:sql=>db.prepare(sql),batch:async entries=>{if(entries.every(entry=>entry.sql.startsWith('SELECT')))return db.batch(entries);if(fail&&timing==='before'){fail=false;throw new Error('Synthetic DB unavailable');}const result=await db.batch(entries);if(fail){fail=false;throw new Error('Synthetic lost commit response');}return result;}};
  const source=strip(await readFile(new URL('../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8'));
  const {executeZoomLifecycleV3}=compile(source,{...h.deps,...h.zoom,getDb:()=>wrapped,...await import('../lib/zoom-occurrence-v3.mjs')},'return {executeZoomLifecycleV3};');
  const options={kind:'EDIT',operationId:crypto.randomUUID(),lesson:f.source,target:{lesson_date:h.date,start_time:'15:00',end_time:'16:00'},actorId:'qa-admin',authorized:async()=>true};

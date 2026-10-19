@@ -40,9 +40,9 @@ retains access to their history/Restore. Zoom Schedule and Timetable retain thei
 CANCELLED visibility filters. Confirmation and completion text warns that the
 actual Zoom meeting remains scheduled and joinable.
 
-Hidden lessons still reserve their original provider account/time. The server
-and client use separate capacity reservations derived from the saved provider
-schedule, so hiding a card does not free a Zoom account. Schedule reads remain
+Current Z1–Z3 repair: Soft Cancel releases only the exact BrightPath occurrence
+from booking occupancy. Other real BrightPath reservations remain conflicts;
+the external Zoom meeting stays unchanged. See [repair evidence](../zoom-z1-z3/README.md). Schedule reads remain
 batched and do not call Zoom. Immediate local projections and existing commit
 notifications refresh Class Detail, Zoom Schedule and Timetable without reload.
 
@@ -64,7 +64,7 @@ in the repository and PR.
 After review and separate staging authorization, ChatGPT Work should record the
 deployed SHA, roles, timestamps, exact account/meeting/occurrence/link and evidence
 for: Teacher/Admin Soft Cancel and Restore; unchanged passcode and siblings;
-active-view hiding and Restore access; retained provider capacity conflicts;
+active-view hiding and Restore access; released exact BrightPath slot and retained sibling/real booking conflicts;
 read-only failure handling; concurrent/repeated requests; legacy deleted
 occurrence recovery; independent Replacement PATCH/back; Calendar cleanup/sync;
 and immediate refresh in another authorized Teacher client. Local test success

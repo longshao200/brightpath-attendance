@@ -1,5 +1,7 @@
 "use client";
 
+import { reconcileLessonRequest } from "@/lib/lesson-request-reconciliation.mjs";
+
 import { subscribeTeacherUpdates, beginUpdateMutation, createUpdateRefresh } from "@/lib/teacher-update-client.mjs";
 import { LessonCalendarIndicator, LessonTeacherBadge } from "@/components/lesson-card-meta";
 
@@ -62,19 +64,26 @@ function ZoomLessonStatus({ selected, meetingUrl, meetingUrlState }: { selected:
 async function request(url: string, init?: RequestInit) {
   const mutation = typeof window === "undefined" ? null : beginUpdateMutation(url, init);
   const lifecycle = typeof init?.body === "string" && /"action"\s*:\s*"(?:cancel_lesson|restore_lesson)"/.test(init.body);
+  const payload = lifecycle ? JSON.parse(String(init?.body)) : null;
+  const intent = payload ? { ...payload, operationId: payload.operationId ?? crypto.randomUUID() } : null;
+  if (intent) init = { ...init, body: JSON.stringify(intent) };
   const controller = lifecycle ? new AbortController() : null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const operation = async () => {
     const response = await fetch(url, { ...init, ...(controller ? { signal: controller.signal } : {}), cache: "no-store", credentials: "same-origin", headers: { "content-type": "application/json", ...(init?.headers ?? {}), ...(mutation ? { "x-brightpath-mutation-id": mutation.id } : {}) } });
-    const body = await response.json() as Row;
+    const body = await response.json().catch(error => { if(lifecycle)throw new TypeError('Lesson response was unreadable.'); throw error; }) as Row;
     if (!response.ok) throw new Error(String(body.error ?? "Unable to update Zoom Schedule."));
+    if(lifecycle && body.ok !== true)throw new TypeError('Lesson result requires receipt verification.');
     return body;
     };
     if (!lifecycle) return await operation();
-    return await Promise.race([operation(),new Promise<never>((_,reject) => {
+    try { return await Promise.race([operation(),new Promise<never>((_,reject) => {
       timer = setTimeout(() => { controller?.abort(); reject(new Error("Lesson request timed out; its final status is unconfirmed. Refresh Class Detail before retrying the exact lesson.")); },60_000);
-    })]);
+    })]); } catch (error) {
+      if (intent && (controller?.signal.aborted || error instanceof TypeError)) return await reconcileLessonRequest(intent);
+      throw error;
+    }
   } finally { clearTimeout(timer); mutation?.done(); }
 }
 
@@ -111,7 +120,7 @@ function applyScheduleResult(current: Row | null, result: Row, selected: Row) {
       type:"REGULAR",booking_type:"REGULAR",booking_id:null,status:"ACTIVE",attendance_state:"UPCOMING"});
   }
   let providerReservations=(current.providerReservations as Row[]|undefined)??[];
-  if(result.softCancelled&&cancelled)providerReservations=[...providerReservations.filter(row=>!matches(row,cancelled)),{...selected,...cancelled,status:'ZOOM_RESERVED'}];
+  if(cancelled)providerReservations=providerReservations.filter(row=>!matches(row,cancelled));
   if(restored)providerReservations=providerReservations.filter(row=>!matches(row,restored));
   return {...current,providerReservations,items:rows.filter(row => !["CANCELLED","REPLACED","REJECTED"].includes(String(row.status)))};
 }
@@ -279,7 +288,10 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
       setMeetingLink({ key: selectedMeetingKey, url: typeof result.meetingUrl === "string" ? result.meetingUrl : undefined, status: result.status === "AVAILABLE" && typeof result.meetingUrl === "string" ? "AVAILABLE" : "UNAVAILABLE" });
     }).catch(() => { if (current) setMeetingLink({ key: selectedMeetingKey, status: "FAILED" }); });
     return () => { current = false; };
-  }, [selectedCanHaveMeeting, selectedHasMeeting, selectedMeetingKey, selected]);
+  // The identity key includes schedule/resource changes. Polling replaces row
+  // objects; object identity must not refetch an unchanged provider link.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCanHaveMeeting, selectedHasMeeting, selectedMeetingKey]);
   async function exactOccurrence(row: Row): Promise<Row> {
     if (row.occurrence_id) return { ...row, id: row.occurrence_id, occurrence_id: row.occurrence_id };
     if (row.type !== "REGULAR" || !row.class_slot_id) throw new Error("This exact lesson occurrence is no longer available. Refresh Zoom Schedule and try again.");

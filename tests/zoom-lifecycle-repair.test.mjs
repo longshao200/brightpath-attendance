@@ -76,6 +76,7 @@ function qa(t) {
     canManageUnclaimedTeamOccurrence: async () => false, lessonCancellationConflict: async () => null, malaysiaNow: () => ({ date: '2099-10-01' }),
     weekdayFromCalendarDate, malaysiaLessonTiming: () => ({ ended: false }), lifecycleCalendarFeedback: async () => ({ calendarSync: "SKIPPED", calendarNotConnected: false }), deferLifecycleCalendarSync: () => {},
     deleteOwnedFutureGoogleEvent: async () => ({ status: 'SKIPPED' }), calendarCleanupFeedback: () => ({}),
+    waitUntil: work => { void work; },
     ...overrides,
   }, 'return run;');
   return h;
