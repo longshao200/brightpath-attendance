@@ -1,3 +1,4 @@
+import { finalizeAttendanceStatements } from "@/lib/attendance-finalization";
 import { issueLessonQr, qrWindow } from "@/lib/lesson-qr";
 import { zoomV3LessonAction, zoomRegularSoftAction } from '@/lib/zoom-lifecycle-v3';
 import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
@@ -2281,7 +2282,10 @@ export async function POST(request: Request) {
         const status = String(body.status);
         if (!["PRESENT", "ABSENT"].includes(status)) return Response.json({ error: "Choose Present or Absent." }, { status: 400 });
         const studentIds = Array.isArray(body.studentIds) ? body.studentIds.map(String) : [required(body.studentId, "Student")];
-        const statements = studentIds.flatMap((studentId) => [attendanceCorrectionAudit(db, user, sessionId, studentId, status), db.prepare(
+        const schedule = await db.prepare(`SELECT li.lesson_date,li.start_time,li.end_time FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id WHERE s.id=?`).bind(sessionId).first<Record<string,unknown>>();
+        const cutoff = schedule ? new Date(qrWindow(schedule).cutoff).toISOString() : undefined;
+        const expiryFinalization = finalizeAttendanceStatements(db, {sessionId,automatic:true,cutoff,authority:user,schedule:schedule??undefined});
+        const statements = [...expiryFinalization, ...studentIds.flatMap((studentId) => [attendanceCorrectionAudit(db, user, sessionId, studentId, status), db.prepare(
           `INSERT INTO attendance_records (id, attendance_session_id, student_id, class_id, student_name_snapshot, status, method, check_in_time)
           SELECT ?, ats.id, st.id, ats.class_id, st.english_full_name, ?, 'MANUAL_CORRECTION',
             CASE WHEN ? IN ('PRESENT','LATE') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END
@@ -2295,13 +2299,17 @@ export async function POST(request: Request) {
             method=CASE WHEN attendance_records.method='QR' THEN attendance_records.method ELSE 'MANUAL_CORRECTION' END,
             check_in_time=CASE WHEN attendance_records.method='QR' THEN attendance_records.check_in_time ELSE excluded.check_in_time END,
             updated_at=CURRENT_TIMESTAMP`,
-        ).bind(id(), status, status, studentId, sessionId, user.role, user.teacherId, user.teacherId)]);
+        ).bind(id(), status, status, studentId, sessionId, user.role, user.teacherId, user.teacherId)])];
+        statements.push(...finalizeAttendanceStatements(db, {sessionId, automatic:true, cutoff, authority:user,schedule:schedule??undefined}));
         statements.push(sessionRosterStatement(db, user, sessionId));
         const writeStartedAt = performance.now();
         const results = await db.batch(statements);
         writeMs = performance.now() - writeStartedAt;
         const rosterRows = results.at(-1)?.results as Record<string, unknown>[];
-        if (!rosterRows.length) return respond({ error: "Open session not found or access denied." }, { status: 404 });
+        if (!rosterRows.length) {
+          if (results[expiryFinalization.length-1].meta.changes || results.at(-2)?.meta.changes) return respond({ok:true,finalized:true});
+          return respond({ error: "Open session not found or access denied." }, { status: 404 });
+        }
         return respond({ ok: true, roster: projectSessionRoster(rosterRows) });
       }
       case "save_lesson_note": {
@@ -2351,17 +2359,11 @@ export async function POST(request: Request) {
         if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, String(session.lesson_instance_id));
         else await ensureClassAccess(user, String(session.class_id));
         const results = await db.batch([
-          db.prepare(`INSERT INTO attendance_records (id, attendance_session_id, student_id, class_id, student_name_snapshot, status, method)
-            SELECT lower(hex(randomblob(16))), ?, st.id, ?, st.english_full_name, 'ABSENT', 'FINALIZED'
-            FROM students st JOIN enrolments e ON e.student_id=st.id
-            WHERE e.class_id=? AND e.status='ACTIVE' AND st.status='ACTIVE' AND EXISTS(SELECT 1 FROM attendance_sessions finalize_guard WHERE finalize_guard.id=? AND finalize_guard.status='OPEN')
-            ON CONFLICT(attendance_session_id, student_id) DO NOTHING`).bind(sessionId, session.class_id, session.class_id, sessionId),
-          db.prepare("UPDATE attendance_records SET status='ABSENT', method=COALESCE(method, 'FINALIZED'), updated_at=CURRENT_TIMESTAMP WHERE attendance_session_id=? AND status='PENDING' AND EXISTS(SELECT 1 FROM attendance_sessions finalize_guard WHERE finalize_guard.id=? AND finalize_guard.status='OPEN')").bind(sessionId,sessionId),
-          db.prepare("UPDATE attendance_sessions SET lesson_note=CASE WHEN ?=1 AND LENGTH(TRIM(COALESCE(lesson_note,'')))>0 THEN lesson_note ELSE ? END, status='CLOSED', closed_at=CURRENT_TIMESTAMP WHERE id=? AND status='OPEN'").bind(body.preserveSavedLessonNote === true || body.lessonNote === undefined ? 1 : 0, note || null, sessionId),
-          db.prepare("UPDATE lesson_instances SET status='COMPLETED', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(session.lesson_instance_id),
+          ...finalizeAttendanceStatements(db, {sessionId, authority:user, note: body.lessonNote === undefined ? undefined : note || null, preserveSavedNote: body.preserveSavedLessonNote === true}),
           ...closedAttendanceProjection(db, sessionId),
         ]);
-        return Response.json({ ok: true, session: results[4].results[0], records: results[5].results, lessonNote: results[4].results[0]?.lesson_note ?? note });
+        if (results.at(-2)?.results[0]?.status !== "CLOSED") return Response.json({error:"Attendance changed or access was revoked. Refresh before finalizing."},{status:409});
+        return Response.json({ ok: true, session: results.at(-2)?.results[0], records: results.at(-1)?.results, lessonNote: results.at(-2)?.results[0]?.lesson_note ?? note });
       }
       default:
         return Response.json({ error: "Unknown action." }, { status: 400 });

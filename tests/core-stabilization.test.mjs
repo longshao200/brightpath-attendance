@@ -97,7 +97,7 @@ test("Live Attendance loads authoritatively and prevents older polls from replac
   assert.doesNotMatch(live, /rosterLoading \? "0 \/ 0/);
   assert.match(live, /version >= appliedVersion\.current/);
   assert.match(live, /"roster" in result[\s\S]*appliedVersion\.current = version[\s\S]*setRoster/);
-  assert.doesNotMatch(live.match(/async function mark[\s\S]*?async function finish/)?.[0] ?? "", /await refresh\(\)/);
+  assert.match(live.match(/async function mark[\s\S]*?async function finish/)?.[0] ?? "", /"finalized" in result && result.finalized\) await refresh\(\)/);
   assert.match(api, /case "set_attendance"[\s\S]*roster: projectSessionRoster\(rosterRows\)/);
 });
 
