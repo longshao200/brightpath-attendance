@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
 import { reportMonthWindow } from '../lib/report-month.mjs';
+import { effectiveAttendanceLesson } from '../lib/monthly-attendance.mjs';
 const require = createRequire(import.meta.url);
 const page = readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
 function compile(source, deps = {}, result = 'exports') {
@@ -33,7 +34,7 @@ function harness(start=defaults.historyStartDate,end=defaults.historyEndDate){
  function dates(){filterState.reset();return ReportDateFilter(find(render(),node=>node.type===ReportDateFilter).props);}
  const rows=[['old','math','2026-09-30','REGULAR','Algebra'],['first','math','2026-10-01','EXTRA','Algebra'],['last','archived','2026-10-31','REPLACEMENT','Geometry'],['future','math','2026-11-01','REGULAR','Algebra']].map(([id,class_id,lesson_date,type,lesson_note])=>({id,class_id,lesson_date,type,lesson_note,class_name:class_id==='math'?'Math':'Archived Class',teacher_id:'alice'}));
  const projection=page.slice(page.indexOf('  const visibleHistory ='),page.indexOf('  const allClassesForHistory ='));
- function visible(){return compile(projection,{data:{history:rows},historyClassFilter:values.classId,historySearch:values.search,historyStartDate:values.start,historyEndDate:values.end,historyTeacherFilter:'all'},'visibleHistory').map(row=>row.id);}
+ function visible(){return compile(projection,{effectiveAttendanceLesson,data:{history:rows},historyClassFilter:values.classId,historySearch:values.search,historyStartDate:values.start,historyEndDate:values.end,historyTeacherFilter:'all'},'visibleHistory').map(row=>row.id);}
  return {values,render,dates,visible,click(name){button(dates(),name).props.onClick();},changeDate(index,value){elements(dates()).filter(node=>node.type==='input'&&node.props.type==='date')[index].props.onChange({target:{value}});},month(value){find(dates(),node=>node.type==='input'&&node.props.type==='month').props.onChange({target:{value}});}};
 }
 test('History defaults remain the Malaysia current month; only Search/Class controls are exposed and dates remain inclusive',()=>{

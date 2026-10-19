@@ -6,3 +6,6 @@ export function monthlyPdfSections(groups:MonthlyGroup[],kind:string):{heading:s
 export function attendanceDateGrid(rows:Record<string,unknown>[],kind:string,start:string,end:string,today:string,entities?:{id:string;name:string}[],lessons?:Record<string,unknown>[],weekly?:boolean):MonthlyGroup[];
 export function reportNameMatches(name:unknown,query:unknown):boolean;
 export function reportRangeLabel(start:string,end:string):string;
+export function attendanceReportType(type:unknown):unknown;
+export function attendanceReportLabel(type:unknown):string;
+export function effectiveAttendanceLesson(row:Record<string,unknown>):boolean;

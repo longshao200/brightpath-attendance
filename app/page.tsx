@@ -11,7 +11,7 @@ import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertS
 import {classRosterStudents} from "@/lib/class-roster-order.mjs";
 
 import { attendanceStatus } from "@/lib/attendance-status.mjs";
-import { effectiveAttendance, attendanceDateGrid, reportNameMatches, reportRangeLabel } from "@/lib/monthly-attendance.mjs";
+import { attendanceReportType, effectiveAttendanceLesson, effectiveAttendance, attendanceDateGrid, reportNameMatches, reportRangeLabel } from "@/lib/monthly-attendance.mjs";
 import { ExportFileButton, downloadReport } from "@/components/export-file-button";
 import { ReportPdfPreview } from "@/components/report-pdf-preview";
 import { MonthlyAttendanceTable } from "@/components/monthly-attendance-table";
@@ -991,7 +991,7 @@ function HistoryDetail({ session, records, close, edit }: { session: Record<stri
             {formatMalaysiaDate(session.lesson_date)} · {String(session.start_time)}–{String(session.end_time)} · {String(session.teacher_name??"Unassigned Teacher")}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-wrap items-center gap-2"><StatusPill value={session.type}/><StatusPill value="COMPLETED"/><span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">Session remains closed</span><Button className="ml-auto" size="sm" variant="outline" onClick={edit}><Pencil/> Edit Attendance</Button></div>
+        <div className="flex flex-wrap items-center gap-2"><StatusPill value={attendanceReportType(session.type)}/><StatusPill value="COMPLETED"/><span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">Session remains closed</span><Button className="ml-auto" size="sm" variant="outline" onClick={edit}><Pencil/> Edit Attendance</Button></div>
         <div className="grid gap-3 sm:grid-cols-4">
           <div className="rounded-xl bg-sky-50 p-4">
             <div className="text-xs text-slate-500">Present</div>
@@ -3302,12 +3302,12 @@ export default function Home() {
   const liveSessions = data.sessions.filter((row) => row.display_status === "OPEN");
   const attendanceCards: Record<string, unknown>[] = [
     ...data.sessions,
-    ...data.history.slice(0, 10).map<Record<string, unknown>>((row) => ({
+    ...data.history.filter(effectiveAttendanceLesson).slice(0, 10).map<Record<string, unknown>>((row) => ({
       ...row,
       display_status: "CLOSED",
     })),
   ];
-  const visibleHistory = data.history.filter((row) => (!historyClassFilter || String(row.class_id) === historyClassFilter)
+  const visibleHistory = data.history.filter((row) => effectiveAttendanceLesson(row) && (!historyClassFilter || String(row.class_id) === historyClassFilter)
     && (historyTeacherFilter === "all" || String(row.teacher_id) === historyTeacherFilter)
     && (!historyStartDate || String(row.lesson_date) >= historyStartDate)
     && (!historyEndDate || String(row.lesson_date) <= historyEndDate)
@@ -3694,7 +3694,7 @@ export default function Home() {
                           <div>
                             <div className="font-semibold">{String(s.class_name)}</div>
                             <p className="mt-1 text-sm text-slate-500">
-                              {String(s.type)} · {formatMalaysiaDate(s.lesson_date)} · {String(s.start_time)}–{String(s.end_time)}
+                              {String(status === "CLOSED" ? attendanceReportType(s.type) : s.type)} · {formatMalaysiaDate(s.lesson_date)} · {String(s.start_time)}–{String(s.end_time)}
                             </p>
                           </div>
                           <StatusPill value={status} />
@@ -3721,7 +3721,7 @@ export default function Home() {
             <section>
               {historyContextClassId&&<Button className="mb-4" variant="outline" onClick={()=>{const row=findClass(historyContextClassId);setHistoryContextClassId(null);if(row)setSelectedClass(row)}}><ChevronLeft/> Back to Class Detail</Button>}
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Attendance History</h2><p className="mt-1 text-sm text-slate-500">Completed Attendance records. Detailed Attendance Sessions remain available through View.</p></div><AttendanceHistoryControls search={historySearch} classId={historyClassFilter} classes={allClassesForHistory} today={getMalaysiaDefaults().date} week={weekForDate(getMalaysiaDefaults().date)} month={historyMonth} start={historyStartDate} end={historyEndDate} formatRange={formatWeekRange} onSearchChange={setHistorySearch} onClassChange={setHistoryClassFilter} onMonthChange={setHistoryMonth} onRangeChange={(start, end) => { setHistoryStartDate(start); setHistoryEndDate(end); }}/></div>
-              {visibleHistory.length?<div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{visibleHistory.map((row)=><TableRow key={String(row.id)}><TableCell>{String(row.lesson_date)}</TableCell><TableCell className="font-medium">{String(row.class_name)}</TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setHistorySession(row)}><Eye/> View</Button><Button size="sm" variant="ghost" onClick={()=>setClosedAttendanceEdit(row)}><Pencil/> Edit</Button></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here."/>}
+              {visibleHistory.length?<div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Lesson Type</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{visibleHistory.map((row)=><TableRow key={String(row.id)}><TableCell>{String(row.lesson_date)}</TableCell><TableCell className="font-medium">{String(row.class_name)}</TableCell><TableCell><StatusPill value={attendanceReportType(row.type)}/></TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setHistorySession(row)}><Eye/> View</Button><Button size="sm" variant="ghost" onClick={()=>setClosedAttendanceEdit(row)}><Pencil/> Edit</Button></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here."/>}
             </section>
           )}
           {view === "reports" && <ReportsPanel data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
