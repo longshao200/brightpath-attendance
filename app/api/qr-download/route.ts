@@ -32,7 +32,7 @@ export async function POST(request:Request){
       .bind(...ids,body.classId,user.role,user.teacherId,user.teacherId,user.teacherId).all<Record<string,unknown>>();
     const reject=(rows:Record<string,unknown>[],issued=false)=>ids.flatMap((id,index)=>{
       const row=rows.find(row=>row.id===id);
-      return !row||!qrLessonEligible(row)||!qrWindow(row).downloadable||(issued&&(row.revoked||row.credential_revision!==row.qr_revision||!row.access_code))
+      return !row||!qrLessonEligible(row)||!qrWindow(row).downloadable||(issued&&(row.revoked||row.qr_active_lesson_id!==row.id||row.credential_revision!==row.qr_revision||!row.access_code))
         ?[{id,label:`Selected lesson ${index+1}`,error:'Unavailable or access changed. Refresh the lesson list.'}]:[];
     });
     const before=await load();let rejected=reject(before.results);

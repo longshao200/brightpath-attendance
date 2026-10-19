@@ -290,7 +290,7 @@ function loadAuthorizedOccurrenceRoster(db: ReturnType<typeof getDb>, classId: s
 }
 
 const sessionRosterSql = `SELECT s.id AS session_id, s.class_id, s.lesson_note,
-  (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id) AS qr_expires_at,
+  (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_expires_at,
   st.id AS student_id, st.english_full_name,
   CASE WHEN ar.status='LEAVE' THEN 'ABSENT' WHEN ar.status='LATE' THEN 'PRESENT' ELSE ar.status END AS attendance_status, ar.status AS raw_status, ar.method, ar.check_in_time,
   EXISTS(SELECT 1 FROM audit_logs correction WHERE correction.entity_id=ar.id
@@ -648,11 +648,11 @@ export async function GET(request: Request) {
         .all(),
       db
         .prepare(
-          `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.opened_at, s.expires_at, COALESCE((SELECT q.access_code FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id AND q.revoked=0),s.qr_access_code) AS qr_access_code,
+          `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.opened_at, s.expires_at, COALESCE((SELECT q.access_code FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id AND q.revoked=0),s.qr_access_code) AS qr_access_code,
         li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name, c.subject, t.english_name AS teacher_name,
         s.status AS display_status,
-        (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id) AS qr_expires_at,
-        CASE WHEN COALESCE((SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id),s.expires_at) > CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS qr_available,
+        (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_expires_at,
+        CASE WHEN COALESCE((SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id),s.expires_at) > CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS qr_available,
         (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id AND ar.status IN ('PRESENT','LATE')) AS present_count,
         (SELECT COUNT(*) FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=s.class_id AND e.status='ACTIVE' AND st.status='ACTIVE') AS roster_count,
         (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id AND (ar.status!='PENDING' OR ar.method IS NOT NULL OR ar.check_in_time IS NOT NULL)) AS meaningful_count
@@ -2043,8 +2043,8 @@ export async function POST(request: Request) {
           lessonId = id();
         }
         const timing = malaysiaLessonTiming(lessonDate, startTime, endTime);
-        const duplicateSessionSql = `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.lesson_note, COALESCE((SELECT q.access_code FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id AND q.revoked=0),s.qr_access_code) AS qr_access_code, s.expires_at, s.closed_at,
-          (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE q.lesson_instance_id=s.lesson_instance_id) AS qr_expires_at,
+        const duplicateSessionSql = `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.lesson_note, COALESCE((SELECT q.access_code FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id AND q.revoked=0),s.qr_access_code) AS qr_access_code, s.expires_at, s.closed_at,
+          (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_expires_at,
           li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name,
           (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id AND ar.status IN ('PRESENT','LATE')) AS present_count,
           (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id) AS total_count,
@@ -2238,8 +2238,8 @@ export async function POST(request: Request) {
         // retarget form was open. The constraint rolls the whole batch back.
         statements.push(db.prepare(`UPDATE lesson_qr_credentials SET lock_version=CASE WHEN EXISTS
           (SELECT 1 FROM attendance_records ar WHERE ar.attendance_session_id=? AND (ar.status!='PENDING' OR ar.method IS NOT NULL OR ar.check_in_time IS NOT NULL))
-          THEN -1 ELSE lock_version+1 END WHERE lesson_instance_id=?`).bind(sessionId,session.lesson_instance_id));
-        statements.push(db.prepare("UPDATE lesson_qr_credentials SET revoked=1 WHERE lesson_instance_id=?").bind(session.lesson_instance_id));
+          THEN -1 ELSE lock_version+1 END WHERE COALESCE(active_lesson_instance_id,lesson_instance_id)=?`).bind(sessionId,session.lesson_instance_id));
+        statements.push(db.prepare("UPDATE lesson_qr_credentials SET revoked=1 WHERE COALESCE(active_lesson_instance_id,lesson_instance_id)=?").bind(session.lesson_instance_id));
         statements.push(db.prepare("DELETE FROM attendance_records WHERE attendance_session_id=?").bind(sessionId));
         statements.push(
           db

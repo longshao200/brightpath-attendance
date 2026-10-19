@@ -218,6 +218,7 @@ export const lessonInstances = sqliteTable("lesson_instances", {
   ...timestamps,
 }, (table) => [
   index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),
+  index("lesson_instances_replaces_lesson_idx").on(table.replacesLessonId),
   index("lesson_instances_slot_date_idx").on(table.classSlotId, table.lessonDate),
 ]);
 
@@ -372,6 +373,7 @@ export const studentRemovalOperations = sqliteTable("student_removal_operations"
 
 // Issuance and QR countdown only; attendance remains in attendanceSessions/attendanceRecords.
 export const lessonQrCredentials = sqliteTable("lesson_qr_credentials", {
+  activeLessonInstanceId: text("active_lesson_instance_id").references(() => lessonInstances.id),
   lessonInstanceId: text("lesson_instance_id").primaryKey().references(() => lessonInstances.id, {onDelete:"cascade"}),
   tokenHash: text("token_hash").notNull().unique(),
   accessCode: text("access_code").notNull(),
@@ -381,4 +383,7 @@ export const lessonQrCredentials = sqliteTable("lesson_qr_credentials", {
   durationMinutes: integer("duration_minutes"),
   qrExpiresAt: text("qr_expires_at"),
   lockVersion: integer("lock_version").notNull().default(0),
-}, (table) => [check("lesson_qr_credentials_lock_version_check", sql`${table.lockVersion} >= 0`)]);
+}, (table) => [
+  check("lesson_qr_credentials_lock_version_check", sql`${table.lockVersion} >= 0`),
+  uniqueIndex("lesson_qr_effective_lesson_unique").on(sql`COALESCE(${table.activeLessonInstanceId},${table.lessonInstanceId})`),
+]);
