@@ -22,7 +22,7 @@ export function compile(source, dependencies = {}, result = '') {
     dependencies={...window,...dependencies,__qrLinked:true};
     if(dependencies.getDb){
       const service=readFileSync(new URL('../../lib/lesson-qr.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export \{.*from.*\n/gm,'').replace(/^export /gm,'');
-      const qr=compile(service,dependencies,'return {findQrLesson,issueLessonQr,qrLessonEligible,qrPolicyTeacherSql};');
+      const qr=compile(service,dependencies,'return {findQrLesson,issueLessonQr,qrLessonEligible,qrPolicyTeacherSql,qrIdentityLessonSql};');
       dependencies={...qr,...dependencies};
     }
   }

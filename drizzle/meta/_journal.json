@@ -127,6 +127,13 @@
       "when": 1792356000002,
       "tag": "0021_zoom_replacement_source_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1792411200000,
+      "tag": "0022_qr_effective_lesson",
+      "breakpoints": true
     }
   ]
 }

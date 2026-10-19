@@ -1,12 +1,12 @@
 import { getDb, normalizeStudentName, sha256 } from "@/lib/server-auth";
-import { findQrLesson, qrLessonEligible, qrWindow, qrPolicyTeacherSql } from "@/lib/lesson-qr";
+import { findQrLesson, qrLessonEligible, qrWindow, qrPolicyTeacherSql, qrIdentityLessonSql } from "@/lib/lesson-qr";
 
 async function selectionValue(token: string, occurrenceId: unknown, studentId: unknown) {
   return sha256(`qr-choice:${token}:${String(occurrenceId)}:${String(studentId)}`);
 }
 function unavailable(row: Record<string, unknown> | null) {
   if (!row) return Response.json({error:"This QR attendance link is invalid."},{status:404});
-  if (row.revoked || row.credential_revision !== row.qr_revision || !qrLessonEligible(row) || !qrWindow(row).active) return Response.json({error:Date.now()<qrWindow(row).start?"This lesson has not started yet. QR attendance is not available.":"This QR attendance link is closed or expired. Ask your teacher for help."},{status:410});
+  if (row.revoked || row.qr_active_lesson_id !== row.id || row.credential_revision !== row.qr_revision || !qrLessonEligible(row) || !qrWindow(row).active) return Response.json({error:Date.now()<qrWindow(row).start?"This lesson has not started yet. QR attendance is not available.":"This QR attendance link is closed or expired. Ask your teacher for help."},{status:410});
   return null;
 }
 async function roster(classId: unknown) {
@@ -41,25 +41,25 @@ export async function POST(request: Request) {
     // Every write repeats the authoritative credential, exact revision, class,
     // current student/enrolment and timer guard. The first UPDATE serializes
     // simultaneous first POSTs on PostgreSQL; db.batch is one transaction.
-    const guard=`EXISTS(SELECT 1 FROM lesson_qr_credentials q JOIN lesson_instances li ON li.id=q.lesson_instance_id JOIN classes c ON c.id=li.class_id
+    const guard=`EXISTS(SELECT 1 FROM lesson_qr_credentials q JOIN lesson_instances li ON li.id=COALESCE(q.active_lesson_instance_id,q.lesson_instance_id) JOIN classes c ON c.id=li.class_id
       WHERE q.lesson_instance_id=? AND q.token_hash=? AND q.revoked=0 AND q.revision=li.qr_revision AND li.qr_revision=?
-      AND li.status='ACTIVE' AND c.status='ACTIVE' AND (q.qr_expires_at IS NULL OR q.qr_expires_at>?)
+      AND li.id=? AND (${qrIdentityLessonSql})=q.lesson_instance_id AND li.status='ACTIVE' AND c.status='ACTIVE' AND (q.qr_expires_at IS NULL OR q.qr_expires_at>?)
       AND strftime('%Y-%m-%dT%H:%M:%fZ','now') /* qr-clock */ >= ?
       AND strftime('%Y-%m-%dT%H:%M:%fZ','now') /* qr-clock */ < ?
       AND (q.qr_expires_at IS NULL OR q.qr_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now') /* qr-clock */) )
       AND EXISTS(SELECT 1 FROM students st JOIN enrolments e ON e.student_id=st.id WHERE st.id=? AND st.status='ACTIVE' AND e.class_id=? AND e.status='ACTIVE')`;
-    const bindings=[row.id,tokenHash,row.qr_revision,now,new Date(window.start).toISOString(),new Date(window.cutoff).toISOString(),student.id,row.class_id];
-    const policy=`(SELECT COALESCE(t.qr_expiry_minutes,15) FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=${qrPolicyTeacherSql} WHERE li.id=lesson_qr_credentials.lesson_instance_id)`;
+    const bindings=[row.qr_identity_id,tokenHash,row.qr_revision,row.id,now,new Date(window.start).toISOString(),new Date(window.cutoff).toISOString(),student.id,row.class_id];
+    const policy=`(SELECT COALESCE(t.qr_expiry_minutes,15) FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=${qrPolicyTeacherSql} WHERE li.id=COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id))`;
     const deadline=(minutes:number)=>new Date(Math.min(window.cutoff,new Date(now).getTime()+minutes*60_000)).toISOString();
     const writes=await db.batch([
       // Shared parent/roster locks prevent cancellation, archival, reassignment
       // or enrolment removal between validation and the committed QR Present.
       // D1 batch already serializes the transaction; PostgreSQL uses FOR SHARE.
       db.prepare("SELECT id FROM classes WHERE id=? /* qr-lock */").bind(row.class_id),
-      db.prepare("SELECT id FROM lesson_instances WHERE id=? /* qr-lock */").bind(row.id),
+      db.prepare("SELECT id FROM lesson_instances WHERE id IN (?,?) ORDER BY id /* qr-lock */").bind(row.qr_identity_id,row.id),
       db.prepare("SELECT id FROM students WHERE id=? /* qr-lock */").bind(student.id),
       db.prepare("SELECT id FROM enrolments WHERE class_id=? AND student_id=? /* qr-lock */").bind(row.class_id,student.id),
-      db.prepare(`UPDATE lesson_qr_credentials SET lock_version=lock_version+1 WHERE lesson_instance_id=? AND token_hash=?`).bind(row.id,tokenHash),
+      db.prepare(`UPDATE lesson_qr_credentials SET lock_version=lock_version+1 WHERE lesson_instance_id=? AND token_hash=?`).bind(row.qr_identity_id,tokenHash),
       db.prepare(`INSERT INTO attendance_sessions(id,lesson_instance_id,class_id,teacher_id,qr_token_hash,qr_access_code,status,expires_at)
         SELECT ?,li.id,li.class_id,${qrPolicyTeacherSql},?,?,'OPEN',? FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? AND ${guard}
         ON CONFLICT(lesson_instance_id) DO NOTHING`).bind(sessionId,tokenHash,token,new Date(window.cutoff).toISOString(),row.id,...bindings),
@@ -72,21 +72,21 @@ export async function POST(request: Request) {
         qr_expires_at=CASE WHEN qr_expires_at IS NOT NULL AND qr_expires_at < (CASE ${policy} WHEN 5 THEN ? WHEN 10 THEN ? WHEN 20 THEN ? WHEN 30 THEN ? WHEN 15 THEN ? ELSE qr_expires_at END) THEN qr_expires_at
           ELSE CASE ${policy} WHEN 5 THEN ? WHEN 10 THEN ? WHEN 20 THEN ? WHEN 30 THEN ? WHEN 15 THEN ? ELSE qr_expires_at END END
         WHERE lesson_instance_id=? AND first_check_in_at IS NULL AND EXISTS(SELECT 1 FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id
-          WHERE s.lesson_instance_id=lesson_qr_credentials.lesson_instance_id AND ar.student_id=? AND ar.method='QR' AND ar.check_in_time=?)`)
-        .bind(now,...[5,10,20,30,15,5,10,20,30,15].map(deadline),row.id,student.id,now),
+          WHERE s.lesson_instance_id=COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id) AND ar.student_id=? AND ar.method='QR' AND ar.check_in_time=?)`)
+        .bind(now,...[5,10,20,30,15,5,10,20,30,15].map(deadline),row.qr_identity_id,student.id,now),
       db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
         SELECT ?,NULL,'ATTENDANCE_OPENED','ATTENDANCE_SESSION',?,? WHERE EXISTS(SELECT 1 FROM attendance_sessions WHERE id=?)`)
         .bind(crypto.randomUUID(),sessionId,JSON.stringify({source:"QR_AUTOMATIC",occurrenceId:row.id,scheduledTeacherId:row.policy_teacher_id}),sessionId),
       db.prepare(`UPDATE lesson_qr_credentials SET lock_version=-1 WHERE lesson_instance_id=?
         AND EXISTS(SELECT 1 FROM attendance_sessions WHERE id=?)
         AND NOT EXISTS(SELECT 1 FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.id=? AND ar.student_id=? AND ar.method='QR' AND ar.check_in_time=?)`)
-        .bind(row.id,sessionId,sessionId,student.id,now),
+        .bind(row.qr_identity_id,sessionId,sessionId,student.id,now),
     ]);
     // Acceptance is decided by the committed transaction. A teacher may close
     // the Session immediately afterwards; that cannot undo this valid Present.
     if(writes[6].meta.changes)return Response.json({success:true,studentName:student.english_full_name,className:row.class_name,checkInTime:now},{status:201});
     const current=await findQrLesson(token);
-    if(!current||current.revoked||current.credential_revision!==current.qr_revision||!qrLessonEligible(current)||!qrWindow(current).active)return Response.json({error:"This QR attendance link is closed or expired."},{status:410});
+    if(!current||current.revoked||current.qr_active_lesson_id!==current.id||current.credential_revision!==current.qr_revision||!qrLessonEligible(current)||!qrWindow(current).active)return Response.json({error:"This QR attendance link is closed or expired."},{status:410});
     const existing=await db.prepare(`SELECT ar.status,ar.check_in_time FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.lesson_instance_id=? AND ar.student_id=? AND s.status='OPEN' AND ${guard}`).bind(row.id,student.id,...bindings).first<Record<string,unknown>>();
     if(!existing)return Response.json({error:"This QR attendance link is closed or expired."},{status:410});
     return Response.json({success:true,alreadyRecorded:true,studentName:student.english_full_name,className:row.class_name,checkInTime:existing.check_in_time,status:existing.status});
