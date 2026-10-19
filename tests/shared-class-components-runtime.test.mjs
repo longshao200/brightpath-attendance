@@ -97,7 +97,7 @@ for(const type of ['REGULAR'])test(`actual Zoom drawer ${type} Restore prevents 
  const draw=()=>{state.reset();return render(props);};const button=()=>elements(draw()).find(n=>n.type==='Button'&&/Restore Lesson|Restoring/.test(text(n)));
  const first=button().props.onClick();button().props.onClick();assert.equal(calls.length,1);assert.equal(button().props.disabled,true);resolve();await first;await new Promise(r=>setImmediate(r));
  assert.equal(state.values[6],true);assert.equal(state.values[8].status,'CANCELLED');assert.match(notices.at(-1)[0],/Exact occurrence missing/);assert.equal(notices.at(-1)[1],'error');
- failed=false;await button().props.onClick();await new Promise(r=>setImmediate(r));assert.equal(state.values[6],false);assert.deepEqual(calls[1],{url:'/api/app',body:{action:'restore_lesson',classId:lesson.class_id,occurrenceId:lesson.occurrence_id}});
+ failed=false;await button().props.onClick();await new Promise(r=>setImmediate(r));assert.equal(state.values[6],false);assert.match(calls[1].body.operationId,/^[a-f0-9-]{36}$/);const {operationId,...intent}=calls[1].body;assert.ok(operationId);assert.deepEqual({url:calls[1].url,body:intent},{url:'/api/app',body:{action:'restore_lesson',classId:lesson.class_id,occurrenceId:lesson.occurrence_id}});
 });
 
 for(const operation of ['cancel','restore'])test(`actual Zoom ${operation} handlers immediately reconcile board/drawer and discard pre-mutation GET`,async()=>{

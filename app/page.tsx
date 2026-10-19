@@ -1,4 +1,6 @@
 "use client";
+
+import { reconcileLessonRequest } from "@/lib/lesson-request-reconciliation.mjs";
 import { QrExpirySettings } from "@/components/qr-expiry-settings";
 import { qrWindow } from "@/lib/lesson-qr-window";
 import { useSessionPresence } from "@/lib/session-presence";
@@ -242,6 +244,9 @@ class ApiError extends Error {
 async function api(path: string, init?: RequestInit) {
   const mutation = typeof window === "undefined" ? null : beginUpdateMutation(path, init);
   const lifecycle = typeof init?.body === "string" && /"action"\s*:\s*"(?:cancel_lesson|restore_lesson)"/.test(init.body);
+  const payload = lifecycle ? JSON.parse(String(init?.body)) : null;
+  const intent = payload ? { ...payload, operationId: payload.operationId ?? crypto.randomUUID() } : null;
+  if (intent) init = { ...init, body: JSON.stringify(intent) };
   const controller = lifecycle ? new AbortController() : null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -252,14 +257,18 @@ async function api(path: string, init?: RequestInit) {
       credentials: "same-origin",
       headers: { "content-type": "application/json", ...(init?.headers ?? {}), ...(mutation ? { "x-brightpath-mutation-id": mutation.id } : {}) },
     });
-    const body = await response.json().catch(() => ({}));
+    const body = await response.json().catch(() => { if(lifecycle)throw new TypeError('Lesson response was unreadable.'); return {}; });
     if (!response.ok) throw new ApiError(body.error || `BrightPath request failed (${response.status}). Please retry; if it continues, contact the Main Admin.`, body, response.status);
+    if(lifecycle && body.ok !== true)throw new TypeError('Lesson result requires receipt verification.');
     return body;
     };
     if (!lifecycle) return await operation();
-    return await Promise.race([operation(),new Promise<never>((_,reject) => {
+    try { return await Promise.race([operation(),new Promise<never>((_,reject) => {
       timer = setTimeout(() => { controller?.abort(); reject(new Error("Lesson request timed out; its final status is unconfirmed. Refresh Class Detail before retrying the exact lesson.")); },60_000);
-    })]);
+    })]); } catch (error) {
+      if (intent && (controller?.signal.aborted || error instanceof TypeError)) return await reconcileLessonRequest(intent);
+      throw error;
+    }
   } finally { clearTimeout(timer); mutation?.done(); }
 }
 

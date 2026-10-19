@@ -1,0 +1,24 @@
+import test from 'node:test';
+import {execFileSync} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
+import {zoomRepairFixture} from '../tests/support/zoom-repair-runtime.mjs';
+import {compile} from '../tests/support/route-runtime.mjs';
+import {captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked} from '../lib/zoom-occurrence-v3.mjs';
+for(const variant of ['baseline','repair'])test(variant,async t=>{
+ const h=await zoomRepairFixture(t),source=(await h.exec("SELECT * FROM lesson_instances WHERE id='qa-zoom-source'")).results[0];
+ const text=variant==='baseline'?execFileSync('git',['show',`${process.argv[2]??'ae7d633b0b96a53e0e46a2beac09def4d4080f85'}:lib/zoom-lifecycle-v3.ts`],{encoding:'utf8'}):await readFile(new URL('../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8');
+ const svc=compile(text.replace(/^import .*;\n/gm,'').replace(/^export /gm,''),{...h.deps,...h.zoom,zoomV3LessonAction:()=>{},captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked},'return {zoomRegularSoftAction,bookSameAccountZoomV3,zoomV3LessonAction};');
+ let scopes=0,queries=0,depth=0;const prepare=h.db.prepare.bind(h.db),batch=h.db.batch.bind(h.db);
+ h.db.prepare=sql=>{const s=prepare(sql);for(const name of ['first','all','run']){const run=s[name].bind(s);s[name]=(...args)=>{queries++;if(!depth)scopes++;return run(...args);};}return s;};
+ h.db.batch=async entries=>{scopes++;depth++;try{return await batch(entries);}finally{depth--;}};
+ const measure=async(name,fn)=>{scopes=queries=0;await fn();console.log(JSON.stringify({variant,name,connectionScopes:scopes,applicationQueries:queries}));};
+ const actor='qa-admin',authorized=async()=>true;
+ await measure('Regular Soft Cancel',()=>svc.zoomRegularSoftAction('CANCEL',source,{reason:'test'},actor,authorized));
+ const cancelled=(await h.exec('SELECT * FROM lesson_instances WHERE id=?',[source.id])).results[0];
+ await svc.zoomRegularSoftAction('RESTORE',cancelled,{},actor,authorized);
+ const bookingId=crypto.randomUUID();await h.call('ngck','zoom-schedule',{action:'submit',bookingId,classId:source.class_id,teacherId:'qa-ngck',type:'REPLACEMENT',lessonDate:h.deps.addDays(h.date,1),startTime:'14:00',endTime:'15:00',originalLessonId:source.id,classSlotId:source.class_slot_id,originalProviderAccountKey:'ZOOM_ACCOUNT_1',originalMeetingId:'5151',providerAccountKey:'ZOOM_ACCOUNT_1',calendarSyncEnabled:false});
+ const booking=(await h.exec('SELECT * FROM zoom_booking_requests WHERE id=?',[bookingId])).results[0];let booked;
+ await measure('Replacement Approve',async()=>{booked=await svc.bookSameAccountZoomV3(booking,actor,()=>h.schedule.approvalOriginalLesson(booking),authorized);});
+ const replacement=(await h.exec('SELECT * FROM lesson_instances WHERE id=?',[booked.lessonId])).results[0];
+ await measure('Replacement Cancel',()=>svc.zoomV3LessonAction('CANCEL_REPLACEMENT',replacement,{},actor,authorized));
+});

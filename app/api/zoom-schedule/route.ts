@@ -1,3 +1,4 @@
+import { zoomLifecycleStatus } from "@/lib/zoom-lifecycle-v3";
 import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
 import { bookZoomReplacement } from "@/lib/zoom-replacement-booking-lifecycle";
 import {restoredZoomLessonProjection} from "@/lib/zoom-restore-provider";
@@ -138,8 +139,9 @@ async function scheduleRows(start: string, end: string, user: User) {
   items.push(...bookings.results.filter((row) => row.status === "PENDING" || !approvedLessonIds.has(String(row.approved_lesson_id))).map((row) => ({
     ...row, can_request_booking:classes.results.find(classRow=>classRow.id===row.class_id)?.can_request_booking ?? 0, id: `booking:${row.id}`, booking_id: row.id, type: row.status === "PENDING" ? "PENDING" : row.lesson_type, booking_type: row.lesson_type,
   })));
-  // A hidden BrightPath lesson still occupies its unchanged provider time.
-  const providerReservations=lessonRows.filter(item=>item.zoom_soft_cancelled===true).map(item=>({id:item.id,occurrence_id:item.occurrence_id??item.id,class_id:item.class_id,class_slot_id:item.class_slot_id,provider_account_key:item.provider_account_key,zoom_meeting_id:item.zoom_meeting_id,lesson_date:item.zoom_reserved_date,start_time:item.zoom_reserved_start_time,end_time:item.zoom_reserved_end_time,status:'ZOOM_RESERVED'}));
+  // Soft Cancel releases only the exact BrightPath occurrence. Zoom remains
+  // externally scheduled; it is not a second BrightPath reservation.
+  const providerReservations: Row[]=[];
   const calendarItems=items.filter(item => !["CANCELLED","REPLACED","REJECTED"].includes(String(item.status))).map((item)=>{
     const rule=classes.results.find((row)=>row.id===item.class_id && String(row.class_slot_id??"")===String(item.class_slot_id??"")) ?? classes.results.find((row)=>row.id===item.class_id);
     if(!rule?.can_request_booking)return item;
@@ -289,9 +291,16 @@ async function verifyBookingCalendarCapabilities(db: ReturnType<typeof getDb>) {
 export async function POST(request: Request) {
   try {
     const user = await requireUser(request);
-    await authorize(user);
     const body = await request.json() as Row;
+    if(body.action!=='lifecycle_status')await authorize(user);
     const db = getDb();
+    if(body.action==='lifecycle_status'){
+      const classId=clean(body.classId),lessonId=clean(body.occurrenceId);
+      if(!classId||!lessonId||!await canAccessZoomClass(classId,lessonId,user))return Response.json({error:'Lesson access denied.'},{status:403});
+      const lesson=await db.prepare('SELECT 1 FROM lesson_instances WHERE id=? AND class_id=?').bind(lessonId,classId).first();
+      if(!lesson)return Response.json({error:'Lesson not found.'},{status:404});
+      return Response.json(await zoomLifecycleStatus(clean(body.operationId),classId,lessonId,clean(body.lessonAction)));
+    }
     if (body.action === "meeting_link") {
       const classId = clean(body.classId);
       const occurrenceId = clean(body.occurrenceId);
