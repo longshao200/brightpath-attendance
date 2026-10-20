@@ -1,0 +1,7 @@
+{
+  "base": "53c2b35ea9b3b0c86a50935be4098b1cc583a22c",
+  "baselineErrors": 36,
+  "featureErrors": 36,
+  "sameErrorsByFileCodeAndMessage": true,
+  "newErrors": 0
+}

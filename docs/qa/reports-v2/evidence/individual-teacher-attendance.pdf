@@ -1,0 +1,949 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R 12 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /ToUnicode 14 0 R /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /FontDescriptor << /Type /FontDescriptor /FontName /STSong-Light /Flags 6 /FontBBox [-25 -254 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 >> /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> >>] >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 9838 >>
+stream
+BT /F2 14 Tf 0 Tc 0 Tw 1 0 0 1 42.00 559.00 Tm (BrightPath Tuition Centre) Tj ET
+BT /F2 16 Tf 0 Tc 0 Tw 1 0 0 1 42.00 534.00 Tm (Teacher Attendance Report  /  Oct 2026) Tj ET
+BT /F1 10 Tf 0 Tc 0 Tw 1 0 0 1 42.00 510.00 Tm (All Teachers) Tj ET
+BT /F1 10 Tf 0 Tc 0 Tw 1 0 0 1 42.00 495.00 Tm (Teaching hours are scheduled duration of completed occurrences, not verified payroll or clock-in hours.) Tj ET
+BT /F2 11 Tf 0 Tc 0 Tw 1 0 0 1 42.00 472.00 Tm (CHONG JUN WEI) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 42.00 457.00 Tm (Completed Lessons: 46  /  Teaching Hours: 69.00  /  Classes Taught: 2) Tj ET
+0.92 g 42 435 758 20 re f 0 g
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 441.00 Tm (Date) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 441.00 Tm (Class) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 441.00 Tm (Lesson / reference) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 441.00 Tm (Time \(MYT\)) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 441.00 Tm (Type) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 441.00 Tm (Status) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 441.00 Tm (Duration) Tj ET
+0.8 G 42 381 758 44 re S
+0.85 G 109.00 381.00 m 109.00 425.00 l S
+0.85 G 244.00 381.00 m 244.00 425.00 l S
+0.85 G 364.00 381.00 m 364.00 425.00 l S
+0.85 G 444.00 381.00 m 444.00 425.00 l S
+0.85 G 514.00 381.00 m 514.00 425.00 l S
+0.85 G 631.00 381.00 m 631.00 425.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 419.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 419.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 419.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 407.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 407.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 407.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 395.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 419.00 Tm (#1) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 419.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 419.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 419.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 419.00 Tm (90 min) Tj ET
+0.8 G 42 337 758 44 re S
+0.85 G 109.00 337.00 m 109.00 381.00 l S
+0.85 G 244.00 337.00 m 244.00 381.00 l S
+0.85 G 364.00 337.00 m 364.00 381.00 l S
+0.85 G 444.00 337.00 m 444.00 381.00 l S
+0.85 G 514.00 337.00 m 514.00 381.00 l S
+0.85 G 631.00 337.00 m 631.00 381.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 375.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 375.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 375.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 363.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 363.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 363.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 351.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 375.00 Tm (#2) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 375.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 375.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 375.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 375.00 Tm (90 min) Tj ET
+0.8 G 42 293 758 44 re S
+0.85 G 109.00 293.00 m 109.00 337.00 l S
+0.85 G 244.00 293.00 m 244.00 337.00 l S
+0.85 G 364.00 293.00 m 364.00 337.00 l S
+0.85 G 444.00 293.00 m 444.00 337.00 l S
+0.85 G 514.00 293.00 m 514.00 337.00 l S
+0.85 G 631.00 293.00 m 631.00 337.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 331.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 331.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 331.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 319.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 319.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 319.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 307.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 331.00 Tm (#3) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 331.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 331.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 331.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 331.00 Tm (90 min) Tj ET
+0.8 G 42 249 758 44 re S
+0.85 G 109.00 249.00 m 109.00 293.00 l S
+0.85 G 244.00 249.00 m 244.00 293.00 l S
+0.85 G 364.00 249.00 m 364.00 293.00 l S
+0.85 G 444.00 249.00 m 444.00 293.00 l S
+0.85 G 514.00 249.00 m 514.00 293.00 l S
+0.85 G 631.00 249.00 m 631.00 293.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 287.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 287.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 287.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 275.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 275.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 275.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 263.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 287.00 Tm (#4) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 287.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 287.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 287.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 287.00 Tm (90 min) Tj ET
+0.8 G 42 205 758 44 re S
+0.85 G 109.00 205.00 m 109.00 249.00 l S
+0.85 G 244.00 205.00 m 244.00 249.00 l S
+0.85 G 364.00 205.00 m 364.00 249.00 l S
+0.85 G 444.00 205.00 m 444.00 249.00 l S
+0.85 G 514.00 205.00 m 514.00 249.00 l S
+0.85 G 631.00 205.00 m 631.00 249.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 243.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 243.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 243.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 231.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 231.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 231.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 219.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 243.00 Tm (#5) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 243.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 243.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 243.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 243.00 Tm (90 min) Tj ET
+0.8 G 42 161 758 44 re S
+0.85 G 109.00 161.00 m 109.00 205.00 l S
+0.85 G 244.00 161.00 m 244.00 205.00 l S
+0.85 G 364.00 161.00 m 364.00 205.00 l S
+0.85 G 444.00 161.00 m 444.00 205.00 l S
+0.85 G 514.00 161.00 m 514.00 205.00 l S
+0.85 G 631.00 161.00 m 631.00 205.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 199.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 199.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 199.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 187.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 187.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 187.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 175.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 199.00 Tm (#6) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 199.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 199.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 199.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 199.00 Tm (90 min) Tj ET
+0.8 G 42 117 758 44 re S
+0.85 G 109.00 117.00 m 109.00 161.00 l S
+0.85 G 244.00 117.00 m 244.00 161.00 l S
+0.85 G 364.00 117.00 m 364.00 161.00 l S
+0.85 G 444.00 117.00 m 444.00 161.00 l S
+0.85 G 514.00 117.00 m 514.00 161.00 l S
+0.85 G 631.00 117.00 m 631.00 161.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 155.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 155.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 155.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 143.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 143.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 143.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 131.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 155.00 Tm (#7) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 155.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 155.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 155.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 155.00 Tm (90 min) Tj ET
+0.8 G 42 73 758 44 re S
+0.85 G 109.00 73.00 m 109.00 117.00 l S
+0.85 G 244.00 73.00 m 244.00 117.00 l S
+0.85 G 364.00 73.00 m 364.00 117.00 l S
+0.85 G 444.00 73.00 m 444.00 117.00 l S
+0.85 G 514.00 73.00 m 514.00 117.00 l S
+0.85 G 631.00 73.00 m 631.00 117.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 111.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 111.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 111.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 99.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 99.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 99.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 87.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 111.00 Tm (#8) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 111.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 111.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 111.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 111.00 Tm (90 min) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 42.00 20.00 Tm (Page 1 of 4) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 10821 >>
+stream
+BT /F2 14 Tf 0 Tc 0 Tw 1 0 0 1 42.00 559.00 Tm (BrightPath Tuition Centre) Tj ET
+BT /F2 10 Tf 0 Tc 0 Tw 1 0 0 1 42.00 535.00 Tm (Teacher Attendance Report  /  Oct 2026) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 42.00 521.00 Tm (All Teachers) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 42.00 509.00 Tm (Teaching hours are scheduled duration of completed occurrences, not verified payroll or clock-in hours.) Tj ET
+BT /F2 11 Tf 0 Tc 0 Tw 1 0 0 1 42.00 497.00 Tm (CHONG JUN WEI \(continued\)) Tj ET
+0.92 g 42 476 758 20 re f 0 g
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 482.00 Tm (Date) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 482.00 Tm (Class) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 482.00 Tm (Lesson / reference) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 482.00 Tm (Time \(MYT\)) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 482.00 Tm (Type) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 482.00 Tm (Status) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 482.00 Tm (Duration) Tj ET
+0.8 G 42 422 758 44 re S
+0.85 G 109.00 422.00 m 109.00 466.00 l S
+0.85 G 244.00 422.00 m 244.00 466.00 l S
+0.85 G 364.00 422.00 m 364.00 466.00 l S
+0.85 G 444.00 422.00 m 444.00 466.00 l S
+0.85 G 514.00 422.00 m 514.00 466.00 l S
+0.85 G 631.00 422.00 m 631.00 466.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 460.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 460.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 460.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 448.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 448.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 448.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 436.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 460.00 Tm (#9) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 460.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 460.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 460.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 460.00 Tm (90 min) Tj ET
+0.8 G 42 378 758 44 re S
+0.85 G 109.00 378.00 m 109.00 422.00 l S
+0.85 G 244.00 378.00 m 244.00 422.00 l S
+0.85 G 364.00 378.00 m 364.00 422.00 l S
+0.85 G 444.00 378.00 m 444.00 422.00 l S
+0.85 G 514.00 378.00 m 514.00 422.00 l S
+0.85 G 631.00 378.00 m 631.00 422.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 416.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 416.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 416.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 404.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 404.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 404.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 392.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 416.00 Tm (#10) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 416.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 416.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 416.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 416.00 Tm (90 min) Tj ET
+0.8 G 42 334 758 44 re S
+0.85 G 109.00 334.00 m 109.00 378.00 l S
+0.85 G 244.00 334.00 m 244.00 378.00 l S
+0.85 G 364.00 334.00 m 364.00 378.00 l S
+0.85 G 444.00 334.00 m 444.00 378.00 l S
+0.85 G 514.00 334.00 m 514.00 378.00 l S
+0.85 G 631.00 334.00 m 631.00 378.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 372.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 372.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 372.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 360.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 360.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 360.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 348.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 372.00 Tm (#11) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 372.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 372.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 372.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 372.00 Tm (90 min) Tj ET
+0.8 G 42 290 758 44 re S
+0.85 G 109.00 290.00 m 109.00 334.00 l S
+0.85 G 244.00 290.00 m 244.00 334.00 l S
+0.85 G 364.00 290.00 m 364.00 334.00 l S
+0.85 G 444.00 290.00 m 444.00 334.00 l S
+0.85 G 514.00 290.00 m 514.00 334.00 l S
+0.85 G 631.00 290.00 m 631.00 334.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 328.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 328.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 328.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 316.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 316.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 316.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 304.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 328.00 Tm (#12) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 328.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 328.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 328.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 328.00 Tm (90 min) Tj ET
+0.8 G 42 246 758 44 re S
+0.85 G 109.00 246.00 m 109.00 290.00 l S
+0.85 G 244.00 246.00 m 244.00 290.00 l S
+0.85 G 364.00 246.00 m 364.00 290.00 l S
+0.85 G 444.00 246.00 m 444.00 290.00 l S
+0.85 G 514.00 246.00 m 514.00 290.00 l S
+0.85 G 631.00 246.00 m 631.00 290.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 284.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 284.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 284.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 272.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 272.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 272.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 260.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 284.00 Tm (#13) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 284.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 284.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 284.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 284.00 Tm (90 min) Tj ET
+0.8 G 42 202 758 44 re S
+0.85 G 109.00 202.00 m 109.00 246.00 l S
+0.85 G 244.00 202.00 m 244.00 246.00 l S
+0.85 G 364.00 202.00 m 364.00 246.00 l S
+0.85 G 444.00 202.00 m 444.00 246.00 l S
+0.85 G 514.00 202.00 m 514.00 246.00 l S
+0.85 G 631.00 202.00 m 631.00 246.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 240.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 240.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 240.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 228.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 228.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 228.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 216.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 240.00 Tm (#14) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 240.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 240.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 240.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 240.00 Tm (90 min) Tj ET
+0.8 G 42 158 758 44 re S
+0.85 G 109.00 158.00 m 109.00 202.00 l S
+0.85 G 244.00 158.00 m 244.00 202.00 l S
+0.85 G 364.00 158.00 m 364.00 202.00 l S
+0.85 G 444.00 158.00 m 444.00 202.00 l S
+0.85 G 514.00 158.00 m 514.00 202.00 l S
+0.85 G 631.00 158.00 m 631.00 202.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 196.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 196.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 196.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 184.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 184.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 184.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 172.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 196.00 Tm (#15) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 196.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 196.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 196.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 196.00 Tm (90 min) Tj ET
+0.8 G 42 114 758 44 re S
+0.85 G 109.00 114.00 m 109.00 158.00 l S
+0.85 G 244.00 114.00 m 244.00 158.00 l S
+0.85 G 364.00 114.00 m 364.00 158.00 l S
+0.85 G 444.00 114.00 m 444.00 158.00 l S
+0.85 G 514.00 114.00 m 514.00 158.00 l S
+0.85 G 631.00 114.00 m 631.00 158.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 152.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 152.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 152.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 140.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 140.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 140.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 128.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 152.00 Tm (#16) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 152.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 152.00 Tm (extra) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 152.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 152.00 Tm (90 min) Tj ET
+0.8 G 42 70 758 44 re S
+0.85 G 109.00 70.00 m 109.00 114.00 l S
+0.85 G 244.00 70.00 m 244.00 114.00 l S
+0.85 G 364.00 70.00 m 364.00 114.00 l S
+0.85 G 444.00 70.00 m 444.00 114.00 l S
+0.85 G 514.00 70.00 m 514.00 114.00 l S
+0.85 G 631.00 70.00 m 631.00 114.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 108.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 108.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 108.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 96.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 96.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 96.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 84.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 108.00 Tm (#17) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 108.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 108.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 108.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 108.00 Tm (90 min) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 42.00 20.00 Tm (Page 2 of 4) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 11 0 R >>
+endobj
+11 0 obj
+<< /Length 12982 >>
+stream
+BT /F2 14 Tf 0 Tc 0 Tw 1 0 0 1 42.00 559.00 Tm (BrightPath Tuition Centre) Tj ET
+BT /F2 10 Tf 0 Tc 0 Tw 1 0 0 1 42.00 535.00 Tm (Teacher Attendance Report  /  Oct 2026) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 42.00 521.00 Tm (All Teachers) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 42.00 509.00 Tm (Teaching hours are scheduled duration of completed occurrences, not verified payroll or clock-in hours.) Tj ET
+BT /F2 11 Tf 0 Tc 0 Tw 1 0 0 1 42.00 497.00 Tm (CHONG JUN WEI \(continued\)) Tj ET
+0.92 g 42 476 758 20 re f 0 g
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 482.00 Tm (Date) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 482.00 Tm (Class) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 482.00 Tm (Lesson / reference) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 482.00 Tm (Time \(MYT\)) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 482.00 Tm (Type) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 482.00 Tm (Status) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 482.00 Tm (Duration) Tj ET
+0.8 G 42 422 758 44 re S
+0.85 G 109.00 422.00 m 109.00 466.00 l S
+0.85 G 244.00 422.00 m 244.00 466.00 l S
+0.85 G 364.00 422.00 m 364.00 466.00 l S
+0.85 G 444.00 422.00 m 444.00 466.00 l S
+0.85 G 514.00 422.00 m 514.00 466.00 l S
+0.85 G 631.00 422.00 m 631.00 466.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 460.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 460.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 460.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 448.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 448.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 448.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 436.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 460.00 Tm (#18) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 460.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 460.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 460.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 460.00 Tm (90 min) Tj ET
+0.8 G 42 378 758 44 re S
+0.85 G 109.00 378.00 m 109.00 422.00 l S
+0.85 G 244.00 378.00 m 244.00 422.00 l S
+0.85 G 364.00 378.00 m 364.00 422.00 l S
+0.85 G 444.00 378.00 m 444.00 422.00 l S
+0.85 G 514.00 378.00 m 514.00 422.00 l S
+0.85 G 631.00 378.00 m 631.00 422.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 416.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 416.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 416.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 404.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 404.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 404.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 392.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 416.00 Tm (#19) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 416.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 416.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 416.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 416.00 Tm (90 min) Tj ET
+0.8 G 42 334 758 44 re S
+0.85 G 109.00 334.00 m 109.00 378.00 l S
+0.85 G 244.00 334.00 m 244.00 378.00 l S
+0.85 G 364.00 334.00 m 364.00 378.00 l S
+0.85 G 444.00 334.00 m 444.00 378.00 l S
+0.85 G 514.00 334.00 m 514.00 378.00 l S
+0.85 G 631.00 334.00 m 631.00 378.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 372.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 372.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 372.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 360.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 360.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 360.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 348.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 372.00 Tm (#20) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 372.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 372.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 372.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 372.00 Tm (90 min) Tj ET
+0.8 G 42 290 758 44 re S
+0.85 G 109.00 290.00 m 109.00 334.00 l S
+0.85 G 244.00 290.00 m 244.00 334.00 l S
+0.85 G 364.00 290.00 m 364.00 334.00 l S
+0.85 G 444.00 290.00 m 444.00 334.00 l S
+0.85 G 514.00 290.00 m 514.00 334.00 l S
+0.85 G 631.00 290.00 m 631.00 334.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 328.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 328.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 328.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 316.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 316.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 316.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 304.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 328.00 Tm (#21) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 328.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 328.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 328.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 328.00 Tm (90 min) Tj ET
+0.8 G 42 246 758 44 re S
+0.85 G 109.00 246.00 m 109.00 290.00 l S
+0.85 G 244.00 246.00 m 244.00 290.00 l S
+0.85 G 364.00 246.00 m 364.00 290.00 l S
+0.85 G 444.00 246.00 m 444.00 290.00 l S
+0.85 G 514.00 246.00 m 514.00 290.00 l S
+0.85 G 631.00 246.00 m 631.00 290.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 284.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 284.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 284.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 272.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 272.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 272.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 260.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 284.00 Tm (#22) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 284.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 284.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 284.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 284.00 Tm (90 min) Tj ET
+0.8 G 42 202 758 44 re S
+0.85 G 109.00 202.00 m 109.00 246.00 l S
+0.85 G 244.00 202.00 m 244.00 246.00 l S
+0.85 G 364.00 202.00 m 364.00 246.00 l S
+0.85 G 444.00 202.00 m 444.00 246.00 l S
+0.85 G 514.00 202.00 m 514.00 246.00 l S
+0.85 G 631.00 202.00 m 631.00 246.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 240.00 Tm (2026-10-01) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 240.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 240.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 228.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 228.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 228.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 216.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 240.00 Tm (#23) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 240.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 240.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 240.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 240.00 Tm (90 min) Tj ET
+0.8 G 42 182 758 20 re S
+0.85 G 109.00 182.00 m 109.00 202.00 l S
+0.85 G 244.00 182.00 m 244.00 202.00 l S
+0.85 G 364.00 182.00 m 364.00 202.00 l S
+0.85 G 444.00 182.00 m 444.00 202.00 l S
+0.85 G 514.00 182.00 m 514.00 202.00 l S
+0.85 G 631.00 182.00 m 631.00 202.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 196.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 196.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 196.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 196.00 Tm (#1) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 196.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 196.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 196.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 196.00 Tm (90 min) Tj ET
+0.8 G 42 162 758 20 re S
+0.85 G 109.00 162.00 m 109.00 182.00 l S
+0.85 G 244.00 162.00 m 244.00 182.00 l S
+0.85 G 364.00 162.00 m 364.00 182.00 l S
+0.85 G 444.00 162.00 m 444.00 182.00 l S
+0.85 G 514.00 162.00 m 514.00 182.00 l S
+0.85 G 631.00 162.00 m 631.00 182.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 176.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 176.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 176.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 176.00 Tm (#2) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 176.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 176.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 176.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 176.00 Tm (90 min) Tj ET
+0.8 G 42 142 758 20 re S
+0.85 G 109.00 142.00 m 109.00 162.00 l S
+0.85 G 244.00 142.00 m 244.00 162.00 l S
+0.85 G 364.00 142.00 m 364.00 162.00 l S
+0.85 G 444.00 142.00 m 444.00 162.00 l S
+0.85 G 514.00 142.00 m 514.00 162.00 l S
+0.85 G 631.00 142.00 m 631.00 162.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 156.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 156.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 156.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 156.00 Tm (#3) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 156.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 156.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 156.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 156.00 Tm (90 min) Tj ET
+0.8 G 42 122 758 20 re S
+0.85 G 109.00 122.00 m 109.00 142.00 l S
+0.85 G 244.00 122.00 m 244.00 142.00 l S
+0.85 G 364.00 122.00 m 364.00 142.00 l S
+0.85 G 444.00 122.00 m 444.00 142.00 l S
+0.85 G 514.00 122.00 m 514.00 142.00 l S
+0.85 G 631.00 122.00 m 631.00 142.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 136.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 136.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 136.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 136.00 Tm (#4) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 136.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 136.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 136.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 136.00 Tm (90 min) Tj ET
+0.8 G 42 102 758 20 re S
+0.85 G 109.00 102.00 m 109.00 122.00 l S
+0.85 G 244.00 102.00 m 244.00 122.00 l S
+0.85 G 364.00 102.00 m 364.00 122.00 l S
+0.85 G 444.00 102.00 m 444.00 122.00 l S
+0.85 G 514.00 102.00 m 514.00 122.00 l S
+0.85 G 631.00 102.00 m 631.00 122.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 116.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 116.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 116.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 116.00 Tm (#5) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 116.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 116.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 116.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 116.00 Tm (90 min) Tj ET
+0.8 G 42 82 758 20 re S
+0.85 G 109.00 82.00 m 109.00 102.00 l S
+0.85 G 244.00 82.00 m 244.00 102.00 l S
+0.85 G 364.00 82.00 m 364.00 102.00 l S
+0.85 G 444.00 82.00 m 444.00 102.00 l S
+0.85 G 514.00 82.00 m 514.00 102.00 l S
+0.85 G 631.00 82.00 m 631.00 102.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 96.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 96.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 96.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 96.00 Tm (#6) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 96.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 96.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 96.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 96.00 Tm (90 min) Tj ET
+0.8 G 42 62 758 20 re S
+0.85 G 109.00 62.00 m 109.00 82.00 l S
+0.85 G 244.00 62.00 m 244.00 82.00 l S
+0.85 G 364.00 62.00 m 364.00 82.00 l S
+0.85 G 444.00 62.00 m 444.00 82.00 l S
+0.85 G 514.00 62.00 m 514.00 82.00 l S
+0.85 G 631.00 62.00 m 631.00 82.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 76.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 76.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 76.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 76.00 Tm (#7) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 76.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 76.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 76.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 76.00 Tm (90 min) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 42.00 20.00 Tm (Page 3 of 4) Tj ET
+endstream
+endobj
+12 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 13 0 R >>
+endobj
+13 0 obj
+<< /Length 14594 >>
+stream
+BT /F2 14 Tf 0 Tc 0 Tw 1 0 0 1 42.00 559.00 Tm (BrightPath Tuition Centre) Tj ET
+BT /F2 10 Tf 0 Tc 0 Tw 1 0 0 1 42.00 535.00 Tm (Teacher Attendance Report  /  Oct 2026) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 42.00 521.00 Tm (All Teachers) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 42.00 509.00 Tm (Teaching hours are scheduled duration of completed occurrences, not verified payroll or clock-in hours.) Tj ET
+BT /F2 11 Tf 0 Tc 0 Tw 1 0 0 1 42.00 497.00 Tm (CHONG JUN WEI \(continued\)) Tj ET
+0.92 g 42 476 758 20 re f 0 g
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 482.00 Tm (Date) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 482.00 Tm (Class) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 482.00 Tm (Lesson / reference) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 482.00 Tm (Time \(MYT\)) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 482.00 Tm (Type) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 482.00 Tm (Status) Tj ET
+BT /F2 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 482.00 Tm (Duration) Tj ET
+0.8 G 42 446 758 20 re S
+0.85 G 109.00 446.00 m 109.00 466.00 l S
+0.85 G 244.00 446.00 m 244.00 466.00 l S
+0.85 G 364.00 446.00 m 364.00 466.00 l S
+0.85 G 444.00 446.00 m 444.00 466.00 l S
+0.85 G 514.00 446.00 m 514.00 466.00 l S
+0.85 G 631.00 446.00 m 631.00 466.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 460.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 460.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 460.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 460.00 Tm (#8) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 460.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 460.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 460.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 460.00 Tm (90 min) Tj ET
+0.8 G 42 426 758 20 re S
+0.85 G 109.00 426.00 m 109.00 446.00 l S
+0.85 G 244.00 426.00 m 244.00 446.00 l S
+0.85 G 364.00 426.00 m 364.00 446.00 l S
+0.85 G 444.00 426.00 m 444.00 446.00 l S
+0.85 G 514.00 426.00 m 514.00 446.00 l S
+0.85 G 631.00 426.00 m 631.00 446.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 440.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 440.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 440.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 440.00 Tm (#9) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 440.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 440.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 440.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 440.00 Tm (90 min) Tj ET
+0.8 G 42 406 758 20 re S
+0.85 G 109.00 406.00 m 109.00 426.00 l S
+0.85 G 244.00 406.00 m 244.00 426.00 l S
+0.85 G 364.00 406.00 m 364.00 426.00 l S
+0.85 G 444.00 406.00 m 444.00 426.00 l S
+0.85 G 514.00 406.00 m 514.00 426.00 l S
+0.85 G 631.00 406.00 m 631.00 426.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 420.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 420.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 420.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 420.00 Tm (#10) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 420.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 420.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 420.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 420.00 Tm (90 min) Tj ET
+0.8 G 42 386 758 20 re S
+0.85 G 109.00 386.00 m 109.00 406.00 l S
+0.85 G 244.00 386.00 m 244.00 406.00 l S
+0.85 G 364.00 386.00 m 364.00 406.00 l S
+0.85 G 444.00 386.00 m 444.00 406.00 l S
+0.85 G 514.00 386.00 m 514.00 406.00 l S
+0.85 G 631.00 386.00 m 631.00 406.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 400.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 400.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 400.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 400.00 Tm (#11) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 400.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 400.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 400.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 400.00 Tm (90 min) Tj ET
+0.8 G 42 366 758 20 re S
+0.85 G 109.00 366.00 m 109.00 386.00 l S
+0.85 G 244.00 366.00 m 244.00 386.00 l S
+0.85 G 364.00 366.00 m 364.00 386.00 l S
+0.85 G 444.00 366.00 m 444.00 386.00 l S
+0.85 G 514.00 366.00 m 514.00 386.00 l S
+0.85 G 631.00 366.00 m 631.00 386.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 380.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 380.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 380.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 380.00 Tm (#12) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 380.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 380.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 380.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 380.00 Tm (90 min) Tj ET
+0.8 G 42 346 758 20 re S
+0.85 G 109.00 346.00 m 109.00 366.00 l S
+0.85 G 244.00 346.00 m 244.00 366.00 l S
+0.85 G 364.00 346.00 m 364.00 366.00 l S
+0.85 G 444.00 346.00 m 444.00 366.00 l S
+0.85 G 514.00 346.00 m 514.00 366.00 l S
+0.85 G 631.00 346.00 m 631.00 366.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 360.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 360.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 360.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 360.00 Tm (#13) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 360.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 360.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 360.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 360.00 Tm (90 min) Tj ET
+0.8 G 42 326 758 20 re S
+0.85 G 109.00 326.00 m 109.00 346.00 l S
+0.85 G 244.00 326.00 m 244.00 346.00 l S
+0.85 G 364.00 326.00 m 364.00 346.00 l S
+0.85 G 444.00 326.00 m 444.00 346.00 l S
+0.85 G 514.00 326.00 m 514.00 346.00 l S
+0.85 G 631.00 326.00 m 631.00 346.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 340.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 340.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 340.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 340.00 Tm (#14) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 340.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 340.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 340.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 340.00 Tm (90 min) Tj ET
+0.8 G 42 306 758 20 re S
+0.85 G 109.00 306.00 m 109.00 326.00 l S
+0.85 G 244.00 306.00 m 244.00 326.00 l S
+0.85 G 364.00 306.00 m 364.00 326.00 l S
+0.85 G 444.00 306.00 m 444.00 326.00 l S
+0.85 G 514.00 306.00 m 514.00 326.00 l S
+0.85 G 631.00 306.00 m 631.00 326.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 320.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 320.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 320.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 320.00 Tm (#15) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 320.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 320.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 320.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 320.00 Tm (90 min) Tj ET
+0.8 G 42 286 758 20 re S
+0.85 G 109.00 286.00 m 109.00 306.00 l S
+0.85 G 244.00 286.00 m 244.00 306.00 l S
+0.85 G 364.00 286.00 m 364.00 306.00 l S
+0.85 G 444.00 286.00 m 444.00 306.00 l S
+0.85 G 514.00 286.00 m 514.00 306.00 l S
+0.85 G 631.00 286.00 m 631.00 306.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 300.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 300.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 300.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 300.00 Tm (#16) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 300.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 300.00 Tm (extra) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 300.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 300.00 Tm (90 min) Tj ET
+0.8 G 42 266 758 20 re S
+0.85 G 109.00 266.00 m 109.00 286.00 l S
+0.85 G 244.00 266.00 m 244.00 286.00 l S
+0.85 G 364.00 266.00 m 364.00 286.00 l S
+0.85 G 444.00 266.00 m 444.00 286.00 l S
+0.85 G 514.00 266.00 m 514.00 286.00 l S
+0.85 G 631.00 266.00 m 631.00 286.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 280.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 280.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 280.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 280.00 Tm (#17) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 280.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 280.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 280.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 280.00 Tm (90 min) Tj ET
+0.8 G 42 246 758 20 re S
+0.85 G 109.00 246.00 m 109.00 266.00 l S
+0.85 G 244.00 246.00 m 244.00 266.00 l S
+0.85 G 364.00 246.00 m 364.00 266.00 l S
+0.85 G 444.00 246.00 m 444.00 266.00 l S
+0.85 G 514.00 246.00 m 514.00 266.00 l S
+0.85 G 631.00 246.00 m 631.00 266.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 260.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 260.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 260.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 260.00 Tm (#18) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 260.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 260.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 260.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 260.00 Tm (90 min) Tj ET
+0.8 G 42 226 758 20 re S
+0.85 G 109.00 226.00 m 109.00 246.00 l S
+0.85 G 244.00 226.00 m 244.00 246.00 l S
+0.85 G 364.00 226.00 m 364.00 246.00 l S
+0.85 G 444.00 226.00 m 444.00 246.00 l S
+0.85 G 514.00 226.00 m 514.00 246.00 l S
+0.85 G 631.00 226.00 m 631.00 246.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 240.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 240.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 240.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 240.00 Tm (#19) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 240.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 240.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 240.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 240.00 Tm (90 min) Tj ET
+0.8 G 42 206 758 20 re S
+0.85 G 109.00 206.00 m 109.00 226.00 l S
+0.85 G 244.00 206.00 m 244.00 226.00 l S
+0.85 G 364.00 206.00 m 364.00 226.00 l S
+0.85 G 444.00 206.00 m 444.00 226.00 l S
+0.85 G 514.00 206.00 m 514.00 226.00 l S
+0.85 G 631.00 206.00 m 631.00 226.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 220.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 220.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 220.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 220.00 Tm (#20) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 220.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 220.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 220.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 220.00 Tm (90 min) Tj ET
+0.8 G 42 186 758 20 re S
+0.85 G 109.00 186.00 m 109.00 206.00 l S
+0.85 G 244.00 186.00 m 244.00 206.00 l S
+0.85 G 364.00 186.00 m 364.00 206.00 l S
+0.85 G 444.00 186.00 m 444.00 206.00 l S
+0.85 G 514.00 186.00 m 514.00 206.00 l S
+0.85 G 631.00 186.00 m 631.00 206.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 200.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 200.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 200.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 200.00 Tm (#21) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 200.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 200.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 200.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 200.00 Tm (90 min) Tj ET
+0.8 G 42 166 758 20 re S
+0.85 G 109.00 166.00 m 109.00 186.00 l S
+0.85 G 244.00 166.00 m 244.00 186.00 l S
+0.85 G 364.00 166.00 m 364.00 186.00 l S
+0.85 G 444.00 166.00 m 444.00 186.00 l S
+0.85 G 514.00 166.00 m 514.00 186.00 l S
+0.85 G 631.00 166.00 m 631.00 186.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 180.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 180.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 180.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 180.00 Tm (#22) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 180.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 180.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 180.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 180.00 Tm (90 min) Tj ET
+0.8 G 42 146 758 20 re S
+0.85 G 109.00 146.00 m 109.00 166.00 l S
+0.85 G 244.00 146.00 m 244.00 166.00 l S
+0.85 G 364.00 146.00 m 364.00 166.00 l S
+0.85 G 444.00 146.00 m 444.00 166.00 l S
+0.85 G 514.00 146.00 m 514.00 166.00 l S
+0.85 G 631.00 146.00 m 631.00 166.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 160.00 Tm (2026-10-01) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 160.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 160.00 Tm <82F16587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 160.00 Tm (#23) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 160.00 Tm (09:00-10:30) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 160.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 160.00 Tm (Completed) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 160.00 Tm (90 min) Tj ET
+0.8 G 42 102 758 44 re S
+0.85 G 109.00 102.00 m 109.00 146.00 l S
+0.85 G 244.00 102.00 m 244.00 146.00 l S
+0.85 G 364.00 102.00 m 364.00 146.00 l S
+0.85 G 444.00 102.00 m 444.00 146.00 l S
+0.85 G 514.00 102.00 m 514.00 146.00 l S
+0.85 G 631.00 102.00 m 631.00 146.00 l S
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 46.00 140.00 Tm (2026-10-20) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 140.00 Tm <65705B664E0E79D15B66> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 153.00 140.00 Tm ( Mathematics - mixed ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 128.00 Tm (English ) Tj ET
+BT /F3 8 Tf 0 Tc 0 Tw 1 0 0 1 141.24 128.00 Tm <4E2D6587> Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 157.24 128.00 Tm ( long Class name for ) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 113.00 116.00 Tm (readable report wrapping) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 248.00 140.00 Tm (#24) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 368.00 140.00 Tm (00:00-23:59) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 448.00 140.00 Tm (regular) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 518.00 140.00 Tm (Unrecorded) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 635.00 140.00 Tm (1439 min) Tj ET
+BT /F1 8 Tf 0 Tc 0 Tw 1 0 0 1 42.00 20.00 Tm (Page 4 of 4) Tj ET
+endstream
+endobj
+14 0 obj
+<< /Length 345 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /BrightPathUnicode def
+/CMapType 2 def
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+1 beginbfrange
+<0000> <FFFF> <0000>
+endbfrange
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+endstream
+endobj
+xref
+0 15
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000135 00000 n 
+0000000232 00000 n 
+0000000334 00000 n 
+0000000775 00000 n 
+0000000921 00000 n 
+0000010811 00000 n 
+0000010957 00000 n 
+0000021831 00000 n 
+0000021979 00000 n 
+0000035015 00000 n 
+0000035163 00000 n 
+0000049811 00000 n 
+trailer
+<< /Size 15 /Root 1 0 R >>
+startxref
+50208
+%%EOF

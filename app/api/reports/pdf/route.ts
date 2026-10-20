@@ -1,3 +1,5 @@
+import {reportSnapshot} from '@/lib/reports-v2';
+import {reportConfig,reportsV2PdfSections} from '@/lib/reports-v2-model';
 import { classRosterReport } from "@/lib/class-roster-report";
 import { effectiveAttendance, monthlyPdfSections, attendanceDateGrid, reportNameMatches, reportRangeLabel, attendanceReportLabel } from "@/lib/monthly-attendance.mjs";
 import { attendanceStatus } from "@/lib/attendance-status.mjs";
@@ -15,6 +17,13 @@ export async function GET(request:Request) {
   const startedAt=performance.now();
   try {
     const user=await requireUser(request); const db=getDb(); const p=new URL(request.url).searchParams; const type=p.get("type")??"class",id=p.get("id")??"all",start=p.get("start"),end=p.get("end"),month=p.get("month")??malaysiaNow().date.slice(0,7);
+    if(p.get('v')==='2'){
+      const config=reportConfig(p),report=await reportSnapshot(db,user,config),groupId=p.get('groupId');
+      if(groupId){const group=report.groups.find(g=>g.id===groupId);if(!group)return Response.json({error:'Report group not found in the active filters.'},{status:403});report.groups=[group];}
+      const pdf=makeReportPdf(`${report.title} Report · ${report.monthLabel}`,[report.filterSummary,report.disclaimer],reportsV2PdfSections(report),{landscape:config.type!=='class_students'});
+      const subject=groupId?report.groups[0].name:report.filterSummary;
+      return new Response(pdf,{headers:{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="brightpath-${config.type==='class_students'?'class-student-list':config.type}-${reportSlug(subject)}-${config.month}.pdf"`,'Cache-Control':'private, no-store'}});
+    }
     if(!["teacher","class","student","class_students"].includes(type))return Response.json({error:"Invalid report request."},{status:400});
 
     if(type==="class_students"){

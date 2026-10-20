@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {crossAccountFixture} from './support/cross-account-runtime.mjs';
+import {model,reportHandlers} from './support/reports-v2-runtime.mjs';
+const config=(type,extra={})=>({type,month:'2026-10',classId:'all',studentId:'all',teacherId:'all',q:'',...extra});
+const options={user:{id:'admin',role:'MAIN_ADMIN'},classes:[{id:'a',name:'数学 Mathematics'},{id:'b',name:'English'},{id:'empty',name:'Empty'}],students:[{id:'one',name:'Alex 陈'},{id:'two',name:'Alex 陈'}],teachers:[{id:'t',name:'Teacher 陈'},{id:'zero',name:'Zero'}]};
+const rosters=[{...options.classes[0],students:options.students},{...options.classes[1],students:[options.students[0]]},{...options.classes[2],students:[]}];
+const now=new Date('2026-10-20T08:00:00Z');
+const lesson=(id,extra={})=>({id,class_id:'a',class_name:'数学 Mathematics',lesson_date:'2026-10-01',start_time:'09:00',end_time:'10:30',type:'REGULAR',status:'COMPLETED',session_id:`s-${id}`,session_status:'CLOSED',actual_teacher_id:'t',...extra});
+const records=[{session_id:'s-original',class_id:'a',student_id:'one',student_name:'Alex 陈',status:'ABSENT'},{session_id:'s-replacement',class_id:'a',student_id:'one',student_name:'Alex 陈',status:'PRESENT'},{session_id:'s-extra',class_id:'a',student_id:'two',student_name:'Alex 陈',status:'LEAVE'},{session_id:'s-b',class_id:'b',student_id:'one',student_name:'Alex 陈',status:'LATE'}];
+const lessons=[lesson('original',{superseded_by_completed:1}),lesson('replacement',{type:'REPLACEMENT',regular_reference:'original',regular_date:'2026-10-01',lesson_date:'2026-10-03'}),lesson('extra',{type:'EXTRA',lesson_date:'2026-10-03',class_slot_id:'second'}),lesson('b',{class_id:'b',class_name:'English'}),lesson('cancelled',{status:'CANCELLED'}),lesson('future',{lesson_date:'2026-10-30',session_status:'OPEN'}),lesson('open',{session_status:'OPEN',lesson_date:'2026-10-15'})];
+const build=(type,extra={},ls=lessons,rs=records)=>model.buildReportsV2(options,config(type,extra),ls,rs,rosters,now);
+test('MYT default changes month at Malaysia midnight; invalid months/types rejected',()=>{assert.equal(model.malaysiaReportMonth(new Date('2026-12-31T16:01:00Z')),'2027-01');assert.throws(()=>model.reportConfig(new URLSearchParams('month=2026-13')));assert.throws(()=>model.reportConfig(new URLSearchParams('type=substitute')));});
+test('student partial name search returns every class, retains homonyms and class intersection',()=>{const r=build('class_students',{q:'lEx'});assert.deepEqual(r.groups.map(g=>g.id),['a','b']);assert.deepEqual(r.groups[0].students.map(s=>s.id),['one','two']);assert.deepEqual(build('class_students',{q:'陈',classId:'b'}).groups.map(g=>g.id),['b']);assert.equal(build('class_students',{q:'absent'}).groups.length,0);});
+test('current roster ignores month while empty classes are retained without search',()=>{assert.equal(build('class_students').groups[2].students.length,0);const other=model.buildReportsV2(options,config('class_students',{month:'2024-02'}),lessons,records,rosters,now);assert.deepEqual(other.groups,build('class_students').groups);assert.match(other.disclaimer,/not a historical/);});
+test('number matrices use exact replacement fulfilment and independent Extra; blank future/open; compatibility marks',()=>{const g=build('class').groups[0].matrix;assert.equal(g.days.length,4);assert.equal(g.rows[0].cells.filter(c=>c.value==='P').length,1);assert.equal(g.rows[0].cells.some(c=>c.value==='A'),false);assert.equal(g.rows[1].cells.filter(c=>c.value==='A').length,1);assert.match(g.lessonTimes.find(l=>l.time.includes('replacement')).time,/linked Regular 2026-10-01/);assert.equal(g.lessonTimes.find(l=>l.time.includes('replacement')).date,'2026-10-03');assert.ok(g.rows.every(r=>r.cells.slice(-2).every(c=>c.value==='')));});
+test('same-date separate weekly slots retain identities; unlinked replacement never collapses by date',()=>{const r=build('class',{},[lesson('first'),lesson('second',{class_slot_id:'second'}),lesson('unlinked',{type:'REPLACEMENT'})],[]);assert.equal(r.groups[0].matrix.days.length,3);});
+test('student matrices preserve multiple class enrolments with class-scoped numbers and historical withdrawn students',()=>{const r=build('student',{studentId:'one'});assert.equal(r.groups.length,1);assert.deepEqual(r.groups[0].matrix.rows.map(r=>r.id),['a','b']);assert.equal(r.groups[0].matrix.rows[1].cells[0].value,'P');const historical=model.buildReportsV2(options,config('student',{studentId:'one'}),lessons,records,rosters.map(r=>({...r,students:[]})),now);assert.equal(historical.groups[0].matrix.rows.length,2);});
+test('teacher totals count actual teacher, exact replacement once, Extra independently; exclude cancelled/open/future and zero records',()=>{const r=build('teacher');assert.deepEqual(r.groups[0].summary,{completed:3,minutes:270,classes:2});assert.deepEqual(r.groups[1].summary,{completed:0,minutes:0,classes:0});assert.equal(r.groups[0].records.length,7);assert.equal(build('teacher',{teacherId:'zero'}).groups.length,1);assert.equal(model.scheduledMinutes('23:00','01:00'),120);});
+test('cross-month superseded regular is not completed twice; replacement attributed only to actual occurrence teacher',()=>{const r=build('teacher',{},[lesson('regular',{superseded_by_completed:1}),lesson('replacement',{actual_teacher_id:'zero',type:'REPLACEMENT',regular_reference:'regular'})],[]);assert.equal(r.groups[0].summary.completed,0);assert.equal(r.groups[1].summary.completed,1);});
+test('PDF sections use same snapshot, exact group data, empty search, A4 width and horizontal lesson pagination',()=>{const r=build('class_students',{q:'Alex',classId:'b'}),s=model.reportsV2PdfSections(r);assert.equal(s.length,1);assert.deepEqual(s[0].rows,[['1. Alex 陈']]);assert.match(model.reportsV2PdfSections(build('class_students',{q:'missing'}))[0].heading,/No matching/);const many=build('class',{},Array.from({length:27},(_,i)=>lesson(`l${i}`)),[]);const pages=model.reportsV2PdfSections(many);assert.equal(pages.filter(p=>p.heading.startsWith('数学')&&!p.heading.includes('Times')).length,3);assert.ok(pages.every(p=>Math.abs(p.widths.reduce((a,b)=>a+b,0)-758)<0.01));});
+for(const postgres of [false,true])test(`authenticated report/PDF scopes, search, actual SQL and read-only behavior (${postgres?'Postgres':'SQLite'})`,async t=>{
+ const h=await crossAccountFixture(t,postgres),{data,pdf}=reportHandlers(h),month=h.today.slice(0,7);
+ const call=(actor,p,handler=data)=>{const params=new URLSearchParams(p);if(!params.has('month'))params.set('month',month);return handler(h.request(actor,`/api/reports${handler===pdf?'/pdf':''}?${params}`));};
+ let response=await call('junwei','options=1'),o=await response.json();assert.equal(response.status,200);assert.deepEqual(o.classes.map(c=>c.id).sort(),['qa-fixed','qa-team']);assert.deepEqual(o.teachers,[]);
+ await h.exec("UPDATE students SET english_full_name='陈 Alex' WHERE id IN ('qa-student-1','qa-student-2')");
+ response=await call('junwei','type=class_students&q=Alex');let r=await response.json();assert.equal(r.groups.length,2);assert.equal(r.groups[0].students.length,2);
+ await h.exec("INSERT INTO classes(id,name,subject,teacher_id,weekly_day,start_date,start_time,end_time,platform_type) VALUES('private','Private','X','qa-outsider',1,?,'09:00','10:00','OTHER')",[h.today]);
+ for(const query of ['type=class&classId=private','type=student&classId=private','type=teacher']){assert.equal((await call('junwei',query)).status,403);assert.equal((await call('junwei',`${query}&v=2`,pdf)).status,403);}
+ // Temporary individual-lesson teacher cannot read the private class or roster.
+ await h.exec("INSERT INTO lesson_instances(id,class_id,teacher_id,type,status,lesson_date,start_time,end_time)VALUES('temp','private','qa-junwei','EXTRA','ACTIVE',?,'09:00','10:00')",[h.today]);
+ assert.equal((await call('junwei','type=class&classId=private')).status,403);
+ // Stored session teacher overrides the Class/lesson teacher. Exact replacement
+ // fulfils that Regular once; Extra remains a second independent occurrence.
+ const add=async(id,type,teacher,source=null)=>{
+  await h.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,replaces_lesson_id)VALUES(?,'qa-fixed','qa-fixed-slot','qa-junwei',?,'COMPLETED','2020-02-01','09:00','10:30',?)",[id,type,source]);
+  await h.exec("INSERT INTO attendance_sessions(id,lesson_instance_id,class_id,teacher_id,qr_token_hash,qr_access_code,expires_at,status)VALUES(?,?,'qa-fixed',?,?,?,'2020-02-01T12:00:00Z','CLOSED')",[`${id}-session`,id,teacher,id,id]);
+ };
+ await add('report-original','REGULAR','qa-ngck');
+ let teachers=await(await call('qa-admin','type=teacher&month=2020-02')).json();
+ assert.equal(teachers.groups.find(t=>t.id==='qa-ngck').summary.completed,1);assert.equal(teachers.groups.find(t=>t.id==='qa-junwei').summary.completed,0);
+ await add('report-replacement','REPLACEMENT','qa-junwei','report-original');await add('report-extra','EXTRA','qa-ngck');
+ teachers=await(await call('qa-admin','type=teacher&month=2020-02')).json();
+ assert.deepEqual(teachers.groups.find(t=>t.id==='qa-junwei').summary,{completed:1,minutes:90,classes:1});assert.deepEqual(teachers.groups.find(t=>t.id==='qa-ngck').summary,{completed:1,minutes:90,classes:1});
+ const before=await h.db.prepare('SELECT id,status FROM lesson_instances ORDER BY id').all();
+ response=await call('junwei','type=class_students&q=Alex&classId=qa-fixed&v=2&groupId=qa-team',pdf);assert.equal(response.status,403);
+ response=await call('junwei','type=class_students&q=missing&v=2',pdf);assert.equal(response.status,200);assert.match(Buffer.from(await response.arrayBuffer()).toString('latin1'),/No matching records/);
+ response=await call('junwei','type=class_students&q=Alex&v=2&groupId=qa-fixed',pdf);assert.equal(response.status,200);assert.match(response.headers.get('content-disposition'),new RegExp(`${month}\\.pdf`));
+ assert.deepEqual(await h.db.prepare('SELECT id,status FROM lesson_instances ORDER BY id').all(),before);assert.equal(h.providerCalls(),0);
+ assert.equal((await call('qa-admin','type=teacher')).status,200);
+});

@@ -21,12 +21,13 @@ test("long mixed-language Class Student List stays within A4 and repeats table h
   const pageCount = (pdf.match(/\/Type \/Page\b/g) ?? []).length;
   const textPositions = Array.from(pdf.matchAll(/1 0 0 1 ([\d.]+) ([\d.]+) Tm/g), (match) => [Number(match[1]), Number(match[2])]);
 
+  assert.match(pdf,/Page 1 of/);
   assert.ok(pdf.startsWith("%PDF-1.4"));
   assert.ok(pageCount >= 4);
   assert.match(pdf, /\/F2 .* Tj ET\nBT \/F3/);
   assert.ok((pdf.match(/\(Student Number\) Tj ET/g) ?? []).length >= pageCount - 1);
   assert.equal((pdf.match(/2026-10-07 12:34/g) ?? []).length, 1);
-  assert.ok(textPositions.every(([x, y]) => x >= 42 && x <= 553 && y >= 42 && y <= 806));
+  assert.ok(textPositions.filter(([,y])=>y!==20).every(([x, y]) => x >= 42 && x <= 553 && y >= 42 && y <= 806));
   assert.match(pdf, /\/MediaBox \[0 0 595 842\]/);
   assert.doesNotMatch(pdf, /FEFF[0-9A-F]{4}/);
 });

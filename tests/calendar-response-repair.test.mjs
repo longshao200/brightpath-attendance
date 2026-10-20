@@ -1,4 +1,4 @@
-import {classRosterStudents} from "../lib/class-roster-order.mjs";
+import {classRosterReport} from "./support/report-runtime.mjs";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import ts from 'typescript';
@@ -135,16 +135,11 @@ for (const status of ['SYNCING','SYNC_FAILED','CALENDAR_ON']) test(`rendered bad
   assert.match(off,/Auto Sync Off/);assert.doesNotMatch(off,/Syncing/);
 });
 
-test('actual selected-Class roster expression excludes inactive enrolments and students independent of selected month', () => {
-  const expression=page.match(/rows=\{(classRosterStudents\(data\.classStudents\.filter[\s\S]*?)\}\/\>/)?.[1];
-  assert.ok(expression);
-  const rows=compile('return '+expression,{classRosterStudents,data:{classStudents:[
-    {class_id:'mine',english_full_name:'Current Student',enrolment_status:'ACTIVE',student_status:'ACTIVE',level:'F4'},
-    {class_id:'mine',english_full_name:'Ended Enrolment',enrolment_status:'INACTIVE',student_status:'ACTIVE'},
-    {class_id:'mine',english_full_name:'Archived Student',enrolment_status:'ACTIVE',student_status:'ARCHIVED'},
-    {class_id:'other',english_full_name:'Other Class Student',enrolment_status:'ACTIVE',student_status:'ACTIVE'},
-  ]},classRow:{id:'mine'}});
-  assert.deepEqual(rows,[['Current Student']]);
+test('current report roster excludes inactive enrolments/students and ignores report month', async t => {
+  const h=fixture(t);
+  h.sqlite.exec("UPDATE enrolments SET status='INACTIVE' WHERE student_id='qa-untouched'; UPDATE students SET status='ARCHIVED' WHERE id='qa-pending'");
+  const rows=await classRosterReport(h.deps.getDb(),h.teacher('bob'),'qa-class');
+  assert.deepEqual(rows[0].students,[{id:'qa-student',name:'QA Student'}]);
 });
 
 test('actual Manual Attendance handler ignores concurrent repeat and releases lock on failure for retry', async () => {

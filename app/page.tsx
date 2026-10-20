@@ -1,4 +1,5 @@
 "use client";
+import {ReportsV2} from '@/components/reports-v2';
 import { zoomBookingReviewTarget } from "@/lib/zoom-booking-review.mjs";
 
 import { reconcileLessonRequest } from "@/lib/lesson-request-reconciliation.mjs";
@@ -8,13 +9,9 @@ import { useSessionPresence } from "@/lib/session-presence";
 import { StudentBulkList, type StudentBulkExecutor } from "@/components/student-bulk-list";
 import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertStudentRemovalUnreserved, savedPermanentRemovalRuns, studentBulkVerificationBlocked } from "@/lib/student-bulk-client.mjs";
 
-import {classRosterStudents} from "@/lib/class-roster-order.mjs";
 
 import { attendanceStatus } from "@/lib/attendance-status.mjs";
-import { attendanceReportType, effectiveAttendanceLesson, effectiveAttendance, attendanceDateGrid, reportNameMatches, reportRangeLabel } from "@/lib/monthly-attendance.mjs";
-import { ExportFileButton, downloadReport } from "@/components/export-file-button";
-import { ReportPdfPreview } from "@/components/report-pdf-preview";
-import { MonthlyAttendanceTable } from "@/components/monthly-attendance-table";
+import { attendanceReportType, effectiveAttendanceLesson, effectiveAttendance } from "@/lib/monthly-attendance.mjs";
 import { classRestoreFailureMessage } from "@/lib/class-lifecycle-feedback.mjs";
 import { applyClassLifecycle, resolveClassLifecycle } from "@/lib/class-lifecycle-client.mjs";
 import { zoomReplacementContext } from "@/lib/zoom-replacement-context.mjs";
@@ -27,7 +24,7 @@ import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download, ClipboardCheck, Copy, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserRound, UserMinus, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
+import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download, ClipboardCheck, Copy, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/password-input";
@@ -40,10 +37,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { malaysiaLessonTiming } from "@/lib/lesson-time";
 import { formatMalaysiaDate, formatMalaysiaDateTime } from "@/lib/malaysia-date-time";
-import { buildTeacherReport } from "@/lib/teacher-report-model";
 import { initialLessonCalendarSync } from "@/lib/lesson-calendar-preference.mjs";
 import { AttendanceHistoryControls } from "@/components/attendance-history-controls";
-import { ReportDateFilter } from "@/components/report-date-filter";
 import { TeacherTimetable } from "@/components/teacher-timetable";
 import { TeacherWeeklyBoard } from "@/components/teacher-weekly-board";
 import { ClassStudentsDialog } from "@/components/class-students-dialog";
@@ -2420,79 +2415,7 @@ function ClassDetail({ classRow, data, post, refresh, close, schedule, scheduleR
   );
 }
 
-function ReportsPanel({ data, openLesson }: { data: Data; openHistory: (filters: { classId?: string; teacherId?: string; studentId?: string; startDate?: string; endDate?: string }) => void; openLesson: (lesson: Record<string, unknown>) => Promise<void>; reportError: (message: string) => void }) {
-  const today = getMalaysiaDefaults().date;
-  const [reportType, setReportType] = useState<"teacher" | "class" | "student" | "class_students">("class");
-  const [period, setPeriod] = useState<"week" | "month" | "custom">("month");
-  const [reportMonth, setReportMonth] = useState(today.slice(0, 7));
-  const [customStart, setCustomStart] = useState(today);
-  const [customEnd, setCustomEnd] = useState(today);
-  const [selectedId, setSelectedId] = useState("all");
-  const [reportWeekDate, setReportWeekDate] = useState(today);
-  const [reportQuery,setReportQuery]=useState("");
-  const [searchOpen,setSearchOpen]=useState(false);
-  const highlight=(name:string)=>{const query=reportQuery.trim();if(!query)return name;const text=name.toLocaleLowerCase("en"),needle=query.toLocaleLowerCase("en"),parts:React.ReactNode[]=[];let cursor=0,index=text.indexOf(needle);while(index>=0){parts.push(name.slice(cursor,index),<mark key={index} className="rounded bg-amber-200 text-inherit">{name.slice(index,index+query.length)}</mark>);cursor=index+query.length;index=text.indexOf(needle,cursor);}parts.push(name.slice(cursor));return parts;};
-  const [pdfPreview,setPdfPreview] = useState<{url:string;label:string}|null>(null);
-  const monthStart = `${reportMonth}-01`;
-  const reportMonthLabel = new Date(`${monthStart}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
-  const reportNowTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
-  const range = period === "week" ? weekForDate(reportWeekDate) : period === "month" ? { start: monthStart, end: addIsoDays(monthStart, new Date(Date.UTC(Number(reportMonth.slice(0,4)), Number(reportMonth.slice(5,7)), 0)).getUTCDate()-1) } : { start: customStart, end: customEnd };
-  const periodLabel = period === "month" ? reportMonthLabel : range.start === range.end ? formatMalaysiaDate(range.start) : reportType==="teacher"?formatWeekRange(range.start,range.end):reportRangeLabel(range.start, range.end);
-  const records = effectiveAttendance(data.historyRecords,range.start,range.end,today).map<Record<string,unknown>>(row=>({...row,status:attendanceStatus(row.status)}));
-  const summarize = (kind: "class" | "student") => Array.from(records.reduce((map, row) => {
-    const id = String(row[`${kind}_id`]);
-    const current = map.get(id) ?? { id, name: String(row[`${kind}_name`]), teacher: String(row.teacher_name ?? "Unassigned"), classes: new Set<string>(), sessions: new Set<string>(), present: 0, absent: 0, leave: 0 };
-    current.sessions.add(String(row.session_id)); current.classes.add(String(row.class_name));
-    if (row.status === "PRESENT" || row.status === "LATE") current.present++; else if (row.status === "ABSENT") current.absent++;
-    map.set(id, current); return map;
-  }, new Map<string, { id:string; name:string; teacher:string; classes:Set<string>; sessions:Set<string>; present:number; absent:number; leave:number }>()).values()).sort((a,b)=>a.name.localeCompare(b.name));
-  const classRows = Array.from(data.classes.reduce((map, row) => {
-    map.set(String(row.id), { id: String(row.id), name: String(row.name), teacher: String(row.teacher_name ?? "Unassigned"), classes: new Set<string>(), sessions: new Set<string>(), present: 0, absent: 0, leave: 0 });
-    return map;
-  }, new Map<string, { id:string; name:string; teacher:string; classes:Set<string>; sessions:Set<string>; present:number; absent:number; leave:number }>()).values());
-  for (const row of summarize("class")) {
-    const index = classRows.findIndex((item) => item.id === row.id);
-    if (index >= 0) classRows.splice(index, 1, row); else if(reportType==="class")classRows.push(row);
-  }
-  classRows.sort((a,b)=>a.name.localeCompare(b.name,"en")||a.id.localeCompare(b.id,"en"));
-  const studentRows = summarize("student");
-  const currentReportStudents=data.user.role==="MAIN_ADMIN"?data.students.filter(row=>row.status==="ACTIVE"):data.classStudents.filter(row=>row.enrolment_status==="ACTIVE"&&row.student_status==="ACTIVE");
-  for(const student of currentReportStudents){const id=String(student.student_id??student.id);if(!studentRows.some(row=>row.id===id))studentRows.push({id,name:String(student.english_full_name),teacher:"",classes:new Set<string>(),sessions:new Set<string>(),present:0,absent:0,leave:0});}
-  studentRows.sort((a,b)=>a.name.localeCompare(b.name,"en")||a.id.localeCompare(b.id,"en"));
-  const teachers = data.user.role === "MAIN_ADMIN" ? data.teachers.filter((row)=>row.status !== "DISABLED") : [{ id: data.user.teacherId, english_name: "My Attendance" }];
-  const teacherReportRows = buildTeacherReport(
-    data.classes.filter((row)=>row.teacher_id).map((row)=>({id:String(row.id),name:String(row.name),teacherId:String(row.teacher_id),teacherName:String(row.teacher_name??"Unassigned"),startDate:String(row.start_date),weeklyDay:Number(row.weekly_day),startTime:String(row.start_time),endTime:String(row.end_time)})),
-    data.upcoming.map((row)=>({id:String(row.occurrence_id??row.id??""),classId:String(row.class_id),type:String(row.type),date:String(row.lesson_date),status:String(row.occurrence_status??row.status),originalDate:row.original_occurrence_date?String(row.original_occurrence_date):null})),
-    [...data.sessions,...data.history].map((row)=>({id:String(row.id),classId:String(row.class_id),lessonInstanceId:String(row.lesson_instance_id),type:String(row.type),date:String(row.lesson_date),status:String(row.status)})),
-    range.start,range.end,today,reportNowTime,
-  );
-  const teacherRows = teachers.map((teacher)=>{const own=teacherReportRows.filter((row)=>row.teacherId===String(teacher.id));return{id:String(teacher.id),name:String(teacher.english_name),classes:own.length,lessons:own.reduce((n,row)=>n+row.lessons,0),completed:own.reduce((n,row)=>n+row.completed,0),notCompleted:own.reduce((n,row)=>n+row.notCompleted,0)};});
-  const chosenRecords = selectedId === "all" ? records : records.filter((row)=>String(row[`${reportType}_id`])===selectedId);
-  const chosenClass = classRows.find((row)=>row.id===selectedId);
-  const chosenStudent = studentRows.find((row)=>row.id===selectedId);
-  const chosenTeacher = teacherRows.find((row)=>row.id===selectedId);
-  const monthlyGroups = attendanceDateGrid(chosenRecords,reportType,range.start,range.end,today,reportType==="class"?(selectedId==="all"?classRows:chosenClass?[chosenClass]:[]):reportType==="student"?(selectedId==="all"?studentRows:chosenStudent?[chosenStudent]:[]):[],reportType==="class"?data.history.filter(row=>selectedId==="all"||String(row.class_id)===selectedId):[],period==="week").filter(group=>reportNameMatches(group.name,reportQuery));
-  function exportUrl(format:"pdf"|"excel",target=selectedId){
-    const params=new URLSearchParams({type:reportType,id:target});
-    if(reportType==="class_students")params.set("month",reportMonth);
-    else {params.set("start",range.start);params.set("end",range.end);if(reportType==="class"||reportType==="student")params.set("layout",period==="week"?"weekly":"monthly");else if(period==="month")params.set("layout","monthly");}
-    if(reportType!=="teacher")params.set("q",reportQuery.trim());
-    return `/api/reports/${format=== "pdf"?"pdf":"excel"}?${params}`;
-  }
-  function chooseType(type: "teacher"|"class"|"student"|"class_students"){setReportType(type);setReportQuery("");setSearchOpen(false);if((type==="class"||type==="student")&&period==="custom")setPeriod("month");setSelectedId(type==="teacher"&&data.user.role==="TEACHER"?String(data.user.teacherId):"all");}
-  return <section className={reportType==="teacher"?"min-w-0 max-w-full":"reports-panel min-w-0 max-w-full"}><div className="reports-header mb-5 flex flex-wrap items-center justify-between gap-3"><div className="flex min-w-0 items-center gap-4">{reportType!=="teacher"&&<span className="reports-title-icon" aria-hidden="true"><BarChart3/></span>}<div><h2 className="text-xl font-semibold">Reports</h2><p className="mt-1 text-sm text-slate-500">{reportType==="class_students"?"Class Student List":reportType==="class"?"Class Attendance":reportType==="student"?"Student Attendance":"Teacher Attendance"}</p></div></div><ReportDateFilter attendanceOnly={reportType==="class"||reportType==="student"} compact={reportType!=="teacher"} key={reportType} monthOnly={reportType === "class_students"} today={today} label={reportType === "class_students" ? reportMonthLabel : periodLabel} period={period} month={reportMonth} start={range.start} end={range.end} onPeriodChange={(value)=>{setPeriod(value);if(value==="week")setReportWeekDate(today);}} onRangeChange={(from,to)=>{if(period==="week")setReportWeekDate(from);else{setCustomStart(from);setCustomEnd(to);}}} onQuickDateChange={(choice)=>{if(choice==="today"){setCustomStart(today);setCustomEnd(today);setPeriod("custom");}else if(choice==="week"){setReportWeekDate(today);setPeriod("week");}else{setReportMonth(today.slice(0,7));if(reportType!=="class_students")setPeriod("month");}}} onMonthChange={(month) => { setReportMonth(month); if (reportType !== "class_students") setPeriod("month"); }} onStartChange={setCustomStart} onEndChange={setCustomEnd}/></div>
-    <div className="reports-tabs mb-3 flex flex-wrap gap-1.5" aria-label="Report type">{([['teacher','Teacher'],['class','Class'],['student','Student'],['class_students','Class Student List']] as const).filter(([type])=>data.user.role==="MAIN_ADMIN"||type!=="teacher").map(([type,label])=><Button className="min-h-11" size="sm" key={type} variant={reportType===type?"default":"outline"} aria-pressed={reportType===type} onClick={()=>chooseType(type)}>{type==="class"?<BookOpen aria-hidden="true"/>:type==="student"?<UserRound aria-hidden="true"/>:type==="class_students"?<Users aria-hidden="true"/>:<GraduationCap aria-hidden="true"/>}{label}</Button>)}</div>
-    <div className="reports-toolbar mb-3 flex flex-wrap items-end justify-between gap-2 rounded-lg border bg-white p-3"><label className="min-w-0 max-w-full text-sm font-medium">{reportType==="teacher"?"Teacher":reportType==="class"||reportType==="class_students"?"Class":"Student"}{reportType==="student"?<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-h-11 w-64 min-w-0 max-w-full"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">{data.user.role==="TEACHER"?"All My Students":"All Students"}</SelectItem>{studentRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>:<Select value={selectedId} onValueChange={setSelectedId}><SelectTrigger className="mt-2 min-h-11 w-64 min-w-0 max-w-full"><SelectValue/></SelectTrigger><SelectContent>{(reportType==="class"||reportType==="class_students")&&<SelectItem value="all">{data.user.role==="TEACHER"?"All My Classes":"All Classes"}</SelectItem>}{reportType==="teacher"&&data.user.role==="MAIN_ADMIN"&&<SelectItem value="all">All Teachers</SelectItem>}{reportType==="teacher"?teacherRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>):classRows.map((row)=><SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent></Select>}</label><div className="reports-actions ml-auto flex max-w-full flex-wrap items-center gap-2">{reportType!=="teacher"&&<><Button id="report-search-toggle" size="icon" className="min-h-11 min-w-11" variant="outline" title={`Search ${reportType==="student"?"Students":"Classes"}`} aria-label={`Search ${reportType==="student"?"Students":"Classes"}`} aria-expanded={searchOpen} aria-controls="report-search" onClick={()=>setSearchOpen(open=>!open)}><Search className="size-4"/></Button>{searchOpen&&<div id="report-search" className="flex min-w-0 items-center gap-1"><Input autoFocus className="min-h-11 w-52 max-w-full" aria-label={`Search ${reportType==="student"?"Student names":"Class names"}`} value={reportQuery} onChange={e=>setReportQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Escape"){setSearchOpen(false);document.getElementById("report-search-toggle")?.focus();}}}/><Button className="min-h-11" variant="ghost" aria-label="Clear report search" disabled={!reportQuery} onClick={()=>setReportQuery("")}>Clear</Button></div>}</>}<ExportFileButton showLabel={reportType!=="teacher"} onExport={()=>downloadReport(exportUrl("pdf"),"pdf")}/>{reportType==="class_students"&&<Button className="min-h-11" variant="outline" aria-label="Preview Class Student List PDF" onClick={()=>setPdfPreview({url:exportUrl("pdf"),label:`Class Student List · ${reportMonthLabel}`})}>Preview PDF</Button>}{reportType==="class_students"&&<ExportFileButton showLabel format="excel" onExport={()=>downloadReport(exportUrl("excel"),"excel")}/>}</div></div>
-    {reportType==="class_students"&&<><p className="mb-4 text-sm text-slate-500">{reportMonthLabel} · Current roster</p>{(selectedId==="all"?classRows:chosenClass?[chosenClass]:[]).filter(row=>reportNameMatches(row.name,reportQuery)).map(classRow=><article key={classRow.id} className="reports-group mb-6 min-w-0"><div className="reports-group-heading mb-2 flex items-start justify-between gap-3"><h3 className="min-w-0 break-words font-semibold"><span className="reports-entity-icon" aria-hidden="true"><GraduationCap/></span><span>{highlight(classRow.name)}</span></h3><div className="flex shrink-0 gap-2"><ExportFileButton target={classRow.name} onExport={()=>downloadReport(exportUrl("pdf",classRow.id),"pdf")}/><ExportFileButton format="excel" target={classRow.name} onExport={()=>downloadReport(exportUrl("excel",classRow.id),"excel")}/></div></div><ReportTable emptyMessage="No currently enrolled students" headers={["Student"]} rows={classRosterStudents(data.classStudents.filter(row=>String(row.class_id)===classRow.id&&row.enrolment_status==="ACTIVE"&&row.student_status==="ACTIVE")).map(row=>[row.name])}/></article>)}</>}
-    {reportType==="teacher"&&(selectedId==="all"?<ReportTable headers={["Teacher","Classes","Lessons","Attendance Completed","Not Completed"]} rows={teacherRows.map((row)=>[<button key="entity" className="font-medium text-sky-800 hover:underline" onClick={()=>setSelectedId(row.id)}>{row.name}</button>,row.classes,row.lessons,row.completed,row.notCompleted])}/>:chosenTeacher&&<><h3 className="mb-3 text-lg font-semibold">{chosenTeacher.name}</h3><ReportTable headers={["Class","Lessons","Completed","Not Completed"]} rows={teacherReportRows.filter((row)=>row.teacherId===chosenTeacher.id).map((row)=>[row.className,row.lessons,row.completed,row.notCompleted])}/><h3 className="mb-3 mt-6 font-semibold">Lesson completion</h3><ReportTable headers={["Date","Class","Status","Action"]} rows={data.attendanceLessons.filter((row)=>String(row.teacher_id)===chosenTeacher.id&&String(row.lesson_date)>=range.start&&String(row.lesson_date)<=range.end).map((row)=>{const state=String(row.attendance_state);const actionable=state==="CLOSED"||state==="OPEN"||state==="NOT_RECORDED";const label=state==="CLOSED"?"View Attendance":state==="OPEN"?"Continue Attendance":state==="NOT_RECORDED"?"Complete Attendance":"";return [String(row.lesson_date),String(row.class_name),state==="CLOSED"?"Completed":state==="OPEN"?"Still Open":state==="NOT_RECORDED"?"Not Completed":state.replaceAll("_"," "),actionable?<Button key="action" size="sm" variant="outline" onClick={()=>void openLesson(row)}>{label}</Button>:<span key="action" className="text-slate-400">—</span>]})}/></>)}
-    {(reportType==="class"||reportType==="student")&&<><p className="mb-3 text-xs text-slate-500">P = Present · A = Absent · # = lesson number · Select a mark for lesson times (MYT)</p>{monthlyGroups.map(group=><article key={group.id} className="reports-group mb-6 min-w-0"><div className="reports-group-heading mb-2 flex items-start justify-between gap-3"><h3 className="min-w-0 break-words font-semibold"><span className="reports-entity-icon" aria-hidden="true">{reportType==="class"?<GraduationCap/>:<UserRound/>}</span><span>{highlight(group.name)}</span></h3><ExportFileButton target={group.name} onExport={()=>downloadReport(exportUrl("pdf",group.id),"pdf")}/></div><MonthlyAttendanceTable group={group} kind={reportType}/></article>)}</>}
-    {reportType!=="teacher"&&reportQuery.trim()&&!(reportType==="class_students"?(selectedId==="all"?classRows:chosenClass?[chosenClass]:[]).some(row=>reportNameMatches(row.name,reportQuery)):monthlyGroups.length>0)&&<p role="status" className="p-4 text-sm text-slate-500">No matching {reportType==="student"?"Students":"Classes"}.</p>}
-    {pdfPreview&&<ReportPdfPreview url={pdfPreview.url} label={pdfPreview.label} close={()=>setPdfPreview(null)}/>}
-    {((reportType==="class"&&!classRows.length)||(reportType==="student"&&!studentRows.length))&&<EmptyState icon={BarChart3} title="No attendance data yet" detail="Complete Attendance for this period to create a report."/>}
-  </section>;
-}
-
-function ReportTable({headers,rows,emptyMessage}:{headers:string[];rows:React.ReactNode[][];emptyMessage?:string}){return <div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow>{headers.map((header)=><TableHead key={header}>{header}</TableHead>)}</TableRow></TableHeader><TableBody>{!rows.length&&emptyMessage&&<TableRow><TableCell colSpan={headers.length} className="py-6 text-center text-slate-500">{emptyMessage}</TableCell></TableRow>}{rows.map((row,index)=><TableRow key={index}>{row.map((cell,cellIndex)=><TableCell key={cellIndex} className="whitespace-normal [overflow-wrap:anywhere]">{cell}</TableCell>)}</TableRow>)}</TableBody></Table></div>}
+function ReportsPanel({data}: { data: Data; openHistory: (filters: { classId?: string; teacherId?: string; studentId?: string; startDate?: string; endDate?: string }) => void; openLesson: (lesson: Record<string, unknown>) => Promise<void>; reportError: (message: string) => void }) {return <ReportsV2 key={`${data.user.id}:${data.user.role}`} embedded/>;}
 
 export default function Home() {
   const sessionPresent = useSessionPresence();
@@ -2698,6 +2621,7 @@ export default function Home() {
     };
     const kickoff = window.setTimeout(() => {
       if (params.get("view") === "settings") setView("settings");
+    if (params.get("view") === "reports") setView("reports");
       if (result && messages[result]) {
         setNotice(messages[result][0]); setNoticeKind(messages[result][1]);
         window.history.replaceState({}, "", window.location.pathname);
