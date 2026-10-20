@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "actor": "qa-admin",
+      "tableColumns": true,
+      "paginationAndSelection31": true,
+      "searchEnglishChineseSchool": true,
+      "noFilterDropdowns": true,
+      "twoColumnDesktopSingleMobile": true,
+      "onlyEnglishRequired": true,
+      "noGuardianInputs": true,
+      "legacyNotAssigned": true,
+      "parentPhonesViewOnly": true,
+      "immediateSavedViewAndTableWithoutGet": true,
+      "addParentPhones": true,
+      "mobileNoPageOverflow": true
+    },
+    {
+      "actor": "junwei",
+      "tableColumns": true,
+      "paginationAndSelection31": true,
+      "searchEnglishChineseSchool": true,
+      "noFilterDropdowns": true,
+      "twoColumnDesktopSingleMobile": true,
+      "onlyEnglishRequired": true,
+      "noGuardianInputs": true,
+      "legacyNotAssigned": true,
+      "parentPhonesViewOnly": true,
+      "immediateSavedViewAndTableWithoutGet": true,
+      "addParentPhones": true,
+      "mobileNoPageOverflow": true
+    }
+  ],
+  "errors": [],
+  "providerCalls": 0,
+  "environment": "Synthetic local Chromium/SQLite; staging NOT RUN"
+}

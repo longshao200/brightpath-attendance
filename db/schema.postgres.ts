@@ -148,6 +148,8 @@ export const students = brightpath.table("students", {
   normalizedEnglishName: text("normalized_english_name").notNull(),
   preferredName: text("preferred_name"),
   phone: text("phone"),
+  fatherPhone: text("father_phone"),
+  motherPhone: text("mother_phone"),
   guardianName: text("guardian_name"),
   guardianContact: text("guardian_contact"),
   school: text("school"),

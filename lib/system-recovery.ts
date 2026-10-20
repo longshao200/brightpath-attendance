@@ -16,7 +16,7 @@ type TableSpec = { domain: RecoveryDomain; name: string; columns: string[]; upda
 export const PROTECTED_TABLES: TableSpec[] = [
   { domain: "TEACHERS", name: "teachers", columns: ["id","english_name","chinese_name","email","phone","status","last_login_at","created_at","updated_at"] },
   { domain: "IDENTITY", name: "accounts", columns: ["id","username","username_normalized","password_hash","password_salt","role","status","teacher_id","recovery_email","session_version","created_at","updated_at"] },
-  { domain: "STUDENTS", name: "students", columns: ["id","english_full_name","normalized_english_name","preferred_name","phone","guardian_name","guardian_contact","school","level","notes","created_by_account_id","status","created_at","updated_at"] },
+  { domain: "STUDENTS", name: "students", columns: ["id","english_full_name","normalized_english_name","preferred_name","phone","father_phone","mother_phone","guardian_name","guardian_contact","school","level","notes","created_by_account_id","status","created_at","updated_at"] },
   { domain: "CLASSES_ENROLMENTS", name: "classes", columns: ["id","name","subject","teacher_id","previous_teacher_id","weekly_day","start_date","start_time","end_time","location","platform_type","platform_other_name","calendar_sync_enabled","notes","status","created_at","updated_at"] },
   { domain: "CLASSES_ENROLMENTS", name: "enrolments", columns: ["id","class_id","student_id","status","enrolled_at","ended_at"] },
   { domain: "LESSONS", name: "lesson_instances", columns: ["id","class_id","teacher_id","substitute_teacher_id","substitute_reason","type","status","lesson_date","start_time","end_time","original_occurrence_date","replaces_lesson_id","reason","calendar_sync_enabled","created_at","updated_at"] },

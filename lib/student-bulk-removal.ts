@@ -15,7 +15,7 @@ function authorize(actor: Actor) {
   if (!["MAIN_ADMIN", "TEACHER"].includes(actor.role)) throw new StudentRemovalError("You are not allowed to permanently remove Students.", 403, "REMOVAL_FORBIDDEN", "NOT_REMOVED");
 }
 const parseIds = (value: unknown): string[] => JSON.parse(String(value));
-const studentColumns = ["id", "english_full_name", "normalized_english_name", "preferred_name", "phone", "guardian_name", "guardian_contact", "school", "level", "notes", "created_by_account_id", "status", "created_at", "updated_at"];
+const studentColumns = ["id", "english_full_name", "normalized_english_name", "preferred_name", "phone", "father_phone", "mother_phone", "guardian_name", "guardian_contact", "school", "level", "notes", "created_by_account_id", "status", "created_at", "updated_at"];
 const enrolmentColumns = ["id", "class_id", "student_id", "status", "enrolled_at", "ended_at"];
 const referenceColumns = ["id", "attendance_session_id", "class_id", "status", "check_in_time"];
 const jsonRow = (alias: string, columns: string[]) => `json_object(${columns.map(column => `'${column}',${alias}.${column}`).join(",")})`;

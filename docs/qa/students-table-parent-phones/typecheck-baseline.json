@@ -1,0 +1,7 @@
+{
+  "base": "950a1f3fbaa4fbcd5ec4bfbfea2fee3e4609bdc3",
+  "baseDiagnostics": 38,
+  "branchDiagnostics": 38,
+  "newDiagnostics": 0,
+  "normalization": "Ignore shifted line positions and unordered TypeScript union literal display order."
+}
