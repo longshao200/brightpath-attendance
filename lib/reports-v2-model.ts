@@ -1,24 +1,27 @@
+import {buildAttendanceHealth, type AttendanceHealth, type HealthFilter} from './attendance-health';
 import { attendanceMarker } from './attendance-status.mjs';
 import { reportMonthWindow } from './report-month.mjs';
-export type ReportKind = 'class_students'|'student'|'class'|'teacher';
-export type ReportConfig = {type:ReportKind;month:string;classId:string;studentId:string;teacherId:string;q:string};
+export type ReportKind = 'class_students'|'student'|'class'|'teacher'|'health';
+export type ReportConfig = {type:ReportKind;month:string;classId:string;studentId:string;teacherId:string;q:string;healthStatus?:HealthFilter};
 export type ReportEntity = {id:string;name:string;status?:string};
 export type ReportOptions = {user:{id:string;role:string;teacherId?:string|null};classes:ReportEntity[];students:ReportEntity[];teachers:ReportEntity[]};
 export type ReportRow = Record<string,unknown>;
 export type ReportMatrix = {id:string;name:string;days:string[];dates:string[];rows:{id:string;name:string;cells:{value:string;detail:string;marks:{number:number;status:string}[]}[]}[];lessonTimes:{date:string;number:number;className:string;time:string}[];notes:{date:string;note:string}[];times:string};
 export type TeachingRecord = {id:string;classId:string;className:string;date:string;number:number;reference:string;regularId:string;start:string;end:string;type:string;status:string;minutes:number;completed:boolean};
 export type ReportGroup = ReportEntity & {students?:ReportEntity[];matrix?:ReportMatrix;records?:TeachingRecord[];summary?:{completed:number;minutes:number;classes:number}};
-export type ReportSnapshot = {config:ReportConfig;title:string;monthLabel:string;filterSummary:string;groups:ReportGroup[];disclaimer:string};
-export const REPORT_TITLES = {class_students:'Student List',student:'Student Attendance',class:'Class Attendance',teacher:'Teacher Attendance'};
+export type ReportSnapshot = {config:ReportConfig;title:string;monthLabel:string;filterSummary:string;groups:ReportGroup[];disclaimer:string;health?:AttendanceHealth};
+export const REPORT_TITLES = {class_students:'Student List',student:'Student Attendance',class:'Class Attendance',teacher:'Teacher Attendance',health:'Attendance Health'};
 export function malaysiaReportMonth(now=new Date()){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit'}).formatToParts(now);return `${p.find(v=>v.type==='year')!.value}-${p.find(v=>v.type==='month')!.value}`;}
 export function reportConfig(p:URLSearchParams):ReportConfig {
  const type=p.get('type')??'class_students';
- if(!['class_students','student','class','teacher'].includes(type))throw Response.json({error:'Invalid report type.'},{status:400});
+ if(!['class_students','student','class','teacher','health'].includes(type))throw Response.json({error:'Invalid report type.'},{status:400});
  const month=p.get('month')??malaysiaReportMonth();
  if(!reportMonthWindow(month))throw Response.json({error:'Select a valid report month.'},{status:400});
- return {type:type as ReportKind,month,classId:p.get('classId')??'all',studentId:p.get('studentId')??'all',teacherId:p.get('teacherId')??'all',q:(p.get('q')??'').trim().slice(0,200)};
+ const healthStatus=p.get('healthStatus')??'all';
+ if(type==='health'&&!['all','healthy','watch','at-risk'].includes(healthStatus))throw Response.json({error:'Select a valid health status.'},{status:400});
+ return {...(type==='health'?{healthStatus:healthStatus as HealthFilter}:{}),type:type as ReportKind,month,classId:p.get('classId')??'all',studentId:p.get('studentId')??'all',teacherId:p.get('teacherId')??'all',q:(p.get('q')??'').trim().slice(0,200)};
 }
-export function reportParams(c:ReportConfig){return new URLSearchParams({...c});}
+export function reportParams(c:ReportConfig){return new URLSearchParams(Object.entries(c).filter(([,value])=>value!==undefined));}
 const value=(r:ReportRow,k:string)=>String(r[k]??'');
 const compare=(a:ReportEntity,b:ReportEntity)=>a.name.localeCompare(b.name,'en')||a.id.localeCompare(b.id,'en');
 const time=(r:ReportRow,k:string)=>value(r,k).slice(0,5);
@@ -62,7 +65,7 @@ export function buildReportsV2(options:ReportOptions,config:ReportConfig,lessons
  };
  let groups:ReportGroup[]=[];
  if(config.type==='class_students')groups=rosters.filter(c=>ids.has(c.id)).map(c=>({...c,students:c.students.filter(s=>s.name.toLocaleLowerCase('en').includes(config.q.toLocaleLowerCase('en')))})).filter(c=>!config.q||c.students.length>0);
- if(config.type==='class')groups=classes.map(c=>({...c,matrix:matrix(c.id,c.name,'class')}));
+ if(config.type==='class'||config.type==='health')groups=classes.map(c=>({...c,matrix:matrix(c.id,c.name,'class')}));
  if(config.type==='student')groups=options.students.filter(s=>config.studentId==='all'||s.id===config.studentId).map(s=>({...s,matrix:matrix(s.id,s.name,'student')})).filter(s=>s.matrix!.rows.length>0);
  if(config.type==='teacher'){
   const teachers=options.teachers.filter(t=>config.teacherId==='all'||t.id===config.teacherId);
@@ -78,7 +81,8 @@ export function buildReportsV2(options:ReportOptions,config:ReportConfig,lessons
  }
  const classLabel=config.classId==='all'?(options.user.role==='TEACHER'?'All My Classes':'All Classes'):classes[0]?.name??'Class';
  const selected= config.type==='student'?(config.studentId==='all'?'All Students':options.students.find(s=>s.id===config.studentId)?.name):config.type==='teacher'?(config.teacherId==='all'?'All Teachers':options.teachers.find(t=>t.id===config.teacherId)?.name):null;
- return {config,title:REPORT_TITLES[config.type],monthLabel:window.label,filterSummary:[selected,config.type!=='teacher'?classLabel:null,config.type==='class_students'&&config.q?`Student search: ${config.q}`:null].filter(Boolean).join(' · '),groups,disclaimer:config.type==='class_students'?'Current roster. The report month is metadata, not a historical enrolment snapshot.':config.type==='teacher'?'Teaching hours are scheduled duration of completed occurrences, not verified payroll or clock-in hours.':'P = Present · A = Absent · Blank = no recorded mark. Lesson numbers are scoped to each Class. Malaysia (MYT).'};
+ const health=config.type==='health'?buildAttendanceHealth(groups,config.healthStatus??'all'):undefined;
+ return {...(health?{health}:{}),config,title:REPORT_TITLES[config.type],monthLabel:window.label,filterSummary:[selected,config.type!=='teacher'?classLabel:null,config.type==='class_students'&&config.q?`Student search: ${config.q}`:config.type==='health'?`Health: ${config.healthStatus==='all'||!config.healthStatus?'All':config.healthStatus==='at-risk'?'At Risk':config.healthStatus==='healthy'?'Healthy':'Watch'}`:null].filter(Boolean).join(' · '),groups:health?[]:groups,disclaimer:config.type==='health'?'Completed monthly P/A records only, using Malaysia time (MYT). Late/Leave retain existing report semantics. No reliable records means Insufficient Data.':config.type==='class_students'?'Current roster. The report month is metadata, not a historical enrolment snapshot.':config.type==='teacher'?'Teaching hours are scheduled duration of completed occurrences, not verified payroll or clock-in hours.':'P = Present · A = Absent · Blank = no recorded mark. Lesson numbers are scoped to each Class. Malaysia (MYT).'};
 }
 export function reportsV2PdfSections(report:ReportSnapshot){
  const sections:{heading:string;headers:string[];rows:string[][];widths:number[];newPage?:boolean;meta?:string[]}[]=[];

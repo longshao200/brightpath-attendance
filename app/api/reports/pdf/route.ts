@@ -18,7 +18,9 @@ export async function GET(request:Request) {
   try {
     const user=await requireUser(request); const db=getDb(); const p=new URL(request.url).searchParams; const type=p.get("type")??"class",id=p.get("id")??"all",start=p.get("start"),end=p.get("end"),month=p.get("month")??malaysiaNow().date.slice(0,7);
     if(p.get('v')==='2'){
-      const config=reportConfig(p),report=await reportSnapshot(db,user,config),groupId=p.get('groupId');
+      const config=reportConfig(p);
+      if(config.type==='health')return Response.json({error:'Attendance Health does not support PDF export.'},{status:400});
+      const report=await reportSnapshot(db,user,config),groupId=p.get('groupId');
       if(groupId){const group=report.groups.find(g=>g.id===groupId);if(!group)return Response.json({error:'Report group not found in the active filters.'},{status:403});report.groups=[group];}
       const pdf=makeReportPdf(`${report.title} Report · ${report.monthLabel}`,[report.filterSummary,report.disclaimer],reportsV2PdfSections(report),{landscape:config.type!=='class_students'});
       const subject=groupId?report.groups[0].name:report.filterSummary;
