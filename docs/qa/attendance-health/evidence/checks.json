@@ -1,0 +1,43 @@
+{
+  "checks": [
+    {
+      "actor": "qa-admin",
+      "card": true,
+      "cancelNoRun": true,
+      "modalRunResultsBack": true,
+      "oneDonut": true,
+      "noPdfTabsSummaryCards": true,
+      "full23LessonMonth": true,
+      "threeRankingOrders": true,
+      "expandPA": true,
+      "insufficient": true,
+      "distinctStudentChart": true,
+      "healthAndClassIntersection": true,
+      "retainedFilters": true,
+      "empty": true,
+      "mobileNoOverflow": true,
+      "serverScope": true
+    },
+    {
+      "actor": "junwei",
+      "card": true,
+      "cancelNoRun": true,
+      "modalRunResultsBack": true,
+      "oneDonut": true,
+      "noPdfTabsSummaryCards": true,
+      "full23LessonMonth": true,
+      "threeRankingOrders": true,
+      "expandPA": true,
+      "insufficient": true,
+      "distinctStudentChart": true,
+      "healthAndClassIntersection": true,
+      "retainedFilters": true,
+      "empty": true,
+      "mobileNoOverflow": true,
+      "serverScope": true
+    }
+  ],
+  "errors": [],
+  "providerCalls": 0,
+  "environment": "Synthetic local Chromium/SQLite; staging NOT RUN"
+}

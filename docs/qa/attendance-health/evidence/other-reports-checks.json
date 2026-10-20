@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "actor": "qa-admin",
+      "homeCards": 4,
+      "cancelNoRun": true,
+      "escapeClose": true,
+      "closeIcon": true,
+      "dialogFocus": true,
+      "partialSearchAcrossClasses": true,
+      "homonymsSeparate": true,
+      "filtersRetained": true,
+      "emptyResult": true,
+      "combinedAndGroupPdf": true,
+      "responsive": true,
+      "retry": true
+    },
+    {
+      "actor": "junwei",
+      "homeCards": 3,
+      "cancelNoRun": true,
+      "escapeClose": true,
+      "closeIcon": true,
+      "dialogFocus": true,
+      "partialSearchAcrossClasses": true,
+      "homonymsSeparate": true,
+      "filtersRetained": true,
+      "emptyResult": true,
+      "combinedAndGroupPdf": true,
+      "responsive": true,
+      "retry": true
+    }
+  ],
+  "errors": [],
+  "providerCalls": 0,
+  "scope": "Synthetic local QA; staging not run"
+}

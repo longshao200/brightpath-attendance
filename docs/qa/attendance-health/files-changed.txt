@@ -1,0 +1,17 @@
+app/api/reports/pdf/route.ts
+components/attendance-health.tsx
+components/reports-v2.tsx
+docs/qa/attendance-health/README.md
+docs/qa/attendance-health/evidence/checks.json
+docs/qa/attendance-health/evidence/junwei-results-mobile.png
+docs/qa/attendance-health/evidence/other-reports-checks.json
+docs/qa/attendance-health/evidence/qa-admin-home.png
+docs/qa/attendance-health/evidence/qa-admin-modal.png
+docs/qa/attendance-health/evidence/qa-admin-results-desktop.png
+docs/qa/attendance-health/evidence/typecheck-comparison.json
+docs/qa/attendance-health/files-changed.txt
+lib/attendance-health.ts
+lib/reports-v2-model.ts
+scripts/verify-attendance-health-browser.mjs
+tests/attendance-health.test.mjs
+tests/support/reports-v2-runtime.mjs
