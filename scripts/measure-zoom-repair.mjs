@@ -1,0 +1,35 @@
+// Isolated real-route/SQL measurement. No external provider or business data.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
+import {zoomRepairFixture} from '../tests/support/zoom-repair-runtime.mjs';
+import {compile} from '../tests/support/route-runtime.mjs';
+import {strip} from '../tests/support/cross-account-runtime.mjs';
+import * as lifecycle from '../lib/zoom-class-lifecycle.mjs';
+import {shouldReconcileZoomSlot} from '../lib/zoom-slot-reconciliation.mjs';
+const baseline=process.argv[2]??'2f8243aad0fe1c7dc22773918ccab24279105405';
+const delay=Number(process.env.ZOOM_SCOPE_DELAY_MS??0);
+for(const mode of ['cross-account','same-account'])for(const sample of [1,2,3])for(const variant of ['before','after'])test(`${mode} ${sample} ${variant}`,async t=>{
+ const h=await zoomRepairFixture(t,false,mode==='same-account');
+ await h.exec("UPDATE class_weekly_slots SET weekday=? WHERE id='qa-fixed-slot'",[new Date(h.date+'T00:00:00Z').getUTCDay()]);
+ const source=async path=>variant==='before'?execFileSync('git',['show',`${baseline}:${path}`],{encoding:'utf8',maxBuffer:2e6}):readFile(path,'utf8');
+ const sync=compile(strip(await source('lib/zoom-class-sync.ts')),{...h.routeDeps,...h.zoom,...lifecycle,shouldReconcileZoomSlot},'return {restoreZoomClassOccurrence};');
+ const book=compile(strip(await source('lib/zoom-replacement-booking-lifecycle.ts')),{...h.routeDeps,...h.zoom,...h.sync,...lifecycle},'return bookZoomReplacement;');
+ const scheduleDeps={...h.routeDeps,...h.zoom,...h.sync,bookZoomReplacement:book,notifyPendingZoomBooking:async()=>{}};delete scheduleDeps.addDays;
+ const schedule=compile(strip(await readFile('app/api/zoom-schedule/route.ts','utf8')),scheduleDeps,'return {POST};');
+ const app=compile(strip(await readFile('app/api/app/route.ts','utf8')),{...h.routeDeps,...h.zoom,...h.sync,...sync},'return {POST};');
+ const call=async(actor,handler,body)=>{const r=await handler.POST(new Request('https://qa.local/api/app',{method:'POST',headers:{cookie:h.cookies[actor],'content-type':'application/json'},body:JSON.stringify(body)}));const d=await r.json();assert.ok(r.ok,JSON.stringify(d));await h.drain();return d;};
+ let scopes=0,queries=0,depth=0;const prepare=h.db.prepare.bind(h.db),batch=h.db.batch.bind(h.db);
+ h.db.prepare=sql=>{const s=prepare(sql);for(const name of ['first','all','run']){const run=s[name].bind(s);s[name]=async(...args)=>{queries++;if(!depth){scopes++;if(delay)await new Promise(r=>setTimeout(r,delay));}return run(...args);};}return s;};
+ h.db.batch=async entries=>{scopes++;if(delay)await new Promise(r=>setTimeout(r,delay));depth++;try{return await batch(entries);}finally{depth--;}};
+ const measure=async(name,fn)=>{await h.drain();scopes=queries=0;h.calls.length=0;const start=performance.now();const result=await fn();console.log('MEASURE '+JSON.stringify({variant,mode,sample,name,delayPerScopeMs:delay,ms:Math.round(performance.now()-start),connectionScopes:scopes,applicationQueries:queries,providerCalls:h.calls.map(c=>`${c.account}:${c.method}:${c.path.startsWith('/v2/users')?'hosts':'meeting'}`)}));return result;};
+ const body={action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type:'REPLACEMENT',lessonDate:h.deps.addDays(h.date,1),startTime:'14:00',endTime:'15:00',originalLessonId:'qa-zoom-source',classSlotId:'qa-fixed-slot',originalProviderAccountKey:'ZOOM_ACCOUNT_1',originalMeetingId:'5151',providerAccountKey:mode==='cross-account'?'ZOOM_ACCOUNT_2':'ZOOM_ACCOUNT_1',calendarSyncEnabled:false};
+ await call('ngck',schedule,body);
+ const approved=await measure('Replacement Approve',()=>call('qa-admin',schedule,{action:'approve',bookingId:body.bookingId}));
+ const cancelled=await measure('Teacher Replacement Cancel',()=>call('ngck',app,{action:'cancel_lesson',classId:body.classId,occurrenceId:approved.lessonId,lessonDate:body.lessonDate}));
+ assert.equal(cancelled.originalRestoreStatus,'RESTORED',JSON.stringify(cancelled));
+ const extra={...body,bookingId:crypto.randomUUID(),type:'EXTRA',lessonDate:h.deps.addDays(h.date,2),originalLessonId:undefined,originalProviderAccountKey:undefined,originalMeetingId:undefined,classSlotId:undefined};
+ await call('ngck',schedule,extra);
+ await measure('Extra Approve',()=>call('qa-admin',schedule,{action:'approve',bookingId:extra.bookingId}));
+});

@@ -57,7 +57,7 @@ test(`${postgres?'native PostgreSQL':'SQLite'} ${entry} / ${failure}: failure re
  if(failure==='lost POST')h.loseCreate=true;
  h.fail=call=>{if(!block)return null;if(failure==='POST'&&call.method==='CREATE')return new FakeZoomError(429,200);if(failure==='GET'&&call.method==='GET'&&Number(call.id)>1000)return new FakeZoomError(503);return null;};
  if(failure==='changed guard'){
-  let changed=false;const exec=h.exec;h.db.prepare=sql=>{const statement=original(sql);if(sql.includes('SELECT ws.start_time,ws.end_time')){const first=statement.first;statement.first=async()=>{if(!changed){changed=true;await exec("UPDATE class_weekly_slots SET end_time='11:01' WHERE id='qa-slot'");}return first();};}return statement;};
+  let changed=false;const exec=h.exec;h.db.prepare=sql=>{const statement=original(sql);if(sql.includes('SELECT ws.start_time,ws.end_time')){const run=statement.run;statement.run=async()=>{if(!changed){changed=true;await exec("UPDATE class_weekly_slots SET end_time='11:01' WHERE id='qa-slot'");}return run();};}return statement;};
  }
  let result;try{result=await h.run();}catch(error){assert.equal(failure,'activation error');assert.match(error.message,/Synthetic failed activation/);}
  if(result){if(entry==='direct')assert.notEqual(result.status,200);else{assert.equal(result.body.cancellationStatus,'CANCELLED');assert.notEqual(result.body.originalRestoreStatus,'RESTORED');assert.equal((await h.read("SELECT status FROM lesson_instances WHERE id='synthetic-replacement'"))[0].status,'CANCELLED');}}

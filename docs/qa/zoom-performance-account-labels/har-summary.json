@@ -1,0 +1,230 @@
+[
+  {
+    "file": "Teacher_HAR.har",
+    "sha256": "faa72cf91e00f787e2e23ffd47be35dabee6821dc70b357646914a0d25c83f3e",
+    "entryCount": 66,
+    "selectedEntries": [
+      {
+        "startUTC": "2026-10-20T05:36:42.478Z",
+        "path": "/api/zoom-schedule",
+        "method": "GET",
+        "action": null,
+        "type": null,
+        "status": 200,
+        "durationMs": 280.053,
+        "waitMs": 278.544,
+        "serverTiming": [
+          "auth;dur=57.0, schedule;dur=135.0, sources;dur=111.0, total;dur=192.0"
+        ]
+      },
+      {
+        "startUTC": "2026-10-20T05:38:57.403Z",
+        "path": "/api/zoom-schedule",
+        "method": "POST",
+        "action": "submit",
+        "type": "REPLACEMENT",
+        "status": 201,
+        "durationMs": 3790.512,
+        "waitMs": 3788.895,
+        "serverTiming": [],
+        "providerAccountKey": "ZOOM_ACCOUNT_2",
+        "originalProviderAccountKey": "ZOOM_ACCOUNT_1",
+        "outcome": {
+          "status": "PENDING",
+          "providerStatus": "DISABLED"
+        }
+      },
+      {
+        "startUTC": "2026-10-20T05:41:13.932Z",
+        "path": "/api/app",
+        "method": "POST",
+        "action": "cancel_lesson",
+        "type": null,
+        "status": 200,
+        "durationMs": 30545.089,
+        "waitMs": 30543.507,
+        "serverTiming": [],
+        "outcome": {
+          "cancellationStatus": "CANCELLED",
+          "originalRestoreStatus": "RESTORED",
+          "partialSuccess": false
+        }
+      },
+      {
+        "startUTC": "2026-10-20T05:41:38.997Z",
+        "path": "/api/zoom-schedule",
+        "method": "GET",
+        "action": null,
+        "type": null,
+        "status": 200,
+        "durationMs": 2761.015,
+        "waitMs": 2759.29,
+        "serverTiming": [
+          "auth;dur=902.0, schedule;dur=1653.0, sources;dur=1493.0, total;dur=2555.0"
+        ]
+      }
+    ]
+  },
+  {
+    "file": "Main admin_HAR.har",
+    "sha256": "c843512687cd7146318d6fbd5d9eb9b9fc1f0ad70ade9a4011f47bb95559c358",
+    "entryCount": 129,
+    "selectedEntries": [
+      {
+        "startUTC": "2026-10-20T05:23:31.945Z",
+        "path": "/api/zoom-schedule",
+        "method": "POST",
+        "action": "approve",
+        "type": null,
+        "status": 200,
+        "durationMs": 25438.209,
+        "waitMs": 25435.314,
+        "serverTiming": [
+          "auth;dur=155.0, occupancy;dur=408.0, preflight;dur=676.0, booking;dur=23728.0, total;dur=24967.0"
+        ],
+        "providerAccountKey": "ZOOM_ACCOUNT_2",
+        "outcome": {
+          "status": "BOOKED",
+          "providerStatus": "BOOKED",
+          "retried": false
+        }
+      },
+      {
+        "startUTC": "2026-10-20T05:25:12.836Z",
+        "path": "/api/zoom-schedule",
+        "method": "POST",
+        "action": "approve",
+        "type": null,
+        "status": 200,
+        "durationMs": 3614.304,
+        "waitMs": 3611.93,
+        "serverTiming": [
+          "auth;dur=127.0, occupancy;dur=406.0, preflight;dur=431.0, provider_flow;dur=1439.0, publish;dur=470.0, total;dur=3010.0"
+        ],
+        "providerAccountKey": "ZOOM_ACCOUNT_2",
+        "outcome": {
+          "status": "BOOKED",
+          "providerStatus": "BOOKED"
+        }
+      },
+      {
+        "startUTC": "2026-10-20T05:31:26.592Z",
+        "path": "/api/zoom-schedule",
+        "method": "POST",
+        "action": "approve",
+        "type": null,
+        "status": 200,
+        "durationMs": 4181.658,
+        "waitMs": 4179.185,
+        "serverTiming": [
+          "auth;dur=23.0, occupancy;dur=36.0, preflight;dur=197.0, booking;dur=3727.0, total;dur=3983.0"
+        ],
+        "providerAccountKey": "ZOOM_ACCOUNT_1",
+        "outcome": {
+          "status": "BOOKED",
+          "providerStatus": "VERIFIED",
+          "retried": false
+        }
+      },
+      {
+        "startUTC": "2026-10-20T05:32:15.433Z",
+        "path": "/api/zoom-schedule",
+        "method": "POST",
+        "action": "approve",
+        "type": null,
+        "status": 200,
+        "durationMs": 2200.84,
+        "waitMs": 2198.542,
+        "serverTiming": [
+          "auth;dur=25.0, occupancy;dur=78.0, preflight;dur=97.0, provider_flow;dur=1713.0, publish;dur=96.0, total;dur=2045.0"
+        ],
+        "providerAccountKey": "ZOOM_ACCOUNT_1",
+        "outcome": {
+          "status": "BOOKED",
+          "providerStatus": "BOOKED"
+        }
+      },
+      {
+        "startUTC": "2026-10-20T05:33:36.955Z",
+        "path": "/api/zoom-schedule",
+        "method": "POST",
+        "action": "approve",
+        "type": null,
+        "status": 200,
+        "durationMs": 2176.941,
+        "waitMs": 2174.755,
+        "serverTiming": [
+          "auth;dur=25.0, occupancy;dur=79.0, preflight;dur=81.0, provider_flow;dur=1733.0, publish;dur=87.0, total;dur=2044.0"
+        ],
+        "providerAccountKey": "ZOOM_ACCOUNT_2",
+        "outcome": {
+          "status": "BOOKED",
+          "providerStatus": "BOOKED"
+        }
+      },
+      {
+        "startUTC": "2026-10-20T05:33:39.134Z",
+        "path": "/api/zoom-schedule",
+        "method": "GET",
+        "action": null,
+        "type": null,
+        "status": 200,
+        "durationMs": 193.016,
+        "waitMs": 191.006,
+        "serverTiming": [
+          "auth;dur=21.0, schedule;dur=79.0, sources;dur=64.0, total;dur=100.0"
+        ]
+      },
+      {
+        "startUTC": "2026-10-20T05:35:44.864Z",
+        "path": "/api/zoom-schedule",
+        "method": "POST",
+        "action": "approve",
+        "type": null,
+        "status": 200,
+        "durationMs": 2458.07,
+        "waitMs": 2455.598,
+        "serverTiming": [
+          "auth;dur=32.0, occupancy;dur=112.0, preflight;dur=91.0, provider_flow;dur=1743.0, publish;dur=106.0, total;dur=2126.0"
+        ],
+        "providerAccountKey": "ZOOM_ACCOUNT_2",
+        "outcome": {
+          "status": "BOOKED",
+          "providerStatus": "BOOKED"
+        }
+      },
+      {
+        "startUTC": "2026-10-20T05:39:10.294Z",
+        "path": "/api/zoom-schedule",
+        "method": "GET",
+        "action": null,
+        "type": null,
+        "status": 200,
+        "durationMs": 2770.729,
+        "waitMs": 2765.348,
+        "serverTiming": [
+          "auth;dur=684.0, schedule;dur=1868.0, sources;dur=1432.0, total;dur=2552.0"
+        ]
+      },
+      {
+        "startUTC": "2026-10-20T05:39:15.156Z",
+        "path": "/api/zoom-schedule",
+        "method": "POST",
+        "action": "approve",
+        "type": null,
+        "status": 200,
+        "durationMs": 72021.446,
+        "waitMs": 72018.536,
+        "serverTiming": [
+          "auth;dur=433.0, occupancy;dur=1357.0, preflight;dur=2376.0, booking;dur=66241.0, total;dur=70407.0"
+        ],
+        "providerAccountKey": "ZOOM_ACCOUNT_2",
+        "outcome": {
+          "status": "BOOKED",
+          "providerStatus": "BOOKED",
+          "retried": false
+        }
+      }
+    ]
+  }
+]

@@ -758,15 +758,17 @@ export async function restoreZoomClassOccurrence(classId:string,lessonDate:strin
   if(!existing?.zoom_meeting_id)return {status:"FAILED" as const,error:"The exact Zoom account or old meeting identity is missing."};
   const guard=async()=>{
         if(Date.parse(`${lessonDate}T${startTime.slice(0,5)}:00+08:00`)<Date.now())return false;
-        if(replacementRecovery){
-          const target=await db.prepare("SELECT 1 FROM lesson_instances WHERE id=? AND class_id=? AND type='REPLACEMENT' AND status='CANCELLED' AND replaces_lesson_id=? AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=lesson_instances.id AND s.status IN ('OPEN','CLOSED'))").bind(replacementRecovery.replacementId,classId,occurrenceId).first();
-          if(!target)return false;
-        }
-        const eligible=await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? AND li.class_id=? AND c.status='ACTIVE' AND (li.status IN ('CANCELLED','ACTIVE') OR (?=1 AND li.type='REGULAR' AND li.status='REPLACED')) AND li.lesson_date=? AND li.start_time=? AND li.end_time=? AND COALESCE(li.teacher_id,'')=? AND COALESCE(li.class_slot_id,'')=? AND li.type=? AND COALESCE(li.replaces_lesson_id,'')=? AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('OPEN','CLOSED')) AND (li.type!='REGULAR' OR NOT EXISTS(SELECT 1 FROM lesson_instances replacement WHERE replacement.replaces_lesson_id=li.id AND replacement.status!='CANCELLED'))").bind(occurrenceId,classId,replacementRecovery?1:0,lessonDate,lesson.start_time,lesson.end_time,lesson.teacher_id??'',lesson.class_slot_id??'',lesson.type,lesson.replaces_lesson_id??'').first();
-        if(!eligible)return false;
-        const slot=classSlotId?await db.prepare("SELECT ws.start_time,ws.end_time,ws.status,COALESCE(ws.start_date,c.start_date) AS start_date,ws.weekday,ws.platform_type FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id WHERE ws.id=? AND ws.class_id=?").bind(classSlotId,classId).first<Row>():null;
+        // These checks are independent. Keep them fresh at every provider
+        // boundary while sharing one transaction instead of 3–4 connections.
+        const checks=await db.batch([
+          replacementRecovery?db.prepare("SELECT 1 FROM lesson_instances WHERE id=? AND class_id=? AND type='REPLACEMENT' AND status='CANCELLED' AND replaces_lesson_id=? AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=lesson_instances.id AND s.status IN ('OPEN','CLOSED'))").bind(replacementRecovery.replacementId,classId,occurrenceId):db.prepare("SELECT 1"),
+          db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? AND li.class_id=? AND c.status='ACTIVE' AND (li.status IN ('CANCELLED','ACTIVE') OR (?=1 AND li.type='REGULAR' AND li.status='REPLACED')) AND li.lesson_date=? AND li.start_time=? AND li.end_time=? AND COALESCE(li.teacher_id,'')=? AND COALESCE(li.class_slot_id,'')=? AND li.type=? AND COALESCE(li.replaces_lesson_id,'')=? AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('OPEN','CLOSED')) AND (li.type!='REGULAR' OR NOT EXISTS(SELECT 1 FROM lesson_instances replacement WHERE replacement.replaces_lesson_id=li.id AND replacement.status!='CANCELLED'))").bind(occurrenceId,classId,replacementRecovery?1:0,lessonDate,lesson.start_time,lesson.end_time,lesson.teacher_id??'',lesson.class_slot_id??'',lesson.type,lesson.replaces_lesson_id??''),
+          classSlotId?db.prepare("SELECT ws.start_time,ws.end_time,ws.status,COALESCE(ws.start_date,c.start_date) AS start_date,ws.weekday,ws.platform_type FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id WHERE ws.id=? AND ws.class_id=?").bind(classSlotId,classId):db.prepare("SELECT * FROM classes WHERE id=?").bind(classId),
+        ]);
+        if(!checks[0].results.length||!checks[1].results.length)return false;
+        const slot=classSlotId?checks[2].results[0] as Row|undefined:null;
         if(classSlotId&&(!slot||slot.status!=='ACTIVE'))return false;
-        const schedule=slot??await activeClass(classId);
+        const schedule=slot??checks[2].results[0] as Row|undefined;
         // NULL slot dates inherit the Class date. Only add zero seconds when
         // comparing HH:mm with HH:mm:ss; a real time change still conflicts.
         if(!schedule||schedule.platform_type!=='ZOOM'||lessonDate<String(schedule.start_date)||new Date(`${lessonDate}T00:00:00Z`).getUTCDay()!==Number(schedule[classSlotId?'weekday':'weekly_day'])||['start_time','end_time'].some(field=>String(schedule[field]).replace(/^(\d{2}:\d{2})$/, '$1:00')!==String(lesson[field]).replace(/^(\d{2}:\d{2})$/, '$1:00')))return false;

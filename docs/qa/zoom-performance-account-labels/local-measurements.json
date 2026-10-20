@@ -1,0 +1,445 @@
+{
+  "baselineMain": "2f8243aad0fe1c7dc22773918ccab24279105405",
+  "model": "Isolated real routes/SQLite with fake Zoom and stubbed Calendar; fixed 10ms delay per logical database connection/transaction scope. Counts exclude fixture OAuth. Only lifecycle services are swapped; shared route/SDK/logger code is identical. No concurrent full test run.",
+  "providerSequencesIdenticalBeforeAfter": true,
+  "providerSequences": {
+    "cross-account / Replacement Approve": [
+      "ZOOM_ACCOUNT_1:GET:meeting",
+      "ZOOM_ACCOUNT_2:GET:hosts",
+      "ZOOM_ACCOUNT_2:POST:hosts",
+      "ZOOM_ACCOUNT_2:GET:meeting",
+      "ZOOM_ACCOUNT_2:GET:meeting",
+      "ZOOM_ACCOUNT_1:GET:meeting",
+      "ZOOM_ACCOUNT_1:DELETE:meeting",
+      "ZOOM_ACCOUNT_1:GET:meeting",
+      "ZOOM_ACCOUNT_2:GET:meeting",
+      "ZOOM_ACCOUNT_1:GET:meeting"
+    ],
+    "cross-account / Teacher Replacement Cancel": [
+      "ZOOM_ACCOUNT_2:DELETE:meeting",
+      "ZOOM_ACCOUNT_1:GET:hosts",
+      "ZOOM_ACCOUNT_1:POST:hosts",
+      "ZOOM_ACCOUNT_1:GET:meeting"
+    ],
+    "cross-account / Extra Approve": [
+      "ZOOM_ACCOUNT_2:GET:hosts",
+      "ZOOM_ACCOUNT_2:POST:hosts",
+      "ZOOM_ACCOUNT_2:GET:meeting"
+    ],
+    "same-account / Replacement Approve": [
+      "ZOOM_ACCOUNT_1:GET:meeting",
+      "ZOOM_ACCOUNT_1:GET:meeting",
+      "ZOOM_ACCOUNT_1:GET:meeting",
+      "ZOOM_ACCOUNT_1:PATCH:meeting",
+      "ZOOM_ACCOUNT_1:GET:meeting"
+    ],
+    "same-account / Teacher Replacement Cancel": [
+      "ZOOM_ACCOUNT_1:GET:meeting",
+      "ZOOM_ACCOUNT_1:PATCH:meeting",
+      "ZOOM_ACCOUNT_1:GET:meeting"
+    ],
+    "same-account / Extra Approve": [
+      "ZOOM_ACCOUNT_1:GET:hosts",
+      "ZOOM_ACCOUNT_1:POST:hosts",
+      "ZOOM_ACCOUNT_1:GET:meeting"
+    ]
+  },
+  "samples": [
+    {
+      "variant": "before",
+      "mode": "cross-account",
+      "sample": 1,
+      "name": "Replacement Approve",
+      "delayPerScopeMs": 10,
+      "ms": 1500,
+      "connectionScopes": 141,
+      "applicationQueries": 162,
+      "providerCallCount": 10
+    },
+    {
+      "variant": "before",
+      "mode": "cross-account",
+      "sample": 1,
+      "name": "Teacher Replacement Cancel",
+      "delayPerScopeMs": 10,
+      "ms": 585,
+      "connectionScopes": 55,
+      "applicationQueries": 57,
+      "providerCallCount": 4
+    },
+    {
+      "variant": "before",
+      "mode": "cross-account",
+      "sample": 1,
+      "name": "Extra Approve",
+      "delayPerScopeMs": 10,
+      "ms": 108,
+      "connectionScopes": 12,
+      "applicationQueries": 14,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "after",
+      "mode": "cross-account",
+      "sample": 1,
+      "name": "Replacement Approve",
+      "delayPerScopeMs": 10,
+      "ms": 925,
+      "connectionScopes": 87,
+      "applicationQueries": 162,
+      "providerCallCount": 10
+    },
+    {
+      "variant": "after",
+      "mode": "cross-account",
+      "sample": 1,
+      "name": "Teacher Replacement Cancel",
+      "delayPerScopeMs": 10,
+      "ms": 520,
+      "connectionScopes": 47,
+      "applicationQueries": 57,
+      "providerCallCount": 4
+    },
+    {
+      "variant": "after",
+      "mode": "cross-account",
+      "sample": 1,
+      "name": "Extra Approve",
+      "delayPerScopeMs": 10,
+      "ms": 108,
+      "connectionScopes": 12,
+      "applicationQueries": 14,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "before",
+      "mode": "cross-account",
+      "sample": 2,
+      "name": "Replacement Approve",
+      "delayPerScopeMs": 10,
+      "ms": 1444,
+      "connectionScopes": 141,
+      "applicationQueries": 162,
+      "providerCallCount": 10
+    },
+    {
+      "variant": "before",
+      "mode": "cross-account",
+      "sample": 2,
+      "name": "Teacher Replacement Cancel",
+      "delayPerScopeMs": 10,
+      "ms": 569,
+      "connectionScopes": 55,
+      "applicationQueries": 57,
+      "providerCallCount": 4
+    },
+    {
+      "variant": "before",
+      "mode": "cross-account",
+      "sample": 2,
+      "name": "Extra Approve",
+      "delayPerScopeMs": 10,
+      "ms": 109,
+      "connectionScopes": 12,
+      "applicationQueries": 14,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "after",
+      "mode": "cross-account",
+      "sample": 2,
+      "name": "Replacement Approve",
+      "delayPerScopeMs": 10,
+      "ms": 902,
+      "connectionScopes": 87,
+      "applicationQueries": 162,
+      "providerCallCount": 10
+    },
+    {
+      "variant": "after",
+      "mode": "cross-account",
+      "sample": 2,
+      "name": "Teacher Replacement Cancel",
+      "delayPerScopeMs": 10,
+      "ms": 488,
+      "connectionScopes": 47,
+      "applicationQueries": 57,
+      "providerCallCount": 4
+    },
+    {
+      "variant": "after",
+      "mode": "cross-account",
+      "sample": 2,
+      "name": "Extra Approve",
+      "delayPerScopeMs": 10,
+      "ms": 105,
+      "connectionScopes": 12,
+      "applicationQueries": 14,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "before",
+      "mode": "cross-account",
+      "sample": 3,
+      "name": "Replacement Approve",
+      "delayPerScopeMs": 10,
+      "ms": 1440,
+      "connectionScopes": 141,
+      "applicationQueries": 162,
+      "providerCallCount": 10
+    },
+    {
+      "variant": "before",
+      "mode": "cross-account",
+      "sample": 3,
+      "name": "Teacher Replacement Cancel",
+      "delayPerScopeMs": 10,
+      "ms": 572,
+      "connectionScopes": 55,
+      "applicationQueries": 57,
+      "providerCallCount": 4
+    },
+    {
+      "variant": "before",
+      "mode": "cross-account",
+      "sample": 3,
+      "name": "Extra Approve",
+      "delayPerScopeMs": 10,
+      "ms": 109,
+      "connectionScopes": 12,
+      "applicationQueries": 14,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "after",
+      "mode": "cross-account",
+      "sample": 3,
+      "name": "Replacement Approve",
+      "delayPerScopeMs": 10,
+      "ms": 902,
+      "connectionScopes": 87,
+      "applicationQueries": 162,
+      "providerCallCount": 10
+    },
+    {
+      "variant": "after",
+      "mode": "cross-account",
+      "sample": 3,
+      "name": "Teacher Replacement Cancel",
+      "delayPerScopeMs": 10,
+      "ms": 492,
+      "connectionScopes": 47,
+      "applicationQueries": 57,
+      "providerCallCount": 4
+    },
+    {
+      "variant": "after",
+      "mode": "cross-account",
+      "sample": 3,
+      "name": "Extra Approve",
+      "delayPerScopeMs": 10,
+      "ms": 106,
+      "connectionScopes": 12,
+      "applicationQueries": 14,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "before",
+      "mode": "same-account",
+      "sample": 1,
+      "name": "Replacement Approve",
+      "delayPerScopeMs": 10,
+      "ms": 500,
+      "connectionScopes": 48,
+      "applicationQueries": 83,
+      "providerCallCount": 5
+    },
+    {
+      "variant": "before",
+      "mode": "same-account",
+      "sample": 1,
+      "name": "Teacher Replacement Cancel",
+      "delayPerScopeMs": 10,
+      "ms": 547,
+      "connectionScopes": 50,
+      "applicationQueries": 83,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "before",
+      "mode": "same-account",
+      "sample": 1,
+      "name": "Extra Approve",
+      "delayPerScopeMs": 10,
+      "ms": 108,
+      "connectionScopes": 12,
+      "applicationQueries": 14,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "after",
+      "mode": "same-account",
+      "sample": 1,
+      "name": "Replacement Approve",
+      "delayPerScopeMs": 10,
+      "ms": 496,
+      "connectionScopes": 48,
+      "applicationQueries": 83,
+      "providerCallCount": 5
+    },
+    {
+      "variant": "after",
+      "mode": "same-account",
+      "sample": 1,
+      "name": "Teacher Replacement Cancel",
+      "delayPerScopeMs": 10,
+      "ms": 527,
+      "connectionScopes": 50,
+      "applicationQueries": 83,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "after",
+      "mode": "same-account",
+      "sample": 1,
+      "name": "Extra Approve",
+      "delayPerScopeMs": 10,
+      "ms": 108,
+      "connectionScopes": 12,
+      "applicationQueries": 14,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "before",
+      "mode": "same-account",
+      "sample": 2,
+      "name": "Replacement Approve",
+      "delayPerScopeMs": 10,
+      "ms": 487,
+      "connectionScopes": 48,
+      "applicationQueries": 83,
+      "providerCallCount": 5
+    },
+    {
+      "variant": "before",
+      "mode": "same-account",
+      "sample": 2,
+      "name": "Teacher Replacement Cancel",
+      "delayPerScopeMs": 10,
+      "ms": 530,
+      "connectionScopes": 50,
+      "applicationQueries": 83,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "before",
+      "mode": "same-account",
+      "sample": 2,
+      "name": "Extra Approve",
+      "delayPerScopeMs": 10,
+      "ms": 106,
+      "connectionScopes": 12,
+      "applicationQueries": 14,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "after",
+      "mode": "same-account",
+      "sample": 2,
+      "name": "Replacement Approve",
+      "delayPerScopeMs": 10,
+      "ms": 492,
+      "connectionScopes": 48,
+      "applicationQueries": 83,
+      "providerCallCount": 5
+    },
+    {
+      "variant": "after",
+      "mode": "same-account",
+      "sample": 2,
+      "name": "Teacher Replacement Cancel",
+      "delayPerScopeMs": 10,
+      "ms": 548,
+      "connectionScopes": 50,
+      "applicationQueries": 83,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "after",
+      "mode": "same-account",
+      "sample": 2,
+      "name": "Extra Approve",
+      "delayPerScopeMs": 10,
+      "ms": 108,
+      "connectionScopes": 12,
+      "applicationQueries": 14,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "before",
+      "mode": "same-account",
+      "sample": 3,
+      "name": "Replacement Approve",
+      "delayPerScopeMs": 10,
+      "ms": 496,
+      "connectionScopes": 48,
+      "applicationQueries": 83,
+      "providerCallCount": 5
+    },
+    {
+      "variant": "before",
+      "mode": "same-account",
+      "sample": 3,
+      "name": "Teacher Replacement Cancel",
+      "delayPerScopeMs": 10,
+      "ms": 544,
+      "connectionScopes": 50,
+      "applicationQueries": 83,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "before",
+      "mode": "same-account",
+      "sample": 3,
+      "name": "Extra Approve",
+      "delayPerScopeMs": 10,
+      "ms": 107,
+      "connectionScopes": 12,
+      "applicationQueries": 14,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "after",
+      "mode": "same-account",
+      "sample": 3,
+      "name": "Replacement Approve",
+      "delayPerScopeMs": 10,
+      "ms": 507,
+      "connectionScopes": 48,
+      "applicationQueries": 83,
+      "providerCallCount": 5
+    },
+    {
+      "variant": "after",
+      "mode": "same-account",
+      "sample": 3,
+      "name": "Teacher Replacement Cancel",
+      "delayPerScopeMs": 10,
+      "ms": 534,
+      "connectionScopes": 50,
+      "applicationQueries": 83,
+      "providerCallCount": 3
+    },
+    {
+      "variant": "after",
+      "mode": "same-account",
+      "sample": 3,
+      "name": "Extra Approve",
+      "delayPerScopeMs": 10,
+      "ms": 107,
+      "connectionScopes": 12,
+      "applicationQueries": 14,
+      "providerCallCount": 3
+    }
+  ]
+}

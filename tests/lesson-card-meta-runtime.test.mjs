@@ -19,13 +19,13 @@ test('Synced uses a small Calendar check, never a retry action; Teacher is a sin
  const tree=Indicator({status:'SYNCED',canRetry:true});assert.ok(elements(tree).some(node=>node.type==='CalendarCheck2'));assert.ok(!elements(tree).some(node=>node.type==='Button'));const badge=Badge({name:'Alice'});assert.equal(text(badge),'Alice');assert.match(badge.props.className,/bg-slate-100/);assert.match(badge.props.className,/font-semibold/);
 });
 
-import {platformLabel} from '../lib/platform.mjs';
+import {linkedPlatformLabel} from '../lib/zoom-platform-label.mjs';
 const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
 const begin=page.indexOf('visibleLessons.map((row) => {');
 const cardSource='function LessonCard(row: Record<string,unknown>) '+page.slice(begin+'visibleLessons.map((row) => '.length,page.indexOf('; }) :',begin)+3);
-for(const allowed of [true,false])test(`actual Class Detail card uses one Teacher badge and exact existing retry target; access ${allowed}`,()=>{
- const calls=[];const render=component(cardSource,{...primitives(cardSource),removed:false,busy:'',calendarRetryOccurrence:null,lessonLabel:value=>String(value),platformLabel,classRow:{platform_type:'ZOOM'},data:{teachers:[{id:'bob',english_name:'Bob'}]},lessonActions:()=>null,lessonAccess:()=>({canOperate:allowed}),retryCalendarSync:id=>calls.push(id),setLessonCalendar(){}},'LessonCard');
- const tree=render({occurrence_key:'exact',occurrence_id:'lesson-b',type:'EXTRA',attendance_state:'UPCOMING',lesson_date:'2026-10-11',start_time:'10:00',end_time:'11:00',teacher_name:'Bob',calendar_sync_status:'FAILED',calendar_recipients:[{teacherId:'bob',status:'FAILED'}]});
- const badges=elements(tree).filter(node=>node.type==='LessonTeacherBadge');assert.equal(badges.length,1);assert.equal(badges[0].props.name,'Bob');assert.doesNotMatch(text(tree),/Teacher:|Bob ·|Calendar syncing/);assert.match(text(tree),/Zoom/);
+for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])for(const allowed of [true,false])test(`actual Class Detail ${account} card uses one Teacher badge and exact existing retry target; access ${allowed}`,()=>{
+ const calls=[];const render=component(cardSource,{...primitives(cardSource),removed:false,busy:'',calendarRetryOccurrence:null,lessonLabel:value=>String(value),linkedPlatformLabel,classRow:{platform_type:'ZOOM'},data:{teachers:[{id:'bob',english_name:'Bob'}]},lessonActions:()=>null,lessonAccess:()=>({canOperate:allowed}),retryCalendarSync:id=>calls.push(id),setLessonCalendar(){}},'LessonCard');
+ const tree=render({occurrence_key:'exact',occurrence_id:'lesson-b',type:'EXTRA',provider_account_key:account,attendance_state:'UPCOMING',lesson_date:'2026-10-11',start_time:'10:00',end_time:'11:00',teacher_name:'Bob',calendar_sync_status:'FAILED',calendar_recipients:[{teacherId:'bob',status:'FAILED'}]});
+ const badges=elements(tree).filter(node=>node.type==='LessonTeacherBadge');assert.equal(badges.length,1);assert.equal(badges[0].props.name,'Bob');assert.doesNotMatch(text(tree),/Teacher:|Bob ·|Calendar syncing/);assert.ok(text(tree).includes(account==='ZOOM_ACCOUNT_1'?'Zoom 1':'Zoom 2'));
  const indicator=elements(tree).find(node=>node.type==='LessonCalendarIndicator');assert.equal(indicator.props.canRetry,allowed);indicator.props.onRetry();assert.deepEqual(calls,['lesson-b']);assert.deepEqual(indicator.props.recipients,[{name:'Bob',status:'FAILED'}]);
 });
