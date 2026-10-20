@@ -1,14 +1,16 @@
 import {buildAttendanceHealth, type AttendanceHealth, type HealthFilter} from './attendance-health';
 import { attendanceMarker } from './attendance-status.mjs';
 import { reportMonthWindow } from './report-month.mjs';
+export type TeacherView = 'completed'|'review'|'all';
+export type ReportSchedule = {weekday:number;start:string;end:string};
 export type ReportKind = 'class_students'|'student'|'class'|'teacher'|'health';
-export type ReportConfig = {type:ReportKind;month:string;classId:string;studentId:string;teacherId:string;q:string;healthStatus?:HealthFilter};
-export type ReportEntity = {id:string;name:string;status?:string};
+export type ReportConfig = {type:ReportKind;month:string;classId:string;studentId:string;teacherId:string;q:string;healthStatus?:HealthFilter;teacherView?:TeacherView};
+export type ReportEntity = {id:string;name:string;status?:string;preferredName?:string;schedule?:ReportSchedule[]};
 export type ReportOptions = {user:{id:string;role:string;teacherId?:string|null};classes:ReportEntity[];students:ReportEntity[];teachers:ReportEntity[]};
 export type ReportRow = Record<string,unknown>;
 export type ReportMatrix = {id:string;name:string;days:string[];dates:string[];rows:{id:string;name:string;cells:{value:string;detail:string;marks:{number:number;status:string}[]}[]}[];lessonTimes:{date:string;number:number;className:string;time:string}[];notes:{date:string;note:string}[];times:string};
 export type TeachingRecord = {id:string;classId:string;className:string;date:string;number:number;reference:string;regularId:string;start:string;end:string;type:string;status:string;minutes:number;completed:boolean};
-export type ReportGroup = ReportEntity & {students?:ReportEntity[];matrix?:ReportMatrix;records?:TeachingRecord[];summary?:{completed:number;minutes:number;classes:number}};
+export type ReportGroup = ReportEntity & {students?:ReportEntity[];matrix?:ReportMatrix;calendar?:ReportMatrix;lessonNotes?:{id:string;date:string;type:string;note:string}[];records?:TeachingRecord[];summary?:{completed:number;minutes:number;classes:number}};
 export type ReportSnapshot = {config:ReportConfig;title:string;monthLabel:string;filterSummary:string;groups:ReportGroup[];disclaimer:string;health?:AttendanceHealth};
 export const REPORT_TITLES = {class_students:'Student List',student:'Student Attendance',class:'Class Attendance',teacher:'Teacher Attendance',health:'Attendance Health'};
 export function malaysiaReportMonth(now=new Date()){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit'}).formatToParts(now);return `${p.find(v=>v.type==='year')!.value}-${p.find(v=>v.type==='month')!.value}`;}
@@ -19,10 +21,12 @@ export function reportConfig(p:URLSearchParams):ReportConfig {
  if(!reportMonthWindow(month))throw Response.json({error:'Select a valid report month.'},{status:400});
  const healthStatus=p.get('healthStatus')??'all';
  if(type==='health'&&!['all','healthy','watch','at-risk'].includes(healthStatus))throw Response.json({error:'Select a valid health status.'},{status:400});
- return {...(type==='health'?{healthStatus:healthStatus as HealthFilter}:{}),type:type as ReportKind,month,classId:p.get('classId')??'all',studentId:p.get('studentId')??'all',teacherId:p.get('teacherId')??'all',q:(p.get('q')??'').trim().slice(0,200)};
+ const teacherView=p.get('teacherView')??'completed';
+ if(type==='teacher'&&!['completed','review','all'].includes(teacherView))throw Response.json({error:'Select a valid teaching report view.'},{status:400});
+ return {...(type==='teacher'?{teacherView:teacherView as TeacherView}:{}),...(type==='health'?{healthStatus:healthStatus as HealthFilter}:{}),type:type as ReportKind,month,classId:p.get('classId')??'all',studentId:p.get('studentId')??'all',teacherId:p.get('teacherId')??'all',q:(p.get('q')??'').trim().slice(0,200)};
 }
 export function reportParams(c:ReportConfig){return new URLSearchParams(Object.entries(c).filter(([,value])=>value!==undefined));}
-const value=(r:ReportRow,k:string)=>String(r[k]??'');
+const value=(r:ReportRow,k:string)=>{const text=String(r[k]??'');return ['lesson_date','regular_date'].includes(k)?text.slice(0,10):text;};
 const compare=(a:ReportEntity,b:ReportEntity)=>a.name.localeCompare(b.name,'en')||a.id.localeCompare(b.id,'en');
 const time=(r:ReportRow,k:string)=>value(r,k).slice(0,5);
 const stamp=(r:ReportRow)=>`${value(r,'lesson_date')}:${time(r,'start_time')}:${time(r,'end_time')}:${value(r,'class_slot_id')}:${value(r,'id')}`;
@@ -31,6 +35,16 @@ const cancelled=(r:ReportRow)=>['CANCELLED','REPLACED','REJECTED'].includes(valu
 const canonical=(r:ReportRow)=>value(r,'type')==='REPLACEMENT'&&r.regular_reference?value(r,'regular_reference'):value(r,'id');
 const eligible=(r:ReportRow,now:Date)=>validType(r)&&!cancelled(r)&&r.session_status==='CLOSED'&&Date.parse(`${value(r,'lesson_date')}T${time(r,'start_time')}:00+08:00`)<=now.getTime();
 export function scheduledMinutes(start:string,end:string){const mins=(v:string)=>Number(v.slice(0,2))*60+Number(v.slice(3,5));const n=(mins(end)-mins(start)+1440)%1440;return Number.isFinite(n)?n:0;}
+export function reportDisplayDate(date:string){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date.slice(0,10)))return '—';
+ return new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(`${date.slice(0,10)}T00:00:00Z`));
+}
+export function reportDisplayTime(time:string){const [hour,minute]=time.slice(0,5).split(':').map(Number);return Number.isInteger(hour)&&Number.isInteger(minute)?`${hour%12||12}:${String(minute).padStart(2,'0')} ${hour<12?'AM':'PM'}`:'—';}
+export function teachingRecords(records:TeachingRecord[],view:TeacherView='completed'){
+ return records.filter(r=>view==='all'||(view==='completed'?r.completed:['CANCELLED','REPLACED','REJECTED','Open','Unrecorded'].includes(r.status)));
+}
+export function teachingType(record:TeachingRecord){const label=record.type==='REPLACEMENT'?'Replacement':record.type==='EXTRA'?'Extra':'Regular';return record.type==='REPLACEMENT'&&record.reference?`${label} · Original ${reportDisplayDate(record.reference.replace(/^Regular /,''))}`:label;}
+export function teachingStatus(status:string){return ({CANCELLED:'Cancelled',REPLACED:'Replaced',REJECTED:'Rejected'} as Record<string,string>)[status]??status;}
 export function buildReportsV2(options:ReportOptions,config:ReportConfig,lessons:ReportRow[],records:ReportRow[],rosters:{id:string;name:string;students:ReportEntity[]}[],now=new Date()):ReportSnapshot {
  const window=reportMonthWindow(config.month)!;
  const classes=options.classes.filter(c=>config.classId==='all'||c.id===config.classId);
@@ -50,13 +64,12 @@ export function buildReportsV2(options:ReportOptions,config:ReportConfig,lessons
  const marks=new Map<string,string>();
  for(const r of records)if(chosen.has(value(r,'session_id'))){const mark=attendanceMarker(r.status);if(mark)marks.set(`${value(r,'session_id')}:${value(r,'student_id')}`,mark);}
  const rosterByClass=new Map(rosters.map(c=>[c.id,c.students]));
- const matrix=(id:string,name:string,kind:'class'|'student'):ReportMatrix=>{
+ const matrix=(id:string,name:string,kind:'class'|'student',calendar=config.type==='class'):ReportMatrix=>{
   const relevant=kind==='class'?effective.filter(l=>value(l,'class_id')===id):effective;
   const classIds=kind==='class'?[id]:classes.filter(c=>(rosterByClass.get(c.id)??[]).some(s=>s.id===id)||records.some(r=>value(r,'class_id')===c.id&&value(r,'student_id')===id)).map(c=>c.id);
   const visible=relevant.filter(l=>classIds.includes(value(l,'class_id')));
   const entities=kind==='class'?[...new Map([...(rosterByClass.get(id)??[]),...records.filter(r=>value(r,'class_id')===id&&chosen.has(value(r,'session_id'))).map(r=>({id:value(r,'student_id'),name:value(r,'student_name')}))].map(e=>[e.id,e])).values()].sort(compare):classes.filter(c=>classIds.includes(c.id));
-  // Only Class Attendance changes projection; Health and Student retain existing matrices.
-  const calendar=config.type==='class';
+  // Screen calendars and existing PDF projections share the same eligible marks.
   const count=calendar?Number(window.end.slice(8,10)):Math.max(0,...visible.map(l=>numbers.get(value(l,'id'))??0));
   const days=Array.from({length:count},(_,i)=>String(i+1));
   const dates=days.map(n=>calendar?`${config.month}-${n.padStart(2,'0')}`:`Lesson ${n}`);
@@ -74,8 +87,8 @@ export function buildReportsV2(options:ReportOptions,config:ReportConfig,lessons
  };
  let groups:ReportGroup[]=[];
  if(config.type==='class_students')groups=rosters.filter(c=>ids.has(c.id)).map(c=>({...c,students:c.students.filter(s=>s.name.toLocaleLowerCase('en').includes(config.q.toLocaleLowerCase('en')))})).filter(c=>!config.q||c.students.length>0);
- if(config.type==='class'||config.type==='health')groups=classes.map(c=>({...c,matrix:matrix(c.id,c.name,'class')}));
- if(config.type==='student')groups=options.students.filter(s=>config.studentId==='all'||s.id===config.studentId).map(s=>({...s,matrix:matrix(s.id,s.name,'student')})).filter(s=>s.matrix!.rows.length>0);
+ if(config.type==='class'||config.type==='health')groups=classes.map(c=>({...c,matrix:matrix(c.id,c.name,'class'),...(config.type==='class'?{lessonNotes:[...new Map(effective.filter(l=>value(l,'class_id')===c.id&&eligible(l,now)&&l.session_id).map(l=>[value(l,'session_id'),{id:value(l,'session_id'),date:value(l,'lesson_date'),type:value(l,'type'),note:value(l,'lesson_note')}])).values()]}:{})}));
+ if(config.type==='student')groups=options.students.filter(s=>config.studentId==='all'||s.id===config.studentId).map(s=>({...s,matrix:matrix(s.id,s.name,'student'),calendar:matrix(s.id,s.name,'student',true)})).filter(s=>s.matrix!.rows.length>0);
  if(config.type==='teacher'){
   const teachers=options.teachers.filter(t=>config.teacherId==='all'||t.id===config.teacherId);
   groups=teachers.map(t=>{
@@ -98,7 +111,8 @@ export function reportsV2PdfSections(report:ReportSnapshot){
  for(const [index,g] of report.groups.entries()){
   if(report.config.type==='class_students'){sections.push({heading:g.name,newPage:index>0,headers:['No.','Student Name'],rows:g.students!.length?g.students!.map((s,i)=>[String(i+1),s.name]):[['','No enrolled students']],widths:[45,466]});continue;}
   if(report.config.type==='teacher'){
-   const s=g.summary!;sections.push({heading:g.name,newPage:index>0,meta:[`Completed Lessons: ${s.completed} · Teaching Hours: ${(s.minutes/60).toFixed(2)} · Classes Taught: ${s.classes}`],headers:['Date','Class','Lesson / reference','Time (MYT)','Type','Status','Duration'],widths:[67,135,120,80,70,117,69],rows:g.records!.length?g.records!.map(r=>[r.date,r.className,[r.number?`#${r.number}`:'—',r.reference].filter(Boolean).join(' · '),`${r.start}–${r.end}`,r.type.toLowerCase(),r.status,`${r.minutes} min`]):[['No teaching records this month.','','','','','','']]});continue;
+   const s=g.summary!,records=teachingRecords(g.records!,report.config.teacherView),view=report.config.teacherView??'completed';
+   sections.push({heading:g.name,newPage:index>0,meta:[`Completed Lessons: ${s.completed} · Teaching Hours: ${(s.minutes/60).toFixed(2)} · Classes Taught: ${s.classes}`,`View: ${view==='completed'?'Completed':view==='review'?'Needs Review':'All Records'}`],headers:['Date','Class','Time (MYT)','Type','Status','Duration'],widths:[85,170,130,160,140,73],rows:records.length?records.map(r=>[reportDisplayDate(r.date),r.className,`${reportDisplayTime(r.start)} – ${reportDisplayTime(r.end)}`,teachingType(r),teachingStatus(r.status),`${r.minutes} min`]):[['No records in this view.','','','','','']]});continue;
   }
   const m=g.matrix!,chunks=Math.max(1,Math.ceil(m.days.length/(report.config.type==='class'?31:10)));
   for(let chunk=0;chunk<chunks;chunk++){

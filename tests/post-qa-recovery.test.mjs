@@ -35,7 +35,8 @@ test("Students expose contextual bulk actions and safe archival", () => {
 test("V2 screen and PDF share the same server snapshot; legacy Teacher PDF stays compatible", async () => {
   const ui=await readFile(new URL('../components/reports-v2.tsx',import.meta.url),'utf8');
   const data=await readFile(new URL('../app/api/reports/route.ts',import.meta.url),'utf8');
-  assert.match(ui,/setReport\(await read<ReportSnapshot>/);
+  assert.match(ui,/snapshot=await read<ReportSnapshot>/);
+  assert.match(ui,/setReport\(snapshot\)/);
   assert.match(data,/reportSnapshot\(db,user,reportConfig\(p\)\)/);
   assert.match(pdf,/reportSnapshot\(db,user,config\)/);
   assert.match(pdf,/buildTeacherReport\(/);

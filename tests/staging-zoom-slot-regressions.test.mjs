@@ -13,7 +13,8 @@ const [page, appRoute, schedule, component, permissions, sync, migration] = awai
 
 test("role-aware application UI waits for the authoritative authenticated user payload", () => {
   assert.match(page, /user && data && !data\.user/);
-  assert.match(page, /Loading your access/);
+  assert.match(page, /if \(user && data && !data\.user\) return pendingAccess/);
+  assert.match(page, /Checking your session/);
   assert.ok(page.indexOf("if (user && data && !data.user)") < page.indexOf("const nav:"));
   assert.match(page, /if \(!user \|\| !data\)/);
 });

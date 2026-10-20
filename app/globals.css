@@ -211,3 +211,13 @@ body {
 }
 
 button, input, textarea { touch-action: manipulation; }
+
+/* Reports calendars fit all dates beside the existing Sidebar on desktop.
+   Phones keep readable names, touch targets and scrolling within the table. */
+@media (min-width: 1024px) {
+  .reports-calendar-table { min-width: 0 !important; }
+  .reports-calendar-table col:first-child { width: 20% !important; }
+  .reports-calendar-table th { min-width: 0; padding-left: 4px; padding-right: 4px; }
+  .reports-calendar-table thead th:not(:first-child) { padding-left: 0; padding-right: 0; font-size: 11px; }
+  .reports-calendar-table td button { min-width: 0; width: 100%; padding-left: 0; padding-right: 0; }
+}

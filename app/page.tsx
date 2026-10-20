@@ -1,4 +1,5 @@
 "use client";
+import {ApplicationSidebar} from '@/components/application-sidebar';
 import {ReportsV2} from '@/components/reports-v2';
 import { zoomBookingReviewTarget } from "@/lib/zoom-booking-review.mjs";
 
@@ -25,7 +26,7 @@ import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download, ClipboardCheck, Copy, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LogOut, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
+import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download, ClipboardCheck, Copy, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LoaderCircle, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/password-input";
@@ -2418,7 +2419,7 @@ function ClassDetail({ classRow, data, post, refresh, close, schedule, scheduleR
   );
 }
 
-function ReportsPanel({data,results=false}: { results?:boolean; data: Data; openHistory: (filters: { classId?: string; teacherId?: string; studentId?: string; startDate?: string; endDate?: string }) => void; openLesson: (lesson: Record<string, unknown>) => Promise<void>; reportError: (message: string) => void }) {return <ReportsV2 key={`${data.user.id}:${data.user.role}`} embedded results={results}/>;}
+function ReportsPanel({data,results=false,onRun,onBack}: { onRun:()=>void;onBack:()=>void;results?:boolean; data: Data; openHistory: (filters: { classId?: string; teacherId?: string; studentId?: string; startDate?: string; endDate?: string }) => void; openLesson: (lesson: Record<string, unknown>) => Promise<void>; reportError: (message: string) => void }) {return <ReportsV2 key={`${data.user.id}:${data.user.role}`} embedded results={results} onRun={onRun} onBack={onBack}/>;}
 
 export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const sessionPresent = useSessionPresence();
@@ -2430,6 +2431,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const [bootstrapUnavailable, setBootstrapUnavailable] = useState(false);
   const [view, setView] = useState<View>(reportPage ? "reports" : "dashboard");
   const [reportResults, setReportResults] = useState(reportPage === "results");
+  useEffect(()=>{const restore=()=>{setReportResults(window.location.pathname==='/reports/results');if(window.location.pathname.startsWith('/reports'))setView('reports');};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
   useEffect(() => {
     if (user?.role !== "MAIN_ADMIN" || !zoomBookingReviewTarget(window.location.search)) return;
     const timer = window.setTimeout(() => setView("zoom"), 0);
@@ -2513,6 +2515,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     if (pending) return pending;
     // Share only an in-flight read of the same version/week. A mutation, login
     // or week change must still make its own authoritative request.
+    setLoading(true);
     const request = (async () => {
     const sequence = ++loadSequence.current;
     try {
@@ -3150,21 +3153,14 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   }
   async function enterTeacherView(teacher: Record<string, unknown>) {
     await api("/api/auth/teacher-view", { method: "POST", body: JSON.stringify({ teacherId: teacher.id }) });
-    setSelectedTeacher(null); setView("dashboard"); setLoading(true); await load(++dataVersion.current);
+    setSelectedTeacher(null); setView("dashboard"); setData(null); setUser(null); setLoading(true); await load(++dataVersion.current);
   }
   async function returnToMainAdmin() {
     await api("/api/auth/teacher-view", { method: "DELETE", body: "{}" });
-    setView("dashboard"); setLoading(true); await load(++dataVersion.current);
+    setView("dashboard"); setData(null); setUser(null); setLoading(true); await load(++dataVersion.current);
   }
-  if (loading)
-    return (
-      <main className="grid min-h-screen place-items-center bg-[#f4f8fb]">
-        <div className="text-center">
-          <GraduationCap className="mx-auto mb-4 size-9 animate-pulse text-sky-700" />
-          <p className="text-sm text-slate-500">Loading BrightPath…</p>
-        </div>
-      </main>
-    );
+  const pendingAccess = <div className="min-h-screen bg-[#f4f7fa]"><ApplicationSidebar items={[]} active="" mobileNav={mobileNav} onNavigate={()=>{}} onLogout={()=>{}}/><main className="md:pl-64"><header className="flex min-h-18 items-center gap-3 border-b bg-white px-5 py-3"><Button size="icon" variant="ghost" className="md:hidden" aria-label="Open navigation" onClick={()=>setMobileNav(!mobileNav)}><Menu/></Button><h1 className="font-semibold">{reportPage?'Reports':'BrightPath'}</h1></header><div role="status" className="flex items-center gap-2 p-5 text-sm text-slate-500"><LoaderCircle className="size-4 animate-spin"/>Checking your session…</div></main></div>;
+  if (loading && (!user || !data)) return pendingAccess;
   if (bootstrapUnavailable && !data)
     return (
       <main className="grid min-h-screen place-items-center bg-[#f4f8fb] p-6">
@@ -3179,12 +3175,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   // `user` is the authenticated bootstrap identity.  A partially hydrated data
   // payload must never be allowed into role-aware children (RecordDialog is
   // mounted from the same page as Zoom Schedule and reads data.user.role).
-  if (user && data && !data.user)
-    return (
-      <main className="grid min-h-screen place-items-center bg-[#f4f8fb]">
-        <p className="text-sm text-slate-500">Loading your access…</p>
-      </main>
-    );
+  if (user && data && !data.user) return pendingAccess;
   if (!user || !data)
     return (
       <Login
@@ -3309,48 +3300,12 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   }
   return (
     <div className="min-h-screen bg-[#f4f7fa]">
-      <aside className={`fixed inset-y-0 left-0 z-40 w-64 border-r border-white/10 bg-[#0e3a5a] text-white transition-transform md:translate-x-0 ${mobileNav ? "translate-x-0" : "-translate-x-full"}`}>
-        <div className="flex h-full flex-col p-5">
-          <div className="flex items-center gap-3 px-2 py-3">
-            <div className="grid size-10 place-items-center rounded-xl bg-white/12">
-              <GraduationCap />
-            </div>
-            <div>
-              <div className="font-semibold">BrightPath</div>
-              <div className="text-xs text-sky-200">Tuition Centre</div>
-            </div>
-          </div>
-          <nav className="mt-8 space-y-1">
-            {visible.map(({ id, icon: Icon }) => (
-              <button
-                key={id}
-                onClick={() => {
-                  if (reportPage) {
-                    setReportResults(false);
-                    window.history.replaceState({}, "", id === "reports" ? "/reports" : "/");
-                  }
-                  if (id === "history") clearHistoryFilters();
-                  setHistoryContextClassId(null);
-                  setReturnClassId(null);
-                  setView(id);
-                  setMobileNav(false);
-                }}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${view === id ? "bg-white text-[#0e3a5a] shadow-sm" : "text-sky-100 hover:bg-white/10"}`}
-              >
-                <Icon className="size-4" />
-                {user.role === "TEACHER" && id === "classes" ? "My Classes" : user.role === "TEACHER" && id === "attendance" ? "My Attendance" : labels[id]}
-              </button>
-            ))}
-          </nav>
-          <div className="mt-auto rounded-2xl bg-white/8 p-3">
-            <div className="text-sm font-semibold">{user.username}</div>
-            <div className="mt-1 text-xs text-sky-200">{user.role.replace("_", " ")}</div>
-            <button onClick={logout} className="mt-3 flex items-center gap-2 text-xs text-sky-100 hover:text-white">
-              <LogOut className="size-3.5" /> Sign Out
-            </button>
-          </div>
-        </div>
-      </aside>
+      <ApplicationSidebar items={visible.map(({id,icon})=>({id,icon,label:user.role === 'TEACHER' && id === 'classes'?'My Classes':user.role === 'TEACHER' && id === 'attendance'?'My Attendance':labels[id]}))} active={view} mobileNav={mobileNav} user={user} onLogout={()=>void logout()} onNavigate={target=>{
+        const id=target as View;
+        if(reportPage||view==='reports'){setReportResults(false);window.history.replaceState({},'',id==='reports'?'/reports':'/');}
+        if(id==='history')clearHistoryFilters();
+        setHistoryContextClassId(null);setReturnClassId(null);setView(id);setMobileNav(false);
+      }}/>
       <main className="md:pl-64">
         {user.viewingAsTeacher && <div role="status" className="sticky top-0 z-40 flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-5 py-2 text-sm text-amber-950 md:px-8"><strong>Viewing as {user.viewingAsTeacher.name}</strong><Button size="sm" variant="outline" onClick={()=>void returnToMainAdmin()}>Return to Main Admin</Button></div>}
         <header className="sticky top-0 z-30 flex min-h-18 items-center justify-between gap-3 border-b border-slate-200/70 bg-white/85 px-5 py-3 backdrop-blur md:px-8">
@@ -3362,9 +3317,11 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
               <h1 className="font-semibold">{user.role === "TEACHER" && view === "timetable" ? "My Timetable" : user.role === "MAIN_ADMIN" && view === "timetable" ? "Centre Timetable" : user.role === "TEACHER" && view === "classes" ? "My Classes" : user.role === "TEACHER" && view === "attendance" ? "My Attendance" : labels[view]}</h1>
             </div>
           </div>
+          {loading&&<span role="status" className="flex items-center gap-2 text-sm text-slate-500"><LoaderCircle className="size-4 animate-spin"/>Updating…</span>}
           {(view === "dashboard" || (view === "attendance" && user.role === "MAIN_ADMIN")) && actions}
         </header>
-        <div className={`mx-auto p-5 md:p-8 ${view === "dashboard" && user.role === "TEACHER" ? "max-w-[1440px]" : "max-w-7xl"}`}>
+        <div className={`mx-auto ${view === "reports" ? "w-full p-3 lg:p-4" : `p-5 md:p-8 ${view === "dashboard" && user.role === "TEACHER" ? "max-w-[1440px]" : "max-w-7xl"}`}`}>
+          {bootstrapUnavailable&&data&&<div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">Unable to refresh. Showing the last loaded page.<Button variant="outline" onClick={()=>void load()}>Retry refresh</Button></div>}
           {classCleanupWarning && <div role="status" className="mb-3 flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span><strong>Calendar warning:</strong> {classCleanupWarning}</span><Button variant="ghost" size="icon" aria-label="Dismiss Calendar warning" onClick={() => setClassCleanupWarning("")}><XCircle /></Button></div>}
           {notice && (
             <div className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${noticeKind==="success"?"border-emerald-200 bg-emerald-50 text-emerald-800":"border-rose-200 bg-rose-50 text-rose-800"}`}>
@@ -3662,7 +3619,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
               {visibleHistory.length?<div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Lesson Type</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{visibleHistory.map((row)=><TableRow key={String(row.id)}><TableCell>{String(row.lesson_date)}</TableCell><TableCell className="font-medium">{String(row.class_name)}</TableCell><TableCell><StatusPill value={attendanceReportType(row.type)}/></TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setHistorySession(row)}><Eye/> View</Button><Button size="sm" variant="ghost" onClick={()=>setClosedAttendanceEdit(row)}><Pencil/> Edit</Button></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here."/>}
             </section>
           )}
-          {view === "reports" && <ReportsPanel results={reportResults} data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
+          {view === "reports" && <ReportsPanel onRun={()=>setReportResults(true)} onBack={()=>setReportResults(false)} results={reportResults} data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
           {view === "recovery" && user.role === "MAIN_ADMIN" && <RecoveryCenter refreshApp={load} />}
         </div>
       </main>
