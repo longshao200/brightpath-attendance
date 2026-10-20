@@ -1,0 +1,108 @@
+{
+  "checks": [
+    {
+      "actor": "qa-admin",
+      "title": "Student List",
+      "sidebar": true,
+      "mobile": true,
+      "pdf": true
+    },
+    {
+      "actor": "qa-admin",
+      "title": "Class Attendance",
+      "sidebar": true,
+      "mobile": true,
+      "pdf": true
+    },
+    {
+      "actor": "qa-admin",
+      "title": "Student Attendance",
+      "sidebar": true,
+      "mobile": true,
+      "pdf": true
+    },
+    {
+      "actor": "qa-admin",
+      "title": "Teacher Attendance",
+      "sidebar": true,
+      "mobile": true,
+      "pdf": true
+    },
+    {
+      "actor": "qa-admin",
+      "title": "Attendance Health",
+      "sidebar": true,
+      "mobile": true,
+      "pdf": false
+    },
+    {
+      "actor": "qa-admin",
+      "retry": true,
+      "backFiltersRetained": true
+    },
+    {
+      "actor": "junwei",
+      "title": "Student List",
+      "sidebar": true,
+      "mobile": true,
+      "pdf": true
+    },
+    {
+      "actor": "junwei",
+      "title": "Class Attendance",
+      "sidebar": true,
+      "mobile": true,
+      "pdf": true
+    },
+    {
+      "actor": "junwei",
+      "title": "Student Attendance",
+      "sidebar": true,
+      "mobile": true,
+      "pdf": true
+    },
+    {
+      "actor": "junwei",
+      "title": "Attendance Health",
+      "sidebar": true,
+      "mobile": true,
+      "pdf": false
+    },
+    {
+      "actor": "junwei",
+      "retry": true,
+      "backFiltersRetained": true
+    },
+    {
+      "actor": "junwei",
+      "settings": true,
+      "equalHeights": true,
+      "alignedActions": true,
+      "mobileStack": true,
+      "save": true,
+      "autoSync": true,
+      "disconnect": true
+    }
+  ],
+  "errors": [],
+  "settingWrites": [
+    {
+      "path": "/api/qr-settings",
+      "body": {
+        "minutes": 20
+      }
+    },
+    {
+      "path": "/api/google-calendar",
+      "body": {
+        "calendarSyncDefaultEnabled": false
+      }
+    },
+    {
+      "path": "/api/google-calendar/disconnect",
+      "body": {}
+    }
+  ],
+  "providerCalls": 0,
+  "scope": "Synthetic local QA; staging not run"
+}

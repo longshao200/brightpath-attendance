@@ -31,3 +31,18 @@ test("long mixed-language Class Student List stays within A4 and repeats table h
   assert.match(pdf, /\/MediaBox \[0 0 595 842\]/);
   assert.doesNotMatch(pdf, /FEFF[0-9A-F]{4}/);
 });
+test("calendar PDF keeps two-digit dates intact on one header row", () => {
+  const days = Array.from({length:31}, (_,index) => String(index+1));
+  const bytes = makeReportPdf("Class Attendance", [], [{
+    heading:"Class A", headers:["Student Name", ...days],
+    widths:[190, ...days.map(() => (758-190)/31)],
+    rows:[["Student A", ...days.map(() => "")]],
+  }], {landscape:true});
+  const pdf = Buffer.from(bytes).toString("latin1");
+  const positions = days.map(day => {
+    const match = pdf.match(new RegExp(`1 0 0 1 [\\d.]+ ([\\d.]+) Tm \\(${day}\\) Tj`));
+    assert.ok(match, `Date ${day} must not wrap into separate digits`);
+    return match[1];
+  });
+  assert.equal(new Set(positions).size, 1);
+});

@@ -2418,9 +2418,9 @@ function ClassDetail({ classRow, data, post, refresh, close, schedule, scheduleR
   );
 }
 
-function ReportsPanel({data}: { data: Data; openHistory: (filters: { classId?: string; teacherId?: string; studentId?: string; startDate?: string; endDate?: string }) => void; openLesson: (lesson: Record<string, unknown>) => Promise<void>; reportError: (message: string) => void }) {return <ReportsV2 key={`${data.user.id}:${data.user.role}`} embedded/>;}
+function ReportsPanel({data,results=false}: { results?:boolean; data: Data; openHistory: (filters: { classId?: string; teacherId?: string; studentId?: string; startDate?: string; endDate?: string }) => void; openLesson: (lesson: Record<string, unknown>) => Promise<void>; reportError: (message: string) => void }) {return <ReportsV2 key={`${data.user.id}:${data.user.role}`} embedded results={results}/>;}
 
-export default function Home() {
+export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const sessionPresent = useSessionPresence();
   // Legacy classStatusFilter options ["active", "removed", "all"] were
   // intentionally replaced by Active Classes plus a collapsed archive section.
@@ -2428,7 +2428,8 @@ export default function Home() {
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(sessionPresent);
   const [bootstrapUnavailable, setBootstrapUnavailable] = useState(false);
-  const [view, setView] = useState<View>("dashboard");
+  const [view, setView] = useState<View>(reportPage ? "reports" : "dashboard");
+  const [reportResults, setReportResults] = useState(reportPage === "results");
   useEffect(() => {
     if (user?.role !== "MAIN_ADMIN" || !zoomBookingReviewTarget(window.location.search)) return;
     const timer = window.setTimeout(() => setView("zoom"), 0);
@@ -2624,7 +2625,7 @@ export default function Home() {
     };
     const kickoff = window.setTimeout(() => {
       if (params.get("view") === "settings") setView("settings");
-    if (params.get("view") === "reports") setView("reports");
+      if (params.get("view") === "reports") setView("reports");
       if (result && messages[result]) {
         setNotice(messages[result][0]); setNoticeKind(messages[result][1]);
         window.history.replaceState({}, "", window.location.pathname);
@@ -3323,6 +3324,10 @@ export default function Home() {
               <button
                 key={id}
                 onClick={() => {
+                  if (reportPage) {
+                    setReportResults(false);
+                    window.history.replaceState({}, "", id === "reports" ? "/reports" : "/");
+                  }
                   if (id === "history") clearHistoryFilters();
                   setHistoryContextClassId(null);
                   setReturnClassId(null);
@@ -3372,30 +3377,32 @@ export default function Home() {
             </div>
           )}
           {view === "settings" && (
-            <div className="grid items-start gap-6 lg:grid-cols-2">
+            <div className="grid items-stretch gap-6 lg:grid-cols-2">
               {user.teacherId && <QrExpirySettings key={user.teacherId}/>}
-              <section aria-labelledby="google-calendar-heading" className="min-w-0 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                <h2 id="google-calendar-heading" className="text-lg font-semibold text-slate-900">Google Calendar</h2>
+              <section aria-labelledby="google-calendar-heading" className="flex h-full min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <header className="flex items-center justify-between gap-3"><h2 id="google-calendar-heading" className="text-lg font-semibold text-slate-900">Google Calendar</h2>{user.actorRole !== "MAIN_ADMIN" && calendarConnection?.connected && <StatusPill value="CONNECTED" />}</header>
                 {user.actorRole === "MAIN_ADMIN" ? (
                   <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
                     Google Calendar is not available in Enter Teacher View. The Teacher must sign in and connect their own Google account.
                   </div>
                 ) : calendarConnection?.connected ? (
-                  <div className="mt-6 space-y-5">
-                    <StatusPill value="CONNECTED" />
+                  <div className="flex flex-1 flex-col">
+                    <div className="flex-1 space-y-5 py-6">
                     <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
                       <dt className="text-slate-500">Google Account</dt><dd className="break-words font-medium text-slate-900">{String(calendarConnection.googleAccountEmail ?? "Not available")}</dd>
                       <dt className="text-slate-500">Calendar</dt><dd className="break-words font-medium text-slate-900">{String(calendarConnection.calendarName ?? calendarConnection.calendarId ?? "Primary calendar")}</dd>
                     </dl>
                     <label className="flex items-center justify-between gap-4 rounded-xl border p-3 text-sm font-medium"><span>Automatically sync new lessons</span><Checkbox checked={Boolean(calendarConnection.calendarSyncDefaultEnabled)} disabled={calendarBusy} onCheckedChange={async(value)=>{const enabled=value===true;setCalendarBusy(true);try{await api("/api/google-calendar",{method:"PATCH",body:JSON.stringify({calendarSyncDefaultEnabled:enabled})});setCalendarConnection((current)=>({...current,calendarSyncDefaultEnabled:enabled}));showNotice("Calendar preference saved.");}catch(error){showNotice(error instanceof Error?error.message:"Unable to save Calendar preference.","error");}finally{setCalendarBusy(false);}}}/></label>
                     {Boolean(calendarConnection.needsReconnect) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Google access expired. Reconnect to restore access.</div>}
+                    </div>
+                    <footer className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
                     {Boolean(calendarConnection.needsReconnect) && <Button asChild><a href="/api/google-calendar/connect">Reconnect Google Calendar</a></Button>}
-                    <Button variant="outline" disabled={calendarBusy} onClick={async()=>{setCalendarBusy(true);try{await api("/api/google-calendar/disconnect",{method:"POST"});setCalendarConnection({connected:false});showNotice("Google Calendar disconnected.");}catch(error){showNotice(error instanceof Error?error.message:"Unable to disconnect Google Calendar.","error");}finally{setCalendarBusy(false);}}}>Disconnect</Button>
+                    <Button variant="outline" disabled={calendarBusy} onClick={async()=>{setCalendarBusy(true);try{await api("/api/google-calendar/disconnect",{method:"POST"});setCalendarConnection({connected:false});showNotice("Google Calendar disconnected.");}catch(error){showNotice(error instanceof Error?error.message:"Unable to disconnect Google Calendar.","error");}finally{setCalendarBusy(false);}}}>Disconnect</Button></footer>
                   </div>
                 ) : (
-                  <div className="mt-6 space-y-5">
-                    <p className="text-sm text-slate-500">Not connected</p>
-                    <Button asChild><a href="/api/google-calendar/connect">Connect Google Calendar</a></Button>
+                  <div className="flex flex-1 flex-col">
+                    <div className="flex-1 py-6"><p className="text-sm text-slate-500">Not connected</p></div><footer className="border-t border-slate-100 pt-4">
+                    <Button asChild><a href="/api/google-calendar/connect">Connect Google Calendar</a></Button></footer>
                   </div>
                 )}
               </section>
@@ -3654,7 +3661,7 @@ export default function Home() {
               {visibleHistory.length?<div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Lesson Type</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{visibleHistory.map((row)=><TableRow key={String(row.id)}><TableCell>{String(row.lesson_date)}</TableCell><TableCell className="font-medium">{String(row.class_name)}</TableCell><TableCell><StatusPill value={attendanceReportType(row.type)}/></TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setHistorySession(row)}><Eye/> View</Button><Button size="sm" variant="ghost" onClick={()=>setClosedAttendanceEdit(row)}><Pencil/> Edit</Button></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here."/>}
             </section>
           )}
-          {view === "reports" && <ReportsPanel data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
+          {view === "reports" && <ReportsPanel results={reportResults} data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
           {view === "recovery" && user.role === "MAIN_ADMIN" && <RecoveryCenter refreshApp={load} />}
         </div>
       </main>
