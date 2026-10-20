@@ -1,2 +1,2 @@
-import {ReportsV2} from '@/components/reports-v2';
-export default function ReportsHome(){return <ReportsV2/>;}
+import Home from '@/app/page';
+export default function ReportsHome(){return <Home reportPage="home"/>;}

@@ -17,7 +17,7 @@ export async function reportSnapshot(db:Db,user:AppUser,config:ReportConfig){
  if(config.type==='teacher'&&user.role!=='MAIN_ADMIN')throw Response.json({error:'Teacher reports are available to Main Admin only.'},{status:403});
  const options=await reportOptions(db,user);
  for(const [id,entities] of [[config.classId,options.classes],[config.studentId,options.students],[config.teacherId,options.teachers]] as const)if(id!=='all'&&!entities.some(e=>e.id===id))throw Response.json({error:'Report selection not found or access denied.'},{status:403});
- const rosters=await classRosterReport(db,user,'all');
+ const rosters=await classRosterReport(db,user,'all',config.type==='class_students');
  if(config.type==='class_students'&&config.classId!=='all'&&!rosters.some(c=>c.id===config.classId))throw Response.json({error:'Active class not found or access denied.'},{status:403});
  if(config.type==='class_students')return buildReportsV2({...options,classes:options.classes.filter(c=>rosters.some(r=>r.id===c.id))},config,[],[],rosters);
  const {sql,values}=scope(user),window=reportMonthWindow(config.month)!;
