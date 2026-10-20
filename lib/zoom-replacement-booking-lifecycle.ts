@@ -21,20 +21,25 @@ const save = async(key: string,before: Row,after: Row) => {
 /** Snapshot the owned source, including #236's explicit shared member reference. */
 async function sourceFrames(original: Row,booking: Row): Promise<Frame[]> {
   const db=getDb(),frames: Frame[]=[];
-  const add=async(table:string,sql:string,values:unknown[]) => {
-    const row=await db.prepare(sql).bind(...values).first<Row>();
-    if(!row)throw new Error("The exact original source changed.");
-    frames.push({table,row});
-  };
-  await add('zoom_booking_requests',"SELECT id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,original_lesson_id,notes,calendar_sync_enabled FROM zoom_booking_requests WHERE id=?",[booking.id]);
-  await add('lesson_instances',"SELECT id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time FROM lesson_instances WHERE id=?",[original.id]);
-  await add('classes',"SELECT id,status,teacher_id,name,subject,platform_type FROM classes WHERE id=?",[original.class_id]);
+  const reads: {table:string;sql:string;values:unknown[]}[]=[];
+  const add=(table:string,sql:string,values:unknown[]) => { reads.push({table,sql,values}); };
+  add('zoom_booking_requests',"SELECT id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,original_lesson_id,notes,calendar_sync_enabled FROM zoom_booking_requests WHERE id=?",[booking.id]);
+  add('lesson_instances',"SELECT id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time FROM lesson_instances WHERE id=?",[original.id]);
+  add('classes',"SELECT id,status,teacher_id,name,subject,platform_type FROM classes WHERE id=?",[original.class_id]);
   if(original.class_slot_id){
-    await add('class_weekly_slots',"SELECT id,class_id,status,platform_type,start_date,weekday,start_time,end_time,assignment_mode FROM class_weekly_slots WHERE id=? AND class_id=?",[original.class_slot_id,original.class_id]);
-    await add('class_slot_provider_mappings',"SELECT id,slot_id,provider,provider_account_key,external_resource_id,status FROM class_slot_provider_mappings WHERE slot_id=? AND provider='ZOOM'",[original.class_slot_id]);
+    add('class_weekly_slots',"SELECT id,class_id,status,platform_type,start_date,weekday,start_time,end_time,assignment_mode FROM class_weekly_slots WHERE id=? AND class_id=?",[original.class_slot_id,original.class_id]);
+    add('class_slot_provider_mappings',"SELECT id,slot_id,provider,provider_account_key,external_resource_id,status FROM class_slot_provider_mappings WHERE slot_id=? AND provider='ZOOM'",[original.class_slot_id]);
   }
-  await add('zoom_class_mappings',"SELECT class_id,class_slot_id,provider_account_key,zoom_meeting_id,zoom_host_id,disposition,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND disposition='LINKED'",[original.class_id,original.original_provider_account_key,original.original_zoom_meeting_id]);
-  await add('audit_logs',"SELECT id,action,entity_type,entity_id,metadata FROM audit_logs WHERE action='ZOOM_BOOKING_SOURCE' AND entity_id=? ORDER BY created_at DESC LIMIT 1",[booking.id]);
+  add('zoom_class_mappings',"SELECT class_id,class_slot_id,provider_account_key,zoom_meeting_id,zoom_host_id,disposition,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND disposition='LINKED'",[original.class_id,original.original_provider_account_key,original.original_zoom_meeting_id]);
+  add('audit_logs',"SELECT id,action,entity_type,entity_id,metadata FROM audit_logs WHERE action='ZOOM_BOOKING_SOURCE' AND entity_id=? ORDER BY created_at DESC LIMIT 1",[booking.id]);
+  // Repeated lifecycle guards need fresh evidence, but not a separate
+  // Hyperdrive connection/BEGIN/COMMIT for every independent snapshot row.
+  const results=await db.batch(reads.map(read=>db.prepare(read.sql).bind(...read.values)));
+  results.forEach((result,index)=>{
+    const row=result.results[0];
+    if(!row)throw new Error("The exact original source changed.");
+    frames.push({table:reads[index].table,row});
+  });
   return frames;
 }
 

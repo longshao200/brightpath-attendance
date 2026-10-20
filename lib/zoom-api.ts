@@ -103,15 +103,23 @@ async function safeZoomError(response: Response) {
 }
 
 async function zoomRequest<T>(providerAccountKey: ZoomProviderAccountKey, path: string, token: string, init: RequestInit = {}): Promise<{ status: number; data: T }> {
-  return boundedZoomOperation(async (signal) => {
+  const started = performance.now();
+  let status: number | null = null;
+  try { return await boundedZoomOperation(async (signal) => {
     const response = await fetch(`${ZOOM_API_URL}${path}`, {
       ...init, signal,
       headers: { "content-type": "application/json", ...init.headers, authorization: `Bearer ${token}` },
     });
+    status = response.status;
     if (!response.ok) throw new ZoomApiError(response.status, await safeZoomError(response));
     const data = response.status === 204 ? undefined as T : await response.json() as T;
     return { status: response.status, data };
-  });
+  }); } finally {
+    // Never log paths, IDs, query strings, links, tokens or provider bodies.
+    console.info("brightpath_zoom_http_timing", { providerAccountKey,
+      method: init.method ?? "GET", resource: path.startsWith('/users?') ? 'users' : path.startsWith('/users/') ? 'host_meetings' : 'meeting',
+      occurrence: path.includes('occurrence_id='), status, duration_ms: Math.round(performance.now() - started) });
+  }
 }
 
 // Include response-body parsing in the deadline; an aborted/hung fetch must not
