@@ -18,7 +18,7 @@ test('actual Home shares overlapping focus/manual refresh for the same version a
   const pending=deferred();let calls=0;const h=harness(()=>{calls++;return pending.promise;}),load=h.load('2026-10-05');
   const a=load(),b=load();assert.equal(calls,1);assert.equal(h.state.loading,true);assert.equal(h.state.data,null);
   const confirmed=data('confirmed');pending.resolve(confirmed);assert.deepEqual(await Promise.all([a,b]),[confirmed,confirmed]);
-  assert.equal(h.state.data,confirmed);assert.deepEqual(h.state.loadingChanges,[false]);assert.equal(h.deps.loadRequests.current.size,0);
+  assert.equal(h.state.data,confirmed);assert.deepEqual(h.state.loadingChanges,[true,false]);assert.equal(h.deps.loadRequests.current.size,0);
   await load();assert.equal(calls,2,'a later authoritative refresh must still hit the API');
 });
 test('actual Home duplicate refresh failure stays visible, releases the flight and allows a fresh retry',async()=>{
@@ -37,4 +37,10 @@ test('actual Home a new week makes its own request and retains only the newest w
   const first=deferred(),next=deferred(),urls=[];const h=harness(url=>{urls.push(url);return urls.length===1?first.promise:next.promise;});
   const a=h.load('2026-10-05')(),b=h.load('2026-10-12')();assert.equal(urls.length,2);assert.match(urls[1],/2026-10-12/);
   next.resolve(data('next-week'));await b;first.resolve(data('old-week'));await a;assert.equal(h.state.user.id,'next-week');assert.equal(h.deps.loadRequests.current.size,0);
+});
+
+test('background refresh keeps the authenticated page while pending but an authoritative 401 clears it',async()=>{
+ const pending=deferred();let calls=0;const confirmed=data('confirmed'),h=harness(()=>++calls===1?Promise.resolve(confirmed):pending.promise),load=h.load('2026-10-05');
+ await load();const refreshing=load();assert.equal(h.state.loading,true);assert.equal(h.state.data,confirmed);assert.equal(h.state.user.id,'confirmed');
+ pending.reject(new h.ApiError('Expired',401));await refreshing;assert.equal(h.state.data,null);assert.equal(h.state.user,null);assert.equal(h.state.loading,false);
 });

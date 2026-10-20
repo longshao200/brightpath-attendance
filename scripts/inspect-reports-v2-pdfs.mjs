@@ -23,6 +23,8 @@ for(const file of (await readdir(out)).filter(f=>f.endsWith('.pdf'))){
   }
   if(file.includes('student-list')||file.includes('class-list'))assert.match(texts.join(' '),/陈|学生|英文/);
   if(file==='searched-student-list.pdf'){assert.equal(texts.join('').replace(/\s/g,'').match(/陈同名Alex/g)?.length,4);assert.doesNotMatch(texts.join(' '),/学生姓名用于/);}
+  if(file.includes('Teacher-Attendance')){const text=texts.join(' ');assert.doesNotMatch(text,/Lesson \/ reference|qa-fixed-report|T00:00:00/);if(file.endsWith('Teacher-Attendance.pdf'))assert.doesNotMatch(text,/\bCancelled\b|\bUnrecorded\b/);if(file.endsWith('Teacher-Attendance-All.pdf')){assert.match(text,/Cancelled/);assert.match(text,/Unrecorded/);assert.match(text,/Original/);}}
+  if(file.includes('Class-Attendance'))assert.doesNotMatch(texts.join(' '),/Algebra revision|7:45 PM/);
   if(file.includes('Class-Attendance'))assert.equal(calendarMarks,71*23*2,`${file}: all same-day attendance records must survive PDF pagination`);
   checks.push({file,...(file.includes('Class-Attendance')?{calendarMarks}:{}),pages:pdf.numPages,a4:true,allTextWithinMargins:true,pageNumbers:true,renderedPages:[...new Set([1,Math.min(2,pdf.numPages),pdf.numPages])]});
  }finally{await task.destroy();}
