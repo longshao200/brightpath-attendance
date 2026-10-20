@@ -12,14 +12,18 @@ import {classRosterXlsx} from '../lib/class-roster-xlsx.ts';
 import ExcelJS from 'exceljs';
 
 const page=await read('app/page.tsx');
-test('History shows Regular with actual Replacement schedule while Class Detail retains Replacement',()=>{
+test('History shows Regular with actual Replacement schedule while Class Detail retains Replacement',async()=>{
  const session={id:'replacement-session',lesson_instance_id:'replacement',class_id:'class',class_name:'Math',type:'REPLACEMENT',lesson_date:'2026-10-18',start_time:'19:00',end_time:'20:00',lesson_note:'Preserved note',status:'CLOSED',total_count:1,present_count:1,absent_count:0};
  const before=structuredClone(session);const source=page.slice(page.indexOf('function HistoryDetail('),page.indexOf('function EditClosedAttendanceDialog('));
  const render=component(source,{...primitives(source),attendanceReportType,attendanceMethodLabel,formatMalaysiaDate:v=>v,formatMalaysiaDateTime:v=>v},'HistoryDetail');
  const tree=render({session,records:[],close(){},edit(){}});assert.equal(elements(tree).find(n=>n.type==='StatusPill').props.value,'REGULAR');assert.match(text(tree),/2026-10-18.*19:00.*20:00/);assert.match(text(tree),/Preserved note/);assert.deepEqual(session,before);
  assert.equal(attendanceReportLabel('REPLACEMENT'),'Regular');assert.equal(attendanceReportType('EXTRA'),'EXTRA');
  const classSource=page.slice(page.indexOf('function ClassDetail('),page.indexOf('function ReportsPanel(')>0?page.indexOf('function ReportsPanel('):page.indexOf('function Reports('));
- const state=hooks();const detail=component(classSource,{...primitives(classSource),...state,activeRosterForClass:()=>[],buildClassStudentsPreview:()=>({visible:[],preview:[],items:[],remaining:0,total:0}),getMalaysiaDefaults:()=>({date:'2026-10-17'}),isRetiredScheduleOccurrence:()=>false,classDetailLessonAccess:()=>({inMyLessons:true,canOperate:true}),linkedPlatformLabel:()=> 'Physical'},'ClassDetail');
+ const state=hooks();
+ const timing=compile(await read('lib/lesson-time.ts'),{},'return {malaysiaLessonWindow};');
+ const window=compile(await read('lib/lesson-qr-window.ts'),timing,'return {qrWindow};');
+ const attendance=compile(await read('lib/class-detail-attendance.ts'),{...state,...window},'return {classDetailAttendanceState,useClassDetailAttendanceClock};');
+ const detail=component(classSource,{...primitives(classSource),...state,...attendance,activeRosterForClass:()=>[],buildClassStudentsPreview:()=>({visible:[],preview:[],items:[],remaining:0,total:0}),getMalaysiaDefaults:()=>({date:'2026-10-17'}),isRetiredScheduleOccurrence:()=>false,classDetailLessonAccess:()=>({inMyLessons:true,canOperate:true}),linkedPlatformLabel:()=> 'Physical'},'ClassDetail');
  const actual={...session,occurrence_id:'replacement',occurrence_key:'instance:replacement',attendance_state:'UPCOMING',occurrence_status:'ACTIVE',original_occurrence_date:'2026-10-19'};
  const data={user:{role:'TEACHER',teacherId:'alice'},weeklySlots:[],slotProviderMappings:[],students:[],classTeachers:[],teachers:[],upcoming:[actual],attendanceLessons:[],history:[]};
  const detailTree=detail({classRow:{id:'class',name:'Math',subject:'Math',status:'ACTIVE',platform_type:'OTHER'},data});
