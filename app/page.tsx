@@ -567,7 +567,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
   }
   return (
     <Dialog open={open} onOpenChange={(value) => !value && !busy && onClose()}>
-      <DialogContent className={`max-h-[94vh] overflow-y-auto rounded-2xl ${kind === "class" ? "sm:max-w-6xl" : "sm:max-w-4xl"}`}>
+      <DialogContent className={`max-h-[94vh] overflow-y-auto rounded-2xl ${kind === "class" ? "sm:max-w-6xl" : kind === "student" ? "sm:max-w-2xl" : "sm:max-w-4xl"}`}>
         <DialogHeader>
           <DialogTitle>{titles[kind]}</DialogTitle>
           {kind === "class" && classPrefill && reviewTotal > 1 && <DialogDescription>Zoom Class {reviewPosition} of {reviewTotal}</DialogDescription>}
@@ -582,8 +582,8 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
               <Field label="Chinese / Preferred Name" name="preferredName" />
               <PhoneField />
               <Field label="Level / Form" name="level" />
-              <Field label="Guardian Name" name="guardianName" />
-              <Field label="Guardian Contact" name="guardianContact" />
+              <Field label="Father's Phone" name="fatherPhone" type="tel" />
+              <Field label="Mother's Phone" name="motherPhone" type="tel" />
               <Field label="School" name="school" />
               <Field label="Notes" name="notes" />
               {data.user.role === "TEACHER" && (
@@ -591,7 +591,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
                   Add to My Class
                   <Select name="classId" value={studentClassId} onValueChange={setStudentClassId}>
                     <SelectTrigger className="mt-2 h-11 w-full rounded-xl">
-                      <SelectValue placeholder="Optional — select a Class" />
+                      <SelectValue placeholder="Select a Class" />
                     </SelectTrigger>
                     <SelectContent>
                       {data.classes.map((c) => (
@@ -1131,8 +1131,8 @@ function StudentEditDialog({ student, user, submit, close }: { student: Record<s
           <Field label="Chinese / Preferred Name" name="preferredName" defaultValue={String(student.preferred_name ?? "")} />
           <PhoneField defaultValue={String(student.phone ?? "")} />
           <Field label="Level / Form" name="level" defaultValue={String(student.level ?? "")} />
-          <Field label="Guardian Name" name="guardianName" defaultValue={String(student.guardian_name ?? "")} />
-          <Field label="Guardian Contact" name="guardianContact" defaultValue={String(student.guardian_contact ?? "")} />
+          <Field label="Father's Phone" name="fatherPhone" type="tel" defaultValue={String(student.father_phone ?? "")} />
+          <Field label="Mother's Phone" name="motherPhone" type="tel" defaultValue={String(student.mother_phone ?? "")} />
           <Field label="School" name="school" defaultValue={String(student.school ?? "")} />
           <Field label="Notes" name="notes" defaultValue={String(student.notes ?? "")} />
           {user.role === "MAIN_ADMIN" && (
@@ -1190,11 +1190,11 @@ function StudentDetail({ student, data, close, edit }: { student: Record<string,
             <div className="mt-1 font-medium">{String(student.phone ?? "—")}</div>
           </div>
           <div>
-            <div className="text-xs text-slate-500">Guardian</div>
-            <div className="mt-1 font-medium">
-              {String(student.guardian_name ?? "—")} · {String(student.guardian_contact ?? "—")}
-            </div>
+            <div className="text-xs text-slate-500">Father&apos;s Phone</div>
+            <div className="mt-1 break-words font-medium">{String(student.father_phone ?? "—")}</div>
           </div>
+          <div><div className="text-xs text-slate-500">Mother&apos;s Phone</div><div className="mt-1 break-words font-medium">{String(student.mother_phone ?? "—")}</div></div>
+          {Boolean(student.guardian_name || student.guardian_contact) && <div><div className="text-xs text-slate-500">Legacy Guardian Contact</div><div className="mt-1 break-words font-medium">{[student.guardian_name,student.guardian_contact].filter(Boolean).map(String).join(" · ")}</div></div>}
           <div>
             <div className="text-xs text-slate-500">School / Level</div>
             <div className="mt-1 font-medium">
@@ -2950,7 +2950,7 @@ export default function Home() {
       setSelectedClass((current) => current && (result.affectedClassIds as string[]).includes(String(current.id)) ? { ...current, student_count: (result.rosters as Record<string, unknown>[]).filter(row => String(row.class_id) === String(current.id)).length, active_enrolment_count: (result.rosters as Record<string, unknown>[]).filter(row => String(row.class_id) === String(current.id)).length } : current);
     }
     if (payload.action === "archive_student" && result.status === "ACTIVE") setData((current) => current ? { ...current, students: current.students.map((row) => String(row.id) === String(result.studentId) ? { ...row, status: "ACTIVE" } : row), summary: { ...current.summary, students: current.summary.students + 1 } } : current);
-    if (payload.action === "edit_student") setData((current) => current ? { ...current, students: current.students.map((row) => String(row.id) === String(payload.studentId) ? { ...row, english_full_name: payload.englishFullName, preferred_name: payload.preferredName, phone: payload.phone, guardian_name: payload.guardianName, guardian_contact: payload.guardianContact, school: payload.school, level: payload.level, notes: payload.notes, status: payload.status ?? row.status } : row) } : current);
+    if (payload.action === "edit_student") setData((current) => current ? { ...current, students: current.students.map((row) => String(row.id) === String(payload.studentId) ? { ...row, english_full_name: payload.englishFullName, preferred_name: payload.preferredName, phone: payload.phone, ...(Object.hasOwn(payload,'guardianName')?{guardian_name: payload.guardianName}:{}), ...(Object.hasOwn(payload,'guardianContact')?{guardian_contact: payload.guardianContact}:{}), ...(Object.hasOwn(payload,'fatherPhone')?{father_phone:payload.fatherPhone}:{}), ...(Object.hasOwn(payload,'motherPhone')?{mother_phone:payload.motherPhone}:{}), school: payload.school, level: payload.level, notes: payload.notes, status: payload.status ?? row.status, ...((result.student as Record<string,unknown>)??{}) } : row) } : current);
     const targetedActions = new Set(["add_student", "edit_student", "archive_student", "bulk_students", "bulk_permanent_remove_students", "add_class", "edit_class", "enrol_student", "remove_enrolment", "start_session", "set_attendance", "save_lesson_note"]);
     if (["bulk_students", "bulk_permanent_remove_students"].includes(String(payload.action))) {
       const refreshStartedAt = performance.now();
@@ -3214,7 +3214,8 @@ export default function Home() {
   // Permanent Delete remains available through setDeleteStudentTarget(s) semantics on each eligible row.
   const activeStudents = data.students.filter((s) => s.status !== "ARCHIVED");
   const archivedStudents = data.students.filter((s) => s.status === "ARCHIVED");
-  const filteredStudents = activeStudents.filter((s) => String(s.english_full_name).toLowerCase().includes(search.toLowerCase()));
+  const matchesStudentSearch = (s:Record<string,unknown>) => [s.english_full_name,s.preferred_name,s.school].some(value=>String(value??"").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const filteredStudents = activeStudents.filter(matchesStudentSearch);
   const actions = (
     <div className="flex flex-wrap gap-2">
       <Button variant="outline" onClick={() => setDialog("student")}>
@@ -3459,8 +3460,8 @@ export default function Home() {
           {view === "students" && (
             <section>
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div className="relative w-full max-w-sm"><Search className="absolute left-3 top-3 size-4 text-slate-400"/><Input value={search} disabled={studentBulkBusy} onChange={(e)=>setSearch(e.target.value)} className="h-10 rounded-xl pl-9" placeholder="Search Student"/></div><Button onClick={()=>setDialog("student")}><UserRoundPlus/> Add Student</Button></div>
-              <StudentBulkList key={`${user.id}:${user.role}:${user.teacherId??""}:students:${search}`} accountId={String(user.id)} scope="students:active" showFilter={false} disabled={studentBulkBusy} students={filteredStudents} classes={data.classes} onExecute={handleStudentBulk} single={(student,working)=><><Button disabled={working} size="sm" variant="ghost" onClick={()=>setSelectedStudent(student)}><Eye/> View</Button><Button disabled={working} size="sm" variant="ghost" aria-label="Edit Student" onClick={()=>setEditStudent(student)}><Pencil/> Edit</Button><DropdownMenu><DropdownMenuTrigger asChild><Button disabled={working} size="icon" variant="ghost" aria-label={`More Actions for ${String(student.english_full_name)}`}><MoreVertical/></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={()=>setArchiveStudentTarget(student)}><Archive/> Archive Student</DropdownMenuItem><DropdownMenuSeparator/><DropdownMenuItem variant="destructive" onSelect={()=>setDeleteStudentTarget(student)}><Trash2/> Permanently Remove Student</DropdownMenuItem></DropdownMenuContent></DropdownMenu></>}/>
-              <div className="mt-6 rounded-2xl border bg-white"><button className="flex w-full items-center justify-between p-4 font-semibold" onClick={()=>setArchivedStudentsOpen(open=>!open)}>Archived Students ({archivedStudents.length})<ChevronDown className={`transition ${archivedStudentsOpen?"rotate-180":""}`}/></button>{archivedStudentsOpen&&<div className="border-t p-3"><StudentBulkList key={`${user.id}:${user.role}:${user.teacherId??""}:archived`} accountId={String(user.id)} scope="students:archive" disabled={studentBulkBusy} students={archivedStudents} modes={["permanent"]} onExecute={handleStudentBulk} single={(student,working)=><Button disabled={working} size="sm" variant="outline" onClick={()=>setRestoreStudentTarget(student)}><RotateCcw/> Restore Student</Button>}/></div>}</div>
+              <StudentBulkList key={`${user.id}:${user.role}:${user.teacherId??""}:students:${search}`} accountId={String(user.id)} scope="students:active" layout="table" showFilter={false} disabled={studentBulkBusy} students={filteredStudents} classes={data.classes} onExecute={handleStudentBulk} single={(student,working)=><><Button disabled={working} size="sm" variant="ghost" onClick={()=>setSelectedStudent(student)}><Eye/> View</Button><Button disabled={working} size="sm" variant="ghost" aria-label="Edit Student" onClick={()=>setEditStudent(student)}><Pencil/> Edit</Button><DropdownMenu><DropdownMenuTrigger asChild><Button disabled={working} size="icon" variant="ghost" aria-label={`More Actions for ${String(student.english_full_name)}`}><MoreVertical/></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={()=>setArchiveStudentTarget(student)}><Archive/> Archive Student</DropdownMenuItem><DropdownMenuSeparator/><DropdownMenuItem variant="destructive" onSelect={()=>setDeleteStudentTarget(student)}><Trash2/> Permanently Remove Student</DropdownMenuItem></DropdownMenuContent></DropdownMenu></>}/>
+              <div className="mt-6 rounded-2xl border bg-white"><button className="flex w-full items-center justify-between p-4 font-semibold" onClick={()=>setArchivedStudentsOpen(open=>!open)}>Archived Students ({archivedStudents.length})<ChevronDown className={`transition ${archivedStudentsOpen?"rotate-180":""}`}/></button>{archivedStudentsOpen&&<div className="border-t p-3"><StudentBulkList key={`${user.id}:${user.role}:${user.teacherId??""}:archived`} accountId={String(user.id)} scope="students:archive" layout="table" showFilter={false} disabled={studentBulkBusy} students={archivedStudents.filter(matchesStudentSearch)} modes={["permanent"]} onExecute={handleStudentBulk} single={(student,working)=><Button disabled={working} size="sm" variant="outline" onClick={()=>setRestoreStudentTarget(student)}><RotateCcw/> Restore Student</Button>}/></div>}</div>
             </section>
           )}
           {view === "teachers" && (
@@ -3722,20 +3723,21 @@ export default function Home() {
           student={editStudent}
           user={user}
           submit={async (payload) => {
-            await post(payload);
+            const result = await post(payload);
             if (returnStudentId) setSelectedStudent({
                 ...editStudent,
                 english_full_name: payload.englishFullName,
                 preferred_name: payload.preferredName,
                 phone: payload.phone,
-                guardian_name: payload.guardianName,
-                guardian_contact: payload.guardianContact,
+                father_phone: payload.fatherPhone,
+                mother_phone: payload.motherPhone,
                 school: payload.school,
                 level: payload.level,
                 notes: payload.notes,
                 status: user.role === "MAIN_ADMIN" ? payload.status : editStudent.status,
                 classes: user.role === "MAIN_ADMIN" && payload.status === "ARCHIVED" ? "Not enrolled" : editStudent.classes,
                 active_enrolment_count: user.role === "MAIN_ADMIN" && payload.status === "ARCHIVED" ? 0 : editStudent.active_enrolment_count,
+                ...((result.student as Record<string,unknown>)??{}),
               });
           }}
           close={(saved) => {

@@ -134,6 +134,13 @@
       "when": 1792411200000,
       "tag": "0022_qr_effective_lesson",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1792479600000,
+      "tag": "0023_student_parent_phones",
+      "breakpoints": true
     }
   ]
 }

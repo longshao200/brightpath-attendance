@@ -857,7 +857,7 @@ export async function POST(request: Request) {
         const guardianContact = text(body.guardianContact);
         const classId = text(body.classId);
         if (user.role === "TEACHER" && classId) await ensureClassAccess(user, classId);
-        const statements = [db.prepare("INSERT INTO students (id, english_full_name, normalized_english_name, preferred_name, phone, guardian_name, guardian_contact, school, level, notes, created_by_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(studentId, name, normalizeStudentName(name), text(body.preferredName) || null, phone || null, text(body.guardianName) || null, guardianContact || null, text(body.school) || null, text(body.level) || null, text(body.notes) || null, user.id)];
+        const statements = [db.prepare("INSERT INTO students (id, english_full_name, normalized_english_name, preferred_name, phone, guardian_name, guardian_contact, school, level, notes, created_by_account_id, father_phone, mother_phone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(studentId, name, normalizeStudentName(name), text(body.preferredName) || null, phone || null, text(body.guardianName) || null, guardianContact || null, text(body.school) || null, text(body.level) || null, text(body.notes) || null, user.id, text(body.fatherPhone) || null, text(body.motherPhone) || null)];
         if (classId) statements.push(db.prepare("INSERT INTO enrolments (id, class_id, student_id, status) VALUES (?, ?, ?, 'ACTIVE') ON CONFLICT(class_id, student_id) DO UPDATE SET status='ACTIVE', ended_at=NULL").bind(id(), classId, studentId));
         statements.push(db.prepare("SELECT * FROM students WHERE id=? LIMIT 1").bind(studentId));
         if (classId) statements.push(db.prepare(`SELECT e.class_id, e.student_id, e.status AS enrolment_status, e.enrolled_at, e.ended_at,
@@ -925,17 +925,17 @@ export async function POST(request: Request) {
         const current = await ensureStudentAccess(user, studentId);
         const name = required(body.englishFullName, "English Full Name");
         const phone = text(body.phone);
-        const guardianContact = text(body.guardianContact);
+        const guardianContact = text(body.guardianContact) || null;
         const nextStatus = body.status === "ARCHIVED" ? "ARCHIVED" : body.status === "ACTIVE" ? "ACTIVE" : String(current.status);
         const statements = [db
-          .prepare(`UPDATE students SET english_full_name=?, normalized_english_name=?, preferred_name=?, phone=?, guardian_name=?, guardian_contact=?, school=?, level=?, notes=?, status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`)
-          .bind(name, normalizeStudentName(name), text(body.preferredName) || null, phone || null, text(body.guardianName) || null, guardianContact || null, text(body.school) || null, text(body.level) || null, text(body.notes) || null, nextStatus, studentId)];
+          .prepare(`UPDATE students SET english_full_name=?, normalized_english_name=?, preferred_name=?, phone=?, guardian_name=CASE WHEN ?=1 THEN ? ELSE guardian_name END, guardian_contact=CASE WHEN ?=1 THEN ? ELSE guardian_contact END, father_phone=CASE WHEN ?=1 THEN ? ELSE father_phone END, mother_phone=CASE WHEN ?=1 THEN ? ELSE mother_phone END, school=?, level=?, notes=?, status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+          .bind(name, normalizeStudentName(name), text(body.preferredName) || null, phone || null, Object.hasOwn(body,'guardianName')?1:0, text(body.guardianName) || null, Object.hasOwn(body,'guardianContact')?1:0, guardianContact, Object.hasOwn(body,'fatherPhone')?1:0, text(body.fatherPhone) || null, Object.hasOwn(body,'motherPhone')?1:0, text(body.motherPhone) || null, text(body.school) || null, text(body.level) || null, text(body.notes) || null, nextStatus, studentId)];
         if (nextStatus === "ARCHIVED" && current.status !== "ARCHIVED") {
           statements.push(db.prepare("UPDATE enrolments SET status='INACTIVE', ended_at=COALESCE(ended_at, CURRENT_TIMESTAMP) WHERE student_id=? AND status='ACTIVE'").bind(studentId));
           statements.push(db.prepare("DELETE FROM attendance_records WHERE student_id=? AND status='PENDING' AND method IS NULL AND check_in_time IS NULL AND attendance_session_id IN (SELECT id FROM attendance_sessions WHERE status='OPEN')").bind(studentId));
         }
-        await db.batch(statements);
-        return Response.json({ ok: true, id: studentId });
+        const results = await db.batch([...statements, db.prepare("SELECT * FROM students WHERE id=? LIMIT 1").bind(studentId)]);
+        return Response.json({ ok: true, id: studentId, student: results.at(-1)?.results[0] });
       }
       case "add_teacher": {
         if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });

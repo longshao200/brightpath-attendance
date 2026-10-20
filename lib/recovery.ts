@@ -175,8 +175,8 @@ async function restoreStudent(snapshot: Snapshot) {
   const db = getDb();
   const entity = snapshot.entity as Record<string, unknown>;
   const warnings: string[] = [];
-  await db.prepare(`INSERT INTO students (id,english_full_name,normalized_english_name,preferred_name,phone,guardian_name,guardian_contact,school,level,notes,created_by_account_id,status,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(entity.id, entity.english_full_name, entity.normalized_english_name ?? normalizeStudentName(String(entity.english_full_name)), entity.preferred_name ?? null, entity.phone ?? null, entity.guardian_name ?? null, entity.guardian_contact ?? null, entity.school ?? null, entity.level ?? null, entity.notes ?? null, entity.created_by_account_id ?? null, entity.status ?? "ACTIVE", entity.created_at, entity.updated_at).run();
+  await db.prepare(`INSERT INTO students (id,english_full_name,normalized_english_name,preferred_name,phone,guardian_name,guardian_contact,school,level,notes,created_by_account_id,status,created_at,updated_at,father_phone,mother_phone)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(entity.id, entity.english_full_name, entity.normalized_english_name ?? normalizeStudentName(String(entity.english_full_name)), entity.preferred_name ?? null, entity.phone ?? null, entity.guardian_name ?? null, entity.guardian_contact ?? null, entity.school ?? null, entity.level ?? null, entity.notes ?? null, entity.created_by_account_id ?? null, entity.status ?? "ACTIVE", entity.created_at, entity.updated_at, entity.father_phone ?? null, entity.mother_phone ?? null).run();
   let skippedClasses = 0;
   for (const enrolment of (snapshot.enrolments as Record<string, unknown>[] | undefined) ?? []) {
     if (!(await db.prepare("SELECT id FROM classes WHERE id=? LIMIT 1").bind(enrolment.class_id).first())) { skippedClasses += 1; continue; }

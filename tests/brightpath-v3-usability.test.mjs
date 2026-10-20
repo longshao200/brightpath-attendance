@@ -8,10 +8,10 @@ const adapter = await readFile(new URL("../lib/postgres-d1-adapter.ts", import.m
 const reminders = await readFile(new URL("../lib/email-notifications.ts", import.meta.url), "utf8");
 
 
-test("Student insert binds all eleven columns and create-plus-enrol is atomic", () => {
+test("Student insert includes separate parent phones and legacy contacts; create-plus-enrol stays atomic", () => {
   const creation = api.match(/case "add_student"[\s\S]*?case "archive_student"/)?.[0] ?? "";
-  const insert = creation.match(/INSERT INTO students[\s\S]*?user\.id\)/)?.[0] ?? "";
-  assert.equal((insert.match(/\?/g) ?? []).length, 11);
+  const insert = creation.match(/INSERT INTO students[\s\S]*?\.bind\(studentId,[^;]+/)?.[0] ?? "";
+  assert.equal((insert.match(/\?/g) ?? []).length, 13);
   assert.match(insert, /guardianContact \|\| null/);
   assert.match(creation, /db\.batch\(statements\)/);
   assert.match(adapter, /async batch[\s\S]*?beginTransaction\(client\)[\s\S]*?COMMIT[\s\S]*?ROLLBACK/);
