@@ -1,0 +1,107 @@
+[
+  {
+    "file": "class-attendance.pdf",
+    "pages": 39,
+    "a4": true,
+    "allTextWithinMargins": true,
+    "pageNumbers": true,
+    "renderedPages": [
+      1,
+      2,
+      39
+    ]
+  },
+  {
+    "file": "complete-student-list.pdf",
+    "pages": 6,
+    "a4": true,
+    "allTextWithinMargins": true,
+    "pageNumbers": true,
+    "renderedPages": [
+      1,
+      2,
+      6
+    ]
+  },
+  {
+    "file": "individual-class-attendance.pdf",
+    "pages": 19,
+    "a4": true,
+    "allTextWithinMargins": true,
+    "pageNumbers": true,
+    "renderedPages": [
+      1,
+      2,
+      19
+    ]
+  },
+  {
+    "file": "individual-class-list.pdf",
+    "pages": 1,
+    "a4": true,
+    "allTextWithinMargins": true,
+    "pageNumbers": true,
+    "renderedPages": [
+      1
+    ]
+  },
+  {
+    "file": "individual-student-attendance.pdf",
+    "pages": 6,
+    "a4": true,
+    "allTextWithinMargins": true,
+    "pageNumbers": true,
+    "renderedPages": [
+      1,
+      2,
+      6
+    ]
+  },
+  {
+    "file": "individual-teacher-attendance.pdf",
+    "pages": 4,
+    "a4": true,
+    "allTextWithinMargins": true,
+    "pageNumbers": true,
+    "renderedPages": [
+      1,
+      2,
+      4
+    ]
+  },
+  {
+    "file": "searched-student-list.pdf",
+    "pages": 2,
+    "a4": true,
+    "allTextWithinMargins": true,
+    "pageNumbers": true,
+    "renderedPages": [
+      1,
+      2
+    ]
+  },
+  {
+    "file": "student-attendance.pdf",
+    "pages": 6,
+    "a4": true,
+    "allTextWithinMargins": true,
+    "pageNumbers": true,
+    "renderedPages": [
+      1,
+      2,
+      6
+    ]
+  },
+  {
+    "file": "teacher-attendance.pdf",
+    "pages": 6,
+    "a4": true,
+    "allTextWithinMargins": true,
+    "pageNumbers": true,
+    "renderedPages": [
+      1,
+      2,
+      6
+    ]
+  }
+]

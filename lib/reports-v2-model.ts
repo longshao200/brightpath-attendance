@@ -1,0 +1,98 @@
+import { attendanceMarker } from './attendance-status.mjs';
+import { reportMonthWindow } from './report-month.mjs';
+export type ReportKind = 'class_students'|'student'|'class'|'teacher';
+export type ReportConfig = {type:ReportKind;month:string;classId:string;studentId:string;teacherId:string;q:string};
+export type ReportEntity = {id:string;name:string;status?:string};
+export type ReportOptions = {user:{id:string;role:string;teacherId?:string|null};classes:ReportEntity[];students:ReportEntity[];teachers:ReportEntity[]};
+export type ReportRow = Record<string,unknown>;
+export type ReportMatrix = {id:string;name:string;days:string[];dates:string[];rows:{id:string;name:string;cells:{value:string;detail:string;marks:{number:number;status:string}[]}[]}[];lessonTimes:{date:string;number:number;className:string;time:string}[];notes:{date:string;note:string}[];times:string};
+export type TeachingRecord = {id:string;classId:string;className:string;date:string;number:number;reference:string;regularId:string;start:string;end:string;type:string;status:string;minutes:number;completed:boolean};
+export type ReportGroup = ReportEntity & {students?:ReportEntity[];matrix?:ReportMatrix;records?:TeachingRecord[];summary?:{completed:number;minutes:number;classes:number}};
+export type ReportSnapshot = {config:ReportConfig;title:string;monthLabel:string;filterSummary:string;groups:ReportGroup[];disclaimer:string};
+export const REPORT_TITLES = {class_students:'Student List',student:'Student Attendance',class:'Class Attendance',teacher:'Teacher Attendance'};
+export function malaysiaReportMonth(now=new Date()){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit'}).formatToParts(now);return `${p.find(v=>v.type==='year')!.value}-${p.find(v=>v.type==='month')!.value}`;}
+export function reportConfig(p:URLSearchParams):ReportConfig {
+ const type=p.get('type')??'class_students';
+ if(!['class_students','student','class','teacher'].includes(type))throw Response.json({error:'Invalid report type.'},{status:400});
+ const month=p.get('month')??malaysiaReportMonth();
+ if(!reportMonthWindow(month))throw Response.json({error:'Select a valid report month.'},{status:400});
+ return {type:type as ReportKind,month,classId:p.get('classId')??'all',studentId:p.get('studentId')??'all',teacherId:p.get('teacherId')??'all',q:(p.get('q')??'').trim().slice(0,200)};
+}
+export function reportParams(c:ReportConfig){return new URLSearchParams({...c});}
+const value=(r:ReportRow,k:string)=>String(r[k]??'');
+const compare=(a:ReportEntity,b:ReportEntity)=>a.name.localeCompare(b.name,'en')||a.id.localeCompare(b.id,'en');
+const time=(r:ReportRow,k:string)=>value(r,k).slice(0,5);
+const stamp=(r:ReportRow)=>`${value(r,'lesson_date')}:${time(r,'start_time')}:${time(r,'end_time')}:${value(r,'class_slot_id')}:${value(r,'id')}`;
+const validType=(r:ReportRow)=>['REGULAR','REPLACEMENT','EXTRA'].includes(value(r,'type'));
+const cancelled=(r:ReportRow)=>['CANCELLED','REPLACED','REJECTED'].includes(value(r,'status'));
+const canonical=(r:ReportRow)=>value(r,'type')==='REPLACEMENT'&&r.regular_reference?value(r,'regular_reference'):value(r,'id');
+const eligible=(r:ReportRow,now:Date)=>validType(r)&&!cancelled(r)&&r.session_status==='CLOSED'&&Date.parse(`${value(r,'lesson_date')}T${time(r,'start_time')}:00+08:00`)<=now.getTime();
+export function scheduledMinutes(start:string,end:string){const mins=(v:string)=>Number(v.slice(0,2))*60+Number(v.slice(3,5));const n=(mins(end)-mins(start)+1440)%1440;return Number.isFinite(n)?n:0;}
+export function buildReportsV2(options:ReportOptions,config:ReportConfig,lessons:ReportRow[],records:ReportRow[],rosters:{id:string;name:string;students:ReportEntity[]}[],now=new Date()):ReportSnapshot {
+ const window=reportMonthWindow(config.month)!;
+ const classes=options.classes.filter(c=>config.classId==='all'||c.id===config.classId);
+ const ids=new Set(classes.map(c=>c.id));
+ const own=lessons.filter(l=>ids.has(value(l,'class_id'))&&validType(l)&&value(l,'lesson_date')>=window.start&&value(l,'lesson_date')<=window.end).sort((a,b)=>stamp(a).localeCompare(stamp(b),'en'));
+ const winners=new Map<string,ReportRow>();
+ // An exact source relationship, never date/name similarity, defines fulfilment.
+ // A completed replacement outside this month is signalled by the scoped SQL read.
+ for(const l of own.filter(l=>!cancelled(l)&&!l.superseded_by_completed)){
+  const key=`${value(l,'class_id')}:${canonical(l)}`,old=winners.get(key);
+  if(!old||eligible(l,now)&&(!eligible(old,now)||l.type==='REPLACEMENT'))winners.set(key,l);
+ }
+ const effective=[...winners.values()].sort((a,b)=>stamp(a).localeCompare(stamp(b),'en'));
+ const numbers=new Map<string,number>();
+ for(const c of classes)effective.filter(l=>value(l,'class_id')===c.id).forEach((l,i)=>numbers.set(value(l,'id'),i+1));
+ const chosen=new Set(effective.filter(l=>eligible(l,now)).map(l=>value(l,'session_id')));
+ const marks=new Map<string,string>();
+ for(const r of records)if(chosen.has(value(r,'session_id'))){const mark=attendanceMarker(r.status);if(mark)marks.set(`${value(r,'session_id')}:${value(r,'student_id')}`,mark);}
+ const rosterByClass=new Map(rosters.map(c=>[c.id,c.students]));
+ const matrix=(id:string,name:string,kind:'class'|'student'):ReportMatrix=>{
+  const relevant=kind==='class'?effective.filter(l=>value(l,'class_id')===id):effective;
+  const classIds=kind==='class'?[id]:classes.filter(c=>(rosterByClass.get(c.id)??[]).some(s=>s.id===id)||records.some(r=>value(r,'class_id')===c.id&&value(r,'student_id')===id)).map(c=>c.id);
+  const visible=relevant.filter(l=>classIds.includes(value(l,'class_id')));
+  const entities=kind==='class'?[...new Map([...(rosterByClass.get(id)??[]),...records.filter(r=>value(r,'class_id')===id&&chosen.has(value(r,'session_id'))).map(r=>({id:value(r,'student_id'),name:value(r,'student_name')}))].map(e=>[e.id,e])).values()].sort(compare):classes.filter(c=>classIds.includes(c.id));
+  const count=Math.max(0,...visible.map(l=>numbers.get(value(l,'id'))??0));
+  const days=Array.from({length:count},(_,i)=>String(i+1));
+  return {id,name,days,dates:days.map(n=>`Lesson ${n}`),rows:entities.map(e=>({id:e.id,name:e.name,cells:days.map(n=>{
+   const lesson=visible.find(l=>numbers.get(value(l,'id'))===Number(n)&&(kind==='class'||value(l,'class_id')===e.id));
+   const mark=lesson?marks.get(`${value(lesson,'session_id')}:${kind==='class'?e.id:id}`):undefined;
+   return {value:mark??'',marks:mark?[{number:Number(n),status:mark}]:[],detail:lesson?`${value(lesson,'lesson_date')} · ${time(lesson,'start_time')}–${time(lesson,'end_time')} · ${value(lesson,'type').toLowerCase()}`:''};
+  })})),lessonTimes:visible.map(l=>({date:value(l,'lesson_date'),number:numbers.get(value(l,'id'))!,className:value(l,'class_name'),time:`${time(l,'start_time')}–${time(l,'end_time')} · ${value(l,'type').toLowerCase()}${l.regular_date?` · linked Regular ${value(l,'regular_date')}`:''}`})),notes:[],times:visible.length?'MYT':''};
+ };
+ let groups:ReportGroup[]=[];
+ if(config.type==='class_students')groups=rosters.filter(c=>ids.has(c.id)).map(c=>({...c,students:c.students.filter(s=>s.name.toLocaleLowerCase('en').includes(config.q.toLocaleLowerCase('en')))})).filter(c=>!config.q||c.students.length>0);
+ if(config.type==='class')groups=classes.map(c=>({...c,matrix:matrix(c.id,c.name,'class')}));
+ if(config.type==='student')groups=options.students.filter(s=>config.studentId==='all'||s.id===config.studentId).map(s=>({...s,matrix:matrix(s.id,s.name,'student')})).filter(s=>s.matrix!.rows.length>0);
+ if(config.type==='teacher'){
+  const teachers=options.teachers.filter(t=>config.teacherId==='all'||t.id===config.teacherId);
+  groups=teachers.map(t=>{
+   const details=own.filter(l=>value(l,'actual_teacher_id')===t.id).map(l=>{
+    const counted=eligible(l,now)&&chosen.has(value(l,'session_id'));
+    const status=cancelled(l)?value(l,'status'):l.session_status==='CLOSED'?(counted?'Completed':'Completed · excluded from totals'):l.session_status==='OPEN'?'Open':Date.parse(`${value(l,'lesson_date')}T${time(l,'start_time')}:00+08:00`)>now.getTime()?'Upcoming':'Unrecorded';
+    return {id:value(l,'id'),classId:value(l,'class_id'),className:value(l,'class_name'),date:value(l,'lesson_date'),number:numbers.get(value(l,'id'))??0,reference:l.regular_date?`Regular ${value(l,'regular_date')}`:'',regularId:canonical(l),start:time(l,'start_time'),end:time(l,'end_time'),type:value(l,'type'),status,minutes:scheduledMinutes(time(l,'start_time'),time(l,'end_time')),completed:counted};
+   });
+   const completed=details.filter(r=>r.completed);
+   return {...t,records:details,summary:{completed:completed.length,minutes:completed.reduce((n,r)=>n+r.minutes,0),classes:new Set(completed.map(r=>r.classId)).size}};
+  });
+ }
+ const classLabel=config.classId==='all'?(options.user.role==='TEACHER'?'All My Classes':'All Classes'):classes[0]?.name??'Class';
+ const selected= config.type==='student'?(config.studentId==='all'?'All Students':options.students.find(s=>s.id===config.studentId)?.name):config.type==='teacher'?(config.teacherId==='all'?'All Teachers':options.teachers.find(t=>t.id===config.teacherId)?.name):null;
+ return {config,title:REPORT_TITLES[config.type],monthLabel:window.label,filterSummary:[selected,config.type!=='teacher'?classLabel:null,config.type==='class_students'&&config.q?`Student search: ${config.q}`:null].filter(Boolean).join(' · '),groups,disclaimer:config.type==='class_students'?'Current roster. The report month is metadata, not a historical enrolment snapshot.':config.type==='teacher'?'Teaching hours are scheduled duration of completed occurrences, not verified payroll or clock-in hours.':'P = Present · A = Absent · Blank = no recorded mark. Lesson numbers are scoped to each Class. Malaysia (MYT).'};
+}
+export function reportsV2PdfSections(report:ReportSnapshot){
+ const sections:{heading:string;headers:string[];rows:string[][];widths:number[];newPage?:boolean;meta?:string[]}[]=[];
+ for(const [index,g] of report.groups.entries()){
+  if(report.config.type==='class_students'){sections.push({heading:g.name,newPage:index>0,headers:['Student'],rows:g.students!.length?g.students!.map((s,i)=>[`${i+1}. ${s.name}`]):[['No enrolled students']],widths:[511]});continue;}
+  if(report.config.type==='teacher'){
+   const s=g.summary!;sections.push({heading:g.name,newPage:index>0,meta:[`Completed Lessons: ${s.completed} · Teaching Hours: ${(s.minutes/60).toFixed(2)} · Classes Taught: ${s.classes}`],headers:['Date','Class','Lesson / reference','Time (MYT)','Type','Status','Duration'],widths:[67,135,120,80,70,117,69],rows:g.records!.length?g.records!.map(r=>[r.date,r.className,[r.number?`#${r.number}`:'—',r.reference].filter(Boolean).join(' · '),`${r.start}–${r.end}`,r.type.toLowerCase(),r.status,`${r.minutes} min`]):[['No teaching records this month.','','','','','','']]});continue;
+  }
+  const m=g.matrix!,chunks=Math.max(1,Math.ceil(m.days.length/10));
+  for(let chunk=0;chunk<chunks;chunk++){
+   const first=chunk*10,days=m.days.slice(first,first+10);
+   sections.push({heading:`${g.name}${chunks>1?` · Lessons ${first+1}–${first+days.length}`:''}`,newPage:index>0||chunk>0,headers:[report.config.type==='class'?'Student':'Class',...days],widths:days.length?[190,...days.map(()=> (758-190)/days.length)]:[758],rows:m.rows.map(r=>[r.name,...r.cells.slice(first,first+10).map(c=>c.value)]),meta:[report.disclaimer]});
+  }
+  if(m.lessonTimes.length)sections.push({heading:`${g.name} · Lesson Times (MYT)`,headers:['Class','Lesson','Actual Date','Time / Type'],widths:[234,60,90,374],rows:m.lessonTimes.map(l=>[l.className,String(l.number),l.date,l.time])});
+ }
+ return sections.length?sections:[{heading:'No matching records',headers:['Report'],rows:[['No records match these filters.']],widths:[report.config.type==='class_students'?511:758]}];
+}

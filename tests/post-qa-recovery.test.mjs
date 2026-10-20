@@ -32,11 +32,14 @@ test("Students expose contextual bulk actions and safe archival", () => {
 // Superseded report/source assertion: verified by monthly-reports-runtime and report-date-filter-runtime.
 
 
-test("screen and PDF share Teacher report semantics", () => {
-  assert.match(page, /buildTeacherReport\(/);
-  assert.match(pdf, /buildTeacherReport\(/);
-  assert.match(report, /lessons: occurrences\.length/);
-  assert.match(report, /row\.status !== "CANCELLED" && row\.status !== "REPLACED"/);
+test("V2 screen and PDF share the same server snapshot; legacy Teacher PDF stays compatible", async () => {
+  const ui=await readFile(new URL('../components/reports-v2.tsx',import.meta.url),'utf8');
+  const data=await readFile(new URL('../app/api/reports/route.ts',import.meta.url),'utf8');
+  assert.match(ui,/setReport\(await read<ReportSnapshot>/);
+  assert.match(data,/reportSnapshot\(db,user,reportConfig\(p\)\)/);
+  assert.match(pdf,/reportSnapshot\(db,user,config\)/);
+  assert.match(pdf,/buildTeacherReport\(/);
+  assert.match(report,/lessons: occurrences\.length/);
 });
 test('PDF renders whole strings and scopes custom single-Student rows',async t=>{const h=fixture(t);await h.finalize(h.teacher('bob'),{sessionId:'qa-session',lessonNote:'Completed'});const response=await pdfRoute(h,h.teacher('bob'))(new Request('https://qa.local?type=student&id=qa-student&start=2026-10-07&end=2026-10-10'));assert.equal(response.status,200);const pdf=new TextDecoder().decode(await response.arrayBuffer());assert.match(pdf,/QA Student snapshot/);assert.match(pdf,/100.0%/);assert.doesNotMatch(pdf,/QA Untouched|QA Pending/);assert.equal((pdf.match(/\/Type \/Page\b/g)??[]).length,1);});
 
