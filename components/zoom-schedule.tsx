@@ -180,7 +180,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     const promise=(async()=>{
     try {
       const nextData = await loadSchedule(`/api/zoom-schedule?weekStart=${weekStart}`, signal);
-      if (version === loadVersion.current) {
+      if (version === loadVersion.current && !signal?.aborted) {
         setData(nextData);
         setSelected((current) => {
           if (!current) return current;
@@ -192,7 +192,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
         setError("");
       }
     } catch (cause) {
-      if(signal?.aborted)return;
+      if(signal?.aborted || version !== loadVersion.current)return;
       if (version === loadVersion.current) setError(cause instanceof Error ? cause.message : "Unable to load Zoom Schedule.");
       if(signal)throw cause;
     } finally {
