@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import {qrWindow} from './support/qr-window-runtime.mjs';
 import { createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
@@ -51,6 +52,7 @@ test('ordinary Regular lessons and all-teachers deduplication retain original di
 });
 
 const { TeacherWeeklyBoard }=compile('../components/teacher-weekly-board.tsx',{
+ '@/lib/lesson-qr-window':{qrWindow},
  '@/lib/timetable':model,
  '@/components/ui/button':{Button:control},
  '@/components/ui/dialog':{Dialog:control,DialogContent:control,DialogDescription:control,DialogHeader:control,DialogTitle:control},

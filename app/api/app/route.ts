@@ -652,6 +652,7 @@ export async function GET(request: Request) {
           `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.opened_at, s.expires_at, COALESCE((SELECT q.access_code FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id AND q.revoked=0),s.qr_access_code) AS qr_access_code,
         li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name, c.subject, t.english_name AS teacher_name,
         s.status AS display_status,
+        (SELECT CASE WHEN q.revoked=1 OR q.revision<>li.qr_revision THEN 1 ELSE 0 END FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_revoked,
         (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_expires_at,
         CASE WHEN COALESCE((SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id),s.expires_at) > CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS qr_available,
         (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id AND ar.status IN ('PRESENT','LATE')) AS present_count,

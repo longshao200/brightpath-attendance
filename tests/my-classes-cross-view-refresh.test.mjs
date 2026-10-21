@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {qrWindow} from './support/qr-window-runtime.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile } from './support/route-runtime.mjs';
@@ -18,7 +19,7 @@ const model = compile(strip(read('lib/timetable.ts')), geometry, 'return {buildT
 const views = ['TeacherWeeklyBoard', 'TeacherTimetable'].map((name, i) => {
   const source = strip(read(`components/${i ? 'teacher-timetable' : 'teacher-weekly-board'}.tsx`));
   const state = { ...hooks(), useLayoutEffect() {} };
-  return { name, state, render: component(source, { ...primitives(source), ...state, ...model, ...geometry }, name) };
+  return { name, state, render: component(source, { ...primitives(source), ...state, ...model, ...geometry, qrWindow }, name) };
 });
 const clone = value => structuredClone(value);
 const flush = () => new Promise(r => setImmediate(r));

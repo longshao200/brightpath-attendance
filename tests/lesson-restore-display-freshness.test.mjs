@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {qrWindow} from './support/qr-window-runtime.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile } from './support/route-runtime.mjs';
@@ -34,7 +35,7 @@ function home(initial, { storageFails = false, api }) {
 }
 function viewRows(current, source, teacherId, exported) {
   const state = { ...hooks(), useLayoutEffect() {} };
-  const View = component(source, { ...primitives(source), ...state, ...model, ...geometry }, exported);
+  const View = component(source, { ...primitives(source), ...state, ...model, ...geometry, qrWindow }, exported);
   const tree = View({ teacherId, effectiveTeacherId: teacherId, role: 'TEACHER', teachers: [], classes: current.classes, upcoming: current.upcoming, attendanceLessons: current.attendanceLessons, weekStart: '2026-10-12', setWeekStart() {}, setTeacherId() {}, openClass() {}, openLesson() {} });
   return elements(tree).filter(node => exported === 'TeacherWeeklyBoard' ? typeof node.type === 'function' && node.type.name === 'LessonCard' : node.props['data-timetable-lesson'] !== undefined).map(node => node.props.lesson ?? node.props.children.props.lesson);
 }

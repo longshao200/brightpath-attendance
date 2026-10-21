@@ -7,7 +7,7 @@ const board = await readFile(new URL("../components/teacher-weekly-board.tsx", i
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 
 test("current Dashboard attendance starts QR for the exact selected occurrence", () => {
-  assert.match(page, /const attendanceMode = timing\.active \? "QR"/);
+  assert.match(page, /const attendanceMode = qrWindow\(row\)\.active \? "QR"/);
   assert.match(page, /action: "start_session", attendanceMode, classId: row\.class_id, lessonDate: row\.lesson_date, occurrenceId/);
   assert.doesNotMatch(page.slice(page.indexOf("async function openDashboardAttendance"), page.indexOf("async function removeTeacher")), /attendanceMode: "MANUAL"/);
   assert.match(page, /if \(session\?\.id\) \{ setActiveSession\(session\); return true; \}/);
@@ -25,7 +25,7 @@ test("current card and Lesson Details share state labels and one handler", () =>
 
 test("future, cancelled, replaced, and covered lessons expose no attendance action", () => {
   assert.match(board, /lesson\.status === "CANCELLED" \|\| lesson\.status === "REPLACED" \|\| lesson\.attendanceState === "REPLACED"/);
-  assert.match(board, /if \(status === "ATTENDANCE REQUIRED"\) return "Complete Attendance";\s*return null/);
+  assert.match(board, /if \(status === "ATTENDANCE REQUIRED"\) return "Complete Attendance";\s*if \(lesson\.attendanceState === "OPEN"\) return "Continue Attendance";\s*return null/);
 });
 
 test("OPEN and CLOSED Dashboard actions never call start_session", () => {

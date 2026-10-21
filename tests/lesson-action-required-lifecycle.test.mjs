@@ -20,14 +20,15 @@ test("cancelled, replaced, completed lessons are resolved", () => {
 
 test("only current attendance, past missing attendance, and active sync failures are actionable", () => {
   assert.match(model, /primaryStatus === "NOW" \|\| primaryStatus === "ATTENDANCE REQUIRED" \|\| \["FAILED","PARTIAL_FAILED"\].includes\(calendarSyncStatus\)/);
-  assert.match(board, /if \(lesson\.attendanceState === "NOT_RECORDED"\) return "ATTENDANCE REQUIRED"/);
+  assert.match(board, /const window=lessonScanWindow/);
+  assert.match(board, /window\.start[\s\S]*return "ATTENDANCE REQUIRED"/);
   assert.match(board, /lesson\.attendanceState === "OPEN"/);
 });
 
 test("all cancelled lesson identities remain visible beside CANCELLED status", () => {
   assert.match(board, /if \(lesson\.status === "CANCELLED"\) return lesson\.type/);
   assert.match(board, /data-primary-status=\{status\}/);
-  assert.match(board, /\{status\}<\/p>/);
+  assert.match(board, /"QR Scan Closed" : status\}<\/p>/);
   for (const type of ["REGULAR", "EXTRA", "REPLACEMENT"]) assert.ok(type.length > 0);
 });
 

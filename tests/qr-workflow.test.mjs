@@ -57,7 +57,7 @@ for(const pg of [false,true])test(`${pg?'PostgreSQL':'SQLite'} configured durati
   h.clock(new Date(saved.qr_expires_at).toISOString());assert.equal((await h.get(token)).status,410);assert.equal((await h.issue()).access_code,token);assert.equal((await h.exec('SELECT status FROM attendance_sessions')).results[0].status,'OPEN');
   h.clock('2026-10-19T07:35:00Z');
  }
- for(const invalid of [0,-1,60,'15',null])assert.equal((await h.settings(invalid)).status,400);
+ for(const invalid of [-1,60,'15',null])assert.equal((await h.settings(invalid)).status,400);
 });
 
 test('unactivated hard cutoff, active enrolment revalidation, CLOSED/VOID sessions and batch bounds',async t=>{

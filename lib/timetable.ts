@@ -17,6 +17,8 @@ export type TimetableLesson = {
   isSubstitute?: boolean;
   isCovered?: boolean;
   attendanceState?: string;
+  qrExpiresAt?: string | null;
+  qrBlocked?: boolean;
   platform?: string;
   platformType?: string;
   originalOccurrenceDate?: string | null;

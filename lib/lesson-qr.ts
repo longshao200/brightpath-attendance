@@ -2,7 +2,7 @@ import { getDb, randomToken, sha256, type AppUser } from "@/lib/server-auth";
 import { qrWindow } from "@/lib/lesson-qr-window";
 export { qrWindow } from "@/lib/lesson-qr-window";
 
-export const QR_DURATIONS = [5, 10, 15, 20, 30] as const;
+export const QR_DURATIONS = [0, 5, 10, 15, 20, 30] as const;
 // The selected/scheduled teacher owns the policy, never the teacher who happens
 // to download/open it. An exact legacy Substitute takes precedence.
 export const qrPolicyTeacherSql = `COALESCE(
@@ -22,7 +22,7 @@ export const qrIdentityLessonSql = `CASE WHEN li.type='REPLACEMENT' THEN
 export const qrLessonSql = `SELECT li.*,c.name AS class_name,c.subject,c.status AS class_status,
  ${qrIdentityLessonSql} AS qr_identity_id,
  ${qrPolicyTeacherSql} AS policy_teacher_id,
- t.english_name AS teacher_name,COALESCE(t.qr_expiry_minutes,15) AS configured_minutes,
+ t.english_name AS teacher_name,COALESCE(t.qr_expiry_minutes,0) AS configured_minutes,
  s.id AS session_id,s.status AS session_status,s.qr_access_code AS session_access_code,
  COALESCE(q.active_lesson_instance_id,q.lesson_instance_id) AS qr_active_lesson_id,
  q.token_hash,q.access_code,q.revision AS credential_revision,q.revoked,q.first_check_in_at,q.duration_minutes,q.qr_expires_at

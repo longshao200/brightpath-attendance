@@ -52,7 +52,7 @@ export async function POST(request: Request) {
       AND (q.qr_expires_at IS NULL OR q.qr_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now') /* qr-clock */) )
       AND EXISTS(SELECT 1 FROM students st JOIN enrolments e ON e.student_id=st.id WHERE st.id=? AND st.status='ACTIVE' AND e.class_id=? AND e.status='ACTIVE')`;
     const bindings=[row.qr_identity_id,tokenHash,row.qr_revision,row.id,now,new Date(window.start).toISOString(),new Date(window.cutoff).toISOString(),student.id,row.class_id];
-    const policy=`(SELECT COALESCE(t.qr_expiry_minutes,15) FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=${qrPolicyTeacherSql} WHERE li.id=COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id))`;
+    const policy=`(SELECT COALESCE(t.qr_expiry_minutes,0) FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=${qrPolicyTeacherSql} WHERE li.id=COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id))`;
     const deadline=(minutes:number)=>new Date(Math.min(window.cutoff,new Date(now).getTime()+minutes*60_000)).toISOString();
     const writes=await db.batch([
       // Shared parent/roster locks prevent cancellation, archival, reassignment
@@ -74,11 +74,11 @@ export async function POST(request: Request) {
         ON CONFLICT(attendance_session_id,student_id) DO UPDATE SET status='PRESENT',method='QR',check_in_time=excluded.check_in_time
         WHERE attendance_records.status='PENDING' AND attendance_records.method IS NULL AND attendance_records.check_in_time IS NULL`).bind(recordId,now,student.id,row.id,...bindings),
       db.prepare(`UPDATE lesson_qr_credentials SET first_check_in_at=?,duration_minutes=${policy},
-        qr_expires_at=CASE WHEN qr_expires_at IS NOT NULL AND qr_expires_at < (CASE ${policy} WHEN 5 THEN ? WHEN 10 THEN ? WHEN 20 THEN ? WHEN 30 THEN ? WHEN 15 THEN ? ELSE qr_expires_at END) THEN qr_expires_at
-          ELSE CASE ${policy} WHEN 5 THEN ? WHEN 10 THEN ? WHEN 20 THEN ? WHEN 30 THEN ? WHEN 15 THEN ? ELSE qr_expires_at END END
+        qr_expires_at=CASE WHEN qr_expires_at IS NOT NULL AND qr_expires_at < (CASE ${policy} WHEN 0 THEN ? WHEN 5 THEN ? WHEN 10 THEN ? WHEN 20 THEN ? WHEN 30 THEN ? WHEN 15 THEN ? ELSE qr_expires_at END) THEN qr_expires_at
+          ELSE CASE ${policy} WHEN 0 THEN ? WHEN 5 THEN ? WHEN 10 THEN ? WHEN 20 THEN ? WHEN 30 THEN ? WHEN 15 THEN ? ELSE qr_expires_at END END
         WHERE lesson_instance_id=? AND first_check_in_at IS NULL AND EXISTS(SELECT 1 FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id
           WHERE s.lesson_instance_id=COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id) AND ar.student_id=? AND ar.method='QR' AND ar.check_in_time=?)`)
-        .bind(now,...[5,10,20,30,15,5,10,20,30,15].map(deadline),row.qr_identity_id,student.id,now),
+        .bind(now,...[0,5,10,20,30,15,0,5,10,20,30,15].map(minutes=>minutes===0?new Date(window.cutoff).toISOString():deadline(minutes)),row.qr_identity_id,student.id,now),
       db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
         SELECT ?,NULL,'ATTENDANCE_OPENED','ATTENDANCE_SESSION',?,? WHERE EXISTS(SELECT 1 FROM attendance_sessions WHERE id=?)`)
         .bind(crypto.randomUUID(),sessionId,JSON.stringify({source:"QR_AUTOMATIC",occurrenceId:row.id,scheduledTeacherId:row.policy_teacher_id}),sessionId),
