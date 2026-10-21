@@ -17,7 +17,7 @@ test("scheduling mutations use one authoritative dependency-aware refresh path",
   assert.match(zoom, /\+\+loadVersion\.current/);
   const load = page.slice(page.indexOf("const load = useCallback"), page.indexOf("useEffect", page.indexOf("const load = useCallback")));
   assert.match(load, /if \(version !== dataVersion\.current\) return/);
-  assert.match(load, /if \(sequence !== loadSequence\.current\) return/);
+  assert.match(load, /if \(sequence !== loadSequence\.current \|\| signal\?\.aborted\) return/);
 });
 
 test("authoritative loads rebind selected entities by identity and deletion closes stale detail", () => {
