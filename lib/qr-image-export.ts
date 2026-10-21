@@ -10,7 +10,7 @@ export function qrImageLabels(row:QrImageLesson){
 }
 export function qrImageFilenames(rows:QrImageLesson[]){
   const counts=new Map<string,number>();
-  return rows.map(row=>{const base=`${safeQrName(row.className)}_${row.lessonDate}_${row.startTime.slice(0,5).replace(':','')}-${row.endTime.slice(0,5).replace(':','')}`;const n=(counts.get(base)??0)+1;counts.set(base,n);return `${base}${n>1?`_${n}`:''}.png`;});
+  return rows.map(row=>{const base=`${row.lessonDate}_${row.startTime.slice(0,5).replace(':','')}-${row.endTime.slice(0,5).replace(':','')}_${safeQrName(row.className)}`;const n=(counts.get(base)??0)+1;counts.set(base,n);return `${base}${n>1?`_${n}`:''}.png`;});
 }
 export async function renderQrPng(row:QrImageLesson):Promise<Uint8Array>{
   const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=1500;

@@ -68,7 +68,7 @@ for(const [id,account,slot]of [['qa-zoom-source','ZOOM_ACCOUNT_1','qa-fixed-slot
   elements(tree).find(node=>node.type==='Input'&&node.props.type==='date').props.onChange({target:{value:h.deps.addDays(h.date,1)}});tree=runtime.draw();
   const times=elements(tree).filter(node=>node.type==='Input'&&node.props.type==='time');times[0].props.onChange({target:{value:'16:00'}});tree=runtime.draw();
   elements(tree).filter(node=>node.type==='Input'&&node.props.type==='time')[1].props.onChange({target:{value:'17:00'}});tree=runtime.draw();
-  await submit();assert.ok(runtime.notices.some(([message])=>/submitted for approval/.test(message)));
+  await Promise.all([submit(),submit()]);assert.equal(runtime.requests.filter(row=>row.body?.action==='submit').length,1);assert.ok(runtime.notices.some(([message])=>/submitted for approval/.test(message)));
   const payload=runtime.requests.find(row=>row.body?.action==='submit').body;assert.equal(payload.teacherId,'qa-ngck');assert.equal(payload.originalLessonId,id);assert.equal(payload.classSlotId,slot);assert.equal(payload.originalProviderAccountKey,account);assert.equal(payload.providerAccountKey,account);
   const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:payload.bookingId,providerAccountKey:account});assert.equal(approved.status,200);
   const saved=(await h.exec('SELECT replaces_lesson_id,class_slot_id,teacher_id FROM lesson_instances WHERE id=?',[approved.body.lessonId])).results[0];assert.equal(saved.replaces_lesson_id,id);assert.equal(saved.class_slot_id,slot);assert.equal(saved.teacher_id,'qa-ngck');
@@ -91,4 +91,34 @@ test('actual form cancellation and switching to Extra clear Replacement source; 
 
 test('disabled actual Zoom Schedule component hides Import and booking controls and issues no schedule request',async t=>{
   const h=await zoomRepairFixture(t),runtime=ui(h,null,false),tree=await runtime.settle();assert.match(text(tree),/access is disabled/);assert.equal(elements(tree).filter(node=>node.type==='ZoomImport').length,0);assert.equal(elements(tree).filter(node=>node.type==='form').length,0);assert.equal(runtime.requests.length,0);
+});
+
+test('Replacement type/source changes preserve independently selected Teacher, dates, times, notes, Calendar and account', async t => {
+  const h = await zoomRepairFixture(t);
+  const runtime = ui(h, null);
+  let tree = await runtime.settle();
+  elements(tree).find(node => node.type === 'button' && node.props['aria-label']?.startsWith('Book ') && node.props['aria-label'].includes(`on ${h.date} at ${formatters.displayTime('16:00')}`)).props.onClick();
+  tree = runtime.draw();
+  runtime.select(tree, 'Class').props.onValueChange('qa-fixed'); tree = runtime.draw();
+  runtime.select(tree, 'Select Teacher').props.onValueChange('qa-ngck'); tree = runtime.draw();
+  elements(tree).find(node => node.type === 'Textarea').props.onChange({target:{value:'Keep this reason'}}); tree = runtime.draw();
+  elements(tree).find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({target:{checked:true}}); tree = runtime.draw();
+  for(const [type,value,index] of [['date',h.deps.addDays(h.date,1),0],['time','18:00',0],['time','19:00',1]]){
+    elements(tree).filter(node=>node.type==='Input'&&node.props.type===type)[index].props.onChange({target:{value}});tree=runtime.draw();
+  }
+  const before = elements(tree).filter(node => node.type === 'Input').map(node => node.props.value);
+  const account = runtime.select(tree, 'Zoom Account').props.value;
+  runtime.select(tree, 'Lesson type').props.onValueChange('REPLACEMENT'); tree = runtime.draw();
+  runtime.select(tree, 'Replacement for').props.onValueChange('qa-zoom-source'); tree = runtime.draw();
+  assert.equal(runtime.select(tree,'Select Teacher').props.value,'qa-ngck');
+  assert.equal(runtime.select(tree,'Zoom Account').props.value,account);
+  assert.deepEqual(elements(tree).filter(node=>node.type==='Input').map(node=>node.props.value),before);
+  assert.equal(elements(tree).find(node=>node.type==='Textarea').props.value,'Keep this reason');
+  assert.equal(elements(tree).find(node=>node.type==='input'&&node.props.type==='checkbox').props.checked,true);
+  assert.equal(runtime.select(tree,'Replacement for').props.value,'qa-zoom-source');
+  runtime.select(tree,'Lesson type').props.onValueChange('EXTRA'); tree=runtime.draw();
+  assert.equal(runtime.select(tree,'Replacement for'),undefined);
+  assert.equal(runtime.select(tree,'Select Teacher').props.value,'qa-ngck');
+  runtime.select(tree,'Class').props.onValueChange('qa-other-class');tree=runtime.draw();
+  assert.equal(runtime.select(tree,'Select Teacher').props.value,'');
 });

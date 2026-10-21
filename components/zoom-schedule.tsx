@@ -302,7 +302,11 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   }
   function chooseReplacementSource(originalLessonId: string) {
     const source = replacementSourceLessons.find((row) => String(row.id) === originalLessonId);
-    setForm((current) => source ? { ...current, ...zoomReplacementContext(source), teacherId: "", calendarSyncEnabled: false } : clearZoomReplacementSource(current));
+    setForm((current) => {
+      if (!source) return clearZoomReplacementSource(current);
+      const context = zoomReplacementContext(source, [], current.notes);
+      return { ...current, ...context, providerAccountKey: current.providerAccountKey || context.providerAccountKey };
+    });
   }
   function inspect(row: Row) { releaseModalOrigin(drawerOrigin); setEditDraft(null); setSelectionVersion((version) => version + 1); setSelected(row); setApprovalAccount(String(row.provider_account_key ?? "")); setDrawer(true); }
   const reviewedRequest = useRef("");
