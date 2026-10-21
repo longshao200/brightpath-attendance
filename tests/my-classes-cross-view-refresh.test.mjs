@@ -114,12 +114,13 @@ test('unconfirmed Class lifecycle receipt is not projected as a committed Archiv
   }
 });
 
-test('two isolated tabs reuse existing update transport/scopes and discard stale peer reads after commit', async () => {
-  const initial = fixture('ZOOM', true, 'bob'), peerInitial = fixture('ZOOM', true, 'alice');
-  const a = home(initial, true), b = home(peerInitial, true), sockets = [];
+for(const [actor,peer] of [['bob','alice'],['alice','bob']])test(`${actor} writes, ${peer} and Admin observe through isolated update clients and discard stale peer reads`, async () => {
+  const initial = fixture('ZOOM', true, actor), peerInitial = fixture('ZOOM', true, peer);
+  const adminInitial={...fixture('ZOOM',true,'admin'),user:{id:'admin',role:'MAIN_ADMIN'}};
+  const a = home(initial, true), b = home(peerInitial, true), admin=home(adminInitial), sockets = [];
   class Socket { constructor() { sockets.push(this); this.readyState = 1; } close() {} message(value) { this.onmessage?.({ data: JSON.stringify(value) }); } }
-  const clients = [a, b].map(() => createUpdateClient({ url: () => 'ws://fixture/updates', Socket, visible: () => true, setTimer: () => null, clearTimer() {}, uuid: () => crypto.randomUUID() }));
-  const refreshes = [a, b].map(h => createUpdateRefresh(() => h.load(), { invalidate: () => { h.deps.dataVersion.current++; }, delayMs: 0 }));
+  const clients = [a, b, admin].map(() => createUpdateClient({ url: () => 'ws://fixture/updates', Socket, visible: () => true, setTimer: () => null, clearTimer() {}, uuid: () => crypto.randomUUID() }));
+  const refreshes = [a, b, admin].map(h => createUpdateRefresh(() => h.load(), { invalidate: () => { h.deps.dataVersion.current++; }, delayMs: 0 }));
   const unsubs = clients.map((client, index) => client.subscribe(event => { if (event.type === 'invalidate') refreshes[index].request(event); }));
   sockets.forEach(socket => socket.message({ type: 'ready', epoch: 'qa', revision: 0 })); await new Promise(r => setTimeout(r, 10));
   let revision = 0;
@@ -127,12 +128,15 @@ test('two isolated tabs reuse existing update transport/scopes and discard stale
     const oldPeer = deferred(), beforePeer = clone(b.state()); b.queueGets(oldPeer); const stalePeerRead = b.load();
     const mutation = clients[0].mutation('/api/app', { method: 'POST', body: JSON.stringify(step.payload) });
     a.write(async () => step.response); a.setAuthority(step.after); b.setAuthority({ ...step.after, user: peerInitial.user });
+    admin.setAuthority({...step.after,user:adminInitial.user});
     await a.post(step.payload); mutation?.done();
     revision++;
     sockets.forEach(socket => socket.message({ type: 'changed', epoch: 'qa', revision, mutationId: mutation?.id, scopes: ['app', 'attendance', 'zoom'] }));
     await new Promise(r => setTimeout(r, 10)); await flush();
-    assertViews(a.state(), step.after, 'bob'); assertViews(b.state(), step.after, 'alice');
-    oldPeer.resolve(beforePeer); await stalePeerRead; assertViews(b.state(), step.after, 'alice');
+    assertViews(a.state(), step.after, actor); assertViews(b.state(), step.after, peer);
+    for(const key of ['upcoming','attendanceLessons','weeklySlots','history','historyRecords'])assert.deepEqual(admin.state()[key],step.after[key]);
+    assert.equal(admin.state().user.role,'MAIN_ADMIN');
+    oldPeer.resolve(beforePeer); await stalePeerRead; assertViews(b.state(), step.after, peer);
   }
   unsubs.forEach(fn => fn()); refreshes.forEach(refresh => refresh.dispose()); clients.forEach(client => client.dispose());
 });
