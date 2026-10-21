@@ -147,7 +147,7 @@ test("Zoom Schedule ignores stale week loads and serializes booking mutations", 
   assert.match(ui, /const loadVersion = useRef\(0\), mutationInFlight = useRef\(false\)/);
   assert.match(ui, /const scheduleRead = useRef</);
   assert.match(ui, /const version = \+\+loadVersion\.current/);
-  assert.match(ui, /if \(version === loadVersion\.current\) \{[\s\S]*?setData\(nextData\)/);
+  assert.match(ui, /if \(version === loadVersion\.current && !signal\?\.aborted\) \{[\s\S]*?setData\(nextData\)/);
   assert.match(ui, /if \(version === loadVersion\.current\) setError/);
   assert.match(ui, /if \(version === loadVersion\.current\) setLoading\(false\)/);
   assert.match(ui, /loadVersion\.current \+= 1/);

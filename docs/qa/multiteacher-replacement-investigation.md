@@ -18,7 +18,7 @@ Live Notion Current Requirements, Decision Log and QA Evidence Register were rea
 
 Before repair: tests 1/2 FAIL, test 3 PASS. After repair: all three PASS. Add `!signal?.aborted` to successful application and return early for either aborted or superseded failures. No synchronization architecture, polling, timeout, provider error handling, authorization or lifecycle changes. The helper's genuine current errors continue reaching retry. This is a confirmed source-level race, **not proof that either race caused the user's screenshots or transport failures in staging**.
 
-New behavior tests: `tests/zoom-schedule-read-races-runtime.test.mjs`. Existing PR #283 recovery/provider-notice tests remain covered.
+New behavior tests: `tests/zoom-schedule-read-races-runtime.test.mjs`. Existing PR #283 recovery/provider-notice tests remain covered. `tests/zoom-scheduling-board.test.mjs` now expects the strengthened version/abort guard rather than the old source shape.
 
 ## State comparison findings
 
@@ -64,9 +64,11 @@ The older sample had one logical invalidation/account; across six open tabs nine
 | All seven live views and Retry Schedule authoritative recovery | BLOCKED for this source-only pass | No latest-build browser acceptance claimed |
 | Current intermittent 15–50s bottleneck | UNCONFIRMED | No new slow invocation or correlated server logs |
 
-Focused selected suites:88 passed/0 failed. Lint:0 errors,2 existing unused-variable warnings. Initial expanded tests failed from CRLF-sensitive existing test harness import stripping; re-running with LF working files passed. The tracked semantic diff is only the two loader guards plus new tests/report.
+Focused selected suites:88 passed/0 failed. After extending both Teacher directions and the Admin observer, the changed observer/race suites passed39/39. Final updated source-shape assertion plus race tests passed4/4. Lint:0 errors,2 existing unused-variable warnings; changed-file lint passed. Initial expanded tests failed from CRLF-sensitive existing test harness import stripping; re-running with LF working files passed. The tracked semantic diff is only the two loader guards, tests and this report.
 
-`npm test` and separate `npm run build` were attempted; build cannot resolve local missing dependency `qrcode`, so the npm full-suite command did not reach tests. A direct `node --test tests/*.test.mjs` run is recorded separately at handoff. No dependency/source workaround is folded into this repair. Diff and conflict-marker checks passed. Final full-suite/commit/PR results are recorded in the task handoff.
+`npm test` and separate `npm run build` were attempted; build cannot resolve local missing dependency `qrcode`, so the npm full-suite command did not reach tests. Direct `node --test tests/*.test.mjs`:2121 tests,2111 passed/9 failed/1 skipped,385411 ms. One failure expected the old guard source shape; corrected and revalidated4/4 as above. All other eight failures reproduce against the unmodified base loader with unchanged test files: missing sqlite3 executable, two missing-qrcode module failures, PDF Chinese extraction mismatch, Windows migration-runner process status, missing built animation CSS, and two Windows Vite URL/root failures. No production database/migration is run by these isolated tests. Full suite was not repeated after the assertion-only correction; it is not green. No dependency/source workaround is folded into this repair. Diff and conflict-marker checks passed.
+
+Draft PR: https://github.com/longshao200/brightpath-attendance/pull/285 . Initial repair commit `f05ca39`; final validation/assertion follow-up is in the same branch. CI run39671829418 was in progress when first inspected; no CI PASS claimed. Review/CI and separately authorized real staging QA remain release gates.
 
 ## ChatGPT Work handoff and unresolved evidence
 
