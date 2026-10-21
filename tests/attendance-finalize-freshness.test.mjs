@@ -18,7 +18,7 @@ const completion={session:{id:'qa-session',lesson_instance_id:'qa-occurrence',cl
 function harness(api) {
   let data=initial();const notices=[],availability=[];const dataVersion={current:0},loadSequence={current:0};
   const load=compile(loadSource,{studentAuthorityVersion:{current:0},api,useCallback:fn=>fn,dashboardWeekStart:'2026-10-05',dataVersion,loadSequence,loadRequests:{current:new Map()},hasAuthenticated:{current:true},setSignInError(){},
-    setData:value=>{data=typeof value==='function'?value(data):value;},setUser(){},setSelectedClass(){},setSelectedStudent(){},setSelectedTeacher(){},setBootstrapUnavailable:value=>availability.push(value),setLoading(){},
+    setData:value=>{data=typeof value==='function'?value(data):value;},setUser(){},setSelectedClass(){},setSelectedStudent(){},setSelectedTeacher(){},setSharedSessionsUnavailable(){},setBootstrapUnavailable:value=>availability.push(value),setLoading(){},
     ApiError:class extends Error {},
   },'return load;');
   const post=compile(postSource,{api,dataVersion,performance,localStorage:{setItem(){}},APP_MUTATION_SIGNAL:'qa-signal',showNotice:message=>notices.push(message),

@@ -2433,6 +2433,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(sessionPresent);
   const [bootstrapUnavailable, setBootstrapUnavailable] = useState(false);
+  const [sharedSessionsUnavailable, setSharedSessionsUnavailable] = useState(false);
   const [view, setView] = useState<View>(reportPage ? "reports" : "dashboard");
   const [reportResults, setReportResults] = useState(reportPage === "results");
   useEffect(()=>{const restore=()=>{setReportResults(window.location.pathname==='/reports/results');if(window.location.pathname.startsWith('/reports'))setView('reports');};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
@@ -2513,10 +2514,13 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     setActiveSession((current) => current ? { ...current, ...(result.sessions as Record<string, unknown>[]).find(row => String(row.id) === String(current.id)) } : current);
   }, []);
   const load = useCallback(async (version = dataVersion.current, signal?: AbortSignal) => {
-    if (version !== dataVersion.current) return;
+    if (version !== dataVersion.current || signal?.aborted) return;
     const key = `${version}:${dashboardWeekStart}`;
     const pending = loadRequests.current.get(key);
-    if (pending) return pending;
+    if (pending) {
+      try { return await pending; }
+      catch (error) { if (signal && !signal.aborted) throw error; return false; }
+    }
     // Share only an in-flight read of the same version/week. A mutation, login
     // or week change must still make its own authoritative request.
     setLoading(true);
@@ -2525,7 +2529,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     try {
       const result = await api(`/api/app?weekStart=${encodeURIComponent(dashboardWeekStart)}`, signal ? { signal } : undefined);
       if (version !== dataVersion.current) return;
-      if (sequence !== loadSequence.current) return;
+      if (sequence !== loadSequence.current || signal?.aborted) return;
       hasAuthenticated.current = true;
       setSignInError("");
       ++studentAuthorityVersion.current;
@@ -2545,9 +2549,10 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         ? result.teachers.find((row: Record<string, unknown>) => String(row.id) === String(current.id)) ?? null
         : null);
       setBootstrapUnavailable(false);
+      setSharedSessionsUnavailable(false);
       return result as Data;
     } catch (err) {
-      if (version !== dataVersion.current || sequence !== loadSequence.current) return;
+      if (version !== dataVersion.current || sequence !== loadSequence.current || signal?.aborted) return;
       if (err instanceof ApiError && err.status === 401) {
         setSignInError(hasAuthenticated.current ? "Your sign-in session is unavailable or expired. Please sign in again." : "");
         setUser(null);
@@ -2556,13 +2561,15 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
       } else {
         setBootstrapUnavailable(true);
       }
-      return false;
+      // Keep the original failure in the shared flight for retry subscribers.
+      throw err;
     } finally {
       if (version === dataVersion.current && sequence === loadSequence.current) setLoading(false);
     }
     })();
     loadRequests.current.set(key, request);
     try { return await request; }
+    catch (error) { if (signal && !signal.aborted) throw error; return false; }
     finally { if (loadRequests.current.get(key) === request) loadRequests.current.delete(key); }
   }, [dashboardWeekStart]);
   useEffect(() => {
@@ -2580,23 +2587,30 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
             return saved ? { ...current, ...saved } : { ...current, status: "UNAVAILABLE", qr_available: 0, qr_access_code: null };
           });
           setHistorySession((current) => current ? refreshed.history.find(row => String(row.id) === String(current.id)) ?? null : current);
-        } else if (refreshed === false) throw new Error("Authoritative refresh unavailable.");
+        }
       } else if (scopes.includes("attendance")) {
         const current = updateContext.current;
         const ids = [...new Set([...(current.data?.sessions ?? []).map(row => String(row.id)), ...(current.activeSession?.id ? [String(current.activeSession.id)] : [])])];
         if (!ids.length) await load(version, event?.signal);
-        else for (let offset = 0; offset < ids.length; offset += 64) {
-          const result = await api("/api/app", { method: "POST", body: JSON.stringify({ action: "refresh_shared_sessions", sessionIds: ids.slice(offset,offset+64) }), signal: event?.signal });
-          if (version !== dataVersion.current) return;
-          setData((data) => data ? applySharedSessions(data, result) : data);
-          setActiveSession((session) => session ? { ...session, ...(result.sessions as Record<string, unknown>[]).find(row => String(row.id) === String(session.id)) } : session);
-          setHistorySession((session) => session ? { ...session, ...(result.sessions as Record<string, unknown>[]).find(row => String(row.id) === String(session.id)) } : session);
+        else try {
+          for (let offset = 0; offset < ids.length; offset += 64) {
+            const result = await api("/api/app", { method: "POST", body: JSON.stringify({ action: "refresh_shared_sessions", sessionIds: ids.slice(offset,offset+64) }), signal: event?.signal });
+            if (version !== dataVersion.current || event?.signal?.aborted) return;
+            setData((data) => data ? applySharedSessions(data, result) : data);
+            setActiveSession((session) => session ? { ...session, ...(result.sessions as Record<string, unknown>[]).find(row => String(row.id) === String(session.id)) } : session);
+            setHistorySession((session) => session ? { ...session, ...(result.sessions as Record<string, unknown>[]).find(row => String(row.id) === String(session.id)) } : session);
+          }
+          setSharedSessionsUnavailable(false);
+        } catch (error) {
+          if (version !== dataVersion.current || event?.signal?.aborted) return;
+          setSharedSessionsUnavailable(true);
+          throw error;
         }
       }
       console.info("brightpath_peer_update_read", { reason: event?.reason, scopes, notification_age_ms: event?.committedAt && event?.receivedAt ? event.receivedAt-event.committedAt : null, api_ms: Math.round(performance.now()-started) });
     }, { invalidate: () => { ++dataVersion.current; }, onError: (error) => {
       if (error instanceof ApiError && error.status === 401) { setSignInError("Your sign-in session is unavailable or expired. Please sign in again.");setUser(null);setData(null); }
-      else showNotice("Live changes could not be read. Reconnecting and Refresh will reconcile the page.", "error");
+      // Read failures belong to their data surface, never global action notices.
     } });
     const unsubscribe = subscribeTeacherUpdates((event) => {
       if (event.type === "invalidate" && event.scopes?.some(scope => scope === "app" || scope === "attendance")) refresh.request(event);
@@ -3325,7 +3339,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
           {(view === "dashboard" || (view === "attendance" && user.role === "MAIN_ADMIN")) && actions}
         </header>
         <div className={`mx-auto ${view === "reports" ? "w-full p-3 lg:p-4" : `p-5 md:p-8 ${view === "dashboard" && user.role === "TEACHER" ? "max-w-[1440px]" : "max-w-7xl"}`}`}>
-          {bootstrapUnavailable&&data&&<div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">Unable to refresh. Showing the last loaded page.<Button variant="outline" onClick={()=>void load()}>Retry refresh</Button></div>}
+          {(bootstrapUnavailable||sharedSessionsUnavailable)&&data&&<div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">Unable to refresh. Showing the last loaded page.<Button variant="outline" onClick={()=>void load()}>Retry refresh</Button></div>}
           {classCleanupWarning && <div role="status" className="mb-3 flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span><strong>Calendar warning:</strong> {classCleanupWarning}</span><Button variant="ghost" size="icon" aria-label="Dismiss Calendar warning" onClick={() => setClassCleanupWarning("")}><XCircle /></Button></div>}
           {notice && (
             <div className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${noticeKind==="success"?"border-emerald-200 bg-emerald-50 text-emerald-800":"border-rose-200 bg-rose-50 text-rose-800"}`}>

@@ -26,7 +26,7 @@ function home(initial, { storageFails = false, api }) {
   let current = structuredClone(initial); const notices = [];
   const deps = { api, applyLessonCancellation, user: initial.user, dataVersion: { current: 0 }, loadSequence: { current: 0 }, loadRequests: { current: new Map() }, studentAuthorityVersion: { current: 0 }, hasAuthenticated: { current: true }, dashboardWeekStart: '2026-10-12', useCallback: fn => fn,
     localStorage: { setItem() { if (storageFails) throw new Error('Storage unavailable'); } }, APP_MUTATION_SIGNAL: 'qa', calendarLifecycleNotice: () => null, showNotice: (...v) => notices.push(v),
-    setData: update => { current = typeof update === 'function' ? update(current) : update; }, setUser() {}, setSelectedClass() {}, setSelectedStudent() {}, setSelectedTeacher() {}, setSignInError() {}, setBootstrapUnavailable() {}, setLoading() {}, setZoomContext() {}, setView() {}, ApiError: class extends Error {},
+    setData: update => { current = typeof update === 'function' ? update(current) : update; }, setUser() {}, setSelectedClass() {}, setSelectedStudent() {}, setSelectedTeacher() {}, setSignInError() {}, setSharedSessionsUnavailable(){},setBootstrapUnavailable() {}, setLoading() {}, setZoomContext() {}, setView() {}, ApiError: class extends Error {},
   };
   const load = compile(loadSource, deps, 'return load;');
   const post = compile(postSource, { ...deps, load }, 'return post;');
