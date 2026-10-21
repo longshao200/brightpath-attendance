@@ -29,7 +29,7 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
   await h.exec("UPDATE classes SET platform_type='ZOOM',name='QA Zoom',subject='Math' WHERE id='qa-fixed'");
   await h.exec("UPDATE class_weekly_slots SET platform_type='ZOOM',start_time='09:00',end_time='10:00' WHERE id='qa-fixed-slot'");
   await h.exec("UPDATE lesson_instances SET start_time='09:00',end_time='10:00' WHERE id='qa-fixed-occ'");
-  const date = h.deps.addDays(h.today, 3), weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  const base = h.deps.addDays(h.today, 3), date = new Date(`${base}T00:00:00Z`).getUTCDay() === 0 ? h.deps.addDays(base, -1) : base, weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
   await h.exec("INSERT INTO class_weekly_slots(id,class_id,weekday,start_date,start_time,end_time,assignment_mode,platform_type)VALUES('qa-zoom-sibling-slot','qa-fixed',?,?,'12:00','13:00','TEAM','ZOOM')", [weekday, date]);
   await h.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,calendar_sync_enabled)VALUES('qa-zoom-source','qa-fixed','qa-fixed-slot','qa-junwei','REGULAR','ACTIVE',?,'09:00','10:00',0),('qa-zoom-sibling','qa-fixed','qa-zoom-sibling-slot',NULL,'REGULAR','ACTIVE',?,'12:00','13:00',0)", [date, date]);
   const meetings = new Map(), calls = [];
