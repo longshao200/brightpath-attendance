@@ -2,6 +2,8 @@
 
 Source baseline: GitHub main `ca517745b9b59dd643057aeb7bf002c5bc617020`, verified by connector and fetched from origin before implementation. Branch: `feature/qr-no-limit-dashboard`. Live Notion Current Requirements, Decision Log, QA Evidence and coverage map read; the QA Evidence register's 22 October 2026 combined implementation and clarified No Limit decisions govern this change.
 
+Source implementation: `633d18f32774c4aee486395b353cbec13c5d483b`. [Draft PR #286](https://github.com/longshao200/brightpath-attendance/pull/286) is open and mergeable; not merged.
+
 ## Scope and impact
 
 Teacher Settings reloads the authenticated saved setting on each opening (existing conditional mount), tracks saved versus edited values, disables unchanged saves, and reports loading/save errors and success. The card retains Calendar's outer styling with compact internal spacing; Calendar Settings is unchanged.
@@ -22,11 +24,14 @@ Prepared only; no deployed migration applied. PostgreSQL changes the existing co
 - Dashboard/settings/render follow-up: 127 passed, 0 failed.
 - Exact-slot/lifecycle follow-up: 58 passed, 0 failed.
 - Final Timetable render harness: 9 passed, 0 failed.
+- Final combined UI/settings/lifecycle/slot/migration/render group after all harness updates: 212 passed, 0 failed.
 - Separate `npm run build`: PASS.
 - Full `npm run lint`: PASS, 0 errors and 2 existing unused-variable warnings (app/page.tsx and components/zoom-import.tsx).
 - `git diff --check` and tracked-file conflict-marker scan: PASS.
 - Supplemental `tsc --noEmit`: 39 diagnostics on branch and untouched baseline, identical after removing checkout prefixes/line shifts; no new diagnostic.
-- Final `npm test`: RUNNING. A missing `sqlite3` executable was independently reproduced on untouched baseline; final results will be recorded before handoff.
+- Final `npm test`: 2,143 tests; 2,141 passed, 1 failed, 1 skipped (420,380 ms). The sole failure is `tests/class-model-v2-foundation.test.mjs` / SQLite migration relationship integrity: `spawnSync sqlite3 ENOENT`. It reproduces on untouched `ca517745`; no implementation regression remains in the final full run. The new SQLite migrations also pass through the Node SQLite QR fixture chain, and PostgreSQL migrations pass through PGlite. The full command is **not green** while the CLI is absent.
+- Draft PR #286 CI: [Validate BrightPath run 39677454759](https://github.com/longshao200/brightpath-attendance/actions/runs/39677454759), IN PROGRESS when checked. Evidence-only follow-up commit may queue another run; no CI PASS claimed.
+- Real staging/provider QA: NOT RUN. Migrations prepared, NOT applied. No merge or deployment.
 
 Initial restricted-sandbox tests were superseded by explicit network-enabled execution. Broader runs exposed stripped-import harnesses and old source-shape/migration assertions; those fixtures now link the real shared helper and reflect the new contract. No failed or interrupted attempt is counted as PASS.
 
