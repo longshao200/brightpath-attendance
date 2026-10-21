@@ -169,6 +169,13 @@
       "when": 1792479600000,
       "tag": "0028_student_parent_phones",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1792600000000,
+      "tag": "0029_qr_no_limit",
+      "breakpoints": true
     }
   ]
 }

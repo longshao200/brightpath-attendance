@@ -8,7 +8,7 @@ const timestamps = {
 
 export const teachers = sqliteTable("teachers", {
   id: text("id").primaryKey(),
-  qrExpiryMinutes: integer("qr_expiry_minutes").notNull().default(15),
+  qrExpiryMinutes: integer("qr_expiry_minutes").notNull().default(0),
   englishName: text("english_name").notNull(),
   chineseName: text("chinese_name"),
   email: text("email").notNull(),
@@ -16,7 +16,7 @@ export const teachers = sqliteTable("teachers", {
   status: text("status", { enum: ["PENDING", "ACTIVE", "DISABLED"] }).notNull().default("PENDING"),
   lastLoginAt: text("last_login_at"),
   ...timestamps,
-}, (table) => [uniqueIndex("teachers_email_unique").on(table.email), check("teachers_qr_expiry_minutes_check", sql`${table.qrExpiryMinutes} in (5,10,15,20,30)`)]);
+}, (table) => [uniqueIndex("teachers_email_unique").on(table.email), check("teachers_qr_policy_check", sql`${table.qrExpiryMinutes} in (0,5,10,15,20,30)`)]);
 
 export const accounts = sqliteTable("accounts", {
   id: text("id").primaryKey(),

@@ -3064,7 +3064,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
       await load();
       return false;
     }
-    const state = String(row.attendance_state);
+    const state = String((row.session as Record<string,unknown> | undefined)?.status ?? row.attendance_state);
     if (state === "OPEN") {
       const session = row.session as Record<string, unknown> | undefined;
       if (session?.id) { setActiveSession(session); return true; }
@@ -3081,7 +3081,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     }
     if (state !== "NOT_RECORDED" && state !== "AVAILABLE") return false;
     const timing = malaysiaLessonTiming(String(row.lesson_date), String(row.start_time), String(row.end_time));
-    const attendanceMode = timing.active ? "QR" : timing.ended && state === "NOT_RECORDED" ? "MANUAL" : null;
+    const attendanceMode = qrWindow(row).active ? "QR" : timing.ended && state === "NOT_RECORDED" ? "MANUAL" : null;
     if (!attendanceMode || dashboardAttendanceLock.current) return false;
     dashboardAttendanceLock.current = lesson.key;
     setDashboardBusy(lesson.key);

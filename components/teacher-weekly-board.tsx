@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { addTimetableDays, buildTimetableDataset, formatClock, isActionRequiredLesson, timetableClassColorIndex, timetableWeekStart, timeToMinutes, type TimetableLesson } from "@/lib/timetable";
+
+import { qrWindow } from "@/lib/lesson-qr-window";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const UPCOMING_TONES = [
@@ -20,7 +22,7 @@ type Filter = "ALL" | "ACTION" | "TODAY" | "UPCOMING" | "COMPLETED" | "EXTRA" | 
 function malaysiaNow() {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
   const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? "00";
-  return { date: `${value("year")}-${value("month")}-${value("day")}`, minutes: Number(value("hour")) * 60 + Number(value("minute")) };
+  return { date: `${value("year")}-${value("month")}-${value("day")}`, minutes: Number(value("hour")) * 60 + Number(value("minute")) + (Date.now()%60_000)/60_000 };
 }
 
 function mergeOccurrences(upcoming: Record<string, unknown>[], attendance: Record<string, unknown>[]) {
@@ -30,12 +32,16 @@ function mergeOccurrences(upcoming: Record<string, unknown>[], attendance: Recor
   return [...rows.values()];
 }
 
+function lessonScanWindow(lesson: TimetableLesson,today: string,minutes: number){
+  return qrWindow({lesson_date:lesson.date,start_time:lesson.startTime,end_time:lesson.endTime,qr_expires_at:lesson.qrExpiresAt},new Date(`${today}T00:00:00+08:00`).getTime()+minutes*60_000);
+}
+
 function primaryStatus(lesson: TimetableLesson, today: string, minutes: number): PrimaryStatus {
   if (lesson.status === "CANCELLED") return "CANCELLED";
   if (lesson.attendanceState === "CLOSED") return "COMPLETED";
-  if (lesson.date === today && timeToMinutes(lesson.startTime) <= minutes && timeToMinutes(lesson.endTime) > minutes) return "NOW";
-  if (lesson.date === today && (lesson.attendanceState === "AVAILABLE" || lesson.attendanceState === "OPEN")) return "NOW";
-  if (lesson.attendanceState === "NOT_RECORDED") return "ATTENDANCE REQUIRED";
+  const window=lessonScanWindow(lesson,today,minutes);
+  if (window.active && !lesson.qrBlocked) return "NOW";
+  if (Number.isFinite(window.start) && new Date(`${today}T00:00:00+08:00`).getTime()+minutes*60_000 >= window.start) return "ATTENDANCE REQUIRED";
   return "UPCOMING";
 }
 
@@ -76,19 +82,36 @@ function LessonCard({ lesson, today, minutes, open }: { lesson: TimetableLesson;
   const status = primaryStatus(lesson, today, minutes); const badge = secondaryBadge(lesson);
   return <button type="button" data-primary-status={status} onClick={() => open(lesson)} className={`w-full rounded-lg border p-2.5 text-left transition hover:shadow-sm focus-visible:outline-2 focus-visible:outline-sky-700 ${cardTone(lesson, status)}`}>
     <div className="flex items-start justify-between gap-1"><strong className={`text-xs ${status === "CANCELLED" ? "line-through" : ""}`}>{lesson.className}</strong>{badge && <span data-secondary-badge className="rounded border border-current/15 bg-white/60 px-1 py-0.5 text-[8px] font-bold tracking-wide opacity-80">{badge}</span>}</div>
-    <p className="mt-0.5 truncate text-[11px] opacity-75">{lesson.subject}</p><p className="mt-1.5 text-[10px] font-semibold">{timeRange(lesson)}</p><div className="mt-2 flex flex-wrap items-center gap-1.5"><span className="max-w-full truncate rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">{lesson.teacherName}</span><span className="text-[9px] text-slate-500">{lesson.platformType?.replaceAll("_", " ")}</span></div><p className="mt-2 text-[9px] font-bold tracking-wide">{status}</p>
+    <p className="mt-0.5 truncate text-[11px] opacity-75">{lesson.subject}</p><p className="mt-1.5 text-[10px] font-semibold">{timeRange(lesson)}</p><div className="mt-2 flex flex-wrap items-center gap-1.5"><span className="max-w-full truncate rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">{lesson.teacherName}</span><span className="text-[9px] text-slate-500">{lesson.platformType?.replaceAll("_", " ")}</span></div><p className="mt-2 text-[9px] font-bold tracking-wide">{status === "ATTENDANCE REQUIRED" ? "QR Scan Closed" : status}</p>
   </button>;
 }
 
 export function TeacherWeeklyBoard(props: { teacherId: string | null; teachers: Record<string, unknown>[]; classes: Record<string, unknown>[]; classStudents?: Record<string, unknown>[]; upcoming: Record<string, unknown>[]; attendanceLessons: Record<string, unknown>[]; weekStart: string; setWeekStart: (value: string) => void; openClass: (lesson: TimetableLesson) => void; openLesson: (lesson: TimetableLesson) => Promise<boolean>; attendanceBusy?: string }) {
+  const [clock,setClock]=useState(()=>Date.now());
   const now = malaysiaNow();
+  // Wake at exact QR boundaries, independently of server refresh/polling.
+  useEffect(()=>{
+    const current=Date.now();
+    const boundaries=[...props.upcoming,...props.attendanceLessons].flatMap(row=>{
+      const session=row.session as Record<string,unknown>|undefined;
+      const window=qrWindow({...row,qr_expires_at:session?.qr_expires_at??row.qr_expires_at},current);
+      return [window.start,window.expiry];
+    }).filter(value=>Number.isFinite(value)&&value>current);
+    const timer=boundaries.length?window.setTimeout(()=>setClock(Date.now()),Math.min(Math.min(...boundaries)-current,2_147_483_647)):undefined;
+    const focus=()=>setClock(Date.now());window.addEventListener('focus',focus);
+    return ()=>{window.clearTimeout(timer);window.removeEventListener('focus',focus);};
+  },[props.upcoming,props.attendanceLessons,clock]);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<Filter>("ALL"); const [moreOpen, setMoreOpen] = useState(false); const [allActions, setAllActions] = useState(false); const [selectedSnapshot, setSelected] = useState<TimetableLesson | null>(null); const [selectedDate, setSelectedDate] = useState(() => timetableWeekStart(now.date) === props.weekStart ? now.date : props.weekStart);
   const weekEnd = addTimetableDays(props.weekStart, 6); const allRows = useMemo(() => mergeOccurrences(props.upcoming, props.attendanceLessons), [props.upcoming, props.attendanceLessons]);
-  const lessons = useMemo(() => props.teacherId ? buildTimetableDataset(allRows, props.classes, props.teacherId, props.weekStart, weekEnd) : [], [allRows, props.classes, props.teacherId, props.weekStart, weekEnd]);
   const rawByKey = useMemo(() => new Map(allRows.map((row) => [String(row.occurrence_key), row])), [allRows]);
-  const current = lessons.find((lesson) => lesson.date === now.date && primaryStatus(lesson, now.date, now.minutes) === "NOW");
-  const next = lessons.find((lesson) => lesson.date === now.date && primaryStatus(lesson, now.date, now.minutes) === "UPCOMING" && timeToMinutes(lesson.startTime) > now.minutes);
+  const lessons = useMemo(() => props.teacherId ? buildTimetableDataset(allRows, props.classes, props.teacherId, props.weekStart, weekEnd).map(lesson=>{
+    const row=rawByKey.get(lesson.key);const session=row?.session as Record<string,unknown>|undefined;
+    const expiry=session?.qr_expires_at??row?.qr_expires_at;
+    return {...lesson,attendanceState:String(session?.status??lesson.attendanceState),qrExpiresAt:expiry?String(expiry):null,qrBlocked:Boolean(session?.qr_revoked)};
+  }) : [], [allRows, rawByKey, props.classes, props.teacherId, props.weekStart, weekEnd]);
+  const current = lessons.find((lesson) => primaryStatus(lesson, now.date, now.minutes) === "NOW");
+  const next = lessons.find((lesson) => primaryStatus(lesson, now.date, now.minutes) === "UPCOMING" && timeToMinutes(lesson.startTime) > now.minutes);
   const focus = current ?? next; const todayLessons = lessons.filter((lesson) => lesson.date === now.date && lesson.status !== "CANCELLED");
   const actionPriority = (lesson: TimetableLesson) => primaryStatus(lesson, now.date, now.minutes) === "ATTENDANCE REQUIRED" ? 0 : primaryStatus(lesson, now.date, now.minutes) === "NOW" ? 1 : 2;
   const actions = lessons.filter((lesson) => isActionRequiredLesson(lesson, primaryStatus(lesson, now.date, now.minutes), String(rawByKey.get(lesson.key)?.calendar_sync_status ?? ""))).sort((a, b) => actionPriority(a) - actionPriority(b) || `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`));
@@ -102,11 +125,11 @@ export function TeacherWeeklyBoard(props: { teacherId: string | null; teachers: 
   const openClass = (lesson: TimetableLesson) => { if (canOpenClass(lesson)) { setSelected(null); props.openClass(lesson); } };
   const attendanceLabel = (lesson: TimetableLesson) => {
     if (lesson.status === "CANCELLED" || lesson.status === "REPLACED" || lesson.attendanceState === "REPLACED") return null;
-    if (lesson.attendanceState === "OPEN") return "Continue Attendance";
     if (lesson.attendanceState === "CLOSED") return "View Attendance";
     const status = primaryStatus(lesson, now.date, now.minutes);
     if (status === "NOW" && (lesson.attendanceState === "NOT_RECORDED" || lesson.attendanceState === "AVAILABLE")) return "Take Attendance";
     if (status === "ATTENDANCE REQUIRED") return "Complete Attendance";
+    if (lesson.attendanceState === "OPEN") return "Continue Attendance";
     return null;
   };
   const openAttendance = async (lesson: TimetableLesson, closeDetails = false) => {
@@ -153,6 +176,6 @@ export function TeacherWeeklyBoard(props: { teacherId: string | null; teachers: 
       <div className="mt-3 flex flex-wrap gap-x-5 border-t pt-2 text-xs text-slate-500"><span>This week: <strong className="text-slate-700">{lessons.length} lessons</strong></span><span>Completed: <strong className="text-slate-700">{completed}</strong></span><span>Attendance pending: <strong className={pending?"text-orange-700":"text-slate-700"}>{pending}</strong></span></div>
     </section>
 
-    <Dialog open={Boolean(selected)} onOpenChange={(open)=>!open&&setSelected(null)}><DialogContent className="sm:max-w-lg">{selected&&<><DialogHeader><DialogTitle>{selected.className} · {selected.subject}</DialogTitle><DialogDescription>Lesson details</DialogDescription></DialogHeader><dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-sm"><dt className="text-slate-500">Class</dt><dd>{selected.className}</dd><dt className="text-slate-500">Subject</dt><dd>{selected.subject}</dd><dt className="text-slate-500">Date</dt><dd>{selected.date}</dd><dt className="text-slate-500">Start time</dt><dd>{formatClock(selected.startTime)}</dd><dt className="text-slate-500">End time</dt><dd>{formatClock(selected.endTime)}</dd><dt className="text-slate-500">Platform</dt><dd>{selected.platform}</dd><dt className="text-slate-500">Students</dt><dd>{students(selected)}</dd><dt className="text-slate-500">Status</dt><dd>{primaryStatus(selected,now.date,now.minutes)}</dd><dt className="text-slate-500">Lesson type</dt><dd>{selected.type}</dd>{selected.type==="REPLACEMENT"&&selected.originalOccurrenceDate&&<><dt className="text-slate-500">Replaces</dt><dd>{new Date(`${selected.originalOccurrenceDate}T00:00:00Z`).toLocaleDateString("en-MY",{weekday:"long",day:"numeric",month:"short",year:"numeric",timeZone:"UTC"})}</dd></>}<dt className="text-slate-500">Lesson note</dt><dd>{String(raw?.lesson_note??raw?.notes??"—")}</dd><dt className="text-slate-500">Calendar</dt><dd>{String(raw?.calendar_sync_status??"—").replaceAll("_"," ")}</dd></dl><div className="flex flex-wrap justify-end gap-2">{selected.status !== "CANCELLED" && Boolean(raw?.platform_url)&&<Button variant="outline" asChild><a href={String(raw?.platform_url)} target="_blank" rel="noreferrer">Open Platform</a></Button>}<Button variant="outline" disabled={!canOpenClass(selected)} title={canOpenClass(selected)?"Open Class Detail":"Class unavailable"} onClick={()=>openClass(selected)}>Open Class</Button>{attendanceLabel(selected)&&<Button disabled={props.attendanceBusy===selected.key} onClick={()=>void openAttendance(selected,true)}>{props.attendanceBusy===selected.key?"Opening…":attendanceLabel(selected)}</Button>}</div></>}</DialogContent></Dialog>
+    <Dialog open={Boolean(selected)} onOpenChange={(open)=>!open&&setSelected(null)}><DialogContent className="sm:max-w-lg">{selected&&<><DialogHeader><DialogTitle>{selected.className} · {selected.subject}</DialogTitle><DialogDescription>Lesson details</DialogDescription></DialogHeader><dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-sm"><dt className="text-slate-500">Class</dt><dd>{selected.className}</dd><dt className="text-slate-500">Subject</dt><dd>{selected.subject}</dd><dt className="text-slate-500">Date</dt><dd>{selected.date}</dd><dt className="text-slate-500">Start time</dt><dd>{formatClock(selected.startTime)}</dd><dt className="text-slate-500">End time</dt><dd>{formatClock(selected.endTime)}</dd><dt className="text-slate-500">Platform</dt><dd>{selected.platform}</dd><dt className="text-slate-500">Students</dt><dd>{students(selected)}</dd><dt className="text-slate-500">Status</dt><dd>{primaryStatus(selected,now.date,now.minutes) === "ATTENDANCE REQUIRED" ? "QR Scan Closed" : primaryStatus(selected,now.date,now.minutes)}</dd><dt className="text-slate-500">Lesson type</dt><dd>{selected.type}</dd>{selected.type==="REPLACEMENT"&&selected.originalOccurrenceDate&&<><dt className="text-slate-500">Replaces</dt><dd>{new Date(`${selected.originalOccurrenceDate}T00:00:00Z`).toLocaleDateString("en-MY",{weekday:"long",day:"numeric",month:"short",year:"numeric",timeZone:"UTC"})}</dd></>}<dt className="text-slate-500">Lesson note</dt><dd>{String(raw?.lesson_note??raw?.notes??"—")}</dd><dt className="text-slate-500">Calendar</dt><dd>{String(raw?.calendar_sync_status??"—").replaceAll("_"," ")}</dd></dl><div className="flex flex-wrap justify-end gap-2">{selected.status !== "CANCELLED" && Boolean(raw?.platform_url)&&<Button variant="outline" asChild><a href={String(raw?.platform_url)} target="_blank" rel="noreferrer">Open Platform</a></Button>}<Button variant="outline" disabled={!canOpenClass(selected)} title={canOpenClass(selected)?"Open Class Detail":"Class unavailable"} onClick={()=>openClass(selected)}>Open Class</Button>{attendanceLabel(selected)&&<Button disabled={props.attendanceBusy===selected.key} onClick={()=>void openAttendance(selected,true)}>{props.attendanceBusy===selected.key?"Opening…":attendanceLabel(selected)}</Button>}</div></>}</DialogContent></Dialog>
   </section>;
 }

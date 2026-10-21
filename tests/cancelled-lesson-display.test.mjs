@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {qrWindow} from './support/qr-window-runtime.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createElement, Fragment } from 'react';
@@ -23,7 +24,7 @@ const control = ({ children }) => createElement(Fragment, null, children);
 const controls = source => Object.fromEntries(Object.keys(primitives(source)).map(name => [name, control]));
 function boardHarness(classes, rows, teacherId = 'bob') {
   const state = hooks();
-  const Board = component(boardSource, { ...primitives(boardSource), ...state, ...model }, 'TeacherWeeklyBoard');
+  const Board = component(boardSource, { ...primitives(boardSource), ...state, ...model, qrWindow, Date: class extends Date { constructor(...args){super(...(args.length?args:['2026-10-15T00:00:00Z']));} static now(){return Date.parse('2026-10-15T00:00:00Z');} } }, 'TeacherWeeklyBoard');
   let props = { teacherId, classes, teachers: [], upcoming: rows, attendanceLessons: [], weekStart: '2026-10-12', setWeekStart() {}, openClass() {}, async openLesson() { throw new Error('Cancelled lesson must not start Attendance'); } };
   return { render(next = {}) { props = { ...props, ...next }; state.reset(); return Board(props); } };
 }

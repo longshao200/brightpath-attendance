@@ -22,7 +22,7 @@ const timestamps = {
 
 export const teachers = brightpath.table("teachers", {
   id: text("id").primaryKey(),
-  qrExpiryMinutes: integer("qr_expiry_minutes").notNull().default(15),
+  qrExpiryMinutes: integer("qr_expiry_minutes").notNull().default(0),
   englishName: text("english_name").notNull(),
   chineseName: text("chinese_name"),
   email: text("email").notNull(),
@@ -32,7 +32,7 @@ export const teachers = brightpath.table("teachers", {
   ...timestamps,
 }, (table) => [
   uniqueIndex("teachers_email_unique").on(table.email),
-  check("teachers_qr_expiry_minutes_check", sql`${table.qrExpiryMinutes} in (5,10,15,20,30)`),
+  check("teachers_qr_expiry_minutes_check", sql`${table.qrExpiryMinutes} in (0,5,10,15,20,30)`),
   check("teachers_status_check", sql`${table.status} in ('PENDING_ACTIVATION', 'ACTIVE', 'DISABLED')`),
 ]);
 

@@ -34,7 +34,7 @@ function harness(entry, rows, { active = false, rejectResolution = false, missin
     setBusy: value => busy.push(value), setDashboardBusy: value => busy.push(value), setError: value => errors.push(value),
     showNotice: value => errors.push(value), close() {}, history: [], viewHistory() {},
     openLive: value => opened.push(value), setActiveSession: value => opened.push(value), setHistorySession() {},
-    load: async () => {}, malaysiaLessonTiming: () => ({ active, ended: !active }),
+    load: async () => {}, qrWindow: () => ({ active }), malaysiaLessonTiming: () => ({ active, ended: !active }),
   };
   const run = entry === 'class' ? compile(classStart, deps, 'return start;') : entry === 'teacher' ? compile(resolver + dashboard, deps, 'return openDashboardAttendance;') : compile(resolver + admin, deps, 'return startDashboardLesson;');
   return { calls, opened, errors, busy, deps, async open(row) {

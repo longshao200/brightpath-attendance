@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {qrWindow} from './support/qr-window-runtime.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -19,7 +20,7 @@ function module(path, deps) {
 const model = module('lib/timetable.ts', { './timetable-geometry.mjs': geometry });
 const control = ({ children }) => createElement(Fragment, null, children);
 const { TeacherTimetable } = module('components/teacher-timetable.tsx', { '@/lib/timetable': model, '@/lib/timetable-geometry.mjs': geometry, '@/components/export-file-button': { ExportFileButton: control }, '@/components/ui/button': { Button: control }, '@/components/ui/popover': { Popover: control, PopoverContent: control, PopoverTrigger: control }, '@/components/ui/select': { Select: control, SelectContent: control, SelectItem: control, SelectTrigger: control, SelectValue: control } });
-const { TeacherWeeklyBoard } = module('components/teacher-weekly-board.tsx', { '@/lib/timetable': model, '@/components/ui/button': { Button: control }, '@/components/ui/dialog': { Dialog: control, DialogContent: control, DialogDescription: control, DialogHeader: control, DialogTitle: control } });
+const { TeacherWeeklyBoard } = module('components/teacher-weekly-board.tsx', { '@/lib/lesson-qr-window': {qrWindow}, '@/lib/timetable': model, '@/components/ui/button': { Button: control }, '@/components/ui/dialog': { Dialog: control, DialogContent: control, DialogDescription: control, DialogHeader: control, DialogTitle: control } });
 const base = { class_id: 'class', class_slot_id: 'slot-a', teacher_id: 'alice', teacher_name: 'Teacher A', lesson_date: '2026-10-15', start_time: '10:00', end_time: '11:00', platform_type: 'OTHER', platform_other_name: 'In person', type: 'REGULAR', status: 'ACTIVE', occurrence_status: 'ACTIVE', attendance_state: 'UPCOMING' };
 const row = (id, values) => ({ ...base, id, occurrence_id: id, occurrence_key: `instance:${id}`, ...values });
 function initial(platform, multi) {
