@@ -30,12 +30,12 @@ test("Teacher and Main Admin use their existing active account email sources", (
 test("first request is immediate and repeat requests use a visible neutral 30-second cooldown", () => {
   assert.match(core, /RECOVERY_RESEND_COOLDOWN_SECONDS = 30/);
   assert.match(core, /created_at>CURRENT_TIMESTAMP-INTERVAL '30 seconds'/);
-  assert.match(api, /resendAvailableInSeconds: RECOVERY_RESEND_COOLDOWN_SECONDS/);
+  assert.match(api, /recoveryCooldownResponse/);
   assert.match(page, /role="timer"/);
   assert.match(page, /Resend available in \$\{resendAvailableInSeconds\}s/);
   assert.match(page, /disabled=\{requesting \|\| resendAvailableInSeconds > 0\}/);
-  assert.match(page, /Math\.max\(0, seconds - 1\)/);
-  assert.match(page, /setResendAvailableInSeconds\(Number\(result\.resendAvailableInSeconds \?\? 30\)\)/);
+  assert.match(page, /deadline.current - performance.now\(\)/);
+  assert.match(page, /result.remainingMs/);
   assert.match(page, /sendRecoveryRequest\(recoveryEmail\)/);
   assert.doesNotMatch(api, /accountExists|accountRole|username.*resendAvailableInSeconds/);
 });

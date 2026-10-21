@@ -1,3 +1,4 @@
+import { recoveryCooldown, recoveryCooldownResponse } from "@/lib/recovery-cooldown";
 import { getPasswordResetEnvironment } from "@/lib/password-reset-email";
 import { GENERIC_RECOVERY_MESSAGE, isRecoveryPurpose, RECOVERY_RESEND_COOLDOWN_SECONDS, requestAccountRecovery, tokenMatchesPurpose } from "@/lib/account-recovery";
 import { getDb, hashPassword, sha256 } from "@/lib/server-auth";
@@ -7,10 +8,18 @@ export async function POST(request: Request) {
     getPasswordResetEnvironment();
     const body = await request.json() as { action?: string; email?: string; purpose?: string; token?: string; password?: string };
     if (!isRecoveryPurpose(body.purpose)) return Response.json({ error: "Choose a valid recovery option." }, { status: 400 });
-    if (body.action === "request") {
+    if (body.action === "request" || body.action === "cooldown") {
+      const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      const cooldown = recoveryCooldown(request, await sha256(email));
+      if (body.action === "cooldown" || cooldown.deadline) {
+        const result = recoveryCooldownResponse(cooldown.name, cooldown.deadline);
+        return Response.json({ ok: true, message: GENERIC_RECOVERY_MESSAGE, ...result.body }, { headers: result.headers });
+      }
+      const deadline = Date.now() + RECOVERY_RESEND_COOLDOWN_SECONDS * 1000;
       try { await requestAccountRecovery(body.email, body.purpose); }
       catch (error) { console.error("Unable to send recovery email.", { errorType: error instanceof Error ? error.name : "unknown" }); }
-      return Response.json({ ok: true, message: GENERIC_RECOVERY_MESSAGE, resendAvailableInSeconds: RECOVERY_RESEND_COOLDOWN_SECONDS });
+      const result = recoveryCooldownResponse(cooldown.name, deadline);
+      return Response.json({ ok: true, message: GENERIC_RECOVERY_MESSAGE, ...result.body }, { headers: result.headers });
     }
 
     const token = body.token ?? "";

@@ -1767,6 +1767,7 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
   const [originalOccurrenceId, setOriginalOccurrenceId] = useState(String(originalLesson?.replaces_lesson_id ?? originalLesson?.occurrence_id ?? originalLesson?.id ?? ""));
   const [lessonDate, setLessonDate] = useState(getMalaysiaDefaults().date);
   const [busy, setBusy] = useState(false);
+  const submissionInFlight = useRef(false);
   const [error, setError] = useState("");
   const [similarLesson, setSimilarLesson] = useState<Record<string, unknown> | null>(null);
   const [pendingPayload, setPendingPayload] = useState<Record<string, unknown> | null>(null);
@@ -1781,6 +1782,8 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
     .filter((row) => Boolean(row.occurrence_id ?? row.id));
   const selectedOriginal = originalLessons.find((row) => String(row.occurrence_id ?? row.id) === originalOccurrenceId);
   async function submitLesson(payload: Record<string, unknown>) {
+    if (submissionInFlight.current) return;
+    submissionInFlight.current = true;
     setBusy(true);
     setError("");
     try {
@@ -1792,6 +1795,7 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
         setPendingPayload(payload);
       } else setError(err instanceof Error ? err.message : "Unable to schedule lesson.");
     } finally {
+      submissionInFlight.current = false;
       setBusy(false);
     }
   }

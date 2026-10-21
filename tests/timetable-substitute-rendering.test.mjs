@@ -39,7 +39,7 @@ function render(role, teacherId, rows = [occurrence]) {
     role, effectiveTeacherId: teacherId, setTeacherId() {}, teachers: [], classes, upcoming: rows,
     attendanceLessons: [], weekStart: '2026-10-05', setWeekStart() {},
   }));
-  return [...html.matchAll(/<button\b[^>]*data-timetable-lesson[^>]*>[\s\S]*?<\/button>/g)].map(match => match[0]);
+  return [...html.matchAll(/<article\b[^>]*data-timetable-lesson[^>]*>[\s\S]*?<\/article>/g)].map(match => match[0]);
 }
 for (const [role,teacher] of [['TEACHER','original'],['TEACHER','team'],['MAIN_ADMIN',null]]) test(`shared timetable ${role}/${teacher}: legacy assignment never replaces responsibility or identity`,()=>{
  const cards=render(role,teacher);assert.equal(cards.length,1);assert.match(cards[0],/>Original Teacher<\/span>/);assert.match(cards[0],/>REGULAR<\/span>/);assert.match(cards[0],/>ZOOM<\/span>/);assert.doesNotMatch(cards[0],/SUBSTITUTE|COVERED|Actual Substitute|bg-purple-100/);

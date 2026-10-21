@@ -43,7 +43,7 @@ function home(data, api) {
 function cards(current, teacher, cancelled = true, restored = false) {
   const common = { classes: current.classes, teachers: [], upcoming: current.upcoming, attendanceLessons: current.attendanceLessons, weekStart: '2026-10-12', setWeekStart() {}, openClass() {}, openLesson() {} };
   const html = renderToStaticMarkup(createElement(TeacherTimetable, { ...common, role: 'TEACHER', effectiveTeacherId: teacher, setTeacherId() {} }));
-  const all = [...html.matchAll(/<button\b[^>]*data-timetable-lesson[^>]*>[\s\S]*?<\/button>/g)].map(match => match[0]);
+  const all = [...html.matchAll(/<article\b[^>]*data-timetable-lesson[^>]*>[\s\S]*?<\/article>/g)].map(match => match[0]);
   const target = all.filter(card => /Teacher B/.test(card)); assert.equal(target.length, 1);
   assert.match(target[0], />REPLACEMENT<\/span>/);
   if (cancelled) assert.match(target[0], />CANCELLED<\/span>/);

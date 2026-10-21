@@ -54,7 +54,7 @@ for (const teacherId of ['alice', 'bob']) test(`${teacherId}: cancelled exact oc
   assert.match(board, /data-primary-status="CANCELLED"/);
   assert.match(board, /Teacher B/);
   const html = markup(timetable(classes, rows, teacherId), timetableSource);
-  const cards = [...html.matchAll(/<button\b[^>]*data-timetable-lesson[^>]*>[\s\S]*?<\/button>/g)].map(match => match[0]);
+  const cards = [...html.matchAll(/<article\b[^>]*data-timetable-lesson[^>]*>[\s\S]*?<\/article>/g)].map(match => match[0]);
   assert.equal(cards.length, 2);
   assert.match(cards[0], />CANCELLED<\/span>/);
   assert.match(cards[0], /Original class/);
