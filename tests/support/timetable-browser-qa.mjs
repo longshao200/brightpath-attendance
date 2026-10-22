@@ -22,7 +22,7 @@ try {
  await page.clock.install({time:new Date('2026-10-08T17:00:00Z')});
  const base=`http://127.0.0.1:${server.address().port}/`;
  const diagnostics=[];
- page.on('console',async m=>{if(m.text().startsWith('timetable_pdf_export_stage')) diagnostics.push(await m.args()[1].jsonValue());});
+ page.on('console',async m=>{if(m.text().startsWith('timetable_png_export_stage')) diagnostics.push(await m.args()[1].jsonValue());});
  await page.goto(base);await page.waitForSelector('[data-timetable-day-axis]');
  assert.equal(await page.locator('[data-today=true]').innerText(),'Fri\nToday\n09');
  await page.getByRole('button',{name:'Previous',exact:true}).click();assert.equal(await page.locator('[data-today=true]').count(),0);
@@ -35,8 +35,8 @@ try {
  await page.clock.resume();
  for(const mode of ['normal','wide','dense','short']){
   await page.goto(base+'?mode='+mode);await page.waitForSelector('[data-timetable-capture-source]');
-  const download=page.waitForEvent('download');await page.getByRole('button',{name:'Export PDF',exact:true}).click();
-  await(await download).saveAs(destination+'/'+mode+'.pdf');
+  const download=page.waitForEvent('download');await page.getByRole('button',{name:'Export PNG',exact:true}).click();
+  await(await download).saveAs(destination+'/'+mode+'.png');
   assert.equal(await page.locator('[data-timetable-export-host]').count(),0);
  }
  await page.goto(base+'?mode=dashboard');await page.waitForSelector('[data-teacher-dashboard]');
@@ -46,5 +46,5 @@ try {
  assert.equal(await page.locator('[data-selected-day=true]').innerText().then(v=>v.includes('2026-10-10')),true);
  assert.equal(await page.getByRole('button',{name:'All',exact:true}).getAttribute('class').then(v=>v.includes('bg-slate-800')),true);
  await writeFile(destination+'/diagnostics.json',JSON.stringify(diagnostics,null,2));
- console.log('PASS: real components; mobile Malaysia Today, week restoration, date selection, midnight, Dashboard Reset; exported normal/wide/dense/short PDFs. Render and inspect PDFs separately.');
+ console.log('PASS: real components; mobile Malaysia Today, week restoration, date selection, midnight, Dashboard Reset; exported normal/wide/dense/short PNGs. Inspect the PNGs separately.');
 } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}

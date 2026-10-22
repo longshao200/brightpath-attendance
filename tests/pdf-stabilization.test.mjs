@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {makeReportPdf} from '../lib/report-pdf-renderer.mjs';
 
@@ -41,11 +40,6 @@ test('calendar PDF places every mark inside its day column and student row, incl
  }finally{await task.destroy();}
 });
 
-test('shared timetable PDF removes metadata and moves full grid up without changing capture or orientation',()=>{
- const source=readFileSync(new URL('../lib/timetable-pdf-export.ts',import.meta.url),'utf8');
- assert.match(source,/const imageTop = 24/);assert.match(source,/orientation: "landscape"/);assert.match(source,/source.cloneNode\(true\)/);
- assert.doesNotMatch(source,/pdf.text\(`(?:Teacher:|Week:|Dates:)|pdf.text\(`\$\{index \+ 1\}/);
-});
 
 for(const role of ['MAIN_ADMIN','TEACHER'])test(`${role} Student PDF uses the existing calendar, one row per Class and one Student/month header`,()=>{
  const {report,sections}=sample(role,3,'student');

@@ -6,7 +6,7 @@ import { positionTimetableIntervals, timetableDateHeaderOffset, timetableGridTem
 const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
 const timetable = readFileSync(new URL("../components/teacher-timetable.tsx", import.meta.url), "utf8");
 const model = readFileSync(new URL("../lib/timetable.ts", import.meta.url), "utf8");
-const pdfExport = readFileSync(new URL("../lib/timetable-pdf-export.ts", import.meta.url), "utf8");
+const pngExport = readFileSync(new URL("../lib/timetable-png-export.ts", import.meta.url), "utf8");
 
 const lesson = (key, startTime, endTime) => ({ key, startTime, endTime });
 
@@ -141,29 +141,29 @@ test("responsive layout keeps the same wide weekly grid inside the unified scrol
   assert.doesNotMatch(timetable, /md:hidden|mobile-agenda/);
 });
 
-test("PDF clones the authoritative full grid and neutralizes browser-only state and sticky offsets", () => {
+test("PNG clones the authoritative full grid and neutralizes browser-only state and sticky offsets", () => {
   assert.match(timetable, /ref=\{desktopTimetable\}/);
   assert.match(timetable, /data-timetable-capture-source="true"/);
-  assert.match(pdfExport, /source\.cloneNode\(true\)/);
-  assert.match(pdfExport, /exportNode\.scrollTop = 0/);
-  assert.match(pdfExport, /exportNode\.scrollLeft = 0/);
-  assert.match(pdfExport, /\[data-timetable-time-header\]/);
-  assert.match(pdfExport, /\[data-timetable-day-axis\]/);
-  assert.match(pdfExport, /position: relative !important/);
-  assert.match(pdfExport, /querySelectorAll<HTMLElement>\("\[data-browser-date-focus\]"\)/);
-  assert.match(pdfExport, /removeAttribute\("data-selected-day-header"\)/);
-  assert.match(pdfExport, /removeAttribute\("data-selected-day-body"\)/);
-  assert.match(pdfExport, /toCanvas\(exportNode/);
-  assert.doesNotMatch(pdfExport, /timetableIntervalGeometry|positionTimetable|buildPdfDays/);
+  assert.match(pngExport, /source\.cloneNode\(true\)/);
+  assert.match(pngExport, /exportNode\.scrollTop = 0/);
+  assert.match(pngExport, /exportNode\.scrollLeft = 0/);
+  assert.match(pngExport, /\[data-timetable-time-header\]/);
+  assert.match(pngExport, /\[data-timetable-day-axis\]/);
+  assert.match(pngExport, /position: relative !important/);
+  assert.match(pngExport, /querySelectorAll<HTMLElement>\("\[data-browser-date-focus\]"\)/);
+  assert.match(pngExport, /removeAttribute\("data-selected-day-header"\)/);
+  assert.match(pngExport, /removeAttribute\("data-selected-day-body"\)/);
+  assert.match(pngExport, /toCanvas\(exportNode/);
+  assert.doesNotMatch(pngExport, /timetableIntervalGeometry|positionTimetable|buildPdfDays/);
 });
 
-test("PDF remains filtered, week-labelled, static A4 output with a single horizontal-time header", () => {
-  assert.match(timetable, /teacherName: String\(teacherName\)/);
-  assert.match(timetable, /weekLabel: rangeLabel\(weekStart, weekEnd\)/);
-  assert.match(timetable, /platformLabel: platformFilter === "ALL"/);
-  assert.match(pdfExport, /Weekly Timetable/);
-  assert.match(pdfExport, /orientation: "landscape"/);
-  assert.match(pdfExport, /format: "a4"/);
-  assert.match(pdfExport, /TIMETABLE_EXPORT_WIDTH = 1800/);
+test("PNG exports the existing filtered grid at high resolution without PDF sizing", () => {
+  assert.match(timetable, /format="png"/);
+  assert.match(timetable, /source: desktopTimetable.current, weekStart/);
+  assert.match(pngExport, /Weekly Timetable/);
+  assert.match(pngExport, /TIMETABLE_EXPORT_WIDTH = 1800/);
+  assert.match(pngExport, /TIMETABLE_EXPORT_SCALE = 2/);
+  assert.match(pngExport, /image\.toBlob/);
+  assert.doesNotMatch(pngExport, /jsPDF|addPage|timetablePdfBands/);
   assert.equal((timetable.match(/data-timetable-time-header/g) ?? []).length, 1);
 });

@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, timetableClassColorIndex, timetablePlatformLabel, TIMETABLE_DAYS, timetableWeekStart, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
+import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, timetableClassColorIndex, TIMETABLE_DAYS, timetableWeekStart, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
 import { timetableDateHeaderOffset, timetableGridTemplate, timetableIntervalPixels } from "@/lib/timetable-geometry.mjs";
 
 const HOUR_COLUMN_WIDTH = 88;
@@ -93,15 +93,14 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
     observer.observe(toolbar.current); return () => observer.disconnect();
   }, []);
 
-  async function exportPdf() {
+  async function exportPng() {
     if (exportInProgress.current || !desktopTimetable.current) return;
     exportInProgress.current = true; setExporting(true); setExportError("");
     const diagnosticsEnabled = process.env.NODE_ENV !== "production" || window.location.hostname.startsWith("brightpath-attendance-staging.");
     try {
-      const teacherName = selectedTeacher === "ALL" ? "All Teachers" : teachers.find((row) => String(row.id) === selectedTeacher)?.english_name ?? "My Timetable";
-      const { exportTimetablePdf } = await import("@/lib/timetable-pdf-export");
-      await exportTimetablePdf({ source: desktopTimetable.current, teacherName: String(teacherName), weekLabel: rangeLabel(weekStart, weekEnd), weekStart, platformLabel: platformFilter === "ALL" ? "All Platforms" : timetablePlatformLabel(platformFilter), onDiagnostic: diagnosticsEnabled ? (diagnostic) => console.debug("timetable_pdf_export_stage", { role, selectedTeacher, platformFilter, teacherName, ...diagnostic }) : undefined });
-    } catch (error) { if (diagnosticsEnabled) console.error("timetable_pdf_export_failed", { role, selectedTeacher, error }); setExportError("Unable to generate timetable PDF. Please try again."); }
+      const { exportTimetablePng } = await import("@/lib/timetable-png-export");
+      await exportTimetablePng({ source: desktopTimetable.current, weekStart, onDiagnostic: diagnosticsEnabled ? (diagnostic) => console.debug("timetable_png_export_stage", { role, selectedTeacher, platformFilter, ...diagnostic }) : undefined });
+    } catch (error) { if (diagnosticsEnabled) console.error("timetable_png_export_failed", { role, selectedTeacher, error }); setExportError("Unable to generate timetable PNG. Please try again."); }
     finally { exportInProgress.current = false; setExporting(false); }
   }
 
@@ -116,7 +115,7 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
     <div ref={timetableViewport} data-timetable-scroll-container className="max-h-[calc(100vh-5rem)] overflow-auto rounded-xl border border-slate-200 bg-white">
       <div ref={toolbar} data-timetable-toolbar className="sticky left-0 top-0 z-50 border-b border-slate-200 bg-white p-2.5 shadow-sm" aria-label="Timetable week controls">
         {role === "MAIN_ADMIN" && <div className="mb-2 grid gap-2 border-b border-slate-100 pb-2 sm:grid-cols-2"><label className="text-xs font-semibold text-slate-600">Teacher:<Select value={selectedTeacher} onValueChange={setTeacherId}><SelectTrigger className="mt-1 h-9 bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All Teachers</SelectItem>{teachers.filter((row) => row.status !== "DISABLED").map((row) => <SelectItem key={String(row.id)} value={String(row.id)}>{String(row.english_name)}</SelectItem>)}</SelectContent></Select></label><label className="text-xs font-semibold text-slate-600">Platform:<Select value={platformFilter} onValueChange={setPlatformFilter}><SelectTrigger className="mt-1 h-9 bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All Platforms</SelectItem><SelectItem value="ZOOM">Zoom</SelectItem><SelectItem value="GOOGLE_MEET">Google Meet</SelectItem><SelectItem value="MICROSOFT_TEAMS">Microsoft Teams</SelectItem><SelectItem value="OTHER">Other</SelectItem></SelectContent></Select></label></div>}
-        <div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="ghost" onClick={() => changeWeek(-7)}><ChevronLeft /> Previous</Button><div className="min-w-52 flex-1 text-center"><Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}><PopoverTrigger asChild><button type="button" aria-label="Jump to date" className="w-full rounded-md px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700">{rangeLabel(weekStart, weekEnd)}</button></PopoverTrigger><PopoverContent aria-label="Jump to date" className="w-64 p-3" align="center"><label className="block text-xs font-semibold text-slate-600">Select a date<input aria-label="Select a date" type="date" value={focusDate ?? ""} className="mt-2 block w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm" onChange={(event) => chooseDate(event.target.value)} /></label><Button size="sm" variant="ghost" className="mt-2 w-full" onClick={goToday}>Today</Button></PopoverContent></Popover></div><Button size="sm" variant="ghost" onClick={() => changeWeek(7)}>Next <ChevronRight /></Button><ExportFileButton loading={exporting} onExport={exportPdf}/></div>
+        <div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="ghost" onClick={() => changeWeek(-7)}><ChevronLeft /> Previous</Button><div className="min-w-52 flex-1 text-center"><Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}><PopoverTrigger asChild><button type="button" aria-label="Jump to date" className="w-full rounded-md px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700">{rangeLabel(weekStart, weekEnd)}</button></PopoverTrigger><PopoverContent aria-label="Jump to date" className="w-64 p-3" align="center"><label className="block text-xs font-semibold text-slate-600">Select a date<input aria-label="Select a date" type="date" value={focusDate ?? ""} className="mt-2 block w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm" onChange={(event) => chooseDate(event.target.value)} /></label><Button size="sm" variant="ghost" className="mt-2 w-full" onClick={goToday}>Today</Button></PopoverContent></Popover></div><Button size="sm" variant="ghost" onClick={() => changeWeek(7)}>Next <ChevronRight /></Button><ExportFileButton format="png" loading={exporting} onExport={exportPng}/></div>
       </div>
       {exportError && <p role="alert" className="m-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{exportError}</p>}
       {!lessons.length && <p className="m-3 rounded-lg bg-slate-50 p-3 text-center text-sm text-slate-500">No lessons scheduled for this week.</p>}

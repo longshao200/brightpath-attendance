@@ -8,7 +8,6 @@ import {createServer} from 'node:http';
 import {resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {chromium} from 'playwright';
-import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {sample} from '../tests/support/pdf-stabilization-fixture.mjs';
 import {makeReportPdf} from '../lib/report-pdf-renderer.mjs';
 const out=resolve(process.env.QA_OUTPUT_DIR??'/tmp/brightpath-pdf-stabilization');await mkdir(out,{recursive:true});
@@ -24,14 +23,9 @@ try{
   await page.goto(`http://127.0.0.1:${server.address().port}/?mode=stabilization&role=${role}`);
   await page.waitForSelector('[data-timetable-capture-source]');
   const cards=await page.locator('[data-timetable-capture-source] [data-timetable-lesson]').count();assert.equal(cards,14);
-  const download=page.waitForEvent('download');await page.getByRole('button',{name:'Export PDF',exact:true}).click();
-  const file=`${out}/${role}-timetable.pdf`;await(await download).saveAs(file);
-  const task=getDocument({data:new Uint8Array(await readFile(file))});
-  try{const pdf=await task.promise;for(let n=1;n<=pdf.numPages;n++){
-   const p=await pdf.getPage(n),text=(await p.getTextContent()).items.map(i=>i.str).join(' ');
-   assert.match(text,/BrightPath Tuition Centre/);assert.match(text,/Weekly Timetable/);assert.doesNotMatch(text,/Teacher:|Platform:|Week:|Dates:|\d+ \/ \d+/);
-   execFileSync('pdftoppm',['-f',String(n),'-singlefile','-scale-to','1800','-png',file,`${out}/${role}-timetable-${n}`],{stdio:'pipe'});
-  }results.push({role,type:'timetable',pages:pdf.numPages,cards,removedMetadata:true});}finally{await task.destroy();}
+  const download=page.waitForEvent('download');await page.getByRole('button',{name:'Export PNG',exact:true}).click();
+  const file=`${out}/${role}-timetable.png`;await(await download).saveAs(file);
+  results.push({role,type:'timetable PNG',cards});
   await page.close();
   const {sections}=sample(role,45);const attendance=`${out}/${role}-class-attendance.pdf`;
   await writeFile(attendance,makeReportPdf('Class Attendance Report',[],sections,{landscape:true,compactHeader:true}));
