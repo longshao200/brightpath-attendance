@@ -410,3 +410,50 @@ for(const action of ['approve','cancel_lesson'])test(`Replacement ${action} publ
  assert.ok(h.notices.some(n=>n.account==='qa-ngck'&&n.scopes.includes('zoom')&&n.scopes.includes('app')));
  assert.ok(h.notices.some(n=>n.account==='qa-junwei'));assert.ok(!h.notices.some(n=>n.account==='qa-outsider'));
 });
+
+for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`approval switches back to source account and publishes exact account identity (${account}, ${postgres?'Postgres':'SQLite'})`,async t=>{
+ const f=await setup(t,postgres,false),{h}=f;
+ const other=account==='ZOOM_ACCOUNT_1'?'ZOOM_ACCOUNT_2':'ZOOM_ACCOUNT_1';
+ if(account==='ZOOM_ACCOUNT_2'){
+  await h.exec("UPDATE zoom_class_mappings SET zoom_meeting_id='6161' WHERE class_slot_id='qa-zoom-sibling-slot'");
+  await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='6161' WHERE slot_id='qa-zoom-sibling-slot'");
+  await h.exec("UPDATE zoom_class_mappings SET provider_account_key=? WHERE class_slot_id='qa-fixed-slot'",[account]);
+  await h.exec("UPDATE class_slot_provider_mappings SET provider_account_key=? WHERE slot_id='qa-fixed-slot'",[account]);
+  h.meetings.set(`${account}:5151`,structuredClone(f.meeting));
+ }
+ if(account==='ZOOM_ACCOUNT_2'){
+  await h.exec("UPDATE zoom_class_mappings SET class_slot_id=NULL WHERE class_slot_id='qa-fixed-slot'");
+  await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='zoom-series:5151:slot:qa-fixed-slot' WHERE slot_id='qa-fixed-slot'");
+ }
+ const mappings=await h.identity(),before=structuredClone(h.meetings.get(`${account}:5151`));
+ const pending=await h.call('ngck','zoom-schedule',{...f.body,providerAccountKey:other,originalProviderAccountKey:account});
+ assert.equal(pending.status,201,JSON.stringify(pending));assert.equal(pending.body.status,'PENDING');assert.deepEqual(writes(h),[]);
+ const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:f.body.bookingId,providerAccountKey:account});
+ assert.equal(approved.status,200,JSON.stringify(approved));
+ const booking=(await h.exec('SELECT * FROM zoom_booking_requests WHERE id=?',[f.body.bookingId])).results[0];
+ assert.equal(h.calls.filter(call=>call.method==='GET'&&call.path==='/v2/meetings/5151').length,3,'one resolution, pre-mutation verification and post-mutation verification');
+ assert.equal(booking.provider_account_key,account);assert.equal(booking.provider_meeting_id,'5151');assert.equal(booking.status,'BOOKED');
+ assert.equal(booking.provider_meeting_kind,'RECURRING');assert.equal((await row(h,f.source.id)).status,'REPLACED');
+ const replacement=await row(h,approved.body.lessonId);assert.equal(replacement.replaces_lesson_id,f.source.id);assert.equal(replacement.class_slot_id,f.source.class_slot_id);
+ assert.deepEqual(writes(h).map(call=>[call.account,call.method,call.query]),[[account,'PATCH','?occurrence_id=ZOOM_ACCOUNT_1-occ']]);
+ const moved=h.meetings.get(`${account}:5151`);assert.deepEqual(moved.occurrences[1],before.occurrences[1]);assert.equal(moved.join_url,before.join_url);
+ assert.ok(!moved.occurrences.some(occ=>Date.parse(occ.start_time)===Date.parse(before.occurrences[0].start_time)));
+ const retried=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:f.body.bookingId,providerAccountKey:account});assert.equal(retried.status,200);assert.equal(writes(h).length,1);
+ const projected=await h.call('qa-admin','zoom-schedule');const item=projected.body.items.find(item=>item.occurrence_id===replacement.id);assert.equal(item.provider_account_key,account);assert.equal(item.zoom_meeting_id,'5151');
+ assert.deepEqual(await h.identity(),mappings);
+});
+
+test('uncertain same-account approval cannot fall through to cross-account creation on retry',async t=>{
+ const f=await setup(t),{h}=f;
+ assert.equal((await h.call('ngck','zoom-schedule',f.body)).body.status,'PENDING');
+ let patched=false;h.hook(call=>{if(call.method==='PATCH')patched=true;});h.fail(call=>patched&&call.method==='GET');
+ const uncertain=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:f.body.bookingId,providerAccountKey:'ZOOM_ACCOUNT_1'});
+ assert.equal(uncertain.status,409);assert.equal(writes(h).length,1);
+ h.fail(null);h.hook(null);
+ const switched=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:f.body.bookingId,providerAccountKey:'ZOOM_ACCOUNT_2'});
+ assert.equal(switched.status,409,JSON.stringify(switched));assert.equal(switched.body.code,'ZOOM_V3_BLOCKED');
+ assert.deepEqual(writes(h).map(call=>call.method),['PATCH']);
+ assert.equal((await h.exec('SELECT status FROM zoom_booking_requests WHERE id=?',[f.body.bookingId])).results[0].status,'PENDING');
+ const reconciled=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:f.body.bookingId,providerAccountKey:'ZOOM_ACCOUNT_1'});
+ assert.equal(reconciled.status,200,JSON.stringify(reconciled));assert.equal(writes(h).length,1);
+});

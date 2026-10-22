@@ -205,7 +205,7 @@ async function publish(state: Receipt,actorId: string,authorized: ()=>Promise<bo
     const booking=state.booking!;
     statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED',reason='Replacement scheduled',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(state.lesson.id));
     statements.push(db.prepare("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled) VALUES (?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,?)").bind(state.lessonId,booking.class_id,state.lesson.class_slot_id??null,booking.teacher_id,booking.lesson_date,booking.start_time,booking.end_time,state.lesson.lesson_date,state.lesson.id,booking.notes??null,booking.calendar_sync_enabled??0));
-    statements.push(db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',provider_status='BOOKED',provider_meeting_id=?,provider_meeting_kind=?,approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(resource.meetingId,resource.meetingType===2?'ONE_OFF':'RECURRING',state.lessonId,actorId,booking.id));
+    statements.push(db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',provider_status='BOOKED',provider_account_key=?,provider_meeting_id=?,provider_meeting_kind=?,approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(resource.account,resource.meetingId,resource.meetingType===2?'ONE_OFF':'RECURRING',state.lessonId,actorId,booking.id));
     statements.push(pointerStatement(state.lessonId,{...pointer,source:state.lesson},actorId));
     statements.push(pointerStatement(state.lesson.id,{...pointer,schedule:state.before,source:undefined},actorId));
   }else if(state.kind==='CANCEL_REPLACEMENT'){
@@ -353,8 +353,13 @@ export async function bookSameAccountZoomV3(booking: Row,actorId: string,getOrig
   if(!original)return blocked('An eligible exact Regular occurrence is required.');
   if(!saved&&original.original_provider_account_key&&booking.provider_account_key!==original.original_provider_account_key)return null;
   if(!saved&&!decode<Pointer>(await read(pointerKey(original.id)))&&await getDb().prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(`zoom-restored-provider:${String(original.id)}`).first())return blocked('Legacy restored one-off source must be reconciled before V3 booking.');
-  const pointer=saved?{resource:saved.resource}:await resolve(original);
-  if(booking.provider_account_key!==pointer.resource.account)return null;
+  // Account routing uses saved ownership only. executeZoomLifecycleV3 resolves
+  // and verifies the full resource before preparing a new operation; resolving
+  // here too repeated the same SQL and provider GET on every approval.
+  const pointer=saved?{resource:saved.resource}:decode<Pointer>(await read(pointerKey(original.id)));
+  const sourceAccount=pointer?.resource.account??original.original_provider_account_key;
+  if(saved&&booking.provider_account_key!==sourceAccount)return blocked('Resume the Replacement on its saved Zoom account.');
+  if(booking.provider_account_key!==sourceAccount)return null;
   if(!saved&&(booking.provider_meeting_id||await getDb().prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_REPLACEMENT_BOOKING'").bind(`zoom-replacement-booking:${String(booking.id)}`).first()))return blocked('Legacy in-flight Replacement must be reconciled before V3 can move its source.');
   // Freeze the pending booking payload in the operation receipt. Publication
   // updates its state, but retries must still present the same requested fields.
