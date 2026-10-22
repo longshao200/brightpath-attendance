@@ -14,3 +14,11 @@ test('download fixes request URL before async response, validates MIME and prese
  const invalid=load(hooks(),{...deps,fetch:async()=>new Response(new Blob(['bad'],{type:'text/plain'}))}).downloadReport;await assert.rejects(invalid('/api/reports/pdf?id=A','pdf'),/invalid or empty/);
  const denied=load(hooks(),{...deps,fetch:async()=>Response.json({error:'Access denied'},{status:403})}).downloadReport;await assert.rejects(denied('/api/reports/excel?id=A','excel'),/Access denied/);
 });
+test('PNG button names the image format and retains the shared download lock without changing PDF/Excel labels',async()=>{
+ const state=hooks(),Button=load(state).ExportFileButton,button=tree=>elements(tree).find(e=>e.type==='button');let calls=0,finish;const pending=new Promise(r=>finish=r);
+ const draw=()=>{state.reset();return Button({format:'png',onExport:async()=>{calls++;await pending;}});};
+ const png=button(draw());assert.equal(png.props.title,'Export PNG');assert.equal(png.props['aria-label'],'Export PNG');
+ png.props.onClick();png.props.onClick();assert.equal(calls,1);assert.equal(button(draw()).props.disabled,true);
+ finish();await new Promise(r=>setImmediate(r));assert.equal(button(draw()).props.disabled,false);
+ for(const [format,label] of [['pdf','Export PDF'],['excel','Export Excel']]){const h=hooks();h.reset();assert.equal(button(load(h).ExportFileButton({format,onExport:async()=>{}})).props['aria-label'],label);}
+});

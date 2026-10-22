@@ -1,0 +1,102 @@
+[
+  {
+    "role": "MAIN_ADMIN",
+    "mode": "normal",
+    "width": 3680,
+    "height": 2758,
+    "cards": 14,
+    "completeWeek": true,
+    "sourceUnchanged": true,
+    "oneDownload": true
+  },
+  {
+    "role": "MAIN_ADMIN",
+    "mode": "wide",
+    "width": 4296,
+    "height": 3964,
+    "cards": 14,
+    "completeWeek": true,
+    "sourceUnchanged": true,
+    "oneDownload": true
+  },
+  {
+    "role": "MAIN_ADMIN",
+    "mode": "short",
+    "width": 3680,
+    "height": 8402,
+    "cards": 14,
+    "completeWeek": true,
+    "sourceUnchanged": true,
+    "oneDownload": true
+  },
+  {
+    "role": "MAIN_ADMIN",
+    "mode": "dense",
+    "width": 3680,
+    "height": 10438,
+    "cards": 56,
+    "completeWeek": true,
+    "sourceUnchanged": true,
+    "oneDownload": true
+  },
+  {
+    "role": "MAIN_ADMIN",
+    "mode": "empty",
+    "width": 3680,
+    "height": 1562,
+    "cards": 0,
+    "completeWeek": true,
+    "sourceUnchanged": true,
+    "oneDownload": true
+  },
+  {
+    "role": "TEACHER",
+    "mode": "normal",
+    "width": 3680,
+    "height": 2266,
+    "cards": 11,
+    "completeWeek": true,
+    "sourceUnchanged": true,
+    "oneDownload": true
+  },
+  {
+    "role": "TEACHER",
+    "mode": "wide",
+    "width": 4296,
+    "height": 3138,
+    "cards": 11,
+    "completeWeek": true,
+    "sourceUnchanged": true,
+    "oneDownload": true
+  },
+  {
+    "role": "TEACHER",
+    "mode": "short",
+    "width": 3680,
+    "height": 6692,
+    "cards": 11,
+    "completeWeek": true,
+    "sourceUnchanged": true,
+    "oneDownload": true
+  },
+  {
+    "role": "TEACHER",
+    "mode": "dense",
+    "width": 3680,
+    "height": 7846,
+    "cards": 42,
+    "completeWeek": true,
+    "sourceUnchanged": true,
+    "oneDownload": true
+  },
+  {
+    "role": "TEACHER",
+    "mode": "empty",
+    "width": 3680,
+    "height": 1562,
+    "cards": 0,
+    "completeWeek": true,
+    "sourceUnchanged": true,
+    "oneDownload": true
+  }
+]

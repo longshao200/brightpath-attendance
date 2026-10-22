@@ -1,23 +1,18 @@
 import { toCanvas } from "html-to-image";
-import { jsPDF } from "jspdf";
-import { timetablePdfBands } from "./timetable-pdf-pages.mjs";
 
 export const TIMETABLE_EXPORT_WIDTH = 1800;
 export const TIMETABLE_EXPORT_SCALE = 2;
 
-type TimetablePdfExport = Readonly<{
+type TimetablePngExport = Readonly<{
   source: HTMLElement;
-  teacherName: string;
-  platformLabel: string;
-  weekLabel: string;
   weekStart: string;
-  onDiagnostic?: (diagnostic: TimetablePdfDiagnostic) => void;
+  onDiagnostic?: (diagnostic: TimetablePngDiagnostic) => void;
 }>;
 
-export type TimetablePdfStage = "clone" | "toCanvas" | "toDataURL" | "addImage" | "save";
+export type TimetablePngStage = "clone" | "toCanvas" | "toBlob" | "save";
 
-export type TimetablePdfDiagnostic = Readonly<{
-  stage: TimetablePdfStage;
+export type TimetablePngDiagnostic = Readonly<{
+  stage: TimetablePngStage;
   source: Readonly<{ offsetWidth: number; scrollWidth: number; offsetHeight: number; scrollHeight: number; display: string; visibility: string; hidden: boolean; childCount: number }>;
   clone?: Readonly<{ width: number; height: number }>;
   canvas?: Readonly<{ width: number; height: number }>;
@@ -25,10 +20,10 @@ export type TimetablePdfDiagnostic = Readonly<{
   error?: unknown;
 }>;
 
-export class TimetablePdfExportError extends Error {
-  constructor(public readonly stage: TimetablePdfStage, public readonly cause: unknown) {
-    super(`Timetable PDF export failed during ${stage}.`, { cause });
-    this.name = "TimetablePdfExportError";
+export class TimetablePngExportError extends Error {
+  constructor(public readonly stage: TimetablePngStage, public readonly cause: unknown) {
+    super(`Timetable PNG export failed during ${stage}.`, { cause });
+    this.name = "TimetablePngExportError";
   }
 }
 
@@ -39,9 +34,9 @@ function nextPaint() {
 /**
  * Captures the existing desktop timetable DOM rather than laying out lessons a
  * second time. The temporary fixed-width clone makes exports deterministic on
- * desktop and mobile while keeping surrounding application UI out of the PDF.
+ * desktop and mobile while keeping surrounding application UI out of the PNG.
  */
-export async function exportTimetablePdf({ source, weekStart, onDiagnostic }: TimetablePdfExport) {
+export async function exportTimetablePng({ source, weekStart, onDiagnostic }: TimetablePngExport) {
   const sourceStyle = getComputedStyle(source);
   const sourceDiagnostic = {
     offsetWidth: source.offsetWidth,
@@ -53,17 +48,17 @@ export async function exportTimetablePdf({ source, weekStart, onDiagnostic }: Ti
     hidden: source.classList.contains("hidden"),
     childCount: source.childElementCount,
   };
-  const report = (stage: TimetablePdfStage, ok: boolean, details: Omit<TimetablePdfDiagnostic, "stage" | "source" | "ok"> = {}) => {
+  const report = (stage: TimetablePngStage, ok: boolean, details: Omit<TimetablePngDiagnostic, "stage" | "source" | "ok"> = {}) => {
     onDiagnostic?.({ stage, source: sourceDiagnostic, ok, ...details });
   };
-  const runStage = async <T>(stage: TimetablePdfStage, operation: () => T | Promise<T>, details: Omit<TimetablePdfDiagnostic, "stage" | "source" | "ok" | "error"> = {}) => {
+  const runStage = async <T>(stage: TimetablePngStage, operation: () => T | Promise<T>, details: Omit<TimetablePngDiagnostic, "stage" | "source" | "ok" | "error"> = {}) => {
     try {
       const result = await operation();
       report(stage, true, details);
       return result;
     } catch (error) {
       report(stage, false, { ...details, error });
-      throw new TimetablePdfExportError(stage, error);
+      throw new TimetablePngExportError(stage, error);
     }
   };
   const host = document.createElement("div");
@@ -172,54 +167,52 @@ export async function exportTimetablePdf({ source, weekStart, onDiagnostic }: Ti
     if (canvas.width <= 0 || canvas.height <= 0) {
       const error = new Error("The timetable canvas has invalid dimensions.");
       report("toCanvas", false, { clone, canvas: canvasDiagnostic, error });
-      throw new TimetablePdfExportError("toCanvas", error);
+      throw new TimetablePngExportError("toCanvas", error);
     }
 
-    const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const margin = 10;
-    const imageTop = 24;
-    const availableWidth = pageWidth - margin * 2;
-    const availableHeight = pageHeight - imageTop - margin;
-    const widthScale = availableWidth / canvas.width;
-    const ratio = canvas.width / clone.width;
-    const header = exportNode.querySelector<HTMLElement>("[data-timetable-time-header]");
-    const headerHeight = Math.round((header?.getBoundingClientRect().height ?? 0) * ratio);
-    const boundaries = [headerHeight];
-    for (const row of exportNode.querySelectorAll<HTMLElement>("[data-timetable-day-row]")) {
-      const rect = row.getBoundingClientRect();
-      const top = (rect.top - cloneRect.top) * ratio;
-      const laneHeight = Number(row.dataset.exportLaneHeight) * ratio;
-      for (let lane = 1; lane < Number(row.dataset.lanes); lane++) boundaries.push(Math.round(top + lane * laneHeight));
-      boundaries.push(Math.round((rect.bottom - cloneRect.top) * ratio));
+    // Keep the captured grid at its full resolution: no paper sizing or page slices.
+    const image = document.createElement("canvas");
+    const scale = canvas.width / captureWidth;
+    const margin = Math.round(20 * scale);
+    const headerHeight = Math.round(76 * scale);
+    image.width = canvas.width + margin * 2;
+    image.height = canvas.height + headerHeight + margin * 2;
+    try {
+      await runStage("toCanvas", () => {
+        const context = image.getContext("2d");
+        if (!context) throw new Error("Timetable image canvas unavailable.");
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, image.width, image.height);
+        context.fillStyle = "#0f172a";
+        context.font = `bold ${20 * scale}px Arial, sans-serif`;
+        context.fillText("BrightPath Tuition Centre", margin, margin + 22 * scale);
+        context.font = `bold ${30 * scale}px Arial, sans-serif`;
+        context.fillText("Weekly Timetable", margin, margin + 58 * scale);
+        context.drawImage(canvas, margin, margin + headerHeight);
+      }, { clone, canvas: canvasDiagnostic });
+      const blob = await runStage("toBlob", () => new Promise<Blob>((resolve, reject) => {
+        image.toBlob((blob) => {
+          if (!blob || blob.type !== "image/png" || !blob.size) reject(new Error("The timetable PNG could not be encoded."));
+          else resolve(blob);
+        }, "image/png");
+      }), { clone, canvas: canvasDiagnostic });
+      await runStage("save", () => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        try {
+          link.href = url;
+          link.download = `brightpath-timetable-${weekStart}.png`;
+          document.body.appendChild(link);
+          link.click();
+        } finally {
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+      }, { clone, canvas: canvasDiagnostic });
+    } finally {
+      image.width = 0; image.height = 0;
+      canvas.width = 0; canvas.height = 0;
     }
-    if (boundaries.length === 1) boundaries.push(canvas.height);
-    const bands = timetablePdfBands(boundaries, availableHeight / widthScale - headerHeight);
-    for (const [index, band] of bands.entries()) {
-      if (index) pdf.addPage();
-      pdf.setTextColor(15, 23, 42);
-      pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(11);
-      pdf.text("BrightPath Tuition Centre", margin, 10);
-      pdf.setFontSize(16);
-      pdf.text("Weekly Timetable", margin, 18);
-      const pageCanvas = document.createElement("canvas");
-      pageCanvas.width = canvas.width;
-      pageCanvas.height = headerHeight + band.end - band.start;
-      const context = pageCanvas.getContext("2d");
-      if (!context) throw new TimetablePdfExportError("toCanvas", new Error("PDF page canvas unavailable."));
-      context.drawImage(canvas, 0, 0, canvas.width, headerHeight, 0, 0, canvas.width, headerHeight);
-      context.drawImage(canvas, 0, band.start, canvas.width, band.end - band.start, 0, headerHeight, canvas.width, band.end - band.start);
-      // A single unusually tall card stays intact and fits on its own page.
-      const scale = Math.min(widthScale, availableHeight / pageCanvas.height);
-      const imageWidth = pageCanvas.width * scale;
-      const imageHeight = pageCanvas.height * scale;
-      const image = await runStage("toDataURL", () => pageCanvas.toDataURL("image/jpeg", 0.96), { clone, canvas: canvasDiagnostic });
-      await runStage("addImage", () => pdf.addImage(image, "JPEG", margin, imageTop, imageWidth, imageHeight, undefined, "FAST"), { clone, canvas: canvasDiagnostic });
-      pageCanvas.width = 0; pageCanvas.height = 0;
-    }
-    await runStage("save", () => pdf.save(`brightpath-timetable-${weekStart}.pdf`), { clone, canvas: canvasDiagnostic });
   } finally {
     host.remove();
   }
