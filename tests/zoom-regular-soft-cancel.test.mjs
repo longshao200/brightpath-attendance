@@ -86,7 +86,7 @@ test('concurrent Soft Cancel/Restore converge without provider writes',async t=>
 for(const timing of ['before','after'])test(`Soft Restore survives ${timing} local commit failure without provider creation`,async t=>{
  const f=await setup(t),{h}=f;assert.equal((await f.cancel()).status,200);
  const batch=h.db.batch.bind(h.db);let fail=true;
- h.db.batch=async entries=>{if(entries.every(entry=>entry.sql.startsWith('SELECT')))return batch(entries);if(fail&&timing==='before'){fail=false;throw new Error('Synthetic rollback');}const result=await batch(entries);if(fail){fail=false;throw new Error('Synthetic lost commit response');}return result;};
+ h.db.batch=async entries=>{if(!entries.some(entry=>entry.sql.startsWith('UPDATE lesson_instances SET')))return batch(entries);if(fail&&timing==='before'){fail=false;throw new Error('Synthetic rollback');}const result=await batch(entries);if(fail){fail=false;throw new Error('Synthetic lost commit response');}return result;};
  assert.equal((await f.restore()).status,409);assert.equal((await row(h,f.id)).status,timing==='before'?'CANCELLED':'ACTIVE');assert.equal((await f.restore()).status,200);assert.deepEqual(writes(h),[]);
 });
 test('mapping/permission changes during original verification cannot publish Soft Restore',async t=>{

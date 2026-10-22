@@ -1,3 +1,4 @@
+import {timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings} from '../../lib/database-operation-timing.ts';
 import { captureZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '../../lib/zoom-occurrence-v3.mjs';
 import {readFileSync} from 'node:fs';
 import {zoomMeetingJoinUrl} from '../../lib/zoom-schedule-projection.mjs';
@@ -14,6 +15,7 @@ const replacementHelperSource=readFileSync(new URL('../../lib/zoom-replacement-c
 const bookingLifecycleSource=readFileSync(new URL('../../lib/zoom-replacement-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 export function compile(source, dependencies = {}, result = '') {
+  if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if (!dependencies.finalizeAttendanceStatements && /finalizeAttendanceStatements|attendanceSessionLocks/.test(source)) {
     const finalizationSource=readFileSync(new URL('../../lib/attendance-finalization.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
     const js=ts.transpileModule(finalizationSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;

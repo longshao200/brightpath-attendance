@@ -1,3 +1,4 @@
+import { withDatabaseTimings, withoutDatabaseTimings } from '@/lib/database-operation-timing';
 import { notifyPendingZoomBooking } from "@/lib/zoom-booking-email";
 import { zoomLifecycleStatus } from "@/lib/zoom-lifecycle-v3";
 import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
@@ -235,7 +236,11 @@ async function approvalOriginalLesson(booking: Row) {
 async function finishReplacementBooking(booking: Row,user: User,status=200) {
   try{
     const result=await bookZoomReplacement(booking,user.id,()=>approvalOriginalLesson(booking),()=>selectedBookingTeacherAuthorized(String(booking.class_id),String(booking.teacher_id)));
-    if(!result.retried)waitUntil(syncLessonToGoogle(String(result.lessonId),{operation:"zoom_booking_approved"}).then(()=>undefined));
+    if(!result.retried)waitUntil(withoutDatabaseTimings(async()=>{
+      const started=performance.now();
+      try{await syncLessonToGoogle(String(result.lessonId),{operation:'zoom_booking_approved'});}
+      finally{console.info('brightpath_zoom_approval_calendar_timing',{duration_ms:Math.round(performance.now()-started),deferred:true});}
+    }));
     return Response.json(result,{status});
   }catch(error){
     if(((error instanceof Error&&'code' in error&&error.code==='ZOOM_V3_BLOCKED')||await getDb().prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3:booking-${String(booking.id)}`).first()))return Response.json({ok:false,error:error instanceof Error?error.message:'Occurrence move is unverified; retry the same booking.',code:'ZOOM_V3_BLOCKED',id:booking.id,status:'PENDING',bookingSaved:true},{status:409});
@@ -301,6 +306,10 @@ async function verifyBookingCalendarCapabilities(db: ReturnType<typeof getDb>) {
 }
 
 export async function POST(request: Request) {
+  return withDatabaseTimings(()=>handlePost(request));
+}
+
+async function handlePost(request: Request) {
   const requestStarted=performance.now();
   try {
     const user = await requireUser(request);
@@ -488,6 +497,16 @@ export async function POST(request: Request) {
       }
       return Response.json({ ok: true, id: bookingId, status: "PENDING", providerStatus: "DISABLED" }, { status: 201 });
     }
+    if(body.action==='booking_status'){
+      if(user.role!=='MAIN_ADMIN')return Response.json({error:'Only the Main Admin can check approval results.'},{status:403});
+      const booking=await db.prepare(`SELECT b.id,b.status,b.provider_status,b.provider_account_key,b.provider_meeting_id,b.approved_lesson_id
+        FROM zoom_booking_requests b JOIN classes c ON c.id=b.class_id
+        JOIN lesson_instances li ON li.id=b.approved_lesson_id AND li.class_id=b.class_id AND li.status='ACTIVE'
+        WHERE b.id=? AND b.status='BOOKED' AND b.lesson_type='REPLACEMENT' AND li.type='REPLACEMENT'
+          AND b.provider_status='BOOKED' AND b.provider_meeting_id IS NOT NULL AND c.status='ACTIVE'
+          AND (b.original_lesson_id IS NULL OR li.replaces_lesson_id=b.original_lesson_id)`).bind(clean(body.bookingId)).first<Row>();
+      return Response.json(booking?{ok:true,id:booking.id,status:'BOOKED',lessonId:booking.approved_lesson_id,providerStatus:booking.provider_status,providerAccountKey:booking.provider_account_key,providerMeetingId:booking.provider_meeting_id,retried:true}:{ok:false,status:'UNCONFIRMED'},{headers:{'Cache-Control':'private, no-store'}});
+    }
     if (body.action === "approve") {
       const approvalStarted=requestStarted;
       if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can approve Zoom bookings." }, { status: 403 });
@@ -506,8 +525,11 @@ export async function POST(request: Request) {
         console.info('brightpath_zoom_approve_timing',{lesson_type:booking.lesson_type,...Object.fromEntries(Object.entries(timings).map(([phase,ms])=>[phase,Math.round(ms)]))});
         return response;
       };
-      if (!(await selectedBookingTeacherAuthorized(String(booking.class_id), String(booking.teacher_id)))) return Response.json({ error: "The requesting Teacher is no longer authorized for this Class." }, { status: 403 });
-      await verifyBookingCalendarCapabilities(db);
+      const [teacherAllowed]=await Promise.all([
+        selectedBookingTeacherAuthorized(String(booking.class_id),String(booking.teacher_id)),
+        verifyBookingCalendarCapabilities(db),
+      ]);
+      if(!teacherAllowed)return Response.json({error:"The requesting Teacher is no longer authorized for this Class."},{status:403});
       const providerAccountKey = requestedAccount(body.providerAccountKey ?? booking.provider_account_key);
       const occupancyStarted=performance.now();
       const schedule = await scheduleRows(String(booking.lesson_date), String(booking.lesson_date), user, false);

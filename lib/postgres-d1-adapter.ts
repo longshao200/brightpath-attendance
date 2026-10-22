@@ -1,3 +1,4 @@
+import { timeDatabaseOperation } from '@/lib/database-operation-timing';
 import { Client, types, type QueryResult, type QueryResultRow } from "pg";
 import type {
   ApplicationDatabase,
@@ -163,14 +164,14 @@ export class PostgresD1Database implements ApplicationDatabase {
       // Keep SET LOCAL inside BEGIN: pooled connections must not leak settings.
       await client.query("BEGIN; SET LOCAL search_path TO brightpath, public; SET LOCAL TIME ZONE 'UTC'");
     } catch (error) {
-      await client.query("ROLLBACK").catch(() => undefined);
+      await timeDatabaseOperation('rollback',()=>client.query("ROLLBACK")).catch(() => undefined);
       throw error;
     }
   }
 
   private async query<T extends DatabaseRow>(client: Client, statement: PostgresPreparedStatement) {
     const sql = translateSqlForPostgres(statement.sourceSql);
-    const result = await client.query(sql, statement.values);
+    const result = await timeDatabaseOperation('query',()=>client.query(sql, statement.values));
     return asDatabaseResult<T>(result);
   }
 
@@ -178,17 +179,17 @@ export class PostgresD1Database implements ApplicationDatabase {
     const client = this.createClient();
     let transactionStarted = false;
     try {
-      await client.connect();
-      await this.beginTransaction(client);
+      await timeDatabaseOperation('connect',()=>client.connect());
+      await timeDatabaseOperation('begin',()=>this.beginTransaction(client));
       transactionStarted = true;
       const result = await this.query<T>(client, statement);
-      await client.query("COMMIT");
+      await timeDatabaseOperation('commit',()=>client.query("COMMIT"));
       return result;
     } catch (error) {
-      if (transactionStarted) await client.query("ROLLBACK").catch(() => undefined);
+      if (transactionStarted) await timeDatabaseOperation('rollback',()=>client.query("ROLLBACK")).catch(() => undefined);
       throw normalizePostgresError(error);
     } finally {
-      await client.end().catch(() => undefined);
+      await timeDatabaseOperation('close',()=>client.end()).catch(() => undefined);
     }
   }
 
@@ -196,8 +197,8 @@ export class PostgresD1Database implements ApplicationDatabase {
     const client = this.createClient();
     let transactionStarted = false;
     try {
-      await client.connect();
-      await this.beginTransaction(client);
+      await timeDatabaseOperation('connect',()=>client.connect());
+      await timeDatabaseOperation('begin',()=>this.beginTransaction(client));
       transactionStarted = true;
       const results: DatabaseResult[] = [];
       for (const statement of statements) {
@@ -206,13 +207,13 @@ export class PostgresD1Database implements ApplicationDatabase {
         }
         results.push(await this.query(client, statement));
       }
-      await client.query("COMMIT");
+      await timeDatabaseOperation('commit',()=>client.query("COMMIT"));
       return results;
     } catch (error) {
-      if (transactionStarted) await client.query("ROLLBACK").catch(() => undefined);
+      if (transactionStarted) await timeDatabaseOperation('rollback',()=>client.query("ROLLBACK")).catch(() => undefined);
       throw normalizePostgresError(error);
     } finally {
-      await client.end().catch(() => undefined);
+      await timeDatabaseOperation('close',()=>client.end()).catch(() => undefined);
     }
   }
 }
