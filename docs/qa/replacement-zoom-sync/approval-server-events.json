@@ -1,0 +1,186 @@
+[
+  {
+    "timestamp": "2026-10-22T05:58:38.435Z",
+    "requestId": "36266cf1cd875754ed4f06a093ea62a8",
+    "rayId": "a4e6449dbfbc6fb7",
+    "source": {
+      "level": "info",
+      "message": "POST https://brightpath-attendance-staging.shaolongho22214.workers.dev/api/zoom-schedule"
+    },
+    "workerWallTimeMs": 35259,
+    "cpuTimeMs": 245,
+    "colo": "CDG",
+    "protocol": "HTTP/3",
+    "status": 200,
+    "scriptVersion": "235c78ea-0f48-4e43-998b-0445d31e8120"
+  },
+  {
+    "timestamp": "2026-10-22T05:58:38.435Z",
+    "requestId": "36266cf1cd875754ed4f06a093ea62a8",
+    "rayId": "a4e6449dbfbc6fb7",
+    "source": {
+      "providerEventReturned": true,
+      "mappingWriteSucceeded": true,
+      "level": "info",
+      "message": "google_calendar_reconcile_succeeded",
+      "lessonInstanceId": "6f37e246-bc06-4a8f-906d-512e40a3b4b4",
+      "classId": "5c8e5df6-6d28-45d9-b958-18eee456ed5e",
+      "operation": "zoom_booking_approved"
+    },
+    "scriptVersion": "235c78ea-0f48-4e43-998b-0445d31e8120"
+  },
+  {
+    "timestamp": "2026-10-22T05:58:37.440Z",
+    "requestId": "36266cf1cd875754ed4f06a093ea62a8",
+    "rayId": "a4e6449dbfbc6fb7",
+    "source": {
+      "syncPreference": true,
+      "mappingFound": true,
+      "level": "info",
+      "message": "google_calendar_reconcile_provider_attempt",
+      "lessonInstanceId": "6f37e246-bc06-4a8f-906d-512e40a3b4b4",
+      "classId": "5c8e5df6-6d28-45d9-b958-18eee456ed5e",
+      "lessonType": "REPLACEMENT",
+      "operation": "zoom_booking_approved",
+      "requestMethod": "POST"
+    },
+    "scriptVersion": "235c78ea-0f48-4e43-998b-0445d31e8120"
+  },
+  {
+    "timestamp": "2026-10-22T05:58:33.710Z",
+    "requestId": "36266cf1cd875754ed4f06a093ea62a8",
+    "rayId": "a4e6449dbfbc6fb7",
+    "source": {
+      "level": "info",
+      "message": "brightpath_update_publication",
+      "recipients": 2,
+      "failed": 0,
+      "publication_ms": 631
+    },
+    "scriptVersion": "235c78ea-0f48-4e43-998b-0445d31e8120"
+  },
+  {
+    "timestamp": "2026-10-22T05:58:33.079Z",
+    "requestId": "36266cf1cd875754ed4f06a093ea62a8",
+    "rayId": "a4e6449dbfbc6fb7",
+    "source": {
+      "level": "info",
+      "message": "brightpath_zoom_approve_timing",
+      "lesson_type": "REPLACEMENT",
+      "auth": "***",
+      "occupancy": 492,
+      "preflight": 2566,
+      "booking": 24936,
+      "total": 28486
+    },
+    "scriptVersion": "235c78ea-0f48-4e43-998b-0445d31e8120"
+  },
+  {
+    "timestamp": "2026-10-22T05:58:33.079Z",
+    "requestId": "36266cf1cd875754ed4f06a093ea62a8",
+    "rayId": "a4e6449dbfbc6fb7",
+    "source": {
+      "level": "info",
+      "message": "brightpath_zoom_lifecycle_timing",
+      "kind": "REPLACE",
+      "prepare_ms": 6610,
+      "verify_ms": 6411,
+      "publish_ms": 5925,
+      "total_ms": 18946
+    },
+    "scriptVersion": "235c78ea-0f48-4e43-998b-0445d31e8120"
+  },
+  {
+    "timestamp": "2026-10-22T05:58:24.807Z",
+    "requestId": "36266cf1cd875754ed4f06a093ea62a8",
+    "rayId": "a4e6449dbfbc6fb7",
+    "source": {
+      "occurrence": false,
+      "level": "info",
+      "message": "brightpath_zoom_http_timing",
+      "providerAccountKey": "ZOOM_ACCOUNT_1",
+      "method": "GET",
+      "resource": "meeting",
+      "status": 200,
+      "duration_ms": 217
+    },
+    "scriptVersion": "235c78ea-0f48-4e43-998b-0445d31e8120"
+  },
+  {
+    "timestamp": "2026-10-22T05:58:24.590Z",
+    "requestId": "36266cf1cd875754ed4f06a093ea62a8",
+    "rayId": "a4e6449dbfbc6fb7",
+    "source": {
+      "occurrence": true,
+      "level": "info",
+      "message": "brightpath_zoom_http_timing",
+      "providerAccountKey": "ZOOM_ACCOUNT_1",
+      "method": "PATCH",
+      "resource": "meeting",
+      "status": 204,
+      "duration_ms": 298
+    },
+    "scriptVersion": "235c78ea-0f48-4e43-998b-0445d31e8120"
+  },
+  {
+    "timestamp": "2026-10-22T05:58:21.889Z",
+    "requestId": "36266cf1cd875754ed4f06a093ea62a8",
+    "rayId": "a4e6449dbfbc6fb7",
+    "source": {
+      "occurrence": false,
+      "level": "info",
+      "message": "brightpath_zoom_http_timing",
+      "providerAccountKey": "ZOOM_ACCOUNT_1",
+      "method": "GET",
+      "resource": "meeting",
+      "status": 200,
+      "duration_ms": 209
+    },
+    "scriptVersion": "235c78ea-0f48-4e43-998b-0445d31e8120"
+  },
+  {
+    "timestamp": "2026-10-22T05:58:17.636Z",
+    "requestId": "36266cf1cd875754ed4f06a093ea62a8",
+    "rayId": "a4e6449dbfbc6fb7",
+    "source": {
+      "occurrence": false,
+      "level": "info",
+      "message": "brightpath_zoom_http_timing",
+      "providerAccountKey": "ZOOM_ACCOUNT_1",
+      "method": "GET",
+      "resource": "meeting",
+      "status": 200,
+      "duration_ms": 224
+    },
+    "scriptVersion": "235c78ea-0f48-4e43-998b-0445d31e8120"
+  },
+  {
+    "timestamp": "2026-10-22T05:58:13.642Z",
+    "requestId": "36266cf1cd875754ed4f06a093ea62a8",
+    "rayId": "a4e6449dbfbc6fb7",
+    "source": {
+      "occurrence": false,
+      "level": "info",
+      "message": "brightpath_zoom_http_timing",
+      "providerAccountKey": "ZOOM_ACCOUNT_1",
+      "method": "GET",
+      "resource": "meeting",
+      "status": 200,
+      "duration_ms": 244
+    },
+    "scriptVersion": "235c78ea-0f48-4e43-998b-0445d31e8120"
+  },
+  {
+    "timestamp": "2026-10-22T05:58:13.398Z",
+    "requestId": "36266cf1cd875754ed4f06a093ea62a8",
+    "rayId": "a4e6449dbfbc6fb7",
+    "source": {
+      "freshToken": true,
+      "recoverScopePresent": true,
+      "level": "info",
+      "message": "zoom_token_scope_check",
+      "providerAccountKey": "ZOOM_ACCOUNT_1"
+    },
+    "scriptVersion": "235c78ea-0f48-4e43-998b-0445d31e8120"
+  }
+]

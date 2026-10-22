@@ -1,0 +1,707 @@
+{
+  "source_sha256": "43f06084299cf9b2fc40698197363e2d179b32d3119cee357497b31a2298b66e",
+  "source_entries": 26,
+  "sensitive_data_omitted": true,
+  "entries": [
+    {
+      "entry": 0,
+      "start": "1969-12-31T23:59:59.000Z",
+      "method": "",
+      "path": "/api/updates",
+      "protocol": "",
+      "status": 0,
+      "total_ms": 611307704.831,
+      "timings": {
+        "blocked": -1,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0,
+        "wait": 611307704.423,
+        "receive": 0.40799999237060547,
+        "_blocked_queueing": -1
+      },
+      "headers": {},
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 1,
+      "start": "1969-12-31T23:59:59.000Z",
+      "method": "",
+      "path": "/api/updates",
+      "protocol": "",
+      "status": 0,
+      "total_ms": 611341408.087,
+      "timings": {
+        "blocked": -1,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0,
+        "wait": 611341407.7700001,
+        "receive": 0.3169999122619629,
+        "_blocked_queueing": -1
+      },
+      "headers": {},
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 2,
+      "start": "2026-10-22T05:54:00.132Z",
+      "method": "GET",
+      "path": "/api/app",
+      "protocol": "h3",
+      "status": 200,
+      "total_ms": 3682.092000031844,
+      "timings": {
+        "blocked": 1.8279999940395355,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.42999999999999994,
+        "wait": 3678.310999966048,
+        "receive": 1.5230000717565417,
+        "_blocked_queueing": 1.0999999940395355,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e63eaf4c3bf114-CDG",
+        "server-timing": "base;dur=1426, relationships;dur=526, projection;dur=1460, cfExtPri"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 3,
+      "start": "2026-10-22T05:54:05.337Z",
+      "method": "GET",
+      "path": "/api/app",
+      "protocol": "h3",
+      "status": 200,
+      "total_ms": 3801.4369999291375,
+      "timings": {
+        "blocked": 2.1219999777898195,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.43799999999999994,
+        "wait": 3797.2589999711217,
+        "receive": 1.617999980226159,
+        "_blocked_queueing": 1.0519999777898192,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e63ecfdde5f114-CDG",
+        "server-timing": "base;dur=1279, relationships;dur=789, projection;dur=1484, cfExtPri"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 4,
+      "start": "2026-10-22T05:54:07.597Z",
+      "method": "GET",
+      "path": "/api/zoom-schedule",
+      "protocol": "h3",
+      "status": 200,
+      "total_ms": 2565.087999915704,
+      "timings": {
+        "blocked": 2.6709999939650295,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.5489999999999999,
+        "wait": 2560.772999965772,
+        "receive": 1.0949999559670687,
+        "_blocked_queueing": 1.8949999939650297,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e63eddfe41f114-CDG",
+        "server-timing": "auth;dur=499.0, schedule;dur=1747.0, sources;dur=990.0, total;dur=2246.0, cfExtPri"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 5,
+      "start": "2026-10-22T05:54:11.920Z",
+      "method": "POST",
+      "path": "/api/zoom-schedule",
+      "protocol": "h3",
+      "status": 200,
+      "total_ms": 8993.183999904431,
+      "timings": {
+        "blocked": 1.6599999170303343,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.42800000000000005,
+        "wait": 8989.968000012987,
+        "receive": 1.1279999744147062,
+        "_blocked_queueing": 0.9369999170303345,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e63ef8ff2af114-CDG",
+        "server-timing": "auth;dur=497.0, occupancy;dur=1505.0, preflight;dur=1625.0, provider_flow;dur=1620.0, publish;dur=1572.0, total;dur=7296.0, cfExtPri"
+      },
+      "action": "approve",
+      "bookingId": "4b1466fd-ceed-48cc-bafc-405f8502d562",
+      "result": {
+        "ok": true,
+        "status": "BOOKED",
+        "lessonId": "e4a2166f-50ea-4e8b-98ce-942edf596a65",
+        "providerStatus": "BOOKED",
+        "providerMeetingId": "84641824369"
+      }
+    },
+    {
+      "entry": 6,
+      "start": "2026-10-22T05:54:20.916Z",
+      "method": "GET",
+      "path": "/api/zoom-schedule",
+      "protocol": "h3",
+      "status": 200,
+      "total_ms": 2557.3810000205413,
+      "timings": {
+        "blocked": 1.4919999507069588,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.382,
+        "wait": 2554.3439999453276,
+        "receive": 1.1630001245066524,
+        "_blocked_queueing": 0.9719999507069588,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e63f3138c1f114-CDG",
+        "server-timing": "auth;dur=462.0, schedule;dur=1783.0, sources;dur=1547.0, total;dur=2245.0, cfExtPri"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 7,
+      "start": "2026-10-22T05:57:53.786Z",
+      "method": "GET",
+      "path": "/api/app",
+      "protocol": "",
+      "status": 0,
+      "total_ms": 1759.252000018023,
+      "timings": {
+        "blocked": 1759.252000018023,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0,
+        "wait": 0,
+        "receive": 0,
+        "_blocked_queueing": -1
+      },
+      "headers": {},
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 8,
+      "start": "2026-10-22T05:57:53.787Z",
+      "method": "GET",
+      "path": "/api/zoom-schedule",
+      "protocol": "",
+      "status": 0,
+      "total_ms": 1758.6230000015348,
+      "timings": {
+        "blocked": 1758.6230000015348,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0,
+        "wait": 0,
+        "receive": 0,
+        "_blocked_queueing": -1
+      },
+      "headers": {},
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 9,
+      "start": "2026-10-22T05:57:54.213Z",
+      "method": "GET",
+      "path": "/api/updates",
+      "protocol": "HTTP/1.1",
+      "status": 101,
+      "total_ms": 2355.2660000277683,
+      "timings": {
+        "blocked": -1,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0,
+        "wait": 1331.4990000799298,
+        "receive": 1023.7669999478385,
+        "_blocked_queueing": -1
+      },
+      "headers": {
+        "cf-ray": "a4e6446648c70494-CDG"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 10,
+      "start": "2026-10-22T05:57:55.547Z",
+      "method": "GET",
+      "path": "/api/app",
+      "protocol": "h3",
+      "status": 200,
+      "total_ms": 4198.060999973677,
+      "timings": {
+        "blocked": 3.9849999573901296,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.246,
+        "wait": 4192.371999973811,
+        "receive": 1.45800004247576,
+        "_blocked_queueing": 3.0979999573901296,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e6446eac366fb7-CDG",
+        "server-timing": "base;dur=1628, relationships;dur=759, projection;dur=1482, cfExtPri"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 11,
+      "start": "2026-10-22T05:57:55.549Z",
+      "method": "GET",
+      "path": "/api/zoom-schedule",
+      "protocol": "",
+      "status": 0,
+      "total_ms": 2166.8370000552386,
+      "timings": {
+        "blocked": 2166.8370000552386,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0,
+        "wait": 0,
+        "receive": 0,
+        "_blocked_queueing": -1
+      },
+      "headers": {},
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 12,
+      "start": "2026-10-22T05:57:57.287Z",
+      "method": "GET",
+      "path": "/api/updates",
+      "protocol": "HTTP/1.1",
+      "status": 101,
+      "total_ms": 63035.25399998762,
+      "timings": {
+        "blocked": -1,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0,
+        "wait": 36529.89699994214,
+        "receive": 26505.35700004548,
+        "_blocked_queueing": -1
+      },
+      "headers": {
+        "cf-ray": "a4e644799ba6d38f-CDG"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 13,
+      "start": "2026-10-22T05:57:57.717Z",
+      "method": "GET",
+      "path": "/api/zoom-schedule",
+      "protocol": "h3",
+      "status": 200,
+      "total_ms": 2436.3159999484196,
+      "timings": {
+        "blocked": 2.8739999376013876,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.2869999999999999,
+        "wait": 2432.009000015758,
+        "receive": 1.145999995060265,
+        "_blocked_queueing": 1.7499999376013875,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e6447c3d336fb7-CDG",
+        "server-timing": "auth;dur=493.0, schedule;dur=1726.0, sources;dur=1254.0, total;dur=2219.0, cfExtPri"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 14,
+      "start": "2026-10-22T05:58:03.072Z",
+      "method": "POST",
+      "path": "/api/zoom-schedule",
+      "protocol": "http/2.0",
+      "status": 200,
+      "total_ms": 90251.30800006445,
+      "timings": {
+        "blocked": 86572.21999999403,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.35199999999895226,
+        "wait": 3677.9540000530687,
+        "receive": 0.7820000173524022,
+        "_blocked_queueing": 1.0999999940395355,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e646bace669e48-CDG"
+      },
+      "action": "approve",
+      "bookingId": "78c34845-bf11-4ff1-a290-0d33b49f6543",
+      "result": {
+        "ok": true,
+        "id": "78c34845-bf11-4ff1-a290-0d33b49f6543",
+        "status": "BOOKED",
+        "lessonId": "6f37e246-bc06-4a8f-906d-512e40a3b4b4",
+        "providerStatus": "BOOKED",
+        "providerMeetingId": "83291629782",
+        "retried": true
+      }
+    },
+    {
+      "entry": 15,
+      "start": "2026-10-22T05:58:26.836Z",
+      "method": "GET",
+      "path": "/api/app",
+      "protocol": "http/2.0",
+      "status": 200,
+      "total_ms": 67033.7260000639,
+      "timings": {
+        "blocked": 61082.193999979834,
+        "dns": 0.05199999999604188,
+        "ssl": 178.94100000000617,
+        "connect": 1724.5509999999995,
+        "send": 1.4539999999979045,
+        "wait": 4209.66799997881,
+        "receive": 15.807000105269253,
+        "_blocked_queueing": 1.1439999798312783,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e646bace659e48-CDG",
+        "server-timing": "base;dur=1355, relationships;dur=823, projection;dur=1453"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 16,
+      "start": "2026-10-22T05:58:26.836Z",
+      "method": "GET",
+      "path": "/api/zoom-schedule",
+      "protocol": "",
+      "status": 0,
+      "total_ms": 20002.640000078827,
+      "timings": {
+        "blocked": 20002.640000078827,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0,
+        "wait": 0,
+        "receive": 0,
+        "_blocked_queueing": -1
+      },
+      "headers": {},
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 17,
+      "start": "2026-10-22T05:58:47.090Z",
+      "method": "GET",
+      "path": "/api/zoom-schedule",
+      "protocol": "",
+      "status": 0,
+      "total_ms": 20001.462000072934,
+      "timings": {
+        "blocked": 20001.462000072934,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0,
+        "wait": 0,
+        "receive": 0,
+        "_blocked_queueing": -1
+      },
+      "headers": {},
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 18,
+      "start": "2026-10-22T05:59:07.593Z",
+      "method": "GET",
+      "path": "/api/zoom-schedule",
+      "protocol": "",
+      "status": 0,
+      "total_ms": 20003.4610000439,
+      "timings": {
+        "blocked": 20003.4610000439,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0,
+        "wait": 0,
+        "receive": 0,
+        "_blocked_queueing": -1
+      },
+      "headers": {},
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 19,
+      "start": "2026-10-22T05:59:28.599Z",
+      "method": "GET",
+      "path": "/api/zoom-schedule",
+      "protocol": "http/2.0",
+      "status": 200,
+      "total_ms": 3919.4600000046194,
+      "timings": {
+        "blocked": 1045.0679999494553,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.2999999999999545,
+        "wait": 2872.688999965824,
+        "receive": 1.403000089339912,
+        "_blocked_queueing": 1.8279999494552612,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e646bace699e48-CDG",
+        "server-timing": "auth;dur=484.0, schedule;dur=1819.0, sources;dur=1615.0, total;dur=2303.0"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 20,
+      "start": "2026-10-22T05:59:32.567Z",
+      "method": "POST",
+      "path": "/api/zoom-schedule",
+      "protocol": "http/2.0",
+      "status": 200,
+      "total_ms": 3104.5340000418946,
+      "timings": {
+        "blocked": 2.119999948039651,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.41999999999999993,
+        "wait": 3101.0749999646396,
+        "receive": 0.9190001292154193,
+        "_blocked_queueing": 1.307999948039651,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e646cd0e8b9e48-CDG"
+      },
+      "action": "meeting_link",
+      "bookingId": "78c34845-bf11-4ff1-a290-0d33b49f6543",
+      "result": {
+        "status": "AVAILABLE"
+      }
+    },
+    {
+      "entry": 21,
+      "start": "2026-10-22T05:59:33.325Z",
+      "method": "GET",
+      "path": "/api/zoom-schedule",
+      "protocol": "http/2.0",
+      "status": 200,
+      "total_ms": 2559.7360000247136,
+      "timings": {
+        "blocked": 1.2760000532269478,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.251,
+        "wait": 2438.5560000572355,
+        "receive": 119.65299991425127,
+        "_blocked_queueing": 0.8020000532269478,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e646d1c8dc9e48-CDG",
+        "server-timing": "auth;dur=485.0, schedule;dur=1737.0, sources;dur=1536.0, total;dur=2222.0"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 22,
+      "start": "2026-10-22T05:59:37.243Z",
+      "method": "GET",
+      "path": "/api/updates",
+      "protocol": "HTTP/1.1",
+      "status": 101,
+      "total_ms": 1254.973000031896,
+      "timings": {
+        "blocked": -1,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0,
+        "wait": 1254.973000031896,
+        "receive": 0,
+        "_blocked_queueing": -1
+      },
+      "headers": {
+        "cf-ray": "a4e646ea4f8c3cc2-CDG"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 23,
+      "start": "2026-10-22T05:59:37.711Z",
+      "method": "GET",
+      "path": "/api/zoom-schedule",
+      "protocol": "http/2.0",
+      "status": 200,
+      "total_ms": 2372.4749999819323,
+      "timings": {
+        "blocked": 2.2189999686852095,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.28800000000000003,
+        "wait": 2368.985999986395,
+        "receive": 0.9820000268518925,
+        "_blocked_queueing": 1.3259999686852098,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e646ed3cbf9e48-CDG",
+        "server-timing": "auth;dur=462.0, schedule;dur=1710.0, sources;dur=1554.0, total;dur=2172.0"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 24,
+      "start": "2026-10-22T05:59:38.521Z",
+      "method": "GET",
+      "path": "/api/app",
+      "protocol": "http/2.0",
+      "status": 200,
+      "total_ms": 3841.374000068754,
+      "timings": {
+        "blocked": 1.5420000378414989,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.31299999999999994,
+        "wait": 3825.178000029035,
+        "receive": 14.341000001877546,
+        "_blocked_queueing": 0.9070000378414989,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e646f24efd9e48-CDG",
+        "server-timing": "base;dur=1280, relationships;dur=769, projection;dur=1564"
+      },
+      "action": null,
+      "bookingId": null
+    },
+    {
+      "entry": 25,
+      "start": "2026-10-22T05:59:38.521Z",
+      "method": "GET",
+      "path": "/api/zoom-schedule",
+      "protocol": "http/2.0",
+      "status": 200,
+      "total_ms": 2859.284000005573,
+      "timings": {
+        "blocked": 1.4169999948218464,
+        "dns": -1,
+        "ssl": -1,
+        "connect": -1,
+        "send": 0.10299999999999998,
+        "wait": 2856.806000050232,
+        "receive": 0.9579999605193734,
+        "_blocked_queueing": 0.5649999948218465,
+        "_workerStart": -1,
+        "_workerReady": -1,
+        "_workerFetchStart": -1,
+        "_workerRespondWithSettled": -1
+      },
+      "headers": {
+        "cf-ray": "a4e646f24f019e48-CDG",
+        "server-timing": "auth;dur=485.0, schedule;dur=1798.0, sources;dur=1551.0, total;dur=2283.0"
+      },
+      "action": null,
+      "bookingId": null
+    }
+  ]
+}
