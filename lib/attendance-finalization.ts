@@ -23,7 +23,7 @@ export function finalizeAttendanceStatements(db: ApplicationDatabase, options: T
     WHERE (s.id=? OR s.lesson_instance_id=?) AND s.status='OPEN' AND c.status='ACTIVE' AND li.status='ACTIVE'
     AND (?=0 OR (li.lesson_date=? AND li.start_time=? AND li.end_time=?))
     AND (?='SYSTEM' OR ?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))
-    AND (?=0 OR ?<=${clock} OR EXISTS(SELECT 1 FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=li.id AND q.qr_expires_at<=${clock}) OR (${marked}))`;
+    AND (?=0 OR ?<=${clock} OR EXISTS(SELECT 1 FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=li.id AND (q.qr_expires_at<=${clock} OR q.manual_cutoff_at<=${clock})) OR (${marked}))`;
   const values = [options.sessionId ?? "", options.lessonId ?? "", options.schedule ? 1 : 0, options.schedule?.lesson_date ?? null, options.schedule?.start_time ?? null, options.schedule?.end_time ?? null, options.authority?.role ?? "SYSTEM", options.authority?.role ?? "SYSTEM", options.authority?.teacherId ?? null, options.authority?.teacherId ?? null, options.automatic ? 1 : 0, options.cutoff ?? null];
   return [
     ...attendanceSessionLocks(db, options),

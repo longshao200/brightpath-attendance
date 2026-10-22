@@ -33,7 +33,7 @@ test('schedule edits away and back restore only audited retirements with stable 
 test('unaudited legacy cancellation with schedule-like text is never silently restored', async () => {
   const {sqlite,db} = database();
   try {
-    sqlite.exec("CREATE TABLE audit_logs(id TEXT,action TEXT,entity_type TEXT,entity_id TEXT,metadata TEXT); INSERT INTO lesson_instances(id,class_id,class_slot_id,type,status,lesson_date,reason)VALUES('cancel','class','slot','REGULAR','CANCELLED','2026-10-15','Class schedule changed')");
+    sqlite.exec("ALTER TABLE lesson_instances ADD COLUMN qr_revision INTEGER DEFAULT 0; CREATE TABLE lesson_qr_credentials(lesson_instance_id TEXT, active_lesson_instance_id TEXT, revoked INTEGER, revision INTEGER); CREATE TABLE audit_logs(id TEXT,action TEXT,entity_type TEXT,entity_id TEXT,metadata TEXT); INSERT INTO lesson_instances(id,class_id,class_slot_id,type,status,lesson_date,reason)VALUES('cancel','class','slot','REGULAR','CANCELLED','2026-10-15','Class schedule changed')");
     const materialize = compile(strip(await read('lib/regular-lesson-materialization.ts')), {futureRegularDates,deterministicRegularLessonId}, 'return materializeFutureRegularLessons;');
     await materialize(db,'class','2026-10-09',8);
     assert.equal(sqlite.prepare("SELECT status FROM lesson_instances WHERE id='cancel'").get().status,'CANCELLED');

@@ -465,6 +465,8 @@ export const lessonQrCredentials = brightpath.table("lesson_qr_credentials", {
   accessCode: text("access_code").notNull(),
   revision: integer("revision").notNull(),
   revoked: integer("revoked").notNull().default(0),
+  manualActivatedAt: timestamp("manual_activated_at", {withTimezone:true, mode:"string"}),
+  manualCutoffAt: timestamp("manual_cutoff_at", {withTimezone:true, mode:"string"}),
   firstCheckInAt: timestamp("first_check_in_at", {withTimezone:true, mode:"string"}),
   durationMinutes: integer("duration_minutes"),
   qrExpiresAt: timestamp("qr_expires_at", {withTimezone:true, mode:"string"}),

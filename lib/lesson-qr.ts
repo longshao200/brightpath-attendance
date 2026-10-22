@@ -25,7 +25,7 @@ export const qrLessonSql = `SELECT li.*,c.name AS class_name,c.subject,c.status 
  t.english_name AS teacher_name,COALESCE(t.qr_expiry_minutes,0) AS configured_minutes,
  s.id AS session_id,s.status AS session_status,s.qr_access_code AS session_access_code,
  COALESCE(q.active_lesson_instance_id,q.lesson_instance_id) AS qr_active_lesson_id,
- q.token_hash,q.access_code,q.revision AS credential_revision,q.revoked,q.first_check_in_at,q.duration_minutes,q.qr_expires_at
+ q.manual_activated_at,q.manual_cutoff_at,q.token_hash,q.access_code,q.revision AS credential_revision,q.revoked,q.first_check_in_at,q.duration_minutes,q.qr_expires_at
  FROM lesson_instances li JOIN classes c ON c.id=li.class_id
  LEFT JOIN teachers t ON t.id=${qrPolicyTeacherSql}
  LEFT JOIN attendance_sessions s ON s.lesson_instance_id=li.id
@@ -64,6 +64,8 @@ export async function prepareLessonQrIssuance(user:AppUser,row:Record<string,unk
     ON CONFLICT(lesson_instance_id) DO UPDATE SET
       token_hash=CASE WHEN COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id)<>excluded.active_lesson_instance_id AND lesson_qr_credentials.revoked=0 THEN lesson_qr_credentials.token_hash ELSE excluded.token_hash END,
       access_code=CASE WHEN COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id)<>excluded.active_lesson_instance_id AND lesson_qr_credentials.revoked=0 THEN lesson_qr_credentials.access_code ELSE excluded.access_code END,
+      manual_activated_at=CASE WHEN COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id)=excluded.active_lesson_instance_id THEN lesson_qr_credentials.manual_activated_at END,
+      manual_cutoff_at=CASE WHEN COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id)=excluded.active_lesson_instance_id THEN lesson_qr_credentials.manual_cutoff_at END,
       active_lesson_instance_id=excluded.active_lesson_instance_id,revision=excluded.revision,revoked=0
     WHERE (COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id)=excluded.active_lesson_instance_id
       AND (lesson_qr_credentials.revoked=1 OR lesson_qr_credentials.revision<>excluded.revision))
@@ -94,7 +96,7 @@ export async function findQrLesson(token: string) {
 }
 
 export function qrTargetAlignmentStatement(db: ReturnType<typeof getDb>, row: Record<string,unknown>, hash: string) {
-  return db.prepare(`UPDATE lesson_qr_credentials SET active_lesson_instance_id=?,revision=?
+  return db.prepare(`UPDATE lesson_qr_credentials SET manual_activated_at=NULL,manual_cutoff_at=NULL,active_lesson_instance_id=?,revision=?
       WHERE lesson_instance_id=? AND token_hash=? AND revoked=0 AND first_check_in_at IS NULL
       AND COALESCE(active_lesson_instance_id,lesson_instance_id)=?
       AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id))

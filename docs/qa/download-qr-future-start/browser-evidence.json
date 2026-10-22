@@ -1,0 +1,35 @@
+{
+  "synthetic": true,
+  "pages": [
+    10,
+    10,
+    10
+  ],
+  "todayDialogs": 0,
+  "futureDialogsPerClick": 1,
+  "cancelDidNotActivate": true,
+  "requests": [
+    {
+      "action": "start",
+      "classId": "qa-class",
+      "occurrenceIds": [
+        "lesson-0"
+      ]
+    },
+    {
+      "action": "start",
+      "classId": "qa-class",
+      "occurrenceIds": [
+        "lesson-1"
+      ]
+    },
+    {
+      "action": "start",
+      "classId": "qa-class",
+      "occurrenceIds": [
+        "lesson-20"
+      ]
+    }
+  ],
+  "errors": []
+}

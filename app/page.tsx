@@ -808,11 +808,11 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
     return () => window.clearTimeout(timer);
   }, [note, session.id, isOpen, remoteNote]);
   useEffect(() => {
-    const check = () => setQrTimeValid(qrWindow({lesson_date:session.lesson_date,start_time:session.start_time,end_time:session.end_time,qr_expires_at:qrExpiresAt}).active);
+    const check = () => setQrTimeValid(qrWindow({lesson_date:session.lesson_date,start_time:session.start_time,end_time:session.end_time,manual_activated_at:session.manual_activated_at,manual_cutoff_at:session.manual_cutoff_at,qr_expires_at:qrExpiresAt}).active);
     check();
     const timer = window.setInterval(check, 2000);
     return () => window.clearInterval(timer);
-  }, [session.lesson_date, session.start_time, session.end_time, qrExpiresAt]);
+  }, [session.lesson_date, session.start_time, session.end_time, session.manual_activated_at, session.manual_cutoff_at, qrExpiresAt]);
   const qrUrl = typeof window === "undefined" ? "" : `${window.location.origin}/qr?token=${session.qr_access_code}`;
   const qrAvailable = Boolean(Number(session.qr_available ?? 1)) && sessionLive && isOpen && qrTimeValid;
   const pendingCount = roster.filter((row) => (row.status === "PENDING" || row.status === "PENDING_ACTIVATION")).length;
@@ -2261,7 +2261,7 @@ function ClassDetail({ classRow, data, post, refresh, close, schedule, scheduleR
       const direction = stateA === "UPCOMING" ? 1 : -1;
       return direction * `${a.lesson_date} ${a.start_time}`.localeCompare(`${b.lesson_date} ${b.start_time}`);
     })
-    .filter((row) => String(row.attendance_state) !== "CLOSED" && !isRetiredScheduleOccurrence(row, today));
+    .filter((row) => (String(row.attendance_state) !== "CLOSED" || String(row.lesson_date) > today) && !isRetiredScheduleOccurrence(row, today));
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [cancelLessonTarget, setCancelLessonTarget] = useState<Record<string, unknown> | null>(null);

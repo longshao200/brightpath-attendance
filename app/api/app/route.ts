@@ -291,6 +291,8 @@ function loadAuthorizedOccurrenceRoster(db: ReturnType<typeof getDb>, classId: s
 }
 
 const sessionRosterSql = `SELECT s.id AS session_id, s.class_id, s.lesson_note,
+  (SELECT q.manual_activated_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS manual_activated_at,
+  (SELECT q.manual_cutoff_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS manual_cutoff_at,
   (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_expires_at,
   st.id AS student_id, st.english_full_name,
   CASE WHEN ar.status='LEAVE' THEN 'ABSENT' WHEN ar.status='LATE' THEN 'PRESENT' ELSE ar.status END AS attendance_status, ar.status AS raw_status, ar.method, ar.check_in_time,
@@ -493,7 +495,8 @@ function buildAttendanceLessons(effectiveOccurrences: Record<string, unknown>[],
   const rangeStart = selectedWeekStart < addDays(today, -14) ? selectedWeekStart : addDays(today, -14);
   const rangeEnd = selectedWeekEnd > today ? selectedWeekEnd : today;
   return effectiveOccurrences
-    .filter((row) => String(row.lesson_date) >= rangeStart && String(row.lesson_date) <= rangeEnd)
+    .filter((row) => (String(row.lesson_date) >= rangeStart && String(row.lesson_date) <= rangeEnd)
+      || (String(row.lesson_date) >= today && Boolean(attendanceSessionForOccurrence(row, allSessions))))
     .map((row): Record<string, unknown> => {
       const occurrenceStatus = String(row.occurrence_status ?? row.status ?? "ACTIVE");
       if (occurrenceStatus === "CANCELLED" || occurrenceStatus === "REPLACED") return { ...row, attendance_state: occurrenceStatus, attendance_started: false, session_id: null, session: null };
@@ -653,6 +656,8 @@ export async function GET(request: Request) {
         li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name, c.subject, t.english_name AS teacher_name,
         s.status AS display_status,
         (SELECT CASE WHEN q.revoked=1 OR q.revision<>li.qr_revision THEN 1 ELSE 0 END FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_revoked,
+        (SELECT q.manual_activated_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS manual_activated_at,
+        (SELECT q.manual_cutoff_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS manual_cutoff_at,
         (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_expires_at,
         CASE WHEN COALESCE((SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id),s.expires_at) > CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS qr_available,
         (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id AND ar.status IN ('PRESENT','LATE')) AS present_count,
@@ -730,7 +735,7 @@ export async function GET(request: Request) {
     const now = Date.now();
     const sessionRows = (sessions.results as Record<string, unknown>[]).map((row) => ({
       ...row,
-      qr_available: malaysiaLessonTiming(String(row.lesson_date), String(row.start_time), String(row.end_time), now).active ? 1 : 0,
+      qr_available: qrWindow(row, now).active ? 1 : 0,
     }));
     const authorizedClassIds = (classes.results as Record<string, unknown>[]).map((row) => String(row.id));
     // Calendar metadata depends on the authorized Classes, not on the other
@@ -2046,7 +2051,9 @@ export async function POST(request: Request) {
         }
         const timing = malaysiaLessonTiming(lessonDate, startTime, endTime);
         const duplicateSessionSql = `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.lesson_note, COALESCE((SELECT q.access_code FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id AND q.revoked=0),s.qr_access_code) AS qr_access_code, s.expires_at, s.closed_at,
-          (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_expires_at,
+          (SELECT q.manual_activated_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS manual_activated_at,
+        (SELECT q.manual_cutoff_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS manual_cutoff_at,
+        (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_expires_at,
           li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name,
           (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id AND ar.status IN ('PRESENT','LATE')) AS present_count,
           (SELECT COUNT(*) FROM attendance_records ar WHERE ar.attendance_session_id=s.id) AS total_count,

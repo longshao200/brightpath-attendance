@@ -1,3 +1,5 @@
+import { upcomingQrLessons, resolveDownloadQrLessons } from '@/lib/qr-upcoming-lessons';
+import { startDownloadQr } from '@/lib/qr-manual-start';
 import { getDb, requireUser } from "@/lib/server-auth";
 import { prepareLessonQrIssuance, qrLessonEligible, qrLessonSql, qrWindow } from "@/lib/lesson-qr";
 
@@ -13,12 +15,8 @@ export async function GET(request:Request){
   try{
     const user=await requireUser(request);const classId=new URL(request.url).searchParams.get('classId')??'';
     const classRow=await classAccess(user,classId);
-    // Use existing materialized exact occurrences. Listing/export never remaps or
-    // edits schedules and never invokes a Calendar/Zoom provider.
-    const rows=await getDb().prepare(`${qrLessonSql} WHERE li.class_id=? AND c.status='ACTIVE' AND li.status='ACTIVE'
-      AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR li.substitute_teacher_id=?)
-      ORDER BY li.lesson_date,li.start_time,li.end_time,li.id`).bind(classId,user.role,user.teacherId,user.teacherId,user.teacherId).all<Record<string,unknown>>();
-    return Response.json({class:classRow,occurrences:rows.results.filter(row=>qrLessonEligible(row)&&qrWindow(row).downloadable).map(row=>({id:row.id,lesson_date:row.lesson_date,start_time:row.start_time,end_time:row.end_time,type:row.type,teacher_name:row.teacher_name,status:row.session_status??'UPCOMING'}))},{headers:{'cache-control':'no-store'}});
+    const rows=await upcomingQrLessons(user,classId);
+    return Response.json({class:classRow,occurrences:rows.map(row=>({id:row.id,lesson_date:row.lesson_date,start_time:row.start_time,end_time:row.end_time,type:row.type,teacher_name:row.teacher_name,status:row.session_status??'UPCOMING',canStart:true}))},{headers:{'cache-control':'no-store'}});
   }catch(error){return error instanceof Response?error:Response.json({error:'Unable to load lesson QR downloads.'},{status:500});}
 }
 export async function POST(request:Request){
@@ -27,6 +25,13 @@ export async function POST(request:Request){
     if(typeof body.classId!=='string'||!Array.isArray(body.occurrenceIds)||body.occurrenceIds.length<1||body.occurrenceIds.length>200||body.occurrenceIds.some((id:unknown)=>typeof id!=='string'||id.length>200))return Response.json({error:'Select between 1 and 200 lessons per download.'},{status:400});
     await classAccess(user,body.classId);
     const ids=[...new Set<string>(body.occurrenceIds)];
+    if(body.action==='start'&&ids.length!==1)return Response.json({error:'Select one exact lesson to start.'},{status:400});
+    await resolveDownloadQrLessons(user,body.classId,ids);
+    if(body.action==='start'){
+      const row=await getDb().prepare('SELECT class_id FROM lesson_instances WHERE id=?').bind(ids[0]).first<Record<string,unknown>>();
+      if(row?.class_id!==body.classId)return Response.json({error:'Lesson unavailable.'},{status:409});
+      return Response.json(await startDownloadQr(user,ids[0]),{headers:{'cache-control':'no-store'}});
+    }
     const load=async()=>getDb().prepare(`${qrLessonSql} WHERE li.id IN (${ids.map(()=>'?').join(',')}) AND li.class_id=?
       AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR li.substitute_teacher_id=?)`)
       .bind(...ids,body.classId,user.role,user.teacherId,user.teacherId,user.teacherId).all<Record<string,unknown>>();
