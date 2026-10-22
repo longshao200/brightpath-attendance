@@ -314,6 +314,7 @@ export const attendanceSessions = sqliteTable("attendance_sessions", {
   qrAccessCode: text("qr_access_code").notNull(),
   status: text("status", { enum: ["OPEN", "CLOSED", "VOID"] }).notNull().default("OPEN"),
   lessonNote: text("lesson_note"),
+  allMarkedAt: text("all_marked_at"),
   openedAt: text("opened_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   expiresAt: text("expires_at").notNull(),
   closedAt: text("closed_at"),

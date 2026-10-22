@@ -28,17 +28,17 @@ for(const pg of [false,true]) {
   assert.equal((await h.exec("SELECT status FROM lesson_instances WHERE id='lesson'")).results[0].status,'REPLACED');assert.equal((await h.exec('SELECT COUNT(*) n FROM attendance_records WHERE status=\'ABSENT\'')).results[0].n,3);
   const q=(await h.exec('SELECT * FROM lesson_qr_credentials')).results[0];assert.equal(q.first_check_in_at,null);assert.equal(q.lesson_instance_id,'lesson');assert.equal(q.active_lesson_instance_id,'replacement');
  });
- test(`${label}: final QR or teacher mark closes exactly once; unknown/removed teachers cannot mark or finalize`,async t=>{
+ test(`${label}: final QR mark starts grace then closes exactly once; unknown/removed teachers cannot mark or finalize`,async t=>{
   const h=await qrHarness(t,{pg});const qr=await h.issue();const names=(await h.get(qr.access_code)).body.students;
-  const writes=await Promise.all(names.map(n=>h.post({token:qr.access_code,selection:n.selection})));assert.ok(writes.every(r=>r.status===201),JSON.stringify(writes));assert.equal((await saved(h)).status,'CLOSED');
+  const writes=await Promise.all(names.map(n=>h.post({token:qr.access_code,selection:n.selection})));assert.ok(writes.every(r=>r.status===201),JSON.stringify(writes));assert.equal((await saved(h)).status,'OPEN');h.clock('2026-10-19T10:05:00Z');assert.deepEqual(await h.auto(),{finalized:1});assert.equal((await saved(h)).status,'CLOSED');
   assert.equal((await h.exec('SELECT COUNT(*) n FROM attendance_records')).results[0].n,3);assert.equal((await h.get(qr.access_code)).status,410);
  });
- test(`${label}: teacher's last Present/Absent auto-finalizes, permission revocation leaves original rows intact`,async t=>{
+ test(`${label}: teacher's last Present/Absent starts grace, permission revocation leaves original rows intact`,async t=>{
   const h=await qrHarness(t,{pg});const opened=await h.app({action:'start_session',classId:'class',occurrenceId:'lesson',lessonDate:'2026-10-19'});const id=opened.body.session.id;
   h.actor({role:'TEACHER',teacherId:'outside'});const denied=await h.app({action:'set_attendance',sessionId:id,studentIds:['a','b','other'],status:'PRESENT'});assert.equal(denied.status,404);assert.equal((await saved(h)).status,'OPEN');
   assert.equal((await h.app({action:'close_session',sessionId:id})).status,403);
   h.actor({id:'teacher-a-account',role:'TEACHER',teacherId:'bob'});assert.equal((await h.app({action:'set_attendance',sessionId:id,studentIds:['a','b'],status:'ABSENT'})).status,200);assert.equal((await saved(h)).status,'OPEN');
-  const last=await h.app({action:'set_attendance',sessionId:id,studentId:'other',status:'PRESENT'});assert.equal(last.status,200);assert.equal(last.body.finalized,true);assert.equal((await saved(h)).status,'CLOSED');
+  const last=await h.app({action:'set_attendance',sessionId:id,studentId:'other',status:'PRESENT'});assert.equal(last.status,200);assert.equal(last.body.finalized,undefined);assert.equal((await saved(h)).status,'OPEN');h.clock('2026-10-19T10:05:00Z');assert.deepEqual(await h.auto(),{finalized:1});assert.equal((await saved(h)).status,'CLOSED');
  });
  test(`${label}: no-browser expiry is idempotent, rolls back atomically, and skips cancelled/archived/historical lessons`,async t=>{
   const h=await qrHarness(t,{pg});await h.issue();h.clock('2026-10-19T10:45:00Z');h.failAt(5);await assert.rejects(h.auto());assert.equal(await saved(h),undefined);assert.equal((await h.exec('SELECT COUNT(*) n FROM attendance_records')).results[0].n,0);h.failAt(-1);
@@ -72,7 +72,7 @@ test('last public QR commit publishes through the existing private teacher updat
  const h=await qrHarness(t);await h.issue();await h.exec("UPDATE enrolments SET status='INACTIVE' WHERE student_id IN ('a','b')");const q=(await h.exec('SELECT * FROM lesson_qr_credentials')).results[0];const notices=[],tasks=[];
  const worker=compile((await read('worker/index.ts')).replace('export default worker;',''),{...h.deps,handler:{fetch:async request=>{const response=await h.post(await request.json());return Response.json(response.body,{status:response.status});}},captureUpdateRecipients:async(db,path,body)=>{assert.deepEqual(body,{action:'set_attendance',classId:'class'});return{changed:['app','attendance']};},publishCommittedUpdate:async(db,env,capture,body,result)=>{assert.deepEqual(body,{action:'set_attendance',classId:'class'});notices.push(result.ok);},withDatabaseUpdates:async(onCommit,run)=>{const result=await run();if(result.status===201)onCommit(Date.now());return result;}},'return worker;');
  const response=await worker.fetch(new Request('https://qa.test/api/qr',{method:'POST',body:JSON.stringify({token:q.access_code,englishFullName:'Other Person'})}),{TEACHER_UPDATES:{},BRIGHTPATH_DATABASE:'d1'}, {waitUntil:task=>tasks.push(task)});await Promise.all(tasks);
- assert.equal(response.status,201);assert.equal((await h.exec('SELECT status FROM attendance_sessions')).results[0].status,'CLOSED');assert.deepEqual(notices,[true]);
+ assert.equal(response.status,201);assert.equal((await h.exec('SELECT status FROM attendance_sessions')).results[0].status,'OPEN');assert.ok((await h.exec('SELECT all_marked_at FROM attendance_sessions')).results[0].all_marked_at);assert.deepEqual(notices,[true]);
 });
 
 test('minute scheduler retains staging reminder and materialization gates and their five-minute cadence',async()=>{

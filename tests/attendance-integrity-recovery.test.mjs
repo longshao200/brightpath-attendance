@@ -87,7 +87,7 @@ test('Attendance opened after the removal snapshot was read is retained, never d
   h.db.batch=async statements=>{
     if(!interleaved){
       interleaved=true;
-      h.sqlite.exec(`INSERT INTO attendance_sessions VALUES ('qa-racing-session','qa-occurrence','qa-class','bob','qa-racing-hash','qa-racing-token','CLOSED','QA racing completion','2026-10-08T12:00:00Z','2026-10-08T13:00:00Z','2026-10-08T13:01:00Z');
+      h.sqlite.exec(`INSERT INTO attendance_sessions(id,lesson_instance_id,class_id,teacher_id,qr_token_hash,qr_access_code,status,lesson_note,opened_at,expires_at,closed_at) VALUES ('qa-racing-session','qa-occurrence','qa-class','bob','qa-racing-hash','qa-racing-token','CLOSED','QA racing completion','2026-10-08T12:00:00Z','2026-10-08T13:00:00Z','2026-10-08T13:01:00Z');
         INSERT INTO attendance_records(id,attendance_session_id,student_id,class_id,student_name_snapshot,status,method,check_in_time)
         VALUES ('qa-racing-record','qa-racing-session','qa-student','qa-class','QA original roster snapshot','PRESENT','QR','2026-10-08T12:01:00Z');`);
     }

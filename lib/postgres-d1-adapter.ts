@@ -46,6 +46,8 @@ function replaceQuestionParameters(sql: string) {
 
 export function translateSqlForPostgres(source: string) {
   const portableAggregates = source
+    // ALL MARKED grace uses the database clock after acquiring session locks.
+    .replace(/strftime\(\s*'%Y-%m-%dT%H:%M:%fZ'\s*,\s*s\.all_marked_at\s*,\s*'\+5 minutes'\s*\)/gi, "(s.all_marked_at + INTERVAL '5 minutes')")
     .replace(/\/\* qr-lock \*\//g, "FOR SHARE")
     .replace(/\/\* attendance-lock \*\//g, "FOR UPDATE")
     // QR guards must read the wall clock after waiting for an activation lock.

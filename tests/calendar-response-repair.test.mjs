@@ -75,9 +75,9 @@ test('actual Enrol and Manual Attendance preserve effective roster and QR record
   const markStart = performance.now();
   const marked = await (await h.mark(h.teacher('bob'), { sessionId: 'qa-session', studentIds: ['qa-student','qa-pending'], status: 'PRESENT' })).json();
   const markMs = performance.now() - markStart;
-  assert.equal(marked.finalized, true);
+  assert.equal(marked.finalized, undefined);assert.ok(h.sqlite.prepare("SELECT all_marked_at FROM attendance_sessions").get().all_marked_at);
   assert.equal(h.sqlite.prepare("SELECT COUNT(*) n FROM attendance_records").get().n,3);
-  assert.equal(h.sqlite.prepare("SELECT status FROM attendance_sessions").get().status,"CLOSED");
+  assert.equal(h.sqlite.prepare("SELECT status FROM attendance_sessions").get().status,"OPEN");
   const qr = h.sqlite.prepare("SELECT method,check_in_time FROM attendance_records WHERE student_id='qa-student'").get();
   assert.equal(qr.method, 'QR'); assert.equal(qr.check_in_time, '2026-10-08T12:01:00Z');
   console.info('repair_fixture_timing', { operation: 'enrol_student', elapsed_ms: Number(enrolMs.toFixed(2)), backend: 'in-memory SQLite' });
