@@ -22,7 +22,8 @@ export async function GET(request:Request) {
       if(config.type==='health')return Response.json({error:'Attendance Health does not support PDF export.'},{status:400});
       const report=await reportSnapshot(db,user,config),groupId=p.get('groupId');
       if(groupId){const group=report.groups.find(g=>g.id===groupId);if(!group)return Response.json({error:'Report group not found in the active filters.'},{status:403});report.groups=[group];}
-      const pdf=makeReportPdf(`${report.title} Report · ${report.monthLabel}`,[report.filterSummary,report.disclaimer],reportsV2PdfSections(report),{landscape:config.type!=='class_students'});
+      const calendarReport=config.type==='class'||config.type==='student';
+      const pdf=makeReportPdf(`${report.title} Report · ${report.monthLabel}`,calendarReport?[]:[report.filterSummary,report.disclaimer],reportsV2PdfSections(report),{landscape:config.type!=='class_students',compactHeader:calendarReport});
       const subject=groupId?report.groups[0].name:report.filterSummary;
       return new Response(pdf,{headers:{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="brightpath-${config.type==='class_students'?'class-student-list':config.type}-${reportSlug(subject)}-${config.month}.pdf"`,'Cache-Control':'private, no-store'}});
     }

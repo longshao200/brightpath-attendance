@@ -107,19 +107,18 @@ export function buildReportsV2(options:ReportOptions,config:ReportConfig,lessons
  return {...(health?{health}:{}),config,title:REPORT_TITLES[config.type],monthLabel:window.label,filterSummary:[selected,config.type!=='teacher'?classLabel:null,config.type==='class_students'&&config.q?`Student search: ${config.q}`:config.type==='health'?`Health: ${config.healthStatus==='all'||!config.healthStatus?'All':config.healthStatus==='at-risk'?'At Risk':config.healthStatus==='healthy'?'Healthy':'Watch'}`:null].filter(Boolean).join(' · '),groups:health?[]:groups,disclaimer:config.type==='health'?'Completed monthly P/A records only, using Malaysia time (MYT). Late/Leave retain existing report semantics. No reliable records means Insufficient Data.':config.type==='class_students'?'':config.type==='teacher'?'Teaching hours are scheduled duration of completed occurrences, not verified payroll or clock-in hours.':config.type==='class'?'P = Present · A = Absent · Blank = no recorded mark. Malaysia (MYT).':'P = Present · A = Absent · Blank = no recorded mark. Lesson numbers are scoped to each Class. Malaysia (MYT).'};
 }
 export function reportsV2PdfSections(report:ReportSnapshot){
- const sections:{heading:string;headers:string[];rows:string[][];widths:number[];newPage?:boolean;meta?:string[]}[]=[];
+ const sections:{heading:string;headers:string[];rows:string[][];widths:number[];newPage?:boolean;meta?:string[];calendar?:boolean}[]=[];
  for(const [index,g] of report.groups.entries()){
   if(report.config.type==='class_students'){sections.push({heading:g.name,newPage:index>0,headers:['No.','Student Name'],rows:g.students!.length?g.students!.map((s,i)=>[String(i+1),s.name]):[['','No enrolled students']],widths:[45,466]});continue;}
   if(report.config.type==='teacher'){
    const s=g.summary!,records=teachingRecords(g.records!,report.config.teacherView),view=report.config.teacherView??'completed';
    sections.push({heading:g.name,newPage:index>0,meta:[`Completed Lessons: ${s.completed} · Teaching Hours: ${(s.minutes/60).toFixed(2)} · Classes Taught: ${s.classes}`,`View: ${view==='completed'?'Completed':view==='review'?'Needs Review':'All Records'}`],headers:['Date','Class','Time (MYT)','Type','Status','Duration'],widths:[85,170,130,160,140,73],rows:records.length?records.map(r=>[reportDisplayDate(r.date),r.className,`${reportDisplayTime(r.start)} – ${reportDisplayTime(r.end)}`,teachingType(r),teachingStatus(r.status),`${r.minutes} min`]):[['No records in this view.','','','','','']]});continue;
   }
-  const m=g.matrix!,chunks=Math.max(1,Math.ceil(m.days.length/(report.config.type==='class'?31:10)));
-  for(let chunk=0;chunk<chunks;chunk++){
-   const size=report.config.type==='class'?31:10,first=chunk*size,days=m.days.slice(first,first+size);
-   sections.push({heading:`${g.name}${chunks>1?` · Lessons ${first+1}–${first+days.length}`:''}`,newPage:index>0||chunk>0,headers:[report.config.type==='class'?'Student Name':'Class',...days],widths:days.length?[190,...days.map(()=> (758-190)/days.length)]:[758],rows:m.rows.map(r=>[r.name,...r.cells.slice(first,first+size).map(c=>c.value)]),meta:[report.disclaimer]});
-  }
-  if(report.config.type!=='class'&&m.lessonTimes.length)sections.push({heading:`${g.name} · Lesson Times (MYT)`,headers:['Class','Lesson','Actual Date','Time / Type'],widths:[234,60,90,374],rows:m.lessonTimes.map(l=>[l.className,String(l.number),l.date,l.time])});
+  // PDF-only calendar projection; the interactive Student lesson matrix is unchanged.
+  const m=report.config.type==='student'?g.calendar!:g.matrix!;
+  const schedule=(g.schedule??[]).map(s=>`${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][s.weekday]}, ${s.start}–${s.end}`).join('; ');
+  const heading=report.config.type==='class'?`${g.name} | Regular: ${schedule||'Not available'} | ${report.monthLabel}`:`${g.name} | ${report.monthLabel}`;
+  sections.push({heading,calendar:true,newPage:index>0,headers:[report.config.type==='class'?'Student Name':'Class Name',...m.days],widths:m.days.length?[190,...m.days.map(()=> (758-190)/m.days.length)]:[758],rows:m.rows.map(r=>[r.name,...r.cells.map(c=>c.marks.map(mark=>mark.status).join('\n'))]),meta:index===0?['P = Present; A = Absent; blank = no recorded mark. Same-day marks: chronological, top to bottom (MYT).']:[]});
  }
  return sections.length?sections:[{heading:'No matching records',headers:['Report'],rows:[['No records match these filters.']],widths:[report.config.type==='class_students'?511:758]}];
 }

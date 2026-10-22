@@ -31,13 +31,13 @@ test('Class notes read each eligible saved session once at actual date/type and 
  assert.deepEqual(model.reportsV2PdfSections(r),model.reportsV2PdfSections(plain));
  assert.deepEqual(r.groups[1].lessonNotes,[]);
 });
-test('Student screen calendars retain every same-day mark across Classes while PDFs keep the existing projection',()=>{
+test('Student screen and PDF calendars retain every same-day mark across Classes; screen lesson matrix stays unchanged',()=>{
  const lessons=[lesson('a'),lesson('extra',{type:'EXTRA'}),lesson('b',{class_id:'b',class_name:'English'})];
  const records=lessons.map((l,i)=>({session_id:l.session_id,class_id:l.class_id,student_id:'student',student_name:'Alex 陈',status:i===1?'ABSENT':'PRESENT'}));
  const r=build('student',lessons,records),g=r.groups[0];
  assert.deepEqual(g.calendar.days,Array.from({length:31},(_,i)=>String(i+1)));assert.deepEqual(g.calendar.rows.map(r=>r.id),['a','b']);
  assert.equal(g.calendar.rows[0].cells[2].value,'P / A');assert.equal(g.calendar.rows[1].cells[2].value,'P');assert.equal(g.calendar.rows[0].cells[0].value,'');
- assert.equal(g.matrix.days.length,2);assert.deepEqual(model.reportsV2PdfSections(r)[0].headers,['Class','1','2']);
+ assert.equal(g.matrix.days.length,2);assert.deepEqual(model.reportsV2PdfSections(r)[0].headers,['Class Name',...g.calendar.days]);assert.equal(model.reportsV2PdfSections(r)[0].rows[0][3],'P\nA');
 });
 for(const postgres of [false,true])test(`authorized read-only schedules, bilingual options and saved session notes (${postgres?'Postgres':'SQLite'})`,async t=>{
  const h=await crossAccountFixture(t,postgres),{data}=reportHandlers(h),month=h.today.slice(0,7);
