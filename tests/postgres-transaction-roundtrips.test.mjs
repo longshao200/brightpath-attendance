@@ -38,3 +38,21 @@ test('coalesced transaction initialization keeps real PostgreSQL LOCAL settings,
  }
  assert.equal(ends,7,'every connected client closes after success or failure');
 });
+
+test('request-scoped telemetry observes the actual adapter phases and rollback without changing its wire calls',async()=>{
+ const {withDatabaseTimings}=await import('../lib/database-operation-timing.ts');
+ const calls=[];let failed=false;
+ class Client{
+  async connect(){calls.push('connect');}
+  async end(){calls.push('close');}
+  async query(sql){calls.push(sql);if(sql==='SELECT private_value'&&failed)throw new Error('synthetic query failure');return{rows:sql==='SELECT private_value'?[{n:1}]:[],rowCount:1};}
+ }
+ const {PostgresD1Database}=compile(source,{Client,types:{setTypeParser(){}}},'return {PostgresD1Database};');
+ const db=new PostgresD1Database('private-connection');
+ const response=await withDatabaseTimings(async()=>{await db.prepare('SELECT private_value').first();return Response.json({ok:true});});
+ const header=response.headers.get('Server-Timing');for(const phase of ['connect','begin','query','commit','close'])assert.match(header,new RegExp(`db_${phase};dur=[0-9.]+;desc="1 calls"`));
+ assert.doesNotMatch(header,/private/);assert.equal(calls.length,5);
+ failed=true;calls.length=0;
+ const rollback=await withDatabaseTimings(async()=>{await assert.rejects(db.prepare('SELECT private_value').first());return Response.json({ok:false});});
+ assert.match(rollback.headers.get('Server-Timing'),/db_rollback/);assert.deepEqual(calls.slice(-2),['ROLLBACK','close']);
+});

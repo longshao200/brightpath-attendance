@@ -1,0 +1,262 @@
+{
+  "baseline": "1f56146472ba36ab5873bf5a754a9f2fd09316cb",
+  "environment": "isolated SQLite / real route handlers / fake Zoom / stubbed Calendar; synthetic 10ms per scope and 5ms per SQL call; collected between validation runs without concurrent suite/build",
+  "providerSequences": {
+    "same": [
+      {
+        "account": "ZOOM_ACCOUNT_1",
+        "method": "GET",
+        "resource": "meeting"
+      },
+      {
+        "account": "ZOOM_ACCOUNT_1",
+        "method": "GET",
+        "resource": "meeting"
+      },
+      {
+        "account": "ZOOM_ACCOUNT_1",
+        "method": "PATCH",
+        "resource": "meeting"
+      },
+      {
+        "account": "ZOOM_ACCOUNT_1",
+        "method": "GET",
+        "resource": "meeting"
+      }
+    ],
+    "cross": [
+      {
+        "account": "ZOOM_ACCOUNT_1",
+        "method": "GET",
+        "resource": "meeting"
+      },
+      {
+        "account": "ZOOM_ACCOUNT_2",
+        "method": "GET",
+        "resource": "host"
+      },
+      {
+        "account": "ZOOM_ACCOUNT_2",
+        "method": "POST",
+        "resource": "host"
+      },
+      {
+        "account": "ZOOM_ACCOUNT_2",
+        "method": "GET",
+        "resource": "meeting"
+      },
+      {
+        "account": "ZOOM_ACCOUNT_2",
+        "method": "GET",
+        "resource": "meeting"
+      },
+      {
+        "account": "ZOOM_ACCOUNT_1",
+        "method": "GET",
+        "resource": "meeting"
+      },
+      {
+        "account": "ZOOM_ACCOUNT_1",
+        "method": "DELETE",
+        "resource": "meeting"
+      },
+      {
+        "account": "ZOOM_ACCOUNT_1",
+        "method": "GET",
+        "resource": "meeting"
+      },
+      {
+        "account": "ZOOM_ACCOUNT_2",
+        "method": "GET",
+        "resource": "meeting"
+      },
+      {
+        "account": "ZOOM_ACCOUNT_1",
+        "method": "GET",
+        "resource": "meeting"
+      }
+    ]
+  },
+  "samples": [
+    {
+      "variant": "before",
+      "account": "same",
+      "sample": 1,
+      "scopeDelay": 10,
+      "queryDelay": 5,
+      "total_ms": 1025,
+      "connectionScopes": 45,
+      "applicationQueries": 80,
+      "serverTiming": "auth;dur=16.4, occupancy;dur=17.2, preflight;dur=86.6, booking;dur=901.6, total;dur=1022.2",
+      "lifecycle": {
+        "prepare_ms": 292,
+        "verify_ms": 213,
+        "publish_ms": 248,
+        "total_ms": 753
+      },
+      "providerCallCount": 4
+    },
+    {
+      "variant": "after",
+      "account": "same",
+      "sample": 1,
+      "scopeDelay": 10,
+      "queryDelay": 5,
+      "total_ms": 797,
+      "connectionScopes": 34,
+      "applicationQueries": 70,
+      "serverTiming": "auth;dur=15.2, occupancy;dur=17.9, preflight;dur=69.2, booking;dur=692.7, total;dur=795.1",
+      "lifecycle": {
+        "prepare_ms": 270,
+        "verify_ms": 155,
+        "publish_ms": 160,
+        "total_ms": 585
+      },
+      "providerCallCount": 4
+    },
+    {
+      "variant": "before",
+      "account": "same",
+      "sample": 2,
+      "scopeDelay": 10,
+      "queryDelay": 5,
+      "total_ms": 1046,
+      "connectionScopes": 45,
+      "applicationQueries": 80,
+      "serverTiming": "auth;dur=16.0, occupancy;dur=19.2, preflight;dur=99.2, booking;dur=909.1, total;dur=1043.8",
+      "lifecycle": {
+        "prepare_ms": 230,
+        "verify_ms": 198,
+        "publish_ms": 315,
+        "total_ms": 743
+      },
+      "providerCallCount": 4
+    },
+    {
+      "variant": "after",
+      "account": "same",
+      "sample": 2,
+      "scopeDelay": 10,
+      "queryDelay": 5,
+      "total_ms": 722,
+      "connectionScopes": 34,
+      "applicationQueries": 70,
+      "serverTiming": "auth;dur=15.9, occupancy;dur=17.6, preflight;dur=69.6, booking;dur=616.2, total;dur=719.6",
+      "lifecycle": {
+        "prepare_ms": 219,
+        "verify_ms": 136,
+        "publish_ms": 161,
+        "total_ms": 516
+      },
+      "providerCallCount": 4
+    },
+    {
+      "variant": "before",
+      "account": "same",
+      "sample": 3,
+      "scopeDelay": 10,
+      "queryDelay": 5,
+      "total_ms": 880,
+      "connectionScopes": 45,
+      "applicationQueries": 80,
+      "serverTiming": "auth;dur=14.8, occupancy;dur=16.7, preflight;dur=84.3, booking;dur=764.0, total;dur=879.8",
+      "lifecycle": {
+        "prepare_ms": 219,
+        "verify_ms": 196,
+        "publish_ms": 208,
+        "total_ms": 622
+      },
+      "providerCallCount": 4
+    },
+    {
+      "variant": "after",
+      "account": "same",
+      "sample": 3,
+      "scopeDelay": 10,
+      "queryDelay": 5,
+      "total_ms": 723,
+      "connectionScopes": 34,
+      "applicationQueries": 70,
+      "serverTiming": "auth;dur=16.1, occupancy;dur=16.5, preflight;dur=68.3, booking;dur=621.1, total;dur=721.9",
+      "lifecycle": {
+        "prepare_ms": 235,
+        "verify_ms": 132,
+        "publish_ms": 159,
+        "total_ms": 526
+      },
+      "providerCallCount": 4
+    },
+    {
+      "variant": "before",
+      "account": "cross",
+      "sample": 1,
+      "scopeDelay": 10,
+      "queryDelay": 5,
+      "total_ms": 1869,
+      "connectionScopes": 94,
+      "applicationQueries": 169,
+      "serverTiming": "auth;dur=24.3, occupancy;dur=17.3, preflight;dur=84.5, booking;dur=1742.2, total;dur=1868.3",
+      "providerCallCount": 10
+    },
+    {
+      "variant": "after",
+      "account": "cross",
+      "sample": 1,
+      "scopeDelay": 10,
+      "queryDelay": 5,
+      "total_ms": 1827,
+      "connectionScopes": 92,
+      "applicationQueries": 168,
+      "serverTiming": "auth;dur=15.9, occupancy;dur=16.7, preflight;dur=68.3, booking;dur=1725.9, total;dur=1826.7",
+      "providerCallCount": 10
+    },
+    {
+      "variant": "before",
+      "account": "cross",
+      "sample": 2,
+      "scopeDelay": 10,
+      "queryDelay": 5,
+      "total_ms": 1865,
+      "connectionScopes": 94,
+      "applicationQueries": 169,
+      "serverTiming": "auth;dur=15.2, occupancy;dur=16.9, preflight;dur=83.7, booking;dur=1748.4, total;dur=1864.3",
+      "providerCallCount": 10
+    },
+    {
+      "variant": "after",
+      "account": "cross",
+      "sample": 2,
+      "scopeDelay": 10,
+      "queryDelay": 5,
+      "total_ms": 1813,
+      "connectionScopes": 92,
+      "applicationQueries": 168,
+      "serverTiming": "auth;dur=15.7, occupancy;dur=16.7, preflight;dur=68.2, booking;dur=1711.8, total;dur=1812.4",
+      "providerCallCount": 10
+    },
+    {
+      "variant": "before",
+      "account": "cross",
+      "sample": 3,
+      "scopeDelay": 10,
+      "queryDelay": 5,
+      "total_ms": 1849,
+      "connectionScopes": 94,
+      "applicationQueries": 169,
+      "serverTiming": "auth;dur=15.9, occupancy;dur=16.6, preflight;dur=83.3, booking;dur=1732.7, total;dur=1848.5",
+      "providerCallCount": 10
+    },
+    {
+      "variant": "after",
+      "account": "cross",
+      "sample": 3,
+      "scopeDelay": 10,
+      "queryDelay": 5,
+      "total_ms": 1805,
+      "connectionScopes": 92,
+      "applicationQueries": 168,
+      "serverTiming": "auth;dur=28.1, occupancy;dur=16.3, preflight;dur=68.3, booking;dur=1692.2, total;dur=1804.9",
+      "providerCallCount": 10
+    }
+  ]
+}

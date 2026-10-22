@@ -65,24 +65,47 @@ function ZoomLessonStatus({ selected, meetingUrl, meetingUrlState }: { selected:
 
 async function request(url: string, init?: RequestInit) {
   const mutation = typeof window === "undefined" ? null : beginUpdateMutation(url, init);
+  const approval = typeof init?.body === "string" && /"action"\s*:\s*"approve"/.test(init.body);
   const lifecycle = typeof init?.body === "string" && /"action"\s*:\s*"(?:cancel_lesson|restore_lesson)"/.test(init.body);
   const payload = lifecycle ? JSON.parse(String(init?.body)) : null;
   const intent = payload ? { ...payload, operationId: payload.operationId ?? crypto.randomUUID() } : null;
   if (intent) init = { ...init, body: JSON.stringify(intent) };
-  const controller = lifecycle ? new AbortController() : null;
+  const approvalStarted=performance.now();
+  const controller = lifecycle || approval ? new AbortController() : null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const operation = async () => {
     const response = await fetch(url, { ...init, ...(controller ? { signal: controller.signal } : {}), cache: "no-store", credentials: "same-origin", headers: { "content-type": "application/json", ...(init?.headers ?? {}), ...(mutation ? { "x-brightpath-mutation-id": mutation.id } : {}) } });
-    const body = await response.json().catch(error => { if(lifecycle)throw new TypeError('Lesson response was unreadable.'); throw error; }) as Row;
+    const body = await response.json().catch(error => { if(lifecycle||approval)throw new TypeError('Approval or lesson response was unreadable.'); throw error; }) as Row;
     if (!response.ok) throw new Error(String(body.error ?? "Unable to update Zoom Schedule."));
-    if(lifecycle && body.ok !== true)throw new TypeError('Lesson result requires receipt verification.');
+    if((lifecycle||approval) && body.ok !== true)throw new TypeError('Result requires receipt verification.');
+    if(approval && body.status!=='BOOKED')throw new TypeError('Approval result requires receipt verification.');
     return body;
     };
-    if (!lifecycle) return await operation();
-    try { return await Promise.race([operation(),new Promise<never>((_,reject) => {
-      timer = setTimeout(() => { controller?.abort(); reject(new Error("Lesson request timed out; its final status is unconfirmed. Refresh Class Detail before retrying the exact lesson.")); },60_000);
-    })]); } catch (error) {
+    if (!lifecycle && !approval) return await operation();
+    try { const result=await Promise.race([operation(),new Promise<never>((_,reject) => {
+      timer = setTimeout(() => { controller?.abort(); reject(new Error(approval ? "Approval response timed out; checking its saved result." : "Lesson request timed out; its final status is unconfirmed. Refresh Class Detail before retrying the exact lesson.")); },60_000);
+    })]);
+      if(approval)console.info('brightpath_zoom_approval_client_timing',{request_ms:Math.round(performance.now()-approvalStarted),reconciled:false});
+      return result;
+    } catch (error) {
+      if(approval && (controller?.signal.aborted || error instanceof TypeError)){
+        // A failed response is not proof that approval failed. Read only; never
+        // replay the mutation or infer success from a local Pending card.
+        const requestMs=performance.now()-approvalStarted;
+        const bookingId=JSON.parse(String(init?.body)).bookingId;
+        const check=new AbortController();
+        const checkTimer=setTimeout(()=>check.abort(),20_000);
+        try{
+          const result=await request(url,{method:'POST',signal:check.signal,body:JSON.stringify({action:'booking_status',bookingId})});
+          if(result.ok===true&&result.status==='BOOKED'){
+            console.info('brightpath_zoom_approval_client_timing',{request_ms:Math.round(requestMs),reconciliation_ms:Math.round(performance.now()-approvalStarted-requestMs),reconciled:true});
+            return result;
+          }
+        }catch{/* Preserve the uncertainty, including a failed reconciliation read. */}
+        finally{clearTimeout(checkTimer);}
+        throw new Error('Approval is unconfirmed. Refresh or retry the same booking; no new Zoom operation was submitted by this check.');
+      }
       if (intent && (controller?.signal.aborted || error instanceof TypeError)) return await reconcileLessonRequest(intent);
       throw error;
     }
@@ -373,7 +396,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   async function review(action: "approve" | "reject") {
     if (!selected?.booking_id || mutationInFlight.current) return;
     mutationInFlight.current = true; setBusy(true);
-    try { await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action, bookingId: selected.booking_id, ...(action === "approve" ? { providerAccountKey: approvalAccountKey } : {}) }) }); signalMutation(`zoom-${action}`); setDrawer(false); notify(action === "approve" ? "Zoom booking approved." : "Zoom booking rejected."); await load(false,true); }
+    try { await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action, bookingId: selected.booking_id, ...(action === "approve" ? { providerAccountKey: approvalAccountKey } : {}) }) }); try{signalMutation(`zoom-${action}`);}catch{/* Saved approvals still refresh when browser storage is unavailable. */} setDrawer(false); notify(action === "approve" ? "Zoom booking approved." : "Zoom booking rejected."); await load(false,true); }
     catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to review booking.", "error"); }
     finally { mutationInFlight.current = false; setBusy(false); }
   }

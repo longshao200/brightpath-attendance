@@ -36,8 +36,8 @@ test("PostgreSQL adapter preserves prepared statements and atomic batches", () =
   assert.match(adapter, /STRING_AGG/);
   assert.match(adapter, /CAST\(\? AS text\) IS NULL/);
   assert.match(adapter, /await client\.query\("BEGIN; SET LOCAL search_path TO brightpath, public; SET LOCAL TIME ZONE 'UTC'"\)/);
-  assert.match(adapter, /await client\.query\("COMMIT"\)/);
-  assert.match(adapter, /await client\.query\("ROLLBACK"\)/);
+  assert.match(adapter, /timeDatabaseOperation\('commit',[\s\S]*?client\.query\("COMMIT"\)/);
+  assert.match(adapter, /timeDatabaseOperation\('rollback',[\s\S]*?client\.query\("ROLLBACK"\)/);
   assert.match(adapter, /SET LOCAL search_path TO brightpath, public/);
 });
 
