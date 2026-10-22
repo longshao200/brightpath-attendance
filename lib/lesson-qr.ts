@@ -23,7 +23,7 @@ export const qrLessonSql = `SELECT li.*,c.name AS class_name,c.subject,c.status 
  ${qrIdentityLessonSql} AS qr_identity_id,
  ${qrPolicyTeacherSql} AS policy_teacher_id,
  t.english_name AS teacher_name,COALESCE(t.qr_expiry_minutes,0) AS configured_minutes,
- s.id AS session_id,s.status AS session_status,s.qr_access_code AS session_access_code,
+ s.id AS session_id,s.status AS session_status,s.all_marked_at,s.qr_access_code AS session_access_code,
  COALESCE(q.active_lesson_instance_id,q.lesson_instance_id) AS qr_active_lesson_id,
  q.manual_activated_at,q.manual_cutoff_at,q.token_hash,q.access_code,q.revision AS credential_revision,q.revoked,q.first_check_in_at,q.duration_minutes,q.qr_expires_at
  FROM lesson_instances li JOIN classes c ON c.id=li.class_id

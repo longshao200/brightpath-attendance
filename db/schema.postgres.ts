@@ -393,6 +393,7 @@ export const attendanceSessions = brightpath.table("attendance_sessions", {
   qrAccessCode: text("qr_access_code").notNull(),
   status: text("status").notNull().default("OPEN"),
   lessonNote: text("lesson_note"),
+  allMarkedAt: timestamp("all_marked_at", { withTimezone: true, mode: "string" }),
   openedAt: timestamp("opened_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
   closedAt: timestamp("closed_at", { withTimezone: true, mode: "string" }),

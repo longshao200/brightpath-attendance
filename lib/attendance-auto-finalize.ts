@@ -9,7 +9,8 @@ export async function finalizeDueQrAttendance(db: ApplicationDatabase, now = Dat
     AND (s.status='OPEN' OR (s.id IS NULL AND q.access_code IS NOT NULL AND q.revoked=0 AND q.revision=li.qr_revision)) ORDER BY li.lesson_date,li.start_time,li.id`).bind(today).all<Record<string,unknown>>();
   let finalized=0, failed=0;
   const changed=new Set<string>();
-  for(const row of rows.results.filter(row=>qrWindow(row,now).expiry<=now).slice(0,200)) {
+  for(const row of rows.results.filter(row=>qrWindow(row,now).expiry<=now
+    || (row.all_marked_at && new Date(String(row.all_marked_at)).getTime()+5*60_000<=now)).slice(0,200)) {
     try {
     const cutoff=new Date(qrWindow(row,now).cutoff).toISOString();
     const statements=[];

@@ -183,6 +183,13 @@
       "when": 1792666800000,
       "tag": "0030_qr_manual_activation",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1792670400000,
+      "tag": "0031_attendance_all_marked_grace",
+      "breakpoints": true
     }
   ]
 }

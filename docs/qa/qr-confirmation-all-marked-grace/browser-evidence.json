@@ -1,0 +1,37 @@
+{
+  "synthetic": true,
+  "pages": [
+    10,
+    10,
+    10
+  ],
+  "nativeDialogs": 0,
+  "inAppConfirmation": true,
+  "escapeCancelled": true,
+  "doubleConfirmSentOnce": true,
+  "cancelDidNotActivate": true,
+  "requests": [
+    {
+      "action": "start",
+      "classId": "qa-class",
+      "occurrenceIds": [
+        "lesson-0"
+      ]
+    },
+    {
+      "action": "start",
+      "classId": "qa-class",
+      "occurrenceIds": [
+        "lesson-1"
+      ]
+    },
+    {
+      "action": "start",
+      "classId": "qa-class",
+      "occurrenceIds": [
+        "lesson-20"
+      ]
+    }
+  ],
+  "errors": []
+}
