@@ -56,7 +56,7 @@ test('Class calendar keeps same-day P/A in deterministic order, actual replaceme
  const r=build('class',{classId:'a'},ls,rs),m=r.groups[0].matrix;
  assert.equal(m.rows[0].cells[1].value,'');assert.equal(m.rows[0].cells[6].value,'P / A');
  assert.deepEqual(m.rows[0].cells[6].marks.map(m=>m.status),['P','A']);assert.match(m.rows[0].cells[6].detail,/10:00.*P[\s\S]*14:00.*A/);
- const sections=model.reportsV2PdfSections(r);assert.equal(sections.length,1);assert.equal(sections[0].rows[0][7],'P / A');
+ const sections=model.reportsV2PdfSections(r);assert.equal(sections.length,1);assert.equal(sections[0].rows[0][7],'P\nA');
 });
 for(const [month,count] of [['2024-02',29],['2025-02',28],['2026-04',30],['2026-10',31]])test(`Class calendar includes only valid dates in ${month}`,()=>{
  const r=model.buildReportsV2(options,config('class',{month}),[],[],rosters,now);

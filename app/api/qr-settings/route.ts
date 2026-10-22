@@ -13,5 +13,11 @@ export async function POST(request:Request){
     const result=await getDb().prepare("UPDATE teachers SET qr_expiry_minutes=? WHERE id=? AND status='ACTIVE'").bind(body.minutes,user.teacherId).run();
     if(!result.meta.changes)return Response.json({error:'Teacher unavailable.'},{status:403});
     return Response.json({minutes:body.minutes});
-  }catch(error){return error instanceof Response?error:Response.json({error:'Unable to save QR expiry.'},{status:500});}
+  }catch(error){
+    // The application can be ahead of the reviewed No Limit database migration.
+    // Do not acknowledge a save or substitute a timed value when zero is rejected.
+    if(error && typeof error==='object' && 'code' in error && error.code==='23514' && 'constraint' in error && error.constraint==='teachers_qr_expiry_minutes_check')
+      return Response.json({error:'QR expiry settings are temporarily unavailable. The No Limit database update must be completed before saving.',code:'QR_SETTINGS_SCHEMA_NOT_READY'},{status:503});
+    return error instanceof Response?error:Response.json({error:'Unable to save QR expiry.'},{status:500});
+  }
 }

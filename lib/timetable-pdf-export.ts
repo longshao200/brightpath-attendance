@@ -41,7 +41,7 @@ function nextPaint() {
  * second time. The temporary fixed-width clone makes exports deterministic on
  * desktop and mobile while keeping surrounding application UI out of the PDF.
  */
-export async function exportTimetablePdf({ source, teacherName, platformLabel, weekLabel, weekStart, onDiagnostic }: TimetablePdfExport) {
+export async function exportTimetablePdf({ source, weekStart, onDiagnostic }: TimetablePdfExport) {
   const sourceStyle = getComputedStyle(source);
   const sourceDiagnostic = {
     offsetWidth: source.offsetWidth,
@@ -179,7 +179,7 @@ export async function exportTimetablePdf({ source, teacherName, platformLabel, w
     const pageWidth = pdf.internal.pageSize.getWidth();
     const pageHeight = pdf.internal.pageSize.getHeight();
     const margin = 10;
-    const imageTop = 43;
+    const imageTop = 24;
     const availableWidth = pageWidth - margin * 2;
     const availableHeight = pageHeight - imageTop - margin;
     const widthScale = availableWidth / canvas.width;
@@ -187,11 +187,9 @@ export async function exportTimetablePdf({ source, teacherName, platformLabel, w
     const header = exportNode.querySelector<HTMLElement>("[data-timetable-time-header]");
     const headerHeight = Math.round((header?.getBoundingClientRect().height ?? 0) * ratio);
     const boundaries = [headerHeight];
-    const dayRanges: { start: number; end: number; date: string }[] = [];
     for (const row of exportNode.querySelectorAll<HTMLElement>("[data-timetable-day-row]")) {
       const rect = row.getBoundingClientRect();
       const top = (rect.top - cloneRect.top) * ratio;
-      dayRanges.push({ start: Math.round(top), end: Math.round((rect.bottom - cloneRect.top) * ratio), date: row.dataset.date ?? "" });
       const laneHeight = Number(row.dataset.exportLaneHeight) * ratio;
       for (let lane = 1; lane < Number(row.dataset.lanes); lane++) boundaries.push(Math.round(top + lane * laneHeight));
       boundaries.push(Math.round((rect.bottom - cloneRect.top) * ratio));
@@ -206,13 +204,6 @@ export async function exportTimetablePdf({ source, teacherName, platformLabel, w
       pdf.text("BrightPath Tuition Centre", margin, 10);
       pdf.setFontSize(16);
       pdf.text("Weekly Timetable", margin, 18);
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(9);
-      pdf.text(`Teacher: ${teacherName}  |  Platform: ${platformLabel}`, margin, 26);
-      pdf.text(`Week: ${weekLabel}`, pageWidth / 2, 32, { align: "center" });
-      const pageDates = dayRanges.filter(day => day.end > band.start && day.start < band.end).map(day => day.date);
-      pdf.text(`Dates: ${pageDates.join(", ")}`, margin, 39);
-      pdf.text(`${index + 1} / ${bands.length}`, pageWidth - margin, 10, { align: "right" });
       const pageCanvas = document.createElement("canvas");
       pageCanvas.width = canvas.width;
       pageCanvas.height = headerHeight + band.end - band.start;
