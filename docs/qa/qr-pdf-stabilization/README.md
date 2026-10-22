@@ -83,7 +83,55 @@ multi-slot wrapping and 70-mark oversized-row continuation without lost identity
 
 ## Validation and delivery
 
-Final results are recorded below after completion. Review and CI precede any
+[Draft PR #289](https://github.com/longshao200/brightpath-attendance/pull/289)
+contains the current validation and CI status. Review and CI precede any
 separately approved migration/deployment. Real deployed-role QR refresh/re-login,
 5/10/15 and No Limit checks, active countdown/security boundaries and real
 Main Admin/Teacher PDF exports are NOT RUN in staging. No merge or deployment.
+
+### Changed files
+
+Application code:
+
+- `app/api/qr-settings/route.ts`
+- `app/api/reports/pdf/route.ts`
+- `lib/report-pdf-renderer.mjs`
+- `lib/reports-v2-model.ts`
+- `lib/timetable-pdf-export.ts`
+
+Regression and visual tooling:
+
+- `tests/qr-settings-stabilization.test.mjs`
+- `tests/pdf-stabilization.test.mjs`
+- `tests/reports-v2-runtime.test.mjs`
+- `tests/reports-readability.test.mjs`
+- `tests/support/pdf-stabilization-fixture.mjs`
+- `tests/support/timetable-repair-fixture.tsx`
+- `scripts/verify-pdf-stabilization.mjs`
+
+Evidence: this README, the six PDFs in `samples/` and that directory's
+`.gitattributes` (PDFs are binary artifacts; their xref trailing spaces must not
+be edited as source whitespace).
+
+### Local results
+
+- Final focused data regressions: 31/31 PASS.
+- Final PDF/timetable rendering regressions: 24/24 PASS.
+- Separate final production build: PASS.
+- Final lint: zero errors; two existing unused-variable warnings in
+  `app/page.tsx` and `components/zoom-import.tsx`.
+- Synthetic visual generation/review for Main Admin and Teacher: PASS for
+  timetable (both pages), Class and Student calendars, including Class
+  continuation/final pages. This does not establish real staging QA.
+- Final full-suite result: recorded in the PR handoff.
+- PR-range whitespace and tracked conflict-marker scans: PASS.
+
+The first local suite attempt exposed a missing `sqlite3` executable and a stale
+Student PDF assertion. SQLite CLI 3.46.1 was prepared under `/tmp` for validation;
+no system or repository dependency change was needed. The old assertion now
+checks the user-requested Student calendar. No unrelated test is suppressed.
+
+Main advanced to `1af11949e2b74b1bf761ea34a82da4d8df517d2e` during this task;
+PR #289 is mergeable against that base. Its separate approval latency changes
+are not included in this repair; its adapter timing wrapper preserves the
+PostgreSQL constraint error used by the QR diagnostic.
