@@ -1,4 +1,4 @@
-export type QrDownloadOccurrence = {id:string;lesson_date:string;start_time:string;end_time:string;type:string;teacher_name?:string;status?:string};
+export type QrDownloadOccurrence = {id:string;lesson_date:string;start_time:string;end_time:string;type:string;teacher_name?:string;status?:string;canStart?:boolean};
 export const QR_PAGE_SIZE=10;
 export function qrSelectionPreset(rows:QrDownloadOccurrence[],preset:'week'|'month',now=new Date()){
   const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);

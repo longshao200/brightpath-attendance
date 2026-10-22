@@ -34,6 +34,7 @@ export async function materializeFutureRegularLessons(
   const protectedIds=new Set(protectedV3.map(row=>String(row.id)));
 
   const existing = await db.prepare(`SELECT li.id, li.class_slot_id, li.lesson_date, li.teacher_id, li.start_time, li.end_time, li.status, li.reason,
+    EXISTS (SELECT 1 FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=li.id AND q.revoked=0 AND q.revision=li.qr_revision) AS has_issued_qr,
     EXISTS (SELECT 1 FROM audit_logs a WHERE a.action='CLASS_SCHEDULE_RETIREMENT' AND a.entity_type='LESSON' AND a.entity_id=li.id) AS retired_by_schedule,
     EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('OPEN','CLOSED')) AS has_finalized_attendance
     FROM lesson_instances li WHERE li.class_id=? AND li.type='REGULAR' AND li.lesson_date>=?
@@ -54,6 +55,12 @@ export async function materializeFutureRegularLessons(
 
   for (const row of existing.results) {
     if(protectedIds.has(String(row.id)))continue;
+    const issuedRule = rules.find(rule=>String(rule.id??'')===String(row.class_slot_id??''));
+    if(row.has_issued_qr && issuedRule && String(row.lesson_date)>=String(issuedRule.start_date)
+      && new Date(`${row.lesson_date}T00:00:00Z`).getUTCDay()===Number(issuedRule.weekly_day)
+      && String(row.start_time).slice(0,5)===String(issuedRule.start_time).slice(0,5)
+      && String(row.end_time).slice(0,5)===String(issuedRule.end_time).slice(0,5)
+      && (issuedRule.assignment_mode==='TEAM'||String(row.teacher_id??'')===String(issuedRule.teacher_id??'')))continue;
     const date = String(row.lesson_date);
     const key = `${String(row.class_slot_id ?? "legacy")}:${date}`;
     if (validKeys.has(key) || row.status !== "ACTIVE" || Boolean(row.has_finalized_attendance)) continue;

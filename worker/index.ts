@@ -90,6 +90,16 @@ const worker = {
         }
       } catch { /* The QR transaction remains the authority for acceptance. */ }
     }
+    if (env.TEACHER_UPDATES && request.method === "POST" && url.pathname === "/api/qr-download") {
+      try {
+        const submitted = await request.clone().json() as Record<string, unknown>;
+        if (submitted.action === "start") {
+          const actor = await requireUser(request);
+          body = { action: "start_session", classId: submitted.classId };
+          capture = await captureUpdateRecipients(getDb(), "/api/app", body, env.BRIGHTPATH_DATABASE === "postgres", actor.id);
+        }
+      } catch { /* Notification preparation must not change mutation semantics. */ }
+    }
     if (env.TEACHER_UPDATES && request.method === "POST" && ["/api/app", "/api/zoom-schedule"].includes(url.pathname)) {
       try {
         body = await request.clone().json() as Record<string, unknown>;

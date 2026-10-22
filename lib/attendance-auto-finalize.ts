@@ -5,7 +5,7 @@ import { qrLessonSql, qrIdentityLessonSql, qrPolicyTeacherSql, qrWindow, qrTarge
 /** The existing cron catches deadlines without relying on a browser or QR GET. */
 export async function finalizeDueQrAttendance(db: ApplicationDatabase, now = Date.now(), onFinalized?: (classId:string) => Promise<void>) {
   const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
-  const rows = await db.prepare(`${qrLessonSql} WHERE li.status='ACTIVE' AND c.status='ACTIVE' AND li.lesson_date<=?
+  const rows = await db.prepare(`${qrLessonSql} WHERE li.status='ACTIVE' AND c.status='ACTIVE' AND (li.lesson_date<=? OR q.manual_activated_at IS NOT NULL)
     AND (s.status='OPEN' OR (s.id IS NULL AND q.access_code IS NOT NULL AND q.revoked=0 AND q.revision=li.qr_revision)) ORDER BY li.lesson_date,li.start_time,li.id`).bind(today).all<Record<string,unknown>>();
   let finalized=0, failed=0;
   const changed=new Set<string>();

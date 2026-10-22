@@ -148,6 +148,13 @@
       "when": 1792600000000,
       "tag": "0024_qr_no_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1792666800000,
+      "tag": "0025_qr_manual_activation",
+      "breakpoints": true
     }
   ]
 }

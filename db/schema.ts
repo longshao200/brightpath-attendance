@@ -381,6 +381,8 @@ export const lessonQrCredentials = sqliteTable("lesson_qr_credentials", {
   accessCode: text("access_code").notNull(),
   revision: integer("revision").notNull(),
   revoked: integer("revoked").notNull().default(0),
+  manualActivatedAt: text("manual_activated_at"),
+  manualCutoffAt: text("manual_cutoff_at"),
   firstCheckInAt: text("first_check_in_at"),
   durationMinutes: integer("duration_minutes"),
   qrExpiresAt: text("qr_expires_at"),
