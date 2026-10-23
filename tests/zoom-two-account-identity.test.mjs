@@ -51,7 +51,7 @@ test("schema and normal Class save scope imported provider mappings by account",
   }
   assert.match(sqlite, /PRIMARY KEY \(`provider_account_key`,`zoom_meeting_id`\)/);
   assert.match(postgres, /PRIMARY KEY \("provider_account_key","zoom_meeting_id"\)/);
-  assert.match(route, /WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
+  assert.match(route, /WHERE m\.provider_account_key=\? AND m\.zoom_meeting_id=\?/);
   assert.match(route, /INSERT INTO zoom_class_mappings \(provider_account_key,zoom_meeting_id/);
 });
 

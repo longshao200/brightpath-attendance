@@ -1,3 +1,4 @@
+import { zoomImportOwnershipSelect, zoomImportDisposition } from "@/lib/zoom-import.mjs";
 import { finalizeAttendanceStatements } from "@/lib/attendance-finalization";
 import { issueLessonQr, qrWindow } from "@/lib/lesson-qr";
 import { zoomV3LessonAction, zoomRegularSoftAction } from '@/lib/zoom-lifecycle-v3';
@@ -1093,9 +1094,10 @@ export async function POST(request: Request) {
         if (retried) {
           const existing = await ensureClassAccess(user, classId);
           if (importingExistingZoomMeeting) {
-            const linkedSource = await db.prepare("SELECT zoom_meeting_id FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND disposition='LINKED' LIMIT 1")
+            const linkedSource = await db.prepare(`${zoomImportOwnershipSelect} WHERE m.class_id=? AND m.provider_account_key=? AND m.zoom_meeting_id=? AND m.disposition='LINKED' LIMIT 1`)
               .bind(classId, importedProviderAccountKey, importedMeetingId).first<Record<string, unknown>>();
             if (!linkedSource) return Response.json({ error: "This Class mutation ID belongs to a different imported Zoom meeting.", code: "ZOOM_IMPORT_SOURCE_CHANGED" }, { status: 409 });
+            if (zoomImportDisposition(linkedSource) !== "LINKED") return Response.json({ error: "This Zoom meeting mapping needs review before importing. No ownership was changed.", code: "ZOOM_IMPORT_MAPPING_REVIEW_REQUIRED" }, { status: 409 });
             const nameSync = await syncZoomClassMeetingNames(classId, user.id);
             return Response.json({ ok: true, classSaved: true, id: classId, classId, class: { ...existing, zoom_meeting_id: importedMeetingId }, retried: true, zoomSync: nameSync.status });
           }
@@ -1108,7 +1110,8 @@ export async function POST(request: Request) {
           if (collision) throw new Error("A Weekly Slot ID is already in use.");
         }
         if (importingExistingZoomMeeting && importedSlot) {
-          const used = await db.prepare("SELECT class_id FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? LIMIT 1").bind(importedProviderAccountKey, importedMeetingId).first<Record<string, unknown>>();
+          const used = await db.prepare(`${zoomImportOwnershipSelect} WHERE m.provider_account_key=? AND m.zoom_meeting_id=? LIMIT 1`).bind(importedProviderAccountKey, importedMeetingId).first<Record<string, unknown>>();
+          if (used && zoomImportDisposition(used) === "REVIEW_REQUIRED") return Response.json({ error: "This Zoom meeting mapping needs review before importing. No ownership was changed.", code: "ZOOM_IMPORT_MAPPING_REVIEW_REQUIRED" }, { status: 409 });
           if (used) return Response.json({ error: "This Zoom meeting is already used by BrightPath.", code: "ZOOM_MEETING_ALREADY_USED", ...(user.role === "MAIN_ADMIN" ? { classId: used.class_id ?? null } : {}) }, { status: 409 });
         }
         let calendarSyncEnabled = body.calendarSyncEnabled === true || body.calendarSyncEnabled === "true" || body.calendarSyncEnabled === "on";
