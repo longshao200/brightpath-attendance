@@ -230,6 +230,12 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
     const shared = sharedResults.get(slotId);
     if (shared) return shared;
     let current = existing.results.find((row) => String(row.class_slot_id) === slotId);
+    // A NULL-slot ownership row is unresolved legacy identity, not permission
+    // to create a second meeting during V2 conversion. Never adopt it by name
+    // or guess which slot owns it; the explicit Edit conversion must bind it.
+    if (!current && await db.prepare("SELECT 1 FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' AND class_slot_id IS NULL LIMIT 1").bind(classId).first()) {
+      return {ok: false, providerAccountKey: account, classSlotId: slotId, failureReason: "The legacy meeting mapping is unresolved. Review its account and slot linkage; no replacement meeting was created."};
+    }
     // A saved imported member or numeric provider pointer is never permission
     // to POST a replacement resource when its ownership mapping is missing.
     // Older imports have no receipt: their deterministic mutation identity is

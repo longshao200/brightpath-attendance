@@ -94,6 +94,8 @@ test('disabled actual Zoom Schedule component hides Import and booking controls 
 });
 
 test('Replacement type/source changes preserve independently selected Teacher, dates, times, notes, Calendar and account', async t => {
+  // Monday keeps the fixture's +3-day booking inside the initial visible week.
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-10-12T00:00:00Z')});
   const h = await zoomRepairFixture(t);
   const runtime = ui(h, null);
   let tree = await runtime.settle();

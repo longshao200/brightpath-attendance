@@ -162,3 +162,47 @@ for(const mismatch of ['topic','duration','weekly_days','occurrence_dates'])test
  assert.equal(posts(h).length,0);h.hook(null);
  assert.equal((await retry(f)).body.zoomSync,'MATCHED');assert.deepEqual(await h.identity(),before);assert.equal(posts(h).length,0);
 });
+
+for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'}: unresolved NULL-slot legacy ownership cannot create a duplicate V2 meeting`, async t => {
+  const h = await zoomRepairFixture(t, postgres);
+  // Reproduce the pre-receipt import → V2 conversion gap with an arbitrary Class ID.
+  await h.exec("UPDATE zoom_class_mappings SET class_slot_id=NULL WHERE class_id='qa-fixed' AND provider_account_key='ZOOM_ACCOUNT_1'");
+  await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='slot:qa-fixed-slot',status='DISABLED' WHERE slot_id='qa-fixed-slot'");
+  const before = await h.identity(), meetings = [...h.meetings.keys()].sort();
+  const result = await h.sync.reconcileZoomClassSlots('qa-fixed', 'qa-admin', []);
+  assert.equal(result.status, 'FAILED');
+  assert.match(JSON.stringify(result), /legacy meeting mapping is unresolved/);
+  assert.deepEqual(mutations(h), []);
+  assert.deepEqual(await h.identity(), before);
+  assert.deepEqual([...h.meetings.keys()].sort(), meetings);
+});
+
+test('legacy residue does not change valid independent V2 meetings or collapse same-title Import candidates', async t => {
+  const h = await zoomRepairFixture(t);
+  const original = h.meetings.get('ZOOM_ACCOUNT_1:5151');
+  h.meetings.set('ZOOM_ACCOUNT_1:6161', {...structuredClone(original), id:6161, join_url:'https://zoom.us/j/6161'});
+  await h.exec("INSERT INTO zoom_class_mappings(provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state) VALUES('ZOOM_ACCOUNT_1','6161','qa-fixed',NULL,'qa-host','QA Zoom · Math','LINKED','MATCHED')");
+  const before = await h.identity();
+  assert.equal((await h.sync.reconcileZoomClassSlots('qa-fixed','qa-admin',[])).status,'MATCHED');
+  assert.deepEqual(mutations(h),[]);
+  const imports = await h.call('qa-admin','zoom-import');
+  assert.equal(imports.status,200);
+  const rows = imports.body.meetings.filter(row => row.providerAccountKey==='ZOOM_ACCOUNT_1' && ['5151','6161'].includes(row.meetingId));
+  assert.equal(rows.length,2);
+  assert.deepEqual(rows.map(row=>row.meetingId).sort(),['5151','6161']);
+  assert.deepEqual(await h.identity(),before);
+});
+
+test('explicit original-slot legacy conversion transfers exact ownership and reuses its meeting', async t => {
+  const h = await zoomRepairFixture(t);
+  const weekday = new Date(`${h.date}T00:00:00Z`).getUTCDay();
+  await h.exec("INSERT INTO classes(id,name,subject,teacher_id,weekly_day,start_date,start_time,end_time,platform_type) VALUES('legacy-convert','Legacy','Math','qa-ngck',?,?,'09:00','10:00','ZOOM')",[weekday,h.date]);
+  await h.exec("INSERT INTO zoom_class_mappings(provider_account_key,zoom_meeting_id,class_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state) VALUES('ZOOM_ACCOUNT_1','6161','legacy-convert','qa-host','Legacy · Math','LINKED','MATCHED')");
+  h.meetings.set('ZOOM_ACCOUNT_1:6161',{...structuredClone(h.meetings.get('ZOOM_ACCOUNT_1:5151')),id:6161,topic:'Legacy · Math',join_url:'https://zoom.us/j/6161'});
+  const saved = await h.call('ngck','app',{action:'edit_class',classId:'legacy-convert',name:'Legacy',subject:'Math',startDate:h.date,teacherIds:['qa-ngck'],weeklySlots:[{id:'legacy-converted-slot',legacyMappingSource:true,providerAccountKey:'ZOOM_ACCOUNT_1',platformType:'ZOOM',startDate:h.date,startTime:'09:00',endTime:'10:00',status:'ACTIVE',assignmentMode:'FIXED',teacherIds:['qa-ngck']}]});
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal((await h.sync.reconcileZoomClassSlots('legacy-convert','qa-admin',saved.body.changedZoomSlotIds)).status,'MATCHED');
+  const rows = (await h.exec("SELECT provider_account_key,zoom_meeting_id,class_slot_id FROM zoom_class_mappings WHERE class_id='legacy-convert'")).results;
+  assert.deepEqual(rows.map(row=>({...row})),[{provider_account_key:'ZOOM_ACCOUNT_1',zoom_meeting_id:'6161',class_slot_id:'legacy-converted-slot'}]);
+  assert.deepEqual(mutations(h),[]);
+});
