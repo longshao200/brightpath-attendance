@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { compile, database, teacher } from './support/route-runtime.mjs';
-import { zoomImportOwnershipSelect, zoomImportDisposition } from '../lib/zoom-import.mjs';
+import { zoomImportOwnershipSelect, zoomImportDisposition, zoomImportMutationId } from '../lib/zoom-import.mjs';
 const source = await readFile(new URL('../app/api/zoom-import/route.ts',import.meta.url),'utf8');
 function harness(user) {
   const {sqlite,db} = database();
@@ -11,7 +11,7 @@ function harness(user) {
   const auth = source.slice(source.indexOf('async function importUser'),source.indexOf('async function loadProviderAccount'));
   const get = source.slice(source.indexOf('export async function GET')).replaceAll('export ','');
   const funcs = compile(auth + '\n' + get,{
-    requireUser:async()=>user,getDb:()=>db,Response,zoomImportOwnershipSelect,zoomImportDisposition,
+    requireUser:async()=>user,getDb:()=>db,Response,zoomImportOwnershipSelect,zoomImportDisposition,zoomImportMutationId,
     clean:value=>typeof value==='string'?value.trim():'',providerAccount:value=>['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'].includes(value)?value:null,
     ZOOM_ACCOUNT_1:'ZOOM_ACCOUNT_1',ZOOM_ACCOUNT_2:'ZOOM_ACCOUNT_2',
     loadProviderAccount:async(key)=>{providerReads++;return key==='ZOOM_ACCOUNT_1'?[{providerAccountKey:key,meetingId:'123',supported:true}]:[];},
