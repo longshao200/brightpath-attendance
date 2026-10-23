@@ -5,3 +5,6 @@ export function groupZoomImportCandidates(meetings: Array<NormalizedZoomMeeting 
 export function zoomImportIdentity(providerAccountKey: unknown, meetingId: unknown): string;
 export function zoomImportMutationId(providerAccountKey: unknown, meetingId: unknown): string;
 export function schedulesMatch(meeting: NormalizedZoomMeeting | Record<string, unknown>, classRow: Record<string, unknown>): boolean;
+
+export const zoomImportOwnershipSelect: string;
+export function zoomImportDisposition(mapping: Record<string, unknown> | null | undefined): string;

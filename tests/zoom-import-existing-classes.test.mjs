@@ -97,7 +97,7 @@ test("failed previews and successful empty previews have distinct states", async
 test("normal Class save atomically guards and persists exact imported provider identity", async () => {
   const [route, migration] = await Promise.all([read("app/api/app/route.ts"), read("drizzle-postgres/0012_zoom_provider_account_identity.sql")]);
   assert.match(migration, /PRIMARY KEY \("provider_account_key","zoom_meeting_id"\)/);
-  assert.match(route, /SELECT class_id FROM zoom_class_mappings WHERE provider_account_key=\? AND zoom_meeting_id=\?/);
+  assert.match(route, /zoomImportOwnershipSelect\} WHERE m\.provider_account_key=\? AND m\.zoom_meeting_id=\?/);
   assert.match(route, /ZOOM_MEETING_ALREADY_USED/);
   assert.match(route, /const importWrites = importingExistingZoomMeeting/);
   assert.match(route, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
@@ -133,7 +133,7 @@ test("raw Zoom meetings remain outside the authoritative Class Schedule", async 
 test("distinct imported Zoom Meeting IDs do not hit the ordinary same-name Class duplicate guard", async () => {
   const route = await read("app/api/app/route.ts");
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
-  assert.match(add, /provider_account_key=\? AND zoom_meeting_id=\?/);
+  assert.match(add, /m\.provider_account_key=\? AND m\.zoom_meeting_id=\?/);
   assert.match(add, /ZOOM_MEETING_ALREADY_USED/);
   assert.match(add, /if \(!importingExistingZoomMeeting && duplicate && body\.allowDuplicate !== true\)/);
   assert.match(add, /code: "EXACT_DUPLICATE_CLASS"/);

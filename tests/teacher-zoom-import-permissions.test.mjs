@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { compile, database, teacher } from './support/route-runtime.mjs';
+import { zoomImportOwnershipSelect, zoomImportDisposition } from '../lib/zoom-import.mjs';
 const source = await readFile(new URL('../app/api/zoom-import/route.ts',import.meta.url),'utf8');
 function harness(user) {
   const {sqlite,db} = database();
-  sqlite.exec("ALTER TABLE teachers ADD COLUMN zoom_scheduling_enabled INTEGER DEFAULT 1; INSERT INTO classes VALUES('other','Private Class','outsider','ACTIVE',4,'2026-10-01','20:00','21:00','ZOOM'); CREATE TABLE zoom_class_mappings(provider_account_key TEXT,zoom_meeting_id TEXT,class_id TEXT,disposition TEXT,reconciliation_state TEXT); INSERT INTO zoom_class_mappings VALUES('ZOOM_ACCOUNT_1','123','other','LINKED','MATCHED')");
+  sqlite.exec("ALTER TABLE teachers ADD COLUMN zoom_scheduling_enabled INTEGER DEFAULT 1; INSERT INTO classes VALUES('other','Private Class','outsider','ACTIVE',4,'2026-10-01','20:00','21:00','ZOOM'); CREATE TABLE zoom_class_mappings(provider_account_key TEXT,zoom_meeting_id TEXT,class_id TEXT,disposition TEXT,reconciliation_state TEXT,class_slot_id TEXT); INSERT INTO zoom_class_mappings VALUES('ZOOM_ACCOUNT_1','123','other','LINKED','MATCHED',NULL); CREATE TABLE class_slot_provider_mappings(slot_id TEXT,provider TEXT,provider_account_key TEXT,external_resource_id TEXT)");
   let providerReads=0;
   const auth = source.slice(source.indexOf('async function importUser'),source.indexOf('async function loadProviderAccount'));
   const get = source.slice(source.indexOf('export async function GET')).replaceAll('export ','');
   const funcs = compile(auth + '\n' + get,{
-    requireUser:async()=>user,getDb:()=>db,Response,
+    requireUser:async()=>user,getDb:()=>db,Response,zoomImportOwnershipSelect,zoomImportDisposition,
     clean:value=>typeof value==='string'?value.trim():'',providerAccount:value=>['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'].includes(value)?value:null,
     ZOOM_ACCOUNT_1:'ZOOM_ACCOUNT_1',ZOOM_ACCOUNT_2:'ZOOM_ACCOUNT_2',
     loadProviderAccount:async(key)=>{providerReads++;return key==='ZOOM_ACCOUNT_1'?[{providerAccountKey:key,meetingId:'123',supported:true}]:[];},

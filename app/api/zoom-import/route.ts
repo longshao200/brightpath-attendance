@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { getDb, requireUser } from "@/lib/server-auth";
 import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2, ZoomApiError, type ZoomProviderAccountKey } from "@/lib/zoom-api";
-import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch } from "@/lib/zoom-import.mjs";
+import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch, zoomImportOwnershipSelect, zoomImportDisposition } from "@/lib/zoom-import.mjs";
 import { mapWithConcurrency } from "@/lib/bounded-concurrency.mjs";
 import { zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
 
@@ -114,7 +114,7 @@ export async function GET(request: Request) {
     context = {};
     stage = "query_zoom_class_mappings";
     const [mappings, classes] = await Promise.all([
-      db.prepare(`SELECT m.*,c.name AS class_name,c.weekly_day,c.start_time,c.end_time FROM zoom_class_mappings m LEFT JOIN classes c ON c.id=m.class_id`).all<Row>(),
+      db.prepare(zoomImportOwnershipSelect).all<Row>(),
       db.prepare(`SELECT c.id,c.name,c.teacher_id,c.weekly_day,c.start_date,c.start_time,c.end_time,c.platform_type FROM classes c
         WHERE c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (
           SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR EXISTS (
@@ -126,9 +126,11 @@ export async function GET(request: Request) {
     const normalizedRows = providerResults.flatMap((result) => result.status === "fulfilled" ? result.value : []);
     const meetings = groupZoomImportCandidates(normalizedRows.map((normalized) => {
       const mapping = mappingByMeeting.get(`${normalized.providerAccountKey}:${normalized.meetingId}`);
-      const linkedClass = mapping?.class_id ? classes.results.find((row) => row.id === mapping.class_id) : null;
+      const disposition = zoomImportDisposition(mapping);
+      const verified = disposition === "LINKED";
+      const linkedClass = verified && mapping?.class_id ? classes.results.find((row) => row.id === mapping.class_id) : null;
       const maySeeLinkedClass = user.role === "MAIN_ADMIN" || Boolean(linkedClass);
-      return { ...normalized, providerAccountLabel: zoomProviderAccountLabel(normalized.providerAccountKey), disposition: mapping?.disposition ?? "UNLINKED", classId: maySeeLinkedClass ? mapping?.class_id ?? null : null, className: maySeeLinkedClass ? mapping?.class_name ?? null : mapping?.class_id ? "Linked BrightPath Class" : null, reconciliationState: linkedClass && !schedulesMatch(normalized, linkedClass) ? "SCHEDULE_MISMATCH" : mapping?.reconciliation_state ?? (normalized.supported ? "MATCHED" : "UNSUPPORTED_RECURRENCE") };
+      return { ...normalized, providerAccountLabel: zoomProviderAccountLabel(normalized.providerAccountKey), disposition, classId: verified && maySeeLinkedClass ? mapping?.class_id ?? null : null, className: verified ? maySeeLinkedClass ? mapping?.class_name ?? null : "Linked BrightPath Class" : null, reconciliationState: disposition === "REVIEW_REQUIRED" ? "MAPPING_REVIEW_REQUIRED" : linkedClass && !schedulesMatch(normalized, linkedClass) ? "SCHEDULE_MISMATCH" : mapping?.reconciliation_state ?? (normalized.supported ? "MATCHED" : "UNSUPPORTED_RECURRENCE") };
     }));
     const accounts = providerKeys.map((key, index) => ({ providerAccountKey: key, label: zoomProviderAccountLabel(key), status: providerResults[index].status === "fulfilled" ? "LOADED" : "ERROR", candidateCount: meetings.filter((meeting) => meeting.providerAccountKey === key && meeting.disposition !== "IGNORED" && meeting.supported).length, ...(providerResults[index].status === "rejected" ? { error: "Unable to load provider meetings." } : {}) }));
     return Response.json({ meetings, accounts, partial: accounts.some((account) => account.status === "ERROR") }, { headers: { "Cache-Control": "private, no-store" } });
@@ -148,8 +150,11 @@ export async function POST(request: Request) {
     const providerAccountKey = providerAccount(body.providerAccountKey);
     if (!meetingId || !providerAccountKey) return Response.json({ error: "Zoom provider identity is required." }, { status: 400 });
     const db = getDb();
-    const existing = await db.prepare("SELECT disposition,class_id FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? LIMIT 1").bind(providerAccountKey, meetingId).first<Row>();
-    if (existing) return Response.json({ ok: true, unchanged: true, disposition: existing.disposition, classId: existing.class_id ?? null, message: existing.disposition === "LINKED" ? "Already imported" : "Already ignored" });
+    const existing = await db.prepare(`${zoomImportOwnershipSelect} WHERE m.provider_account_key=? AND m.zoom_meeting_id=? LIMIT 1`).bind(providerAccountKey, meetingId).first<Row>();
+    if (existing) {
+      const disposition = zoomImportDisposition(existing);
+      return Response.json({ ok: true, unchanged: true, disposition, classId: disposition === "LINKED" && user.role === "MAIN_ADMIN" ? existing.class_id : null, message: disposition === "REVIEW_REQUIRED" ? "Meeting mapping needs review" : disposition === "LINKED" ? "Already imported" : "Already ignored" });
+    }
     if (action === "ignore") {
       await db.prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,'IGNORED','MATCHED',?)").bind(providerAccountKey, meetingId, hostId || null, topic || null, user.id).run();
       return Response.json({ ok: true, disposition: "IGNORED" });
