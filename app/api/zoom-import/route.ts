@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { getDb, requireUser } from "@/lib/server-auth";
 import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2, ZoomApiError, type ZoomProviderAccountKey } from "@/lib/zoom-api";
-import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch, zoomImportOwnershipSelect, zoomImportDisposition } from "@/lib/zoom-import.mjs";
+import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch, zoomImportOwnershipSelect, zoomImportDisposition, zoomImportMutationId } from "@/lib/zoom-import.mjs";
 import { mapWithConcurrency } from "@/lib/bounded-concurrency.mjs";
 import { zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
 
@@ -113,24 +113,30 @@ export async function GET(request: Request) {
     const providerResults = await Promise.allSettled(providerKeys.map((key) => loadProviderAccount(key)));
     context = {};
     stage = "query_zoom_class_mappings";
-    const [mappings, classes] = await Promise.all([
+    const normalizedRows = providerResults.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+    const defaultIds = [...new Set(normalizedRows.map((row) => zoomImportMutationId(row.providerAccountKey, row.meetingId)))];
+    const [mappings, classes, occupiedIds] = await Promise.all([
       db.prepare(zoomImportOwnershipSelect).all<Row>(),
       db.prepare(`SELECT c.id,c.name,c.teacher_id,c.weekly_day,c.start_date,c.start_time,c.end_time,c.platform_type FROM classes c
         WHERE c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (
           SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR EXISTS (
           SELECT 1 FROM class_weekly_slots ws JOIN class_slot_teachers st ON st.slot_id=ws.id WHERE ws.class_id=c.id AND st.teacher_id=?)) ORDER BY c.name`)
         .bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Row>(),
+      defaultIds.length ? db.prepare(`SELECT id FROM classes WHERE id IN (${defaultIds.map(() => "?").join(",")})`).bind(...defaultIds).all<Row>() : Promise.resolve({results: []}),
     ]);
     stage = "meeting_normalization";
     const mappingByMeeting = new Map(mappings.results.map((row) => [`${String(row.provider_account_key)}:${String(row.zoom_meeting_id)}`, row]));
-    const normalizedRows = providerResults.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+    const occupied = new Set(occupiedIds.results.map((row) => String(row.id)));
     const meetings = groupZoomImportCandidates(normalizedRows.map((normalized) => {
       const mapping = mappingByMeeting.get(`${normalized.providerAccountKey}:${normalized.meetingId}`);
+      // A released meeting may retain its original deterministic Class as history.
+      // Only that collision needs a fresh review ID; retries retain the saved draft.
+      const importMutationId = !mapping && occupied.has(zoomImportMutationId(normalized.providerAccountKey, normalized.meetingId)) ? crypto.randomUUID() : undefined;
       const disposition = zoomImportDisposition(mapping);
       const verified = disposition === "LINKED";
       const linkedClass = verified && mapping?.class_id ? classes.results.find((row) => row.id === mapping.class_id) : null;
       const maySeeLinkedClass = user.role === "MAIN_ADMIN" || Boolean(linkedClass);
-      return { ...normalized, providerAccountLabel: zoomProviderAccountLabel(normalized.providerAccountKey), disposition, classId: verified && maySeeLinkedClass ? mapping?.class_id ?? null : null, className: verified ? maySeeLinkedClass ? mapping?.class_name ?? null : "Linked BrightPath Class" : null, reconciliationState: disposition === "REVIEW_REQUIRED" ? "MAPPING_REVIEW_REQUIRED" : linkedClass && !schedulesMatch(normalized, linkedClass) ? "SCHEDULE_MISMATCH" : mapping?.reconciliation_state ?? (normalized.supported ? "MATCHED" : "UNSUPPORTED_RECURRENCE") };
+      return { ...normalized, ...(importMutationId ? {importMutationId} : {}), providerAccountLabel: zoomProviderAccountLabel(normalized.providerAccountKey), disposition, classId: verified && maySeeLinkedClass ? mapping?.class_id ?? null : null, className: verified ? maySeeLinkedClass ? mapping?.class_name ?? null : "Linked BrightPath Class" : null, reconciliationState: disposition === "REVIEW_REQUIRED" ? "MAPPING_REVIEW_REQUIRED" : linkedClass && !schedulesMatch(normalized, linkedClass) ? "SCHEDULE_MISMATCH" : mapping?.reconciliation_state ?? (normalized.supported ? "MATCHED" : "UNSUPPORTED_RECURRENCE") };
     }));
     const accounts = providerKeys.map((key, index) => ({ providerAccountKey: key, label: zoomProviderAccountLabel(key), status: providerResults[index].status === "fulfilled" ? "LOADED" : "ERROR", candidateCount: meetings.filter((meeting) => meeting.providerAccountKey === key && meeting.disposition !== "IGNORED" && meeting.supported).length, ...(providerResults[index].status === "rejected" ? { error: "Unable to load provider meetings." } : {}) }));
     return Response.json({ meetings, accounts, partial: accounts.some((account) => account.status === "ERROR") }, { headers: { "Cache-Control": "private, no-store" } });
