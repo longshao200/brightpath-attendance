@@ -129,3 +129,12 @@ test("raw Zoom meetings remain outside the authoritative Class Schedule", async 
   assert.match(get, /buildEffectiveOccurrences\(classes\.results/);
   assert.doesNotMatch(timetable, /zoom_class_mappings|ZoomMeeting/);
 });
+
+test("distinct imported Zoom Meeting IDs do not hit the ordinary same-name Class duplicate guard", async () => {
+  const route = await read("app/api/app/route.ts");
+  const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
+  assert.match(add, /provider_account_key=\? AND zoom_meeting_id=\?/);
+  assert.match(add, /ZOOM_MEETING_ALREADY_USED/);
+  assert.match(add, /if \(!importingExistingZoomMeeting && duplicate && body\.allowDuplicate !== true\)/);
+  assert.match(add, /code: "EXACT_DUPLICATE_CLASS"/);
+});
