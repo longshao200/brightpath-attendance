@@ -1117,7 +1117,9 @@ export async function POST(request: Request) {
           calendarSyncEnabled = Boolean(preference?.calendar_sync_default_enabled);
         }
         const duplicate = await db.prepare(`SELECT id, name FROM classes WHERE status='ACTIVE' AND lower(name)=lower(?) AND lower(subject)=lower(?) AND COALESCE(teacher_id,'')=COALESCE(?,'') AND start_date=? AND weekly_day=? AND start_time=? AND end_time=? LIMIT 1`).bind(className, subject, assignedTeacherId, startDate, weeklyDay, startTime, endTime).first<Record<string, unknown>>();
-        if (duplicate && body.allowDuplicate !== true) return Response.json({ error: "An identical active Class already exists.", code: "EXACT_DUPLICATE_CLASS", existingClass: duplicate }, { status: 409 });
+        // An imported Zoom Class is identified by its exact provider Account + Meeting ID, not by its display name or timetable.
+        // The provider mapping uniqueness check above remains authoritative for imports.
+        if (!importingExistingZoomMeeting && duplicate && body.allowDuplicate !== true) return Response.json({ error: "An identical active Class already exists.", code: "EXACT_DUPLICATE_CLASS", existingClass: duplicate }, { status: 409 });
         const insertClass = db.prepare("INSERT INTO classes (id, name, subject, teacher_id, weekly_day, start_date, start_time, end_time, location, platform_type, platform_other_name, calendar_sync_enabled, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null);
         const dbStartedAt = performance.now();
