@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+// Phase A allowlist: adding any resources requires a reviewed Phase C change.
+// No environment variable or workflow input can unlock this policy.
+export function checkTestConfig(config, teacher) {
+  const serialized = JSON.stringify(config).toLowerCase();
+  const protectedValues = [teacher.name, ...teacher.hyperdrive.map(r => r.id),
+    ...teacher.r2_buckets.map(r => r.bucket_name), ...Object.values(teacher.vars).filter(v => String(v).startsWith('https://') || String(v).endsWith('.apps.googleusercontent.com'))];
+  for (const value of protectedValues) assert.ok(!serialized.includes(String(value).toLowerCase()), 'Teacher resource in test configuration');
+  assert.equal(config.name, 'brightpath-attendance-test');
+  assert.equal(config.main, 'dist/server/index.js');
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.preview_urls, false);
+  assert.deepEqual(config.vars, { BRIGHTPATH_DATABASE: 'postgres', ENVIRONMENT: 'test', APPLICATION_VERSION: 'test-deployment-blocked' });
+  assert.deepEqual(config.hyperdrive, []);
+  assert.deepEqual(config.r2_buckets, []);
+  assert.deepEqual(config.secrets, { required: [] });
+  assert.deepEqual(config.triggers, { crons: [] });
+  const allowed = ['$schema', 'name', 'main', 'compatibility_date', 'compatibility_flags', 'workers_dev', 'preview_urls', 'no_bundle', 'assets', 'hyperdrive', 'r2_buckets', 'vars', 'secrets', 'durable_objects', 'migrations', 'triggers', 'observability', 'rules'];
+  assert.ok(Object.keys(config).every(key => allowed.includes(key)), 'Unreviewed test binding, route or environment override');
+  for (const key of ['compatibility_date', 'compatibility_flags', 'no_bundle', 'assets', 'durable_objects', 'migrations', 'observability', 'rules']) {
+    assert.deepEqual(config[key], teacher[key], `Unexpected ${key} override`);
+  }
+}
+
+export function readAndCheckTestConfig() {
+  const read = name => JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'));
+  checkTestConfig(read('wrangler.test.jsonc'), read('wrangler.staging.jsonc'));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  readAndCheckTestConfig();
+  console.log('Test scaffold isolated; deployment remains BLOCKED pending Phase C review.');
+}

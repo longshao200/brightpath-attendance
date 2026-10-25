@@ -6,7 +6,7 @@ import { requireWorkerDatabaseIdentity, verifyStagingCalendarSchema } from '../s
 
 const workflow = yaml.load(await readFile(new URL('../.github/workflows/deploy-staging.yml', import.meta.url), 'utf8'));
 const job = workflow.jobs['validate-and-deploy'];
-const commands = job.steps.filter(step => step.run);
+const commands = job.steps.filter(step => step.run && step.name !== 'Validate fixed SHA');
 const expected = ['npm ci', 'npm run lint', 'npm run build', 'node --test tests/*.test.mjs', 'npm run diagnose:staging-config', 'npm run deploy:staging'];
 
 // Execute parsed workflow commands through fake runners only. GitHub's default
@@ -16,20 +16,20 @@ async function runWorkflow(run) {
   for (const step of job.steps) {
     assert.equal(step.if, undefined);
     assert.equal(step['continue-on-error'], undefined);
-    if (!step.run) continue;
+    if (!step.run || step.name === 'Validate fixed SHA') continue;
     executed.push(step.run);
     if (!await run(step)) break;
   }
   return executed;
 }
 
-test('push and manual deploy retain validation but never invoke Calendar database diagnostics', async () => {
-  assert.ok(workflow.on.push.branches.includes('main'));
+test('manual teacher releases retain validation but never invoke Calendar database diagnostics', async () => {
+  assert.equal(workflow.on.push, undefined);
   assert.ok(Object.hasOwn(workflow.on, 'workflow_dispatch'));
-  assert.equal(job.environment, 'staging');
-  assert.equal(job.if, undefined);
+  assert.equal(job.environment, 'teacher-release');
+  assert.match(job.if, /inputs.confirmation/);
   assert.deepEqual(commands.map(step => step.run), expected);
-  for (const event of ['push', 'workflow_dispatch']) {
+  for (const event of ['workflow_dispatch']) {
     const executed = await runWorkflow(async step => {
       assert.doesNotMatch(JSON.stringify(step), /STAGING_DATABASE_URL|calendar-scope|calendar-schema|verify-staging-calendar-schema|migrat/i);
       return true;

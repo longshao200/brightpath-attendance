@@ -1,0 +1,57 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "brightpath-attendance-test",
+  "main": "dist/server/index.js",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "no_bundle": true,
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "dist/client"
+  },
+  "hyperdrive": [],
+  "r2_buckets": [],
+  "vars": {
+    "BRIGHTPATH_DATABASE": "postgres",
+    "ENVIRONMENT": "test",
+    "APPLICATION_VERSION": "test-deployment-blocked"
+  },
+  "secrets": {
+    "required": []
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "TEACHER_UPDATES",
+        "class_name": "TeacherUpdates"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "teacher-updates-v1",
+      "new_sqlite_classes": [
+        "TeacherUpdates"
+      ]
+    }
+  ],
+  "triggers": {
+    "crons": []
+  },
+  "observability": {
+    "enabled": true
+  },
+  "rules": [
+    {
+      "type": "ESModule",
+      "globs": [
+        "**/*.js",
+        "**/*.mjs"
+      ]
+    }
+  ]
+}

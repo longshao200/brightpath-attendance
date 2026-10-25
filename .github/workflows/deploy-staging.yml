@@ -1,10 +1,16 @@
-name: Validate and deploy staging
+name: Manual teacher release
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Full reviewed commit SHA (also used for approved source rollback)
+        required: true
+        type: string
+      confirmation:
+        description: Type RELEASE TEACHERS after reviewing the SHA and rollback plan
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -15,13 +21,22 @@ concurrency:
 
 jobs:
   validate-and-deploy:
-    name: Validate and deploy BrightPath staging
+    name: Approved fixed-SHA teacher release
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'RELEASE TEACHERS'
     runs-on: ubuntu-latest
-    environment: staging
+    environment: teacher-release
     timeout-minutes: 20
     steps:
-      - name: Check out main
+      - name: Validate fixed SHA
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: '[[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]'
+
+      - name: Check out approved SHA
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
 
       - name: Use Node.js 24
         uses: actions/setup-node@v4
