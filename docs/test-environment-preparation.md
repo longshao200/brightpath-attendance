@@ -41,7 +41,7 @@ Before initializing Test, prepare a separately reviewed, Test-only bootstrap run
 ## Validation record
 
 - Focused isolation, workflow, Worker quarantine and offline empty-schema tests: 50/50 PASS.
-- Standalone build: PASS. Initial full lint: PASS with two existing unused-variable warnings; final lint after new test files pending.
+- Standalone build and final full lint: PASS. Lint reports two existing unused-variable warnings.
 - Installed Wrangler JSON schema: PASS. Isolation checker: PASS. Deployment blocker: expected exit 1 with `TEST_DEPLOYMENT_BLOCKED`, before remote operations.
-- Full `npm test`: running locally on Windows/Node 24; final result pending. CI/deployed/provider QA must be recorded separately.
+- Full `npm test`: executed on Windows/Node 24 and FAILED. Initial CRLF checkout: 1,082 passed, 446 failed, 1 skipped. Retry while correcting local LF checkout: 1,650 passed, 266 failed, 1 skipped (229 seconds for tests). Existing harness errors include `exports is not defined`, Windows Vite path resolution (`C:\C:\...`) and missing SQLite CLI. These runs are not full-suite PASS and do not prove every failure is platform-only; passing Linux CI is required. Linux CI on code commit `99c9dc8` passed install, lint and build and was still testing at this record. Deployed/provider QA remains NOT RUN.
 - Diff and conflict-marker checks: PASS at preparation. No teacher config, workflow, database SQL, migration history, dependency or lockfile changes.
