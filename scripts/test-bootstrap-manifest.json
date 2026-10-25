@@ -1,0 +1,311 @@
+{
+  "version": 1,
+  "project_ref": "gglcsbjuctkumorhlqsw",
+  "schema_sha256": "a59a3b7f58fc308deff778921a590c25ec970ee2f7703121fac9d9712747e9a6",
+  "migrations": [
+    {
+      "tag": "0000_true_the_phantom",
+      "kind": "journal",
+      "sha256": "1df14eccdc95b4034616608c044cade109bfeecd0787c857a8196270c2356fc9"
+    },
+    {
+      "tag": "0001_superb_toxin",
+      "kind": "journal",
+      "sha256": "dd3aba6b462332bf313467e610fed0a6089ee9eace06b7970288960226b2e8b8"
+    },
+    {
+      "tag": "0002_low_the_enforcers",
+      "kind": "journal",
+      "sha256": "da5f0574c9b60b54913820bcb874a7d0ba98b69170e0a673901c21fd78caacf9"
+    },
+    {
+      "tag": "0003_email_notifications_v1",
+      "kind": "legacy",
+      "sha256": "6c320a67c4ce21d6f71424733d4164272e88c5708418c3b0e93476a44cfa94c3"
+    },
+    {
+      "tag": "0004_google_calendar_oauth",
+      "kind": "journal",
+      "sha256": "7fe8b4cd6de89d06721b8e4c4d61e967e5bfe06732ee5bb11350784e1547ea4c"
+    },
+    {
+      "tag": "0005_google_calendar_lesson_links",
+      "kind": "journal",
+      "sha256": "d42a335688974d14a07fbb011633fd73a016676e9a47c65275cbc4cbe45dfb59"
+    },
+    {
+      "tag": "0006_teacher_scheduling_preferences",
+      "kind": "legacy",
+      "sha256": "9a79d28c4fd3dce5780c8c645f821aff54ef76c11a0bac08141bc4e449f36197"
+    },
+    {
+      "tag": "0007_lifecycle_recovery",
+      "kind": "legacy",
+      "sha256": "923c6a2cff38bd2894a1cdbcef026cbd68c0dfb6a92daa891b05d760dbe1f3a4"
+    },
+    {
+      "tag": "0008_lesson_substitute_teacher",
+      "kind": "legacy",
+      "sha256": "4d1252cd26502e6eb8cabab00e62113f2348a4b3c61a615efebe0d79d14f70a0"
+    },
+    {
+      "tag": "0009_system_recovery",
+      "kind": "journal",
+      "sha256": "3d83bbfbd83579b8bbfc1cf85f774e1b17a7df88ea7c7e64d35a5290ebcc32b7"
+    },
+    {
+      "tag": "0010_zoom_scheduling",
+      "kind": "legacy",
+      "sha256": "63a28b3030ef02b257ec790a50ea767699adb6be1af12b9faae9311ad735bce8"
+    },
+    {
+      "tag": "0011_zoom_class_imports",
+      "kind": "journal",
+      "sha256": "0373a58da93a7fdb382af230f7466e6f5816a778304aea26d8afd648e4c10dbf"
+    },
+    {
+      "tag": "0012_zoom_provider_account_identity",
+      "kind": "journal",
+      "sha256": "f82cb222a47d70e8d8fcafcf8ca9900fb1f2c0e437388acbe7d651a757e740b2"
+    },
+    {
+      "tag": "0013_zoom_one_off_provider_foundation",
+      "kind": "journal",
+      "sha256": "3cabad2683e51ced8403b9b054a1dac8839cca1596b1da6fc965e6a26e5641c3"
+    },
+    {
+      "tag": "0014_class_model_v2_foundation",
+      "kind": "journal",
+      "sha256": "0fe32cee538bd3c9a1434d4b43b971b32759520b8468bf1208d1830d3d8d592f"
+    },
+    {
+      "tag": "0015_weekly_schedule_start_date",
+      "kind": "journal",
+      "sha256": "21c5be2af6879c124d9ec5de1e91466704445d44b30b0a87603b4d82d22210ac"
+    },
+    {
+      "tag": "0016_replacement_source_reservation",
+      "kind": "journal",
+      "sha256": "4af64d55915e9a3b1f61a9ff900e9e0f72bedd176b6165734b238c8dbcf00e69"
+    },
+    {
+      "tag": "0017_zoom_slot_provider_ownership",
+      "kind": "journal",
+      "sha256": "c3fa81eae8b0f85a49b044f6e5a0a0aeb682c9836d80eebd821dcff737161be4"
+    },
+    {
+      "tag": "0018_weekly_slot_assignment_mode",
+      "kind": "journal",
+      "sha256": "9781e674bec76b5d40cd593a85dcc040b361c7176bd9113ae4262c62c1c1efa5"
+    },
+    {
+      "tag": "0019_calendar_recipients",
+      "kind": "journal",
+      "sha256": "17ac50d2e46c615543a9d896f2ffc40e594ac1a65e9a070f7c3dc4d2e0d862c1"
+    },
+    {
+      "tag": "0020_teacher_access_email_attempts",
+      "kind": "journal",
+      "sha256": "4629e17e9aec20a65be55f3d610b2c17c5e468feb979d77fa73938cfe8b7075b"
+    },
+    {
+      "tag": "0021_teacher_permanent_removals",
+      "kind": "journal",
+      "sha256": "27fb24a3bb6325f02ecc86b18b8b2d492f35f2b6c111c49355ea4426e3a7a54c"
+    },
+    {
+      "tag": "0022_student_removal_operations",
+      "kind": "journal",
+      "sha256": "d728d5efc2a33b2a8b324651e2fc39acec3159ab6e801e84941632ecb2a187d3"
+    },
+    {
+      "tag": "0023_lesson_qr_credentials",
+      "kind": "journal",
+      "sha256": "7163213faab32c61321fb9bd2d18445c1e65e0e57ca296ef7601085ebaee2408"
+    },
+    {
+      "tag": "0024_zoom_provider_meeting_kind",
+      "kind": "journal",
+      "sha256": "cb47a20c3121120678ec42cf9303b1b8025125f66394736b26ccde4a89419f97"
+    },
+    {
+      "tag": "0025_zoom_replacement_source_identity",
+      "kind": "journal",
+      "sha256": "e1512d9f9af85e3a0e78825464ca9e2d42b91c833286d505140924e132ec2a34"
+    },
+    {
+      "tag": "0026_qr_effective_lesson",
+      "kind": "journal",
+      "sha256": "df0d52e13e87c03c822f142ff99c17644bd4cf36db2e6382db755040503ffa93"
+    },
+    {
+      "tag": "0027_monthly_lesson_note_reminders",
+      "kind": "journal",
+      "sha256": "4c06cda66689e5039d8e607c2719faf8ce87f038da81aa3cd614f93f18bcffbd"
+    },
+    {
+      "tag": "0028_student_parent_phones",
+      "kind": "journal",
+      "sha256": "551937eef2c28028b1954baf8820a35738f6ce4c6a76bb1f292f10dafb27b48b"
+    },
+    {
+      "tag": "0029_qr_no_limit",
+      "kind": "journal",
+      "sha256": "24b7796dc95038917bbc9e134a8d65d0c198079259cd3fd0962069fb4e51c04f"
+    },
+    {
+      "tag": "0030_qr_manual_activation",
+      "kind": "journal",
+      "sha256": "dde7ab28f0741486ea7c84cd5e6c414adc79cb713d79aa4a3252632917577fe9"
+    },
+    {
+      "tag": "0031_attendance_all_marked_grace",
+      "kind": "journal",
+      "sha256": "be232f81a7c0bdfec66ad68c4049ba5940e9247056943cbacd32c081e2246684"
+    }
+  ],
+  "journal": [
+    {
+      "idx": 0,
+      "tag": "0000_true_the_phantom",
+      "when": 1789107928425
+    },
+    {
+      "idx": 1,
+      "tag": "0001_superb_toxin",
+      "when": 1789108192729
+    },
+    {
+      "idx": 2,
+      "tag": "0002_low_the_enforcers",
+      "when": 1789227172392
+    },
+    {
+      "idx": 3,
+      "tag": "0004_google_calendar_oauth",
+      "when": 1790265600000
+    },
+    {
+      "idx": 4,
+      "tag": "0005_google_calendar_lesson_links",
+      "when": 1790352000000
+    },
+    {
+      "idx": 5,
+      "tag": "0009_system_recovery",
+      "when": 1790467200000
+    },
+    {
+      "idx": 6,
+      "tag": "0011_zoom_class_imports",
+      "when": 1790952113983
+    },
+    {
+      "idx": 7,
+      "tag": "0012_zoom_provider_account_identity",
+      "when": 1791158400000
+    },
+    {
+      "idx": 8,
+      "tag": "0013_zoom_one_off_provider_foundation",
+      "when": 1791244800000
+    },
+    {
+      "idx": 9,
+      "tag": "0014_class_model_v2_foundation",
+      "when": 1791331200000
+    },
+    {
+      "idx": 10,
+      "tag": "0015_weekly_schedule_start_date",
+      "when": 1791417600000
+    },
+    {
+      "idx": 11,
+      "tag": "0016_replacement_source_reservation",
+      "when": 1791504000000
+    },
+    {
+      "idx": 12,
+      "tag": "0017_zoom_slot_provider_ownership",
+      "when": 1791590400000
+    },
+    {
+      "idx": 13,
+      "tag": "0018_weekly_slot_assignment_mode",
+      "when": 1791676800000
+    },
+    {
+      "idx": 14,
+      "tag": "0019_calendar_recipients",
+      "when": 1791763200000
+    },
+    {
+      "idx": 15,
+      "tag": "0020_teacher_access_email_attempts",
+      "when": 1791849600000
+    },
+    {
+      "idx": 16,
+      "tag": "0021_teacher_permanent_removals",
+      "when": 1791936000000
+    },
+    {
+      "idx": 17,
+      "tag": "0022_student_removal_operations",
+      "when": 1791936000001
+    },
+    {
+      "idx": 18,
+      "tag": "0023_lesson_qr_credentials",
+      "when": 1792281600000
+    },
+    {
+      "idx": 19,
+      "tag": "0024_zoom_provider_meeting_kind",
+      "when": 1792356000001
+    },
+    {
+      "idx": 20,
+      "tag": "0025_zoom_replacement_source_identity",
+      "when": 1792356000003
+    },
+    {
+      "idx": 21,
+      "tag": "0026_qr_effective_lesson",
+      "when": 1792411200000
+    },
+    {
+      "idx": 22,
+      "tag": "0027_monthly_lesson_note_reminders",
+      "when": 1792414800000
+    },
+    {
+      "idx": 23,
+      "tag": "0028_student_parent_phones",
+      "when": 1792479600000
+    },
+    {
+      "idx": 24,
+      "tag": "0029_qr_no_limit",
+      "when": 1792600000000
+    },
+    {
+      "idx": 25,
+      "tag": "0030_qr_manual_activation",
+      "when": 1792666800000
+    },
+    {
+      "idx": 26,
+      "tag": "0031_attendance_all_marked_grace",
+      "when": 1792670400000
+    }
+  ],
+  "corrections": [
+    {
+      "tag": "test_teacher_activation_default_v1",
+      "kind": "test",
+      "sha256": "a55d5da4c1b745723d74cf739b69d72eadbf704990db1f59da83ebe5f767e1f7"
+    }
+  ]
+}

@@ -18,6 +18,7 @@
     "db:generate:staging": "bash scripts/sites-env.sh -- drizzle-kit generate --config drizzle.postgres.config.ts",
     "db:migrate:staging": "bash scripts/sites-env.sh -- node scripts/migrate-postgres-staging.mjs",
     "bootstrap:staging-admin": "node scripts/bootstrap-staging-admin.mjs",
+    "db:bootstrap:test": "node scripts/bootstrap-test-database.mjs",
     "diagnose:staging-booking-schema": "node scripts/diagnose-staging-booking-schema.mjs",
     "diagnose:staging-config": "node scripts/diagnose-staging-wrangler-config.mjs",
     "patch:wrangler-strict-r2": "node scripts/patch-wrangler-strict-r2.mjs",
