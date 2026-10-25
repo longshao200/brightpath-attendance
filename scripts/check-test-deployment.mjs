@@ -2,8 +2,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-// Phase A allowlist: adding any resources requires a reviewed Phase C change.
+// Phase C exact resource allowlist; deployment remains independently blocked.
 // No environment variable or workflow input can unlock this policy.
+// Accept only the directly verified Test origin. Pooler/custom origins require review.
+export function checkTestHyperdriveOrigin(metadata) {
+  assert.equal(metadata.id, '355b4c451fc6461084d681e1bbaec672');
+  assert.deepEqual(metadata.origin, {
+    host: 'db.gglcsbjuctkumorhlqsw.supabase.co', user: 'postgres',
+    database: 'postgres', port: 5432, scheme: 'postgres',
+  });
+}
+
 export function checkTestConfig(config, teacher) {
   const serialized = JSON.stringify(config).toLowerCase();
   const protectedValues = [teacher.name, ...teacher.hyperdrive.map(r => r.id),
@@ -14,8 +23,8 @@ export function checkTestConfig(config, teacher) {
   assert.equal(config.workers_dev, false);
   assert.equal(config.preview_urls, false);
   assert.deepEqual(config.vars, { BRIGHTPATH_DATABASE: 'postgres', ENVIRONMENT: 'test', APPLICATION_VERSION: 'test-deployment-blocked' });
-  assert.deepEqual(config.hyperdrive, []);
-  assert.deepEqual(config.r2_buckets, []);
+  assert.deepEqual(config.hyperdrive, [{ binding: 'HYPERDRIVE', id: '355b4c451fc6461084d681e1bbaec672' }]);
+  assert.deepEqual(config.r2_buckets, [{ binding: 'SYSTEM_BACKUPS', bucket_name: 'brightpath-system-backups-test' }]);
   assert.deepEqual(config.secrets, { required: [] });
   assert.deepEqual(config.triggers, { crons: [] });
   const allowed = ['$schema', 'name', 'main', 'compatibility_date', 'compatibility_flags', 'workers_dev', 'preview_urls', 'no_bundle', 'assets', 'hyperdrive', 'r2_buckets', 'vars', 'secrets', 'durable_objects', 'migrations', 'triggers', 'observability', 'rules'];
@@ -32,5 +41,5 @@ export function readAndCheckTestConfig() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   readAndCheckTestConfig();
-  console.log('Test scaffold isolated; deployment remains BLOCKED pending Phase C review.');
+  console.log('Test resources isolated; deployment remains BLOCKED pending Phase C review.');
 }
