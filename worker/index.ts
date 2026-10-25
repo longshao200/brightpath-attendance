@@ -21,7 +21,7 @@ interface Env extends UpdatesEnvironment {
     connectionString: string;
   };
   BRIGHTPATH_DATABASE?: "d1" | "postgres";
-  ENVIRONMENT?: "staging" | "production";
+  ENVIRONMENT?: "staging" | "production" | "test";
   RESEND_API_KEY?: string;
   PASSWORD_RESET_FROM_EMAIL?: string;
   NOTIFICATION_FROM_EMAIL?: string;
@@ -56,6 +56,9 @@ interface ExecutionContext {
 
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    // Quarantine all Test routes, including OAuth callbacks and provider actions,
+    // until a separate sandbox safety review authorizes application traffic.
+    if (env.ENVIRONMENT === "test") return Response.json({ error: "TEST_SANDBOX_NOT_VERIFIED" }, { status: 503 });
     const url = new URL(request.url);
 
     if (url.pathname === "/_vinext/image") {
@@ -130,6 +133,8 @@ const worker = {
     return response;
   },
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    // Empty crons alone do not protect against manually delivered scheduled events.
+    if (env.ENVIRONMENT === "test") return;
     const db = env.BRIGHTPATH_DATABASE === "postgres"
       ? env.HYPERDRIVE?.connectionString ? new PostgresD1Database(env.HYPERDRIVE.connectionString) : null
       : env.DB;

@@ -13,8 +13,18 @@
     "binding": "ASSETS",
     "directory": "dist/client"
   },
-  "hyperdrive": [],
-  "r2_buckets": [],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "355b4c451fc6461084d681e1bbaec672"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "SYSTEM_BACKUPS",
+      "bucket_name": "brightpath-system-backups-test"
+    }
+  ],
   "vars": {
     "BRIGHTPATH_DATABASE": "postgres",
     "ENVIRONMENT": "test",

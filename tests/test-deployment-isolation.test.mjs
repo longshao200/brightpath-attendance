@@ -3,14 +3,19 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import yaml from 'js-yaml';
-import { checkTestConfig } from '../scripts/check-test-deployment.mjs';
+import { checkTestConfig, checkTestHyperdriveOrigin } from '../scripts/check-test-deployment.mjs';
 
 const read = name => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 const config = JSON.parse(read('wrangler.test.jsonc'));
 const teacher = JSON.parse(read('wrangler.staging.jsonc'));
 
-test('test scaffold has no remote resources or provider configuration', () => checkTestConfig(config, teacher));
+test('test configuration permits only verified Test resources and no providers', () => checkTestConfig(config, teacher));
 const mutations = {
+  unknownHyperdrive: c => { c.hyperdrive[0].id = 'a'.repeat(32); },
+  extraHyperdrive: c => { c.hyperdrive.push(c.hyperdrive[0]); },
+  unknownBucket: c => { c.r2_buckets[0].bucket_name = 'another-bucket'; },
+  remoteR2: c => { c.r2_buckets[0].remote = true; },
+  providerCredential: c => { c.vars.ZOOM_CLIENT_SECRET = 'accidental-secret'; },
   teacherName: c => { c.name = teacher.name; },
   teacherHyperdrive: c => { c.hyperdrive = teacher.hyperdrive; },
   teacherR2: c => { c.r2_buckets = teacher.r2_buckets; },
@@ -62,3 +67,16 @@ test('teacher SHA gate accepts only a full immutable SHA before checkout', () =>
     assert.equal(result.status, release === 'a'.repeat(40) ? 0 : 1, release);
   }
 });
+
+const verifiedOrigin = {
+  id: '355b4c451fc6461084d681e1bbaec672',
+  origin: { host: 'db.gglcsbjuctkumorhlqsw.supabase.co', user: 'postgres', database: 'postgres', port: 5432, scheme: 'postgres' },
+};
+test('origin verifier accepts the observed Test project only', () => checkTestHyperdriveOrigin(verifiedOrigin));
+for (const [field, value] of Object.entries({host: 'db.other-project.supabase.co', user: 'postgres.other-project', database: 'teacher', port: 6543, scheme: 'mysql', service_id: 'unreviewed'})) {
+  test('origin verifier rejects changed ' + field, () => {
+    const changed = structuredClone(verifiedOrigin);
+    changed.origin[field] = value;
+    assert.throws(() => checkTestHyperdriveOrigin(changed));
+  });
+}
