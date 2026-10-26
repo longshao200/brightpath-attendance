@@ -3,6 +3,7 @@ import { createHash, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { validateTestRuntimeSecurity, EXECUTOR_ROLE } from './test-runtime-security.mjs';
 
 export const TEST_PROJECT_REF = 'gglcsbjuctkumorhlqsw';
 export const TEST_DATABASE_HOST = `db.${TEST_PROJECT_REF}.supabase.co`;
@@ -168,6 +169,10 @@ export async function hardenTestSchemas(client) {
 }
 
 export async function validateTestSecurity(client) {
+  return validateTestSecurityWithRuntime(client,await validateTestRuntimeSecurity(client));
+}
+
+async function validateTestSecurityWithRuntime(client, runtimeApproved) {
   for (const role of apiRoles) {
     const { rows } = await client.query(`SELECT
       EXISTS(SELECT 1 FROM pg_namespace WHERE nspname=ANY($1) AND
@@ -181,13 +186,13 @@ export async function validateTestSecurity(client) {
   }
   const { rows } = await client.query(`SELECT
     EXISTS(SELECT 1 FROM pg_namespace n CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a
-      WHERE n.nspname=ANY($1) AND a.grantee<>n.nspowner) OR
+      WHERE n.nspname=ANY($1) AND a.grantee<>n.nspowner AND ($2::text IS NULL OR a.grantee<>(SELECT oid FROM pg_roles WHERE rolname=$2))) OR
     EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault(CASE WHEN c.relkind='S' THEN 's'::"char" ELSE 'r'::"char" END,c.relowner))) a
-      WHERE n.nspname=ANY($1) AND a.grantee<>c.relowner) OR
+      WHERE n.nspname=ANY($1) AND a.grantee<>c.relowner AND ($2::text IS NULL OR a.grantee<>(SELECT oid FROM pg_roles WHERE rolname=$2))) OR
     EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
       CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a
-      WHERE n.nspname=ANY($1) AND (a.grantee<>p.proowner OR p.prosecdef)) AS exposed`, [schemas]);
+      WHERE n.nspname=ANY($1) AND (a.grantee<>p.proowner OR p.prosecdef)) AS exposed`, [schemas,runtimeApproved?EXECUTOR_ROLE:null]);
   requireState(rows[0].exposed === false, 'TEST_PUBLIC_PRIVILEGE_DRIFT');
   const defaults = (await client.query(`SELECT EXISTS(SELECT 1 FROM pg_default_acl d
     CROSS JOIN LATERAL aclexplode(d.defaclacl) a LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
@@ -198,9 +203,13 @@ export async function validateTestSecurity(client) {
 }
 
 async function validateInitializedDatabase(client, plan) {
+  const runtimeApproved = await validateTestRuntimeSecurity(client);
   const snapshot = await snapshotTestSchema(client);
+  // Runtime policies are independently compared in full above. Preserve the
+  // original schema/33-artifact digest instead of rewriting migration history.
+  if (runtimeApproved) snapshot.policies = [];
   requireState(sha256(JSON.stringify(snapshot)) === plan.manifest.schema_sha256, 'TEST_SCHEMA_DRIFT');
-  await validateTestSecurity(client);
+  await validateTestSecurityWithRuntime(client,runtimeApproved);
   const receipt = (await client.query('SELECT project_ref,plan_sha256,schema_sha256 FROM brightpath_test_bootstrap.receipt')).rows;
   assert.deepEqual(receipt, [{ project_ref: TEST_PROJECT_REF, plan_sha256: plan.digest, schema_sha256: plan.manifest.schema_sha256 }], 'TEST_RECEIPT_DRIFT');
   const artifacts = (await client.query('SELECT ordinal,tag,kind,sha256 FROM brightpath_test_bootstrap.applied_artifacts ORDER BY ordinal')).rows;

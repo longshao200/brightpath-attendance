@@ -1,12 +1,14 @@
 import type { ApplicationDatabase } from "@/lib/database";
 import { malaysiaLessonWindow } from "@/lib/lesson-time";
+import { testEmailConfiguration } from '@/lib/test-provider-network';
 
 export const REMINDER_TYPES = ["CLASS_30_MIN", "CLASS_5_MIN", "CLASS_END_5_MIN"] as const;
 export type ReminderType = (typeof REMINDER_TYPES)[number];
 
-export type EmailConfiguration = { apiKey: string; from: string; baseUrl: URL };
+export type EmailConfiguration = { apiKey: string; from: string; baseUrl: URL; testTransport?: (url: string, init: RequestInit) => Promise<Response> };
 
 export function stagingEmailConfiguration(runtime: Record<string, unknown>): EmailConfiguration {
+  if (runtime.ENVIRONMENT === 'test') return testEmailConfiguration(runtime);
   if (runtime.ENVIRONMENT !== "staging") throw new Error("BrightPath notifications are only enabled in staging.");
   const apiKey = String(runtime.RESEND_API_KEY ?? "");
   const from = String(runtime.NOTIFICATION_FROM_EMAIL ?? runtime.PASSWORD_RESET_FROM_EMAIL ?? "");
@@ -24,7 +26,7 @@ export class EmailDeliveryRejectedError extends Error {
 }
 
 export async function deliverEmail(configuration: EmailConfiguration, message: { to: string; subject: string; text: string; html: string }, options: { idempotencyKey?: string; signal?: AbortSignal } = {}) {
-  const response = await fetch("https://api.resend.com/emails", {
+  const response = await (configuration.testTransport ?? fetch)("https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${configuration.apiKey}`, "content-type": "application/json", ...(options.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : {}) },
     ...(options.signal ? { signal: options.signal } : {}),

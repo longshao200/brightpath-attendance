@@ -1,6 +1,16 @@
 import { env } from "cloudflare:workers";
 import { currentSessionHash, getDb, requireUser, sha256 } from "@/lib/server-auth";
-export { GoogleRequestError, optionalGoogleJson, safeGoogleJson } from "@/lib/google-calendar-http.mjs";
+import { safeGoogleJson as googleJson } from "@/lib/google-calendar-http.mjs";
+import { testProviderConfiguration, testProviderFetch } from "@/lib/test-provider-network";
+export { GoogleRequestError } from "@/lib/google-calendar-http.mjs";
+function safeGoogleJson(url: string, init?: RequestInit, timeoutMs = 0) {
+  return googleJson(url, init, timeoutMs, env.ENVIRONMENT === 'test'
+    ? (target: string, options: RequestInit = {}) => testProviderFetch('google', target, options) : fetch);
+}
+async function optionalGoogleJson(url: string, init?: RequestInit) {
+  try { return await safeGoogleJson(url, init); } catch { return null; }
+}
+export { optionalGoogleJson, safeGoogleJson };
 
 export const GOOGLE_CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
@@ -15,12 +25,17 @@ type GoogleConfig = {
 };
 
 export function googleConfig() {
+  if (env.ENVIRONMENT === 'test') {
+    const { runtime, policy } = testProviderConfiguration();
+    return { clientId: String(runtime.TEST_GOOGLE_CLIENT_ID), clientSecret: String(runtime.TEST_GOOGLE_CLIENT_SECRET),
+      redirectUri: String(runtime.TEST_GOOGLE_REDIRECT_URI), calendarId: policy.googleCalendar };
+  }
   const runtime = env as unknown as GoogleConfig;
   const clientId = runtime.GOOGLE_CLIENT_ID?.trim();
   const clientSecret = runtime.GOOGLE_CLIENT_SECRET?.trim();
   const redirectUri = runtime.GOOGLE_CALENDAR_REDIRECT_URI?.trim();
   if (!clientId || !clientSecret || !redirectUri) throw new Error("Google Calendar is not configured. Please contact the Main Admin.");
-  return { clientId, clientSecret, redirectUri };
+  return { clientId, clientSecret, redirectUri, calendarId: 'primary' };
 }
 
 export async function requireCalendarTeacher(request: Request) {

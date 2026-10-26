@@ -1,5 +1,7 @@
 import { timeDatabaseOperation } from '@/lib/database-operation-timing';
 import { Client, types, type QueryResult, type QueryResultRow } from "pg";
+import { signTestStatement } from '@/lib/test-database-capability.mjs';
+import { assertTestDatabaseIdentity, TEST_RESOURCES } from '@/lib/test-resource-boundaries.mjs';
 import type {
   ApplicationDatabase,
   DatabasePreparedStatement,
@@ -140,9 +142,11 @@ class PostgresPreparedStatement implements DatabasePreparedStatement {
 
 export class PostgresD1Database implements ApplicationDatabase {
   private readonly connectionString: string;
+  private readonly testSigningKey?: string;
 
-  constructor(connectionString: string) {
+  constructor(connectionString: string, testSigningKey?: string) {
     this.connectionString = connectionString;
+    this.testSigningKey = testSigningKey;
   }
 
   prepare(sql: string) {
@@ -165,14 +169,40 @@ export class PostgresD1Database implements ApplicationDatabase {
       // This constant, parameter-free simple query uses one wire round trip.
       // Keep SET LOCAL inside BEGIN: pooled connections must not leak settings.
       await client.query("BEGIN; SET LOCAL search_path TO brightpath, public; SET LOCAL TIME ZONE 'UTC'");
+      if (this.testSigningKey) {
+        const identity = (await client.query(`SELECT current_user AS username,current_database() AS database,txid_current()::text AS transaction,
+          r.rolsuper AS superuser,r.rolbypassrls AS bypassrls,r.rolcreatedb AS createdb,r.rolcreaterole AS createrole,r.rolreplication AS replication,
+          EXISTS(SELECT 1 FROM pg_catalog.pg_class c WHERE c.relowner=r.oid) OR EXISTS(SELECT 1 FROM pg_catalog.pg_namespace n WHERE n.nspowner=r.oid) OR EXISTS(SELECT 1 FROM pg_catalog.pg_proc p WHERE p.proowner=r.oid) AS owner,
+          EXISTS(SELECT 1 FROM pg_catalog.pg_roles p WHERE p.oid<>r.oid AND pg_has_role(r.oid,p.oid,'MEMBER')) AS "privilegedMembership",
+          has_schema_privilege(r.oid,'public','CREATE') OR has_database_privilege(r.oid,current_database(),'CREATE') OR
+          has_schema_privilege('brightpath_test_executor','public','CREATE') OR has_database_privilege('brightpath_test_executor',current_database(),'CREATE') AS "unsafeCreate",
+          brightpath_test_runtime_security.identity() AS installed
+          FROM pg_catalog.pg_roles r WHERE r.rolname=current_user`)).rows[0];
+        assertTestDatabaseIdentity({ ...identity, user: identity.username, project: identity.installed?.project,
+          host: TEST_RESOURCES.host, hyperdrive: TEST_RESOURCES.hyperdrive });
+        if (identity.unsafeCreate !== false || identity.installed?.version !== 1 || identity.installed?.plan !== '41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3'
+          || identity.installed.executorSecure !== true || identity.installed.allRls !== true || identity.installed.policies !== 115) throw new Error('TEST_RUNTIME_POLICY_IDENTITY_REJECTED');
+        return String(identity.transaction);
+      }
     } catch (error) {
       await timeDatabaseOperation('rollback',()=>client.query("ROLLBACK")).catch(() => undefined);
       throw error;
     }
   }
 
-  private async query<T extends DatabaseRow>(client: Client, statement: PostgresPreparedStatement) {
+  private async query<T extends DatabaseRow>(client: Client, statement: PostgresPreparedStatement, transaction?: string) {
     const sql = translateSqlForPostgres(statement.sourceSql);
+    if (this.testSigningKey) {
+      if (!transaction) throw new Error('TEST_RUNTIME_TRANSACTION_REQUIRED');
+      const capability = await signTestStatement(sql, statement.values, transaction, this.testSigningKey);
+      const response = await timeDatabaseOperation('query',()=>client.query('SELECT brightpath_test_runtime_security.execute($1,$2) AS result', [capability.payload,capability.signature]));
+      const result = response.rows[0]?.result;
+      if (!result || !Array.isArray(result.rows) || typeof result.changes !== 'number') throw new Error('TEST_RUNTIME_RESPONSE_INVALID');
+      const rows = result.rows.map((row: Record<string,unknown>) => Object.fromEntries(Object.entries(row).map(([key,value])=>[
+        key, typeof value==='string' && /(?:_at|_until|_for)$/.test(key) && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d\d:\d\d)$/.test(value) && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : value,
+      ])));
+      return { results: capability.returnsRows ? rows as T[] : [], success:true, meta:{changes:result.changes} };
+    }
     const result = await timeDatabaseOperation('query',()=>client.query(sql, statement.values));
     return asDatabaseResult<T>(result);
   }
@@ -182,9 +212,9 @@ export class PostgresD1Database implements ApplicationDatabase {
     let transactionStarted = false;
     try {
       await timeDatabaseOperation('connect',()=>client.connect());
-      await timeDatabaseOperation('begin',()=>this.beginTransaction(client));
+      const transaction = await timeDatabaseOperation('begin',()=>this.beginTransaction(client));
       transactionStarted = true;
-      const result = await this.query<T>(client, statement);
+      const result = await this.query<T>(client, statement, transaction);
       await timeDatabaseOperation('commit',()=>client.query("COMMIT"));
       return result;
     } catch (error) {
@@ -200,14 +230,14 @@ export class PostgresD1Database implements ApplicationDatabase {
     let transactionStarted = false;
     try {
       await timeDatabaseOperation('connect',()=>client.connect());
-      await timeDatabaseOperation('begin',()=>this.beginTransaction(client));
+      const transaction = await timeDatabaseOperation('begin',()=>this.beginTransaction(client));
       transactionStarted = true;
       const results: DatabaseResult[] = [];
       for (const statement of statements) {
         if (!(statement instanceof PostgresPreparedStatement)) {
           throw new Error("A PostgreSQL batch received a statement from another database adapter.");
         }
-        results.push(await this.query(client, statement));
+        results.push(await this.query(client, statement, transaction));
       }
       await timeDatabaseOperation('commit',()=>client.query("COMMIT"));
       return results;

@@ -1,5 +1,7 @@
 # Test runtime role proposal — NOT EXECUTABLE / NOT PROVISIONED
 
+Historical PR300 proposal. The current Test-only implementation and native provisioning evidence are in [test-runtime-provider-implementation.md](test-runtime-provider-implementation.md). Its guarded, transaction-bound signed-query gateway replaces the previously unresolved runtime access design; ordinary application authorization remains on the server. Follow the newer evidence/status rather than treating this original proposal as current provisioning state.
+
 Target only: Supabase `gglcsbjuctkumorhlqsw`, exact direct host `db.gglcsbjuctkumorhlqsw.supabase.co`, database `postgres`, Hyperdrive `355b4c451fc6461084d681e1bbaec672`. Proposed role: `brightpath_test_runtime`. No SQL from this proposal has been run remotely. This is intentionally not an auto-applied migration or a provisioning command.
 
 ## Evidence and compatibility blocker

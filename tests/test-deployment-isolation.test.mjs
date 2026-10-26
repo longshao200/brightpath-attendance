@@ -70,7 +70,7 @@ test('teacher SHA gate accepts only a full immutable SHA before checkout', () =>
 
 const verifiedOrigin = {
   id: '355b4c451fc6461084d681e1bbaec672',
-  origin: { host: 'db.gglcsbjuctkumorhlqsw.supabase.co', user: 'postgres', database: 'postgres', port: 5432, scheme: 'postgres' },
+  origin: { host: 'db.gglcsbjuctkumorhlqsw.supabase.co', user: 'brightpath_test_runtime', database: 'postgres', port: 5432, scheme: 'postgres' },
 };
 test('origin verifier accepts the observed Test project only', () => checkTestHyperdriveOrigin(verifiedOrigin));
 for (const [field, value] of Object.entries({host: 'db.other-project.supabase.co', user: 'postgres.other-project', database: 'teacher', port: 6543, scheme: 'mysql', service_id: 'unreviewed'})) {

@@ -28,10 +28,13 @@
   "vars": {
     "BRIGHTPATH_DATABASE": "postgres",
     "ENVIRONMENT": "test",
-    "APPLICATION_VERSION": "test-deployment-blocked"
+    "APPLICATION_VERSION": "test-deployment-blocked",
+    "TEST_SUPABASE_PROJECT_REF": "gglcsbjuctkumorhlqsw",
+    "TEST_HYPERDRIVE_ID": "355b4c451fc6461084d681e1bbaec672",
+    "TEST_BACKUP_BUCKET_NAME": "brightpath-system-backups-test"
   },
   "secrets": {
-    "required": []
+    "required": ["TEST_RUNTIME_SQL_SIGNING_KEY"]
   },
   "durable_objects": {
     "bindings": [

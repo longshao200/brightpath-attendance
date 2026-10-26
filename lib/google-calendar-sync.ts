@@ -3,6 +3,8 @@ import { getDb } from "@/lib/server-auth";
 import { GoogleRequestError, googleConfig, safeGoogleJson } from "@/lib/google-calendar-oauth";
 import { buildGoogleLessonEvent, googleEventIdForLesson, isGoogleSyncableLesson } from "@/lib/google-calendar-event.mjs";
 import { reconcileGoogleEvent } from "@/lib/google-calendar-reconcile.mjs";
+import { env } from 'cloudflare:workers';
+import { testProviderFetch } from '@/lib/test-provider-network';
 
 export type SyncResult = { status: "SYNCED" | "FAILED" | "SKIPPED"; errorCode?: string; recipients?: CalendarRecipientResult[] };
 
@@ -31,7 +33,8 @@ function googleErrorCode(error: unknown) {
 }
 
 async function googleDelete(url: string, accessToken: string) {
-  const response = await fetch(url, { method: "DELETE", headers: { authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(8000) });
+  const send = typeof env !== 'undefined' && env.ENVIRONMENT === 'test' ? (target: string, init: RequestInit) => testProviderFetch('google', target, init) : fetch;
+  const response = await send(url, { method: "DELETE", headers: { authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(8000) });
   if (response.ok || response.status === 404 || response.status === 410) return;
   let reason: string | null = null;
   try {
