@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { TEST_WEBSITE_ORIGIN } from '../lib/test-website-policy.mjs';
 
 // Phase C exact resource allowlist; deployment remains independently blocked.
 // No environment variable or workflow input can unlock this policy.
@@ -20,9 +21,9 @@ export function checkTestConfig(config, teacher) {
   for (const value of protectedValues) assert.ok(!serialized.includes(String(value).toLowerCase()), 'Teacher resource in test configuration');
   assert.equal(config.name, 'brightpath-attendance-test');
   assert.equal(config.main, 'dist/server/index.js');
-  assert.equal(config.workers_dev, false);
+  assert.equal(config.workers_dev, true);
   assert.equal(config.preview_urls, false);
-  assert.deepEqual(config.vars, { BRIGHTPATH_DATABASE: 'postgres', ENVIRONMENT: 'test', APPLICATION_VERSION: 'test-deployment-blocked',
+  assert.deepEqual(config.vars, { BRIGHTPATH_DATABASE: 'postgres', ENVIRONMENT: 'test', APPLICATION_VERSION: 'test-website-build-required', TEST_WEBSITE_ORIGIN,
     TEST_SUPABASE_PROJECT_REF:'gglcsbjuctkumorhlqsw',TEST_HYPERDRIVE_ID:'355b4c451fc6461084d681e1bbaec672',TEST_BACKUP_BUCKET_NAME:'brightpath-system-backups-test' });
   assert.deepEqual(config.hyperdrive, [{ binding: 'HYPERDRIVE', id: '355b4c451fc6461084d681e1bbaec672' }]);
   assert.deepEqual(config.r2_buckets, [{ binding: 'SYSTEM_BACKUPS', bucket_name: 'brightpath-system-backups-test' }]);
@@ -42,5 +43,5 @@ export function readAndCheckTestConfig() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   readAndCheckTestConfig();
-  console.log('Test resources isolated; deployment remains BLOCKED pending Phase C review.');
+  console.log('Test resources isolated; deployment requires reviewed SHA, successful CI and live security preflight.');
 }

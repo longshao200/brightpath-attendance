@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
+import * as testWebsitePolicy from '../lib/test-website-policy.mjs';
 
 // Exercise the actual Worker entry with all dependencies replaced by tripwires.
 const source = readFileSync(new URL('../worker/index.ts', import.meta.url), 'utf8');
@@ -14,7 +15,7 @@ const dependency = new Proxy({}, { get: (_, key) => {
   if (key === 'default') return { fetch: async request => { handlerRequests.push(request); return new Response('existing handler'); } };
   return (...args) => { calls.push(args); throw new Error('Unexpected dependency call'); };
 } });
-const context = { exports: {}, require: () => dependency, Response, URL, console };
+const context = { exports: {}, require: path => path.endsWith('test-website-policy.mjs') ? testWebsitePolicy : dependency, Response, URL, console };
 vm.runInNewContext(outputText, context);
 const worker = context.exports.default;
 const env = new Proxy({ ENVIRONMENT: 'test' }, { get(target, key) {

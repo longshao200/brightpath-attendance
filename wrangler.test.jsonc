@@ -6,7 +6,7 @@
   "compatibility_flags": [
     "nodejs_compat"
   ],
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
   "no_bundle": true,
   "assets": {
@@ -28,7 +28,8 @@
   "vars": {
     "BRIGHTPATH_DATABASE": "postgres",
     "ENVIRONMENT": "test",
-    "APPLICATION_VERSION": "test-deployment-blocked",
+    "APPLICATION_VERSION": "test-website-build-required",
+    "TEST_WEBSITE_ORIGIN": "https://brightpath-attendance-test.shaolongho22214.workers.dev",
     "TEST_SUPABASE_PROJECT_REF": "gglcsbjuctkumorhlqsw",
     "TEST_HYPERDRIVE_ID": "355b4c451fc6461084d681e1bbaec672",
     "TEST_BACKUP_BUCKET_NAME": "brightpath-system-backups-test"
