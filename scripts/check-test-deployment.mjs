@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 export function checkTestHyperdriveOrigin(metadata) {
   assert.equal(metadata.id, '355b4c451fc6461084d681e1bbaec672');
   assert.deepEqual(metadata.origin, {
-    host: 'db.gglcsbjuctkumorhlqsw.supabase.co', user: 'postgres',
+    host: 'db.gglcsbjuctkumorhlqsw.supabase.co', user: 'brightpath_test_runtime',
     database: 'postgres', port: 5432, scheme: 'postgres',
   });
 }
@@ -22,10 +22,11 @@ export function checkTestConfig(config, teacher) {
   assert.equal(config.main, 'dist/server/index.js');
   assert.equal(config.workers_dev, false);
   assert.equal(config.preview_urls, false);
-  assert.deepEqual(config.vars, { BRIGHTPATH_DATABASE: 'postgres', ENVIRONMENT: 'test', APPLICATION_VERSION: 'test-deployment-blocked' });
+  assert.deepEqual(config.vars, { BRIGHTPATH_DATABASE: 'postgres', ENVIRONMENT: 'test', APPLICATION_VERSION: 'test-deployment-blocked',
+    TEST_SUPABASE_PROJECT_REF:'gglcsbjuctkumorhlqsw',TEST_HYPERDRIVE_ID:'355b4c451fc6461084d681e1bbaec672',TEST_BACKUP_BUCKET_NAME:'brightpath-system-backups-test' });
   assert.deepEqual(config.hyperdrive, [{ binding: 'HYPERDRIVE', id: '355b4c451fc6461084d681e1bbaec672' }]);
   assert.deepEqual(config.r2_buckets, [{ binding: 'SYSTEM_BACKUPS', bucket_name: 'brightpath-system-backups-test' }]);
-  assert.deepEqual(config.secrets, { required: [] });
+  assert.deepEqual(config.secrets, { required: ['TEST_RUNTIME_SQL_SIGNING_KEY'] });
   assert.deepEqual(config.triggers, { crons: [] });
   const allowed = ['$schema', 'name', 'main', 'compatibility_date', 'compatibility_flags', 'workers_dev', 'preview_urls', 'no_bundle', 'assets', 'hyperdrive', 'r2_buckets', 'vars', 'secrets', 'durable_objects', 'migrations', 'triggers', 'observability', 'rules'];
   assert.ok(Object.keys(config).every(key => allowed.includes(key)), 'Unreviewed test binding, route or environment override');

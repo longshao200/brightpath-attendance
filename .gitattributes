@@ -1,5 +1,14 @@
 
 # Generated PDF artifacts contain fixed-width xref records, not source text.
+# Bootstrap byte hashes and existing source-transpilation fixtures require LF,
+# including Windows checkouts. Canonical Git contents are already LF.
+*.sql text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.mjs text eol=lf
+*.mts text eol=lf
+*.sh text eol=lf
+
 docs/qa/report-design-integration/evidence/*.pdf binary
 
 # Actual authorized local report exports; PDF xref whitespace is binary.
