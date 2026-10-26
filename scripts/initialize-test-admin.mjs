@@ -9,7 +9,7 @@ import { TEST_RESOURCES,assertTestDatabaseIdentity } from '../lib/test-resource-
 export async function initializeTestAdmin(environment,createClient) {
   const options=runtimeConnectionOptions(environment);
   if(environment.TEST_INITIAL_ADMIN_CONFIRM!==`INITIALIZE TEST ADMIN ${TEST_RESOURCES.project}`
-    ||typeof environment.TEST_INITIAL_ADMIN_PASSWORD!=='string'||environment.TEST_INITIAL_ADMIN_PASSWORD.length<16
+    ||typeof environment.TEST_INITIAL_ADMIN_PASSWORD!=='string'||environment.TEST_INITIAL_ADMIN_PASSWORD.length<8
     ||/[\0\r\n]/.test(environment.TEST_INITIAL_ADMIN_PASSWORD))throw new Error('TEST_INITIAL_ADMIN_CONFIGURATION_REQUIRED');
   const client=await createClient(options);
   try{

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as policy from '../lib/test-website-policy.mjs';
@@ -9,6 +11,30 @@ import { verifyTestReleaseEvidence, TEST_ACCOUNT } from '../scripts/test-release
 import { testSigningKeyInstallOptions, isReviewedTestPlaceholder, installExistingTestSigningKey } from '../scripts/install-test-signing-key.mjs';
 
 const sha = 'a'.repeat(40);
+test('Windows masked helper accepts eight lowercase characters and retains confirmation/control-character denial', {skip:process.platform!=='win32'}, () => {
+  // Evaluate the actual parsed guard only: no prompt, credential value or vault write.
+  const result=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',String.raw`
+    $ErrorActionPreference='Stop'
+    $tokens=$null; $errors=$null
+    $ast=[System.Management.Automation.Language.Parser]::ParseFile($env:TEST_HELPER_PATH,[ref]$tokens,[ref]$errors)
+    if($errors.Count){throw 'Helper syntax invalid'}
+    $guard=$ast.Find({param($node) $node -is [System.Management.Automation.Language.IfStatementAst] -and $node.Extent.Text.Contains('$password.Length')},$true)
+    $predicate=[scriptblock]::Create($guard.Clauses[0].Item1.Extent.Text)
+    $password='abcdefgh'; $confirmation=$password
+    if((& $predicate)){throw 'Eight lowercase characters rejected'}
+    $password='abcdefg'; $confirmation=$password
+    if(-not (& $predicate)){throw 'Seven characters accepted'}
+    $password='abcdefgh'; $confirmation='different'
+    if(-not (& $predicate)){throw 'Mismatched confirmation accepted'}
+    $password='abcdefgh'+[char]10; $confirmation=$password
+    if(-not (& $predicate)){throw 'Control character accepted'}
+    Write-Output 'MASKED_HELPER_POLICY_PASS'
+  `],{encoding:'utf8',env:{...process.env,TEST_HELPER_PATH:fileURLToPath(new URL('../scripts/set-test-admin-credential.ps1',import.meta.url))}});
+  assert.match(result,/MASKED_HELPER_POLICY_PASS/);
+  const helper=readFileSync(new URL('../scripts/set-test-admin-credential.ps1',import.meta.url),'utf8');
+  assert.equal((helper.match(/Read-Host[^\n]+-AsSecureString/g)??[]).length,2);
+  assert.match(helper,/PasswordVault/);
+});
 const readyRuntime = () => ({ENVIRONMENT:'test',BRIGHTPATH_DATABASE:'postgres',APPLICATION_VERSION:sha,
   TEST_WEBSITE_ORIGIN:policy.TEST_WEBSITE_ORIGIN,TEST_SUPABASE_PROJECT_REF:TEST_RESOURCES.project,
   TEST_HYPERDRIVE_ID:TEST_RESOURCES.hyperdrive,TEST_BACKUP_BUCKET_NAME:TEST_RESOURCES.bucket,
