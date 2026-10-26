@@ -26,6 +26,8 @@
   "vars": {
     "BRIGHTPATH_DATABASE": "postgres",
     "ENVIRONMENT": "staging",
+    "ZOOM_OCCURRENCE_QA_ENABLED": "false",
+    "ZOOM_OCCURRENCE_QA_EXPIRES_AT": "",
     "APPLICATION_VERSION": "2026-09-system-recovery-v1",
     "GOOGLE_CALENDAR_REDIRECT_URI": "https://brightpath-attendance-staging.shaolongho22214.workers.dev/api/google-calendar/callback",
     "GOOGLE_CLIENT_ID": "641338213307-403nqqcmvuskp26vf0o6pc9gf812hn4s.apps.googleusercontent.com"
