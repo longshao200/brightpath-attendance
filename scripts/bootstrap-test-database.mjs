@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, X509Certificate } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 export const TEST_PROJECT_REF = 'gglcsbjuctkumorhlqsw';
 export const TEST_DATABASE_HOST = `db.${TEST_PROJECT_REF}.supabase.co`;
+export const TEST_SESSION_POOLER_HOST = 'aws-0-ap-southeast-1.pooler.supabase.com';
+export const TEST_SESSION_POOLER_USER = `postgres.${TEST_PROJECT_REF}`;
 export const BOOTSTRAP_CONFIRMATION = `INITIALIZE brightpath-test ${TEST_PROJECT_REF}`;
 export const TEST_SCHEMA_CORRECTIONS = [{
   tag: 'test_teacher_activation_default_v1', kind: 'test',
@@ -30,20 +33,43 @@ export function testConnectionOptions(environment, planDigest) {
   requireState(environment.TEST_BOOTSTRAP_PLAN_SHA256 === planDigest, 'TEST_PLAN_CONFIRMATION_REQUIRED');
   requireState(!Object.keys(environment).some(key => /^PG/i.test(key)), 'AMBIENT_PG_OPTIONS_FORBIDDEN');
   requireState(environment.NODE_TLS_REJECT_UNAUTHORIZED !== '0', 'TEST_TLS_VERIFICATION_REQUIRED');
+  const mode = environment.TEST_DATABASE_CONNECTION_MODE ?? 'direct';
+  requireState(mode === 'direct' || mode === 'session-pooler', 'TEST_CONNECTION_MODE_REJECTED');
+  const pooled = mode === 'session-pooler';
+  const host = pooled ? TEST_SESSION_POOLER_HOST : TEST_DATABASE_HOST;
+  const user = pooled ? TEST_SESSION_POOLER_USER : 'postgres';
   let url;
   try { url = new URL(environment.TEST_DATABASE_URL); }
   catch { throw new Error('TEST_DATABASE_URL_INVALID'); }
   requireState(['postgres:', 'postgresql:'].includes(url.protocol)
-    && url.hostname === TEST_DATABASE_HOST && url.port === '5432'
-    && url.pathname === '/postgres' && url.username === 'postgres'
+    && url.hostname === host && url.port === '5432'
+    && url.pathname === '/postgres' && url.username === user
     && !url.search && !url.hash && Boolean(url.password), 'TEST_DATABASE_IDENTITY_REJECTED');
   let password;
   try { password = decodeURIComponent(url.password); }
   catch { throw new Error('TEST_DATABASE_URL_INVALID'); }
   requireState(password.length > 0 && !password.includes('\0'), 'TEST_DATABASE_URL_INVALID');
+  let ca;
+  if (pooled) {
+    // Explicit operator-reviewed trust anchor only: no system-root fallback,
+    // URL TLS options, trust-on-first-use or certificate downloads at runtime.
+    try {
+      requireState(typeof environment.TEST_DATABASE_CA_FILE === 'string' && environment.TEST_DATABASE_CA_FILE.length > 0,
+        'TEST_POOLER_CA_REQUIRED');
+      ca = readFileSync(environment.TEST_DATABASE_CA_FILE, 'utf8');
+      requireState(ca.length <= 65536 && /^\s*-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*$/.test(ca),
+        'TEST_POOLER_CA_INVALID');
+      const certificate = new X509Certificate(ca);
+      requireState(certificate.ca && Date.parse(certificate.validFrom) <= Date.now()
+        && Date.parse(certificate.validTo) > Date.now(), 'TEST_POOLER_CA_INVALID');
+    } catch (error) {
+      if (error?.message === 'TEST_POOLER_CA_REQUIRED') throw error;
+      throw new Error('TEST_POOLER_CA_INVALID');
+    }
+  }
   return {
-    host: TEST_DATABASE_HOST, port: 5432, database: 'postgres', user: 'postgres', password,
-    ssl: { rejectUnauthorized: true, servername: TEST_DATABASE_HOST },
+    host, port: 5432, database: 'postgres', user, password,
+    ssl: { rejectUnauthorized: true, servername: host, ...(pooled ? { ca, minVersion: 'TLSv1.2' } : {}) },
     options: '-c search_path=pg_catalog -c timezone=UTC', application_name: 'brightpath-test-bootstrap',
     connectionTimeoutMillis: 10000, query_timeout: 120000,
   };
@@ -272,6 +298,7 @@ export function safeBootstrapFailure(error) {
     'TEST_ENVIRONMENT_REQUIRED', 'TEST_PROJECT_IDENTITY_REQUIRED', 'TEST_BOOTSTRAP_CONFIRMATION_REQUIRED',
     'TEST_PLAN_CONFIRMATION_REQUIRED', 'AMBIENT_PG_OPTIONS_FORBIDDEN', 'TEST_TLS_VERIFICATION_REQUIRED',
     'TEST_DATABASE_URL_INVALID', 'TEST_DATABASE_IDENTITY_REJECTED', 'BOOTSTRAP_MANIFEST_INVALID',
+    'TEST_CONNECTION_MODE_REJECTED', 'TEST_POOLER_CA_REQUIRED', 'TEST_POOLER_CA_INVALID',
     'BOOTSTRAP_REQUIRES_LF_SQL', 'BOOTSTRAP_SQL_HASH_DRIFT', 'BOOTSTRAP_SCHEMA_CONTRACT_INVALID',
     'TEST_API_PRIVILEGE_DRIFT', 'TEST_PUBLIC_PRIVILEGE_DRIFT', 'TEST_DEFAULT_PRIVILEGE_DRIFT',
     'TEST_SCHEMA_DRIFT', 'TEST_SESSION_IDENTITY_REJECTED', 'TEST_BOOTSTRAP_NOT_EMPTY_OR_INCOMPLETE',
