@@ -15,6 +15,7 @@ export async function GET(request: Request) {
     const code = url.searchParams.get("code");
     if (!code) return settingsRedirect(request, "missing_code");
     const config = googleConfig();
+    const targetCalendarId = config.calendarId ?? 'primary';
     const tokens = await safeGoogleJson("https://oauth2.googleapis.com/token", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -24,8 +25,11 @@ export async function GET(request: Request) {
     if (!accessToken) throw new Error("token_exchange_failed");
     const [identity, calendar] = await Promise.all([
       optionalGoogleJson("https://openidconnect.googleapis.com/v1/userinfo", { headers: { authorization: `Bearer ${accessToken}` } }),
-      optionalGoogleJson("https://www.googleapis.com/calendar/v3/calendars/primary", { headers: { authorization: `Bearer ${accessToken}` } }),
+      targetCalendarId === 'primary'
+        ? optionalGoogleJson("https://www.googleapis.com/calendar/v3/calendars/primary", { headers: { authorization: `Bearer ${accessToken}` } })
+        : optionalGoogleJson(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(targetCalendarId)}`, { headers: { authorization: `Bearer ${accessToken}` } }),
     ]);
+    if (targetCalendarId !== 'primary' && calendar?.id !== targetCalendarId) throw new Error('TEST_GOOGLE_CALENDAR_UNVERIFIED');
     const expiresAt = typeof tokens.expires_in === "number" ? new Date(Date.now() + tokens.expires_in * 1000).toISOString() : null;
     const refreshToken = typeof tokens.refresh_token === "string" && tokens.refresh_token ? tokens.refresh_token : null;
     const db = getDb();

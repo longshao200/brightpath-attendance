@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { ZoomTokenCache } from "@/lib/zoom-token-cache.mjs";
+import { testProviderConfiguration, testProviderFetch } from "@/lib/test-provider-network";
 
 const ZOOM_OAUTH_URL = "https://zoom.us/oauth/token";
 const ZOOM_API_URL = "https://api.zoom.us/v2";
@@ -9,6 +10,7 @@ export const ZOOM_ACCOUNT_1: ZoomProviderAccountKey = "ZOOM_ACCOUNT_1";
 export const ZOOM_ACCOUNT_2: ZoomProviderAccountKey = "ZOOM_ACCOUNT_2";
 
 export type ZoomEnvironment = {
+  ENVIRONMENT?: string;
   ZOOM_ACCOUNT_ID?: string;
   ZOOM_CLIENT_ID?: string;
   ZOOM_CLIENT_SECRET?: string;
@@ -77,6 +79,10 @@ export class ZoomApiError extends Error {
 
 export function zoomConfig(providerAccountKey: ZoomProviderAccountKey, runtime: ZoomEnvironment = env as unknown as ZoomEnvironment) {
   if (providerAccountKey !== ZOOM_ACCOUNT_1 && providerAccountKey !== ZOOM_ACCOUNT_2) throw new Error("zoom_provider_account_invalid");
+  if (runtime.ENVIRONMENT === 'test') {
+    const { runtime: isolated } = testProviderConfiguration(runtime as Record<string, unknown>,providerAccountKey);
+    return { accountId: String(isolated.TEST_ZOOM_ACCOUNT_ID), clientId: String(isolated.TEST_ZOOM_CLIENT_ID), clientSecret: String(isolated.TEST_ZOOM_CLIENT_SECRET) };
+  }
   const values = providerAccountKey === ZOOM_ACCOUNT_1
     ? { accountId: runtime.ZOOM_ACCOUNT_ID, clientId: runtime.ZOOM_CLIENT_ID, clientSecret: runtime.ZOOM_CLIENT_SECRET }
     : { accountId: runtime.ZOOM_ACCOUNT_2_ACCOUNT_ID, clientId: runtime.ZOOM_ACCOUNT_2_CLIENT_ID, clientSecret: runtime.ZOOM_ACCOUNT_2_CLIENT_SECRET };
@@ -106,7 +112,8 @@ async function zoomRequest<T>(providerAccountKey: ZoomProviderAccountKey, path: 
   const started = performance.now();
   let status: number | null = null;
   try { return await boundedZoomOperation(async (signal) => {
-    const response = await fetch(`${ZOOM_API_URL}${path}`, {
+    const send = (env as ZoomEnvironment).ENVIRONMENT === 'test' ? (url: string, options: RequestInit) => testProviderFetch('zoom', url, options,undefined,providerAccountKey) : fetch;
+    const response = await send(`${ZOOM_API_URL}${path}`, {
       ...init, signal,
       headers: { "content-type": "application/json", ...init.headers, authorization: `Bearer ${token}` },
     });
@@ -135,13 +142,17 @@ async function boundedZoomOperation<T>(operation: (signal: AbortSignal) => Promi
 }
 
 export async function getZoomAccessTokenResult(providerAccountKey: ZoomProviderAccountKey, runtime?: ZoomEnvironment): Promise<{ status: number; token: string }> {
-  const cached = tokenCache.get(providerAccountKey, Date.now(), TOKEN_SAFETY_WINDOW_MS);
+  // Controlled Test operations obtain and verify a fresh token. They never read
+  // or populate the existing account-slot cache used by Teacher deployments.
+  const isolated = (runtime ?? env as ZoomEnvironment).ENVIRONMENT === 'test';
+  const cached = isolated ? null : tokenCache.get(providerAccountKey, Date.now(), TOKEN_SAFETY_WINDOW_MS);
   if (cached) return { status: 200, token: cached };
   const { accountId, clientId, clientSecret } = zoomConfig(providerAccountKey, runtime);
   const credentials = btoa(`${clientId}:${clientSecret}`);
   const body = new URLSearchParams({ grant_type: "account_credentials", account_id: accountId });
   return boundedZoomOperation(async (signal) => {
-  const response = await fetch(ZOOM_OAUTH_URL, {
+  const send = isolated ? (url: string, options: RequestInit) => testProviderFetch('zoomToken', url, options, runtime as Record<string, unknown> | undefined,providerAccountKey) : fetch;
+  const response = await send(ZOOM_OAUTH_URL, {
     signal,
     method: "POST",
     headers: {
@@ -159,7 +170,7 @@ export async function getZoomAccessTokenResult(providerAccountKey: ZoomProviderA
   const scopes = typeof payload.scope === "string" ? payload.scope.split(/\s+/) : null;
   console.info("zoom_token_scope_check", { providerAccountKey, freshToken:true,
     recoverScopePresent:scopes ? scopes.includes("meeting:update:status:admin") : null });
-  tokenCache.set(providerAccountKey, payload.access_token, Date.now() + expiresIn * 1000);
+  if (!isolated) tokenCache.set(providerAccountKey, payload.access_token, Date.now() + expiresIn * 1000);
   return { status: response.status, token: payload.access_token };
   });
 }

@@ -61,7 +61,7 @@ export async function sendTeacherAccessEmail(db: ApplicationDatabase, runtime: R
         .bind(tokenId, teacherId, await sha256(token), new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString()).run();
     }
     requestStarted = true;
-    const response = await fetch("https://api.resend.com/emails", {
+    const response = await (configuration.testTransport ?? fetch)("https://api.resend.com/emails", {
       method: "POST", signal: AbortSignal.timeout(15_000),
       headers: { authorization: `Bearer ${configuration.apiKey}`, "content-type": "application/json", "Idempotency-Key": `teacher-access/${attemptId}` },
       body: JSON.stringify({ from: configuration.from, to: [email],

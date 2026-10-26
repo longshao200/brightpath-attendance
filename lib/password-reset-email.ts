@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { testEmailConfiguration } from '@/lib/test-provider-network';
 
 type PasswordResetEnvironment = {
   ENVIRONMENT?: string;
@@ -8,6 +9,7 @@ type PasswordResetEnvironment = {
 };
 
 export function getPasswordResetEnvironment() {
+  if (env.ENVIRONMENT === 'test') return testEmailConfiguration(env);
   const runtime = env as unknown as PasswordResetEnvironment;
   if (runtime.ENVIRONMENT !== "staging") throw new Error("Email password reset is only available in staging.");
   if (!runtime.RESEND_API_KEY || !runtime.PASSWORD_RESET_FROM_EMAIL || !runtime.APP_BASE_URL) {
@@ -15,7 +17,7 @@ export function getPasswordResetEnvironment() {
   }
   const baseUrl = new URL(runtime.APP_BASE_URL);
   if (baseUrl.protocol !== "https:") throw new Error("APP_BASE_URL must use HTTPS.");
-  return { apiKey: runtime.RESEND_API_KEY, from: runtime.PASSWORD_RESET_FROM_EMAIL, baseUrl };
+  return { apiKey: runtime.RESEND_API_KEY, from: runtime.PASSWORD_RESET_FROM_EMAIL, baseUrl, testTransport: undefined };
 }
 
 type RecoveryPurpose = "PASSWORD_RESET" | "USERNAME_RECOVERY" | "ACCOUNT_RECOVERY";
@@ -38,7 +40,7 @@ export async function sendRecoveryEmail(email: string, recoveryUrl: string, purp
   const copy = recoveryEmailCopy[purpose];
   let response: Response;
   try {
-    response = await fetch("https://api.resend.com/emails", {
+    response = await (configuration.testTransport ?? fetch)("https://api.resend.com/emails", {
       method: "POST",
       headers: {
         authorization: `Bearer ${configuration.apiKey}`,
