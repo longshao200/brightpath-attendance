@@ -1,15 +1,16 @@
 import { env } from "cloudflare:workers";
+import { testBackupBucket } from "@/lib/test-resource-boundaries.mjs";
 import { getDb, requireUser } from "@/lib/server-auth";
 import { backupHealth, createSystemRecoveryPoint, loadRecoveryObject, PROTECTED_TABLES, RECOVERY_DOMAINS, restoreSystemRecoveryPoint, type RecoveryBucket } from "@/lib/system-recovery";
 
-function runtime() { return env as unknown as { SYSTEM_BACKUPS?: RecoveryBucket; ENVIRONMENT?: string; APPLICATION_VERSION?: string }; }
+function runtime() { return env as unknown as { SYSTEM_BACKUPS?: RecoveryBucket; ENVIRONMENT?: string; APPLICATION_VERSION?: string; TEST_BACKUP_BUCKET_NAME?: string }; }
 async function requireMainAdminActor(request: Request) {
   const user = await requireUser(request);
   // Enter Teacher View intentionally loses recovery access even though actorRole remains admin.
   if (user.role !== "MAIN_ADMIN" || user.actorRole !== "MAIN_ADMIN" || user.viewingAsTeacher) throw new Response(JSON.stringify({ error: "Main Admin actor access required." }), { status: 403, headers: { "content-type": "application/json" } });
   return user;
 }
-function bucket() { const value=runtime().SYSTEM_BACKUPS; if(!value) throw new Error("Independent backup storage is not configured."); return value; }
+function bucket() { const value=runtime().SYSTEM_BACKUPS; if(!value) throw new Error("Independent backup storage is not configured."); return runtime().ENVIRONMENT === "test" ? testBackupBucket(value, runtime().TEST_BACKUP_BUCKET_NAME) : value; }
 function options() { return { environment: runtime().ENVIRONMENT ?? "unknown", applicationVersion: runtime().APPLICATION_VERSION ?? "unknown" }; }
 
 export async function GET(request: Request) {

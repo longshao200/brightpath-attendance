@@ -1,4 +1,5 @@
 import type { ApplicationDatabase } from "@/lib/database";
+import { assertTestRestore } from "@/lib/test-resource-boundaries.mjs";
 
 export const SYSTEM_RECOVERY_SCHEMA_VERSION = "2026-09-system-recovery-v1";
 export const RECOVERY_DOMAINS = ["IDENTITY", "TEACHERS", "STUDENTS", "CLASSES_ENROLMENTS", "LESSONS", "ATTENDANCE", "OPERATIONAL_SETTINGS"] as const;
@@ -100,7 +101,7 @@ export async function createSystemRecoveryPoint(db: ApplicationDatabase, bucket:
 
 export async function loadRecoveryObject(bucket: RecoveryBucket, storageKey: string) {
   const object = await bucket.get(storageKey); if (!object) throw new Error("Independent backup object is unavailable.");
-  const parsed = JSON.parse(await object.text()) as { manifest: Record<string,unknown>; payload: { schemaVersion: string; tables: Record<string,{columns:string[];rows:Record<string,unknown>[]}> } };
+  const parsed = JSON.parse(await object.text()) as { manifest: Record<string,unknown>; payload: { sourceEnvironment?: unknown; schemaVersion: string; tables: Record<string,{columns:string[];rows:Record<string,unknown>[]}> } };
   const checksum = await sha256(JSON.stringify(parsed.payload)); if (checksum !== parsed.manifest.checksumSha256) throw new Error("Backup integrity validation failed.");
   if (parsed.payload.schemaVersion !== SYSTEM_RECOVERY_SCHEMA_VERSION) throw new Error(`Incompatible recovery schema ${parsed.payload.schemaVersion}.`);
   return parsed;
@@ -113,11 +114,20 @@ export function backupHealth(lastCompletedAt: unknown, now = Date.now()) {
 }
 
 export async function restoreSystemRecoveryPoint(db: ApplicationDatabase, bucket: RecoveryBucket, point: Record<string,unknown>, actorId: string, requestedDomains: unknown, confirmation: unknown, full: boolean, backupOptions: { environment:string; applicationVersion:string }) {
+  // Reject cross-environment metadata and object contents before a safety
+  // snapshot, restore journal, or any database writes in Test.
+  if (backupOptions.environment === "test") {
+    assertTestRestore(point, backupOptions.environment);
+  }
   if (point.status !== "HEALTHY" || point.validation_status !== "PASS") throw new Error("Recovery point is not valid for restore.");
   if (full && confirmation !== "RESTORE") throw new Error("Type RESTORE to confirm full system recovery.");
   const scope = full ? { ok: true as const, domains: [...RECOVERY_DOMAINS] } : validateRestoreScope(requestedDomains);
   if (!scope.ok) throw new Error(`Restore selection is missing required domains: ${scope.missing.join(", ")}.`);
   if (!scope.domains.length) throw new Error("Select at least one recovery domain.");
+  if (backupOptions.environment === "test") {
+    const object = await loadRecoveryObject(bucket, String(point.storage_key));
+    assertTestRestore(point, backupOptions.environment, object.manifest, object.payload);
+  }
   const restoreId=crypto.randomUUID(); const auditId=crypto.randomUUID();
   await db.batch([
     db.prepare("INSERT INTO system_restore_jobs (id,recovery_point_id,requested_by_account_id,scope,phase,started_at) VALUES (?,?,?,?, 'CREATING_SAFETY_SNAPSHOT',CURRENT_TIMESTAMP)").bind(restoreId,point.id,actorId,JSON.stringify(scope.domains)),
@@ -127,7 +137,9 @@ export async function restoreSystemRecoveryPoint(db: ApplicationDatabase, bucket
   if (safety.status !== "HEALTHY") { await update(db,"UPDATE system_restore_jobs SET phase='FAILED',completed_at=CURRENT_TIMESTAMP,result='FAILED',failure_reason='Safety snapshot failed' WHERE id=?",[restoreId]); throw new Error("Pre-restore safety snapshot failed. Restore was blocked."); }
   await update(db,"UPDATE system_restore_jobs SET phase='VALIDATING_BACKUP',safety_snapshot_id=? WHERE id=?",[safety.id,restoreId]);
   try {
-    const snapshot=await loadRecoveryObject(bucket,String(point.storage_key)); await update(db,"UPDATE system_restore_jobs SET phase='RESTORING' WHERE id=?",[restoreId]);
+    const snapshot=await loadRecoveryObject(bucket,String(point.storage_key));
+    if (backupOptions.environment === "test") assertTestRestore(point, backupOptions.environment, snapshot.manifest, snapshot.payload);
+    await update(db,"UPDATE system_restore_jobs SET phase='RESTORING' WHERE id=?",[restoreId]);
     const selectedTables=PROTECTED_TABLES.filter((spec)=>scope.domains.includes(spec.domain)); const statements=[];
         if (full) { statements.push(db.prepare("DELETE FROM auth_sessions")); for (const spec of [...selectedTables].reverse().filter((item)=>!item.updateOnly)) statements.push(db.prepare(`DELETE FROM ${spec.name}`)); }
         for (const spec of selectedTables) for (const row of snapshot.payload.tables[spec.name]?.rows ?? []) {
