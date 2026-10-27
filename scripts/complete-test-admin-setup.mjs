@@ -3,6 +3,7 @@ import { installExistingTestSigningKey, testSigningKeyInstallOptions } from './i
 import { initializeTestAdmin } from './initialize-test-admin.mjs';
 import { TEST_RESOURCES } from '../lib/test-resource-boundaries.mjs';
 import { TEST_ACCOUNT } from './test-release-preflight.mjs';
+import { safeSetupError } from './test-setup-errors.mjs';
 
 // Operator process only. Secrets are never returned, logged, written to files or argv.
 export async function completeTestAdminSetup(environment, {createClient,send=fetch,install=installExistingTestSigningKey,initialize=initializeTestAdmin}) {
@@ -45,8 +46,10 @@ export async function completeTestAdminSetup(environment, {createClient,send=fet
       return {status:'PASS',secretInstalled:true,adminCreated:true,project:TEST_RESOURCES.project,
         keyRegenerated:false,runtimeVerification:'PENDING_PRIVATE_SIGNED_WORKER_PROOF'};
     } finally {await operator.query('ROLLBACK').catch(()=>{});await operator.end().catch(()=>{});}
-  } catch {
-    const safe=new Error('TEST_ADMIN_SETUP_BLOCKED');safe.phase=phase;safe.secretInstalled=secretInstalled;throw safe;
+  } catch(error) {
+    const detail=safeSetupError(error,phase);
+    const safe=new Error('TEST_ADMIN_SETUP_BLOCKED');safe.phase=phase;safe.secretInstalled=secretInstalled||detail.secretInstalled===true;
+    safe.secretWriteAttempted=detail.secretWriteAttempted===true;safe.diagnostic=detail.diagnostic();throw safe;
   }
 }
 
@@ -55,5 +58,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     if(process.argv.length!==3||process.argv[2]!=='--apply')throw Error('INPUT');
     const result=await completeTestAdminSetup(process.env,{createClient:async options=>{const{Client}=await import('pg');return new Client(options);}});
     console.log(JSON.stringify(result));
-  } catch(error){console.error(JSON.stringify({status:'BLOCKED',reason:'TEST_ADMIN_SETUP_BLOCKED',phase:error.phase??'input',secretInstalled:error.secretInstalled===true}));process.exitCode=1;}
+  } catch(error){console.error(JSON.stringify({status:'BLOCKED',reason:'TEST_ADMIN_SETUP_BLOCKED',phase:error.phase??'input',diagnostic:error.diagnostic??safeSetupError(error,'input').diagnostic(),secretWriteAttempted:error.secretWriteAttempted===true,secretInstalled:error.secretInstalled===true}));process.exitCode=1;}
 }

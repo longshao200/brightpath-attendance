@@ -3,6 +3,7 @@
 import { pathToFileURL } from 'node:url';
 import { TEST_RESOURCES } from '../lib/test-resource-boundaries.mjs';
 import { TEST_ACCOUNT, TEST_WORKER } from './test-release-preflight.mjs';
+import { SafeTestSetupError, safeSetupError, cloudflareHttpError } from './test-setup-errors.mjs';
 export function testSigningKeyInstallOptions(environment) {
   let url;
   try { url = new URL(environment.TEST_SIGNING_KEY_INSTALL_DATABASE_URL); } catch { throw Error('TEST_INSTALL_CONNECTION_REQUIRED'); }
@@ -20,41 +21,55 @@ export function isReviewedTestPlaceholder(content) {
   return source === "exportdefault{asyncfetch(request,env,ctx){console.info({message:'HelloWorldWorkerreceivedarequest!'});returnnewResponse('HelloWorld!');}};";
 }
 export async function installExistingTestSigningKey(environment,createClient,send=fetch) {
+  let stage='input';let client;let secretWriteAttempted=false;let secretInstalled=false;
+  try {
   const options=testSigningKeyInstallOptions(environment);
   const root=`https://api.cloudflare.com/client/v4/accounts/${TEST_ACCOUNT}/workers/scripts/${TEST_WORKER}`;
   const api=async(path,body)=>{
-    const response=await send(root+path,{method:body?'PUT':'GET',redirect:'error',headers:{authorization:`Bearer ${environment.CLOUDFLARE_API_TOKEN}`,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
-    if (!response.ok) throw Error('TEST_INSTALL_CLOUDFLARE_FAILED');
-    const data=await response.json();if(!data.success)throw Error('TEST_INSTALL_CLOUDFLARE_FAILED');return data.result;
+    const response=await send(root+path,{method:body?'PUT':'GET',redirect:'error',signal:AbortSignal.timeout(10000),headers:{authorization:`Bearer ${environment.CLOUDFLARE_API_TOKEN}`,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+    if (!response.ok) throw cloudflareHttpError(response.status,stage);
+    let data;try{data=await response.json();}catch{throw new SafeTestSetupError('CF_RESPONSE_INVALID',stage);}
+    if(!data.success)throw new SafeTestSetupError('CF_RESPONSE_INVALID',stage);return data.result;
   };
+  stage='cf_worker_access';
   const access=await api('/subdomain');
-  if(access.enabled!==false||access.previews_enabled!==false)throw Error('TEST_INSTALL_PUBLIC_WORKER_REJECTED');
-  if((await api('/secrets')).length!==0)throw Error('TEST_INSTALL_EXISTING_SECRET_REQUIRES_REVIEW');
+  if(access.enabled!==false||access.previews_enabled!==false)throw new SafeTestSetupError('WORKER_PUBLIC',stage);
+  stage='cf_secret_inventory';
+  const secrets=await api('/secrets');
+  if(!Array.isArray(secrets))throw new SafeTestSetupError('CF_RESPONSE_INVALID',stage);
+  if(secrets.length!==0)throw new SafeTestSetupError('EXISTING_SECRET',stage);
   // First installation only, into the independently reviewed inert placeholder.
-  const content=await send(root,{redirect:'error',headers:{authorization:`Bearer ${environment.CLOUDFLARE_API_TOKEN}`}});
+  stage='cf_worker_content';
+  const content=await send(root,{redirect:'error',signal:AbortSignal.timeout(10000),headers:{authorization:`Bearer ${environment.CLOUDFLARE_API_TOKEN}`}});
+  if(!content.ok)throw cloudflareHttpError(content.status,stage);
   const code=await content.text();
-  if(!content.ok||!isReviewedTestPlaceholder(code))throw Error('TEST_INSTALL_UNREVIEWED_CODE');
-  const client=await createClient(options);
-  try {
-    await client.connect();await client.query('BEGIN READ ONLY');
+  if(!isReviewedTestPlaceholder(code))throw new SafeTestSetupError('PLACEHOLDER_MISMATCH',stage);
+  stage='db_connect';
+  client=await createClient(options);
+    await client.connect();stage='db_read';await client.query('BEGIN READ ONLY');
     const {rows:[row]}=await client.query(`SELECT current_user AS username,current_database() AS database,r.project_ref,r.plan_sha256,
       encode(c.signing_key,'hex') AS signing_key,(SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()) AS tls
       FROM brightpath_test_bootstrap.receipt r CROSS JOIN brightpath_test_runtime_security.configuration c
       WHERE r.singleton AND c.singleton AND c.version=1`);
     if(row?.username!=='postgres'||row.database!=='postgres'||row.project_ref!==TEST_RESOURCES.project||row.tls!==true
-      ||row.plan_sha256!=='41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3'||!/^[a-f0-9]{64}$/.test(row.signing_key??''))throw Error('TEST_INSTALL_DATABASE_IDENTITY_REJECTED');
+      ||row.plan_sha256!=='41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3'||!/^[a-f0-9]{64}$/.test(row.signing_key??''))throw new SafeTestSetupError('DB_IDENTITY_REJECTED',stage);
+    stage='cf_secret_write';secretWriteAttempted=true;
     await api('/secrets',{name:'TEST_RUNTIME_SQL_SIGNING_KEY',type:'secret_text',text:row.signing_key});
+    secretInstalled=true;
     row.signing_key=undefined;
+    stage='db_read';
     await client.query('ROLLBACK');
+    stage='cf_secret_verify';
     const names=await api('/secrets');
-    if(names.length!==1||names[0].name!=='TEST_RUNTIME_SQL_SIGNING_KEY')throw Error('TEST_INSTALL_SECRET_METADATA_REJECTED');
+    if(names.length!==1||names[0].name!=='TEST_RUNTIME_SQL_SIGNING_KEY')throw new SafeTestSetupError('SECRET_METADATA_MISMATCH',stage);
     return {installed:true,worker:TEST_WORKER,keyRegenerated:false,runtimeVerification:'PENDING_PRIVATE_SIGNED_SQL_PROBE'};
-  } finally { await client.query('ROLLBACK').catch(()=>{});await client.end().catch(()=>{}); }
+  } catch(error){const safe=safeSetupError(error,stage);safe.secretWriteAttempted=secretWriteAttempted;safe.secretInstalled=secretInstalled;throw safe;}
+  finally {if(client){await client.query('ROLLBACK').catch(()=>{});await client.end().catch(()=>{});}}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try {
     if(process.argv.length!==2)throw Error('TEST_INSTALL_ARGUMENT_REJECTED');
     const result=await installExistingTestSigningKey(process.env,async options=>{const {Client}=await import('pg');return new Client(options);});
     console.log(JSON.stringify(result));
-  } catch { console.error('TEST_SIGNING_KEY_INSTALL_BLOCKED: secure credentials, strict TLS, exact identity and private reviewed code are required. No credential or error detail is printed.');process.exitCode=1; }
+  } catch(error) { const safe=safeSetupError(error,'input');console.error(JSON.stringify({status:'BLOCKED',reason:'TEST_SIGNING_KEY_INSTALL_BLOCKED',diagnostic:safe.diagnostic(),secretWriteAttempted:safe.secretWriteAttempted,secretInstalled:safe.secretInstalled}));process.exitCode=1; }
 }
