@@ -14,10 +14,12 @@ export class SafeTestSetupError extends Error {
     const transport=detail.transportCode;
     if(transports.has(transport))this.transportCode=transport;
     if(['28P01','28000','42501','3D000','42P01','42704'].includes(detail.sqlstate))this.sqlstate=detail.sqlstate;
+    const checkNames=['receiptPresent','setupRole','database','project','plan','backendTls','runtimeLogin','setupRead','executorSecure','allRls','policyCount'];
+    if(code==='DB_IDENTITY_REJECTED'&&detail.checks)this.checks=Object.fromEntries(checkNames.filter(name=>typeof detail.checks[name]==='boolean').map(name=>[name,detail.checks[name]?'PASS':'FAIL']));
     this.secretWriteAttempted=false;this.secretInstalled=false;
   }
   diagnostic(){return {code:this.message,stage:this.stage,...(this.httpStatus?{httpStatus:this.httpStatus}:{}),
-    ...(this.transportCode?{transportCode:this.transportCode}:{}),...(this.sqlstate?{sqlstate:this.sqlstate}:{})};}
+    ...(this.transportCode?{transportCode:this.transportCode}:{}),...(this.sqlstate?{sqlstate:this.sqlstate}:{}),...(this.checks?{checks:this.checks}:{})};}
 }
 export function safeSetupError(error,stage) {
   if(error instanceof SafeTestSetupError)return error;

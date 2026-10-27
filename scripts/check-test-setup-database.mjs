@@ -17,9 +17,11 @@ export async function verifyTestSetupDatabaseReadOnly(environment,createClient){
       has_table_privilege(current_user,'brightpath_test_runtime_security.configuration','SELECT') AS setup_read,
       brightpath_test_runtime_security.identity() AS identity
       FROM brightpath_test_bootstrap.receipt r WHERE r.singleton`);
-    if(row?.username!=='postgres'||row.database!=='postgres'||row.project_ref!==TEST_RESOURCES.project||row.tls!==true||row.runtime_login!==true||row.setup_read!==true
-      ||row.plan_sha256!=='41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3'
-      ||row.identity?.executorSecure!==true||row.identity?.allRls!==true||row.identity?.policies!==115)throw new SafeTestSetupError('DB_IDENTITY_REJECTED',stage);
+    const checks={receiptPresent:Boolean(row),setupRole:row?.username==='postgres',database:row?.database==='postgres',project:row?.project_ref===TEST_RESOURCES.project,
+      plan:row?.plan_sha256==='41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3',backendTls:row?.tls===true,
+      runtimeLogin:row?.runtime_login===true,setupRead:row?.setup_read===true,executorSecure:row?.identity?.executorSecure===true,
+      allRls:row?.identity?.allRls===true,policyCount:row?.identity?.policies===115};
+    if(!Object.values(checks).every(Boolean))throw new SafeTestSetupError('DB_IDENTITY_REJECTED',stage,{checks});
     await client.query(testRuntimeVerificationSql()); // Catalog/function/ACL checks only; READ ONLY remains active.
     await client.query('ROLLBACK');
     return {status:'PASS',project:row.project_ref,setupRole:row.username,runtimeRole:TEST_RESOURCES.role,privileges:'EXACT_REVIEWED_PROFILE',policies:115,

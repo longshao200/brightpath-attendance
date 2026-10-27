@@ -66,6 +66,19 @@ test('live setup is blocked before installation if read-only preflight fails',as
   await assert.rejects(completeTestAdminSetup({...environment(),CLOUDFLARE_ACCOUNT_ID:TEST_ACCOUNT,CLOUDFLARE_API_TOKEN:'synthetic',TEST_INITIAL_ADMIN_PASSWORD:'abcdefgh'},
     {createClient:async()=>assert.fail('Unexpected client'),verify:async()=>({status:'BLOCKED'}),install:async()=>assert.fail('No install allowed')}),error=>error.phase==='connection_preflight'&&!error.secretInstalled);
 });
+test('identity rejection names only failed fixed checks and never leaks returned SQL values',async()=>{
+  const cases=[['username','private-role','setupRole'],['database','private-db','database'],['project_ref','private-project','project'],
+    ['plan_sha256','private-plan','plan'],['tls',false,'backendTls'],['runtime_login',false,'runtimeLogin'],['setup_read',false,'setupRead'],
+    ['identity',{executorSecure:false,allRls:true,policies:115},'executorSecure'],
+    ['identity',{executorSecure:true,allRls:false,policies:115},'allRls'],['identity',{executorSecure:true,allRls:true,policies:114},'policyCount']];
+  for(const [field,value,failed] of cases){
+    await assert.rejects(verifyTestSetupDatabaseReadOnly(environment(),async()=>({connect:async()=>{},end:async()=>{},query:async()=>({rows:[{...row(),[field]:value}]})})),error=>{
+      const diagnostic=error.diagnostic();assert.equal(diagnostic.code,'DB_IDENTITY_REJECTED');
+      assert.deepEqual(Object.entries(diagnostic.checks).filter(([,v])=>v==='FAIL').map(([k])=>k),[failed]);
+      assert.doesNotMatch(JSON.stringify(diagnostic),/private-|synthetic/);return true;
+    });
+  }
+});
 test('setup pooler trust and hostname are enforced by actual loopback TLS',async t=>{
   const server=createServer({key:await readFile(fixture('server-key.pem')),cert:await readFile(fixture('server.pem'))},socket=>socket.end());
   server.on('tlsClientError',()=>{});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
