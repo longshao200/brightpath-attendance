@@ -79,6 +79,21 @@ test('identity rejection names only failed fixed checks and never leaks returned
     });
   }
 });
+test('backend TLS observations distinguish missing rows, false and null without relaxing the guard',async()=>{
+  for(const observation of [{tls_row_present:true,tls:false,tls_version:null},{tls_row_present:false,tls:null,tls_version:null},
+    {tls_row_present:true,tls:null,tls_version:'private-value'}]){
+    const queries=[];
+    await assert.rejects(verifyTestSetupDatabaseReadOnly(environment(),async()=>({connect:async()=>{},end:async()=>{},query:async sql=>{
+      queries.push(sql);return {rows:[{...row(),...observation}]};
+    }})),error=>{
+      assert.deepEqual(error.diagnostic().backendTls,{rowPresent:observation.tls_row_present,backendSsl:observation.tls===false?'FALSE':'NULL',version:null});
+      assert.equal(error.diagnostic().checks.backendTls,'FAIL');return true;
+    });
+    assert.ok(queries.includes('ROLLBACK'));
+  }
+  const result=await verifyTestSetupDatabaseReadOnly(environment(),async()=>({connect:async()=>{},end:async()=>{},query:async()=>({rows:[{...row(),tls_row_present:true,tls_version:'TLSv1.3'}]})}));
+  assert.deepEqual(result.backendTls,{rowPresent:true,backendSsl:'TRUE',version:'TLSv1.3'});
+});
 test('setup pooler trust and hostname are enforced by actual loopback TLS',async t=>{
   const server=createServer({key:await readFile(fixture('server-key.pem')),cert:await readFile(fixture('server.pem'))},socket=>socket.end());
   server.on('tlsClientError',()=>{});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
