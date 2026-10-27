@@ -40,7 +40,7 @@ test('deployment is blocked even with arbitrary approval environment variables',
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /TEST_DEPLOYMENT_BLOCKED/);
-  assert.doesNotMatch(read('scripts/deploy-test.mjs'), /spawn|execFile|fetch\(/);
+  assert.match(read('scripts/deploy-test.mjs'), /verifyTestReleaseEvidence\(evidence,sha\)/);
 });
 test('test workflow is manual, uses separate environment and test secrets only', () => {
   const workflow = yaml.load(read('.github/workflows/deploy-test.yml'));
@@ -48,10 +48,9 @@ test('test workflow is manual, uses separate environment and test secrets only',
   const job = workflow.jobs['deploy-test'];
   assert.equal(job.environment, 'test');
   assert.equal(job.if, "github.ref == 'refs/heads/main'");
-  assert.deepEqual(Object.values(job.steps.at(-1).env), [
-    '${{ secrets.TEST_CLOUDFLARE_API_TOKEN }}', '${{ secrets.TEST_CLOUDFLARE_ACCOUNT_ID }}',
-  ]);
-  assert.equal(job.steps.at(-1).run, 'npm run deploy:test');
+  assert.equal(job.steps.at(-1).env.CLOUDFLARE_API_TOKEN, '${{ secrets.TEST_CLOUDFLARE_API_TOKEN }}');
+  assert.equal(job.steps.at(-1).env.CLOUDFLARE_ACCOUNT_ID, '${{ secrets.TEST_CLOUDFLARE_ACCOUNT_ID }}');
+  assert.match(job.steps.at(-1).run, /npm run deploy:test -- --release-sha/);
   assert.doesNotMatch(JSON.stringify(workflow), /deploy:staging|DATABASE_URL|ZOOM_|GOOGLE_|wrangler deploy|continue-on-error/);
 });
 

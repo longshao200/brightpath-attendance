@@ -13,6 +13,7 @@ import { processDueReminders, stagingEmailConfiguration } from "../lib/email-not
 import { maintainRegularLessonWindow } from "../lib/regular-lesson-materialization";
 import { currentMalaysiaDate } from "../lib/regular-lesson-dates.mjs";
 import { createSystemRecoveryPoint, type RecoveryBucket } from "../lib/system-recovery";
+import { assertTestWebsiteRuntime, testWebsiteProviderRoute } from '../lib/test-website-policy.mjs';
 
 interface Env extends UpdatesEnvironment {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -56,9 +57,13 @@ interface ExecutionContext {
 
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    // Quarantine all Test routes, including OAuth callbacks and provider actions,
-    // until a separate sandbox safety review authorizes application traffic.
-    if (env.ENVIRONMENT === "test") return Response.json({ error: "TEST_SANDBOX_NOT_VERIFIED" }, { status: 503 });
+    // Basic Test website only; configuration failures retain the original quarantine.
+    // Provider and scheduled operations remain independently blocked.
+    if (env.ENVIRONMENT === "test") {
+      try { assertTestWebsiteRuntime(env as unknown as Record<string, unknown>, new URL(request.url).origin); }
+      catch { return Response.json({ error: "TEST_SANDBOX_NOT_VERIFIED" }, { status: 503 }); }
+      if (testWebsiteProviderRoute(new URL(request.url).pathname)) return Response.json({ error: 'TEST_PROVIDER_CONFIGURATION_REQUIRED' }, { status: 503 });
+    }
     const url = new URL(request.url);
 
     if (url.pathname === "/_vinext/image") {

@@ -102,8 +102,11 @@ test('restricted gateway: signed bound CRUD, triggers, replay/forgery denial, tr
     const initialEnvironment={ENVIRONMENT:'test',TEST_SUPABASE_PROJECT_REF:boundaries.TEST_RESOURCES.project,
       TEST_RUNTIME_DATABASE_URL:`postgresql://brightpath_test_runtime:synthetic@${boundaries.TEST_RESOURCES.host}:5432/postgres`,
       TEST_RUNTIME_SQL_SIGNING_KEY:key,TEST_INITIAL_ADMIN_CONFIRM:`INITIALIZE TEST ADMIN ${boundaries.TEST_RESOURCES.project}`,
-      TEST_INITIAL_ADMIN_PASSWORD:'Synthetic-only-admin-password'};
+      TEST_INITIAL_ADMIN_PASSWORD:'abcdefgh'};
     assert.equal((await initializeTestAdmin(initialEnvironment,async()=>new LocalClient())).created,true);
+    const adminPassword = await adapter.prepare("SELECT password_hash,password_salt FROM accounts WHERE username_normalized='TEST ADMIN'").first();
+    assert.notEqual(adminPassword.password_hash,initialEnvironment.TEST_INITIAL_ADMIN_PASSWORD);
+    assert.equal(await password.verifyPassword(initialEnvironment.TEST_INITIAL_ADMIN_PASSWORD,adminPassword.password_salt,adminPassword.password_hash),true);
     await assert.rejects(initializeTestAdmin(initialEnvironment,async()=>new LocalClient()),/ACCOUNTS_ALREADY_EXIST/);
     assert.equal((await adapter.prepare("INSERT INTO teachers(id,english_name,email,status) VALUES(?,?,?,'ACTIVE')").bind('auth-teacher','Synthetic','auth@example.invalid').run()).meta.changes,1);
     const secured=await password.hashPassword('Synthetic-only-password');
@@ -128,4 +131,14 @@ test('restricted gateway: signed bound CRUD, triggers, replay/forgery denial, tr
     await auth.revokeCurrentSession(request);
     assert.equal(await auth.getUser(request),null);
   }finally{await db.close();}
+});
+
+test('initial Test Admin rejects short passwords before connecting, retaining Test-only configuration guards',async()=>{
+  const environment={ENVIRONMENT:'test',TEST_SUPABASE_PROJECT_REF:boundaries.TEST_RESOURCES.project,
+    TEST_RUNTIME_DATABASE_URL:`postgresql://brightpath_test_runtime:synthetic@${boundaries.TEST_RESOURCES.host}:5432/postgres`,
+    TEST_INITIAL_ADMIN_CONFIRM:`INITIALIZE TEST ADMIN ${boundaries.TEST_RESOURCES.project}`};
+  const connect=async()=>{assert.fail('Invalid initial Test Admin input must not create a database client');};
+  for(const value of ['','abcdefg','abcdefgh\n','abcdefgh\0',undefined])
+    await assert.rejects(initializeTestAdmin({...environment,TEST_INITIAL_ADMIN_PASSWORD:value},connect),/TEST_INITIAL_ADMIN_CONFIGURATION_REQUIRED/);
+  await assert.rejects(initializeTestAdmin({...environment,ENVIRONMENT:'staging',TEST_INITIAL_ADMIN_PASSWORD:'abcdefgh'},connect),/TEST_RUNTIME_CONNECTION_IDENTITY_REJECTED/);
 });
