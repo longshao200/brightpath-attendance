@@ -9,6 +9,11 @@ const PROJECT='gglcsbjuctkumorhlqsw';
 const DRIVE='355b4c451fc6461084d681e1bbaec672';
 const NAME='brightpath-test-release-preflight';
 const ROOT=`/accounts/${ACCOUNT}/workers/scripts/${NAME}`;
+export function telemetryQuery(from,to){
+  if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from>=to)throw Error('TIMEFRAME');
+  return {queryId:'brightpath-test-release-preflight',view:'events',dry:true,limit:20,timeframe:{from,to},
+    parameters:{datasets:[],filters:[{key:'$metadata.service',operation:'eq',type:'string',value:NAME}]}};
+}
 export const PROBE_BANNER="import { createRequire } from 'node:module'; const require = createRequire('/worker.mjs');";
 const transports=new Set(['ENOTFOUND','EAI_AGAIN','ENETUNREACH','ECONNREFUSED','ECONNRESET','ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT']);
 function safeFailure(error){
@@ -28,7 +33,7 @@ export function receiptFrom(source,start,now=Date.now()){
   if(source.status!=='PASS'||source.hyperdrive!==DRIVE||source.project!==PROJECT||source.role!=='brightpath_test_runtime'||source.tls!==true||source.signedSql!==true||source.testAdminCount!==1)throw Error('PROOF_REJECTED');
   return {probe:source.probe,status:'PASS',releaseSha:RELEASE,observedAt:source.observedAt,hyperdrive:DRIVE,project:PROJECT,role:'brightpath_test_runtime',tls:true,signedSql:true,testAdminCount:1};
 }
-export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),now=Date.now,loadKey,build,cancelled=()=>false,checkUploadOnly=false}){
+export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),now=Date.now,loadKey,build,cancelled=()=>false,checkUploadOnly=false,checkTelemetryOnly=false}){
   let stage='input',created=false,cleanup='NOT_NEEDED',receipt,diagnostic,cleanupDiagnostic;
   const started=now();
   const api=async(method,path,body,allowMissing=false)=>{
@@ -44,6 +49,12 @@ export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,
   };
   try{
     if(!env.CLOUDFLARE_API_TOKEN||env.ENVIRONMENT!=='test'||env.CLOUDFLARE_ACCOUNT_ID&&env.CLOUDFLARE_ACCOUNT_ID!==ACCOUNT||env.NODE_TLS_REJECT_UNAUTHORIZED==='0')throw Error('INPUT');
+    if(checkUploadOnly&&checkTelemetryOnly)throw Error('INPUT');
+    if(!checkUploadOnly){
+      stage='telemetry_access';
+      await api('POST',`/accounts/${ACCOUNT}/workers/observability/telemetry/query`,telemetryQuery(started-60000,started));
+      if(checkTelemetryOnly)return {status:'PASS',telemetryAccess:'PASS',runtimeProof:'NOT_RUN',cleanup:'NOT_NEEDED',databaseAccess:'NOT_RUN',signingMaterialRead:false,applicationWorkerModified:false};
+    }
     stage='source';
     const git=(...args)=>execFileSync('git',args,{cwd:dependencyRoot,encoding:'utf8',stdio:['ignore','pipe','ignore']});
     // Bundle the immutable merged source, not the operator's dirty checkout.
@@ -92,8 +103,7 @@ export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,
     while(!cancelled()&&now()-started<18*60*1000){
       await sleep(20000);
       if(cancelled())break;
-      const data=await api('POST',`/accounts/${ACCOUNT}/workers/observability/telemetry/query`,{queryId:'brightpath-test-release-preflight',view:'events',dry:true,limit:20,
-        timeframe:{from:started,to:now()},parameters:{datasets:[],filters:[{key:'$metadata.service',operation:'eq',type:'string',value:NAME}]}});
+      const data=await api('POST',`/accounts/${ACCOUNT}/workers/observability/telemetry/query`,telemetryQuery(started,now()));
       for(const event of data.events?.events??[]){receipt=receiptFrom(event.source,started,now());if(receipt)break;}
       if(receipt)break;
     }
@@ -120,8 +130,8 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   let interrupted=false;const stop=()=>{interrupted=true;};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
   try{
-    if(process.argv.length!==4&&!(process.argv.length===5&&process.argv[4]==='--check-upload'))throw Error('INPUT');
-    const result=await runPrivateProof(process.env,{sourceRoot:resolve(process.argv[2]),dependencyRoot:resolve(process.argv[3]),cancelled:()=>interrupted,checkUploadOnly:process.argv[4]==='--check-upload'});
+    if(process.argv.length!==4&&!(process.argv.length===5&&['--check-upload','--check-telemetry'].includes(process.argv[4])))throw Error('INPUT');
+    const result=await runPrivateProof(process.env,{sourceRoot:resolve(process.argv[2]),dependencyRoot:resolve(process.argv[3]),cancelled:()=>interrupted,checkUploadOnly:process.argv[4]==='--check-upload',checkTelemetryOnly:process.argv[4]==='--check-telemetry'});
     console.log(JSON.stringify(result));if(result.status!=='PASS')process.exitCode=1;
   }catch{console.error(JSON.stringify({status:'BLOCKED',stage:'input',cleanup:'NOT_NEEDED'}));process.exitCode=1;}
   finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
