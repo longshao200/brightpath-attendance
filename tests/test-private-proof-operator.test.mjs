@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
-import {runPrivateProof,receiptFrom,RELEASE} from '../scripts/run-test-private-proof.mjs';
+import {runPrivateProof,receiptFrom,RELEASE,PROBE_BANNER} from '../scripts/run-test-private-proof.mjs';
+import {build} from 'esbuild';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const env={ENVIRONMENT:'test',CLOUDFLARE_API_TOKEN:'synthetic-token'};
 const valid=time=>({probe:'BRIGHTPATH_TEST_RELEASE_PREFLIGHT_V1',status:'PASS',releaseSha:RELEASE,observedAt:new Date(time).toISOString(),
@@ -12,9 +13,9 @@ test('receipt pins release, time, tenant, runtime and signed admin proof and str
   for(const change of [{tls:false},{signedSql:false},{testAdminCount:0},{project:'foreign'},{role:'postgres'},{status:'BLOCKED'}])assert.throws(()=>receiptFrom({...valid(time),...change},time,time));
   assert.equal(receiptFrom({...valid(time),secret:'private'},time,time).secret,undefined);
 });
-async function scenario({existing=false,failSecret=false,failCleanup=false}={}){
+async function scenario({existing=false,failSecret=false,failCleanup=false,createResponse,checkUploadOnly=false}={}){
   let clock=Date.now(),present=existing;const started=clock,calls=[];let keyReads=0;
-  const result=await runPrivateProof(env,{sourceRoot:root,dependencyRoot:root,now:()=>clock,sleep:async()=>{clock+=20000;},
+  const result=await runPrivateProof(env,{sourceRoot:root,dependencyRoot:root,checkUploadOnly,now:()=>clock,sleep:async()=>{clock+=20000;},
     build:async()=>({outputFiles:[{text:'export default {scheduled(){}}'}]}),loadKey:async()=>{keyReads++;return 'a'.repeat(64);},
     send:async(url,init)=>{
       assert.ok(url.startsWith('https://api.cloudflare.com/client/v4/accounts/0b2ea2ac2d92ca178fc2552f519af3ca/'));
@@ -22,7 +23,13 @@ async function scenario({existing=false,failSecret=false,failCleanup=false}={}){
       const reply=result=>Response.json({success:true,result});
       if(url.endsWith('/brightpath-test-release-preflight')&&init.method==='GET')return present?reply({}):new Response('',{status:404});
       if(init.method==='DELETE'){if(failCleanup)return new Response('',{status:403});present=false;return reply({});}
-      if(init.body instanceof FormData){present=true;const metadata=JSON.parse(init.body.get('metadata'));assert.equal(metadata.bindings.length,3);assert.equal(metadata.bindings[0].id,valid(started).hyperdrive);return reply({});}
+      if(init.body instanceof FormData){
+        const metadataPart=init.body.get('metadata');assert.equal(metadataPart.type,'application/json');
+        const metadata=JSON.parse(await metadataPart.text());assert.equal(metadata.bindings.length,3);assert.equal(metadata.bindings[0].id,valid(started).hyperdrive);
+        assert.equal(metadata.main_module,'worker.mjs');assert.deepEqual(metadata.compatibility_flags,['nodejs_compat']);
+        assert.equal(init.body.get('worker.mjs').type,'application/javascript+module');
+        assert.equal(init.headers['content-type'],undefined); // fetch must supply the boundary.
+        if(createResponse)return createResponse();present=true;return reply({});}
       if(url.endsWith('/subdomain'))return reply({enabled:false,previews_enabled:false});
       if(url.endsWith('/secrets')&&init.method==='GET')return reply([]);
       if(url.endsWith('/secrets')){assert.equal(JSON.parse(init.body).text,'a'.repeat(64));if(failSecret)return new Response('',{status:403});return reply({});}
@@ -45,4 +52,39 @@ test('secret binding denial cleans resources and does not trigger the schedule',
 });
 test('cleanup failure can never return a release-ready PASS',async()=>{
   const {result}=await scenario({failCleanup:true});assert.equal(result.status,'BLOCKED');assert.equal(result.cleanup,'BLOCKED');assert.equal(result.receipt,undefined);
+});
+test('upload diagnostics expose only HTTP status and bounded numeric Cloudflare codes',async()=>{
+  for(const status of [400,403,500]){
+    const {result,keyReads,calls}=await scenario({createResponse:()=>Response.json({success:false,errors:[{code:10021,message:'private-key-and-token'},
+      {code:'private-string'},{code:10021},{code:-1}],result:{secret:'private-value'}},{status})});
+    assert.deepEqual(result.diagnostic,{category:'CF_HTTP_REJECTED',httpStatus:status,cloudflareCodes:[10021]});
+    assert.equal(result.stage,'temporary_worker_create');assert.equal(result.cleanup,'VERIFY_ABSENCE_REQUIRED');assert.equal(keyReads,0);
+    assert.equal(calls.length,2);assert.doesNotMatch(JSON.stringify(result),/private-/);
+  }
+  const {result}=await scenario({createResponse:()=>new Response('private-html',{status:502})});
+  assert.deepEqual(result.diagnostic,{category:'CF_HTTP_REJECTED',httpStatus:502,cloudflareCodes:[]});
+  const rejected=await scenario({createResponse:()=>Response.json({success:false,errors:[{code:10000,message:'private-message'}]})});
+  assert.deepEqual(rejected.result.diagnostic,{category:'CF_RESPONSE_REJECTED',httpStatus:200,cloudflareCodes:[10000]});
+});
+test('transport failures never echo error messages or credentials',async()=>{
+  const {result}=await scenario({createResponse:()=>{const e=new Error('private-secret');e.cause={code:'ECONNRESET'};throw e;}});
+  assert.deepEqual(result.diagnostic,{category:'CF_TRANSPORT_FAILED',transportCode:'ECONNRESET'});
+  assert.doesNotMatch(JSON.stringify(result),/private-secret/);
+});
+test('upload-only check never reads signing material, binds secrets, schedules SQL or returns a runtime receipt',async()=>{
+  const {result,keyReads,calls}=await scenario({checkUploadOnly:true});assert.equal(result.status,'PASS');assert.equal(result.uploadCheck,'PASS');
+  assert.equal(result.cleanup,'PASS');assert.equal(result.signingMaterialRead,false);assert.equal(result.receipt,undefined);assert.equal(keyReads,0);
+  assert.equal(calls.filter(([method,url])=>method==='PUT'&&url.endsWith('/secrets')).length,0);
+  assert.equal(calls.filter(([,url])=>url.endsWith('/telemetry/query')).length,0);
+  assert.equal(calls.filter(([method,url])=>method==='PUT'&&url.endsWith('/schedules')).length,1); // cleanup only
+});
+test('actual pg bundle evaluates only with the successful probe createRequire shim',async()=>{
+  const options={entryPoints:[fileURLToPath(new URL('../scripts/test-release-preflight-worker.mjs',import.meta.url))],
+    bundle:true,write:false,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],logLevel:'silent'};
+  const original=await build(options);
+  const evaluate=source=>import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+  await assert.rejects(evaluate(original.outputFiles[0].text),/Dynamic require of "events" is not supported/);
+  const fixed=await build({...options,banner:{js:PROBE_BANNER}});
+  const loaded=await evaluate(fixed.outputFiles[0].text);
+  assert.equal(typeof loaded.default.scheduled,'function');assert.equal(loaded.default.fetch,undefined);
 });

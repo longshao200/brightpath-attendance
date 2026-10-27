@@ -9,14 +9,27 @@ const PROJECT='gglcsbjuctkumorhlqsw';
 const DRIVE='355b4c451fc6461084d681e1bbaec672';
 const NAME='brightpath-test-release-preflight';
 const ROOT=`/accounts/${ACCOUNT}/workers/scripts/${NAME}`;
+export const PROBE_BANNER="import { createRequire } from 'node:module'; const require = createRequire('/worker.mjs');";
+const transports=new Set(['ENOTFOUND','EAI_AGAIN','ENETUNREACH','ECONNREFUSED','ECONNRESET','ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT']);
+function safeFailure(error){
+  if(error?.safeDiagnostic)return error.safeDiagnostic;
+  const transport=error?.cause?.code??error?.code;
+  return transports.has(transport)?{category:'CF_TRANSPORT_FAILED',transportCode:transport}:{category:'LOCAL_PROOF_FAILED'};
+}
+function apiFailure(category,status,data){
+  const error=new Error(category);
+  error.safeDiagnostic={category,...(Number.isInteger(status)&&status>=100&&status<=599?{httpStatus:status}:{}),
+    cloudflareCodes:[...new Set((Array.isArray(data?.errors)?data.errors:[]).map(e=>e?.code).filter(c=>Number.isSafeInteger(c)&&c>=1000&&c<=999999999))].slice(0,8)};
+  return error;
+}
 export function receiptFrom(source,start,now=Date.now()){
   const time=Date.parse(source?.observedAt);
   if(source?.probe!=='BRIGHTPATH_TEST_RELEASE_PREFLIGHT_V1'||source.releaseSha!==RELEASE||!Number.isFinite(time)||time<start||time>now)return null;
   if(source.status!=='PASS'||source.hyperdrive!==DRIVE||source.project!==PROJECT||source.role!=='brightpath_test_runtime'||source.tls!==true||source.signedSql!==true||source.testAdminCount!==1)throw Error('PROOF_REJECTED');
   return {probe:source.probe,status:'PASS',releaseSha:RELEASE,observedAt:source.observedAt,hyperdrive:DRIVE,project:PROJECT,role:'brightpath_test_runtime',tls:true,signedSql:true,testAdminCount:1};
 }
-export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),now=Date.now,loadKey,build,cancelled=()=>false}){
-  let stage='input',created=false,cleanup='NOT_NEEDED',receipt;
+export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),now=Date.now,loadKey,build,cancelled=()=>false,checkUploadOnly=false}){
+  let stage='input',created=false,cleanup='NOT_NEEDED',receipt,diagnostic,cleanupDiagnostic;
   const started=now();
   const api=async(method,path,body,allowMissing=false)=>{
     const form=body instanceof FormData;
@@ -24,8 +37,10 @@ export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,
       headers:{authorization:`Bearer ${env.CLOUDFLARE_API_TOKEN}`,...(!form?{'content-type':'application/json'}:{})},
       ...(body!==undefined?{body:form?body:JSON.stringify(body)}:{})});
     if(allowMissing&&r.status===404)return null;
-    if(!r.ok)throw Error('CF_REQUEST_REJECTED');
-    const data=await r.json();if(!data.success)throw Error('CF_REQUEST_REJECTED');return data.result;
+    let data;
+    try{data=await r.json();}catch{throw apiFailure(r.ok?'CF_RESPONSE_INVALID':'CF_HTTP_REJECTED',r.status);}
+    if(!r.ok)throw apiFailure('CF_HTTP_REJECTED',r.status,data);
+    if(!data.success)throw apiFailure('CF_RESPONSE_REJECTED',r.status,data);return data.result;
   };
   try{
     if(!env.CLOUDFLARE_API_TOKEN||env.ENVIRONMENT!=='test'||env.CLOUDFLARE_ACCOUNT_ID&&env.CLOUDFLARE_ACCOUNT_ID!==ACCOUNT||env.NODE_TLS_REJECT_UNAUTHORIZED==='0')throw Error('INPUT');
@@ -40,18 +55,19 @@ export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,
     }
     const require=createRequire(join(resolve(dependencyRoot),'package.json'));
     const bundle=await (build??require('esbuild').build)({stdin:{contents:source,resolveDir:join(sourceRoot,'scripts'),sourcefile:'test-release-preflight-worker.mjs'},
-      bundle:true,write:false,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],logLevel:'silent',nodePaths:[join(dependencyRoot,'node_modules')]});
+      bundle:true,write:false,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],banner:{js:PROBE_BANNER},logLevel:'silent',nodePaths:[join(dependencyRoot,'node_modules')]});
     stage='temporary_worker_absence';
     if(await api('GET',ROOT,undefined,true)!==null)throw Error('EXISTING_PROBE');
     stage='temporary_worker_create';
-    const body=new FormData();body.set('metadata',JSON.stringify({main_module:'worker.mjs',compatibility_date:'2026-05-15',compatibility_flags:['nodejs_compat'],
+    const body=new FormData();body.set('metadata',new Blob([JSON.stringify({main_module:'worker.mjs',compatibility_date:'2026-05-15',compatibility_flags:['nodejs_compat'],
       observability:{enabled:true,head_sampling_rate:1},bindings:[{type:'hyperdrive',name:'HYPERDRIVE',id:DRIVE},
-        {type:'plain_text',name:'RELEASE_SHA',text:RELEASE},{type:'plain_text',name:'EXPIRES',text:String(started+20*60*1000)}]}));
+        {type:'plain_text',name:'RELEASE_SHA',text:RELEASE},{type:'plain_text',name:'EXPIRES',text:String(started+20*60*1000)}]})],{type:'application/json'}),'metadata.json');
     body.set('worker.mjs',new Blob([bundle.outputFiles[0].text],{type:'application/javascript+module'}),'worker.mjs');
     await api('PUT',ROOT,body);created=true;
     stage='privacy';await api('POST',ROOT+'/subdomain',{enabled:false,previews_enabled:false});
     const privacy=await api('GET',ROOT+'/subdomain');if(privacy.enabled!==false||privacy.previews_enabled!==false)throw Error('PRIVACY');
     if((await api('GET',ROOT+'/secrets')).length!==0)throw Error('EXISTING_SECRET');
+    if(!checkUploadOnly){
     stage='existing_key_read';
     let key;
     if(loadKey)key=await loadKey();
@@ -82,7 +98,9 @@ export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,
       if(receipt)break;
     }
     if(!receipt)throw Error('RECEIPT_TIMEOUT');
-  }catch{
+    }else stage='upload_check_complete';
+  }catch(error){
+    diagnostic=safeFailure(error);
     receipt=undefined;
   }finally{
     if(created){
@@ -91,18 +109,19 @@ export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,
         await api('DELETE',ROOT);
         if(await api('GET',ROOT,undefined,true)!==null)throw Error('CLEANUP');
         cleanup='PASS';
-      }catch{cleanup='BLOCKED';}
+      }catch(error){cleanup='BLOCKED';cleanupDiagnostic=safeFailure(error);}
     }else if(stage==='temporary_worker_create')cleanup='VERIFY_ABSENCE_REQUIRED';
   }
+  if(checkUploadOnly&&stage==='upload_check_complete'&&cleanup==='PASS')return {status:'PASS',uploadCheck:'PASS',cleanup,databaseAccess:'NOT_RUN',signingMaterialRead:false,applicationWorkerModified:false};
   return receipt&&cleanup==='PASS'?{status:'PASS',receipt,cleanup,applicationWorkerModified:false}:
-    {status:'BLOCKED',stage,cleanup,applicationWorkerModified:false};
+    {status:'BLOCKED',stage,cleanup,diagnostic,...(cleanupDiagnostic?{cleanupDiagnostic}:{}),applicationWorkerModified:false};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   let interrupted=false;const stop=()=>{interrupted=true;};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
   try{
-    if(process.argv.length!==4)throw Error('INPUT');
-    const result=await runPrivateProof(process.env,{sourceRoot:resolve(process.argv[2]),dependencyRoot:resolve(process.argv[3]),cancelled:()=>interrupted});
+    if(process.argv.length!==4&&!(process.argv.length===5&&process.argv[4]==='--check-upload'))throw Error('INPUT');
+    const result=await runPrivateProof(process.env,{sourceRoot:resolve(process.argv[2]),dependencyRoot:resolve(process.argv[3]),cancelled:()=>interrupted,checkUploadOnly:process.argv[4]==='--check-upload'});
     console.log(JSON.stringify(result));if(result.status!=='PASS')process.exitCode=1;
   }catch{console.error(JSON.stringify({status:'BLOCKED',stage:'input',cleanup:'NOT_NEEDED'}));process.exitCode=1;}
   finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
