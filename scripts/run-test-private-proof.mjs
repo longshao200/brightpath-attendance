@@ -1,0 +1,109 @@
+// Operator tooling only. Never logs API bodies, credentials or raw errors.
+import {execFileSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+export const RELEASE='0139b3f9bdddc69c84f27caf0f79b063ea34d72d';
+const ACCOUNT='0b2ea2ac2d92ca178fc2552f519af3ca';
+const PROJECT='gglcsbjuctkumorhlqsw';
+const DRIVE='355b4c451fc6461084d681e1bbaec672';
+const NAME='brightpath-test-release-preflight';
+const ROOT=`/accounts/${ACCOUNT}/workers/scripts/${NAME}`;
+export function receiptFrom(source,start,now=Date.now()){
+  const time=Date.parse(source?.observedAt);
+  if(source?.probe!=='BRIGHTPATH_TEST_RELEASE_PREFLIGHT_V1'||source.releaseSha!==RELEASE||!Number.isFinite(time)||time<start||time>now)return null;
+  if(source.status!=='PASS'||source.hyperdrive!==DRIVE||source.project!==PROJECT||source.role!=='brightpath_test_runtime'||source.tls!==true||source.signedSql!==true||source.testAdminCount!==1)throw Error('PROOF_REJECTED');
+  return {probe:source.probe,status:'PASS',releaseSha:RELEASE,observedAt:source.observedAt,hyperdrive:DRIVE,project:PROJECT,role:'brightpath_test_runtime',tls:true,signedSql:true,testAdminCount:1};
+}
+export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),now=Date.now,loadKey,build,cancelled=()=>false}){
+  let stage='input',created=false,cleanup='NOT_NEEDED',receipt;
+  const started=now();
+  const api=async(method,path,body,allowMissing=false)=>{
+    const form=body instanceof FormData;
+    const r=await send('https://api.cloudflare.com/client/v4'+path,{method,redirect:'error',signal:AbortSignal.timeout(20000),
+      headers:{authorization:`Bearer ${env.CLOUDFLARE_API_TOKEN}`,...(!form?{'content-type':'application/json'}:{})},
+      ...(body!==undefined?{body:form?body:JSON.stringify(body)}:{})});
+    if(allowMissing&&r.status===404)return null;
+    if(!r.ok)throw Error('CF_REQUEST_REJECTED');
+    const data=await r.json();if(!data.success)throw Error('CF_REQUEST_REJECTED');return data.result;
+  };
+  try{
+    if(!env.CLOUDFLARE_API_TOKEN||env.ENVIRONMENT!=='test'||env.CLOUDFLARE_ACCOUNT_ID&&env.CLOUDFLARE_ACCOUNT_ID!==ACCOUNT||env.NODE_TLS_REJECT_UNAUTHORIZED==='0')throw Error('INPUT');
+    stage='source';
+    const git=(...args)=>execFileSync('git',args,{cwd:dependencyRoot,encoding:'utf8',stdio:['ignore','pipe','ignore']});
+    // Bundle the immutable merged source, not the operator's dirty checkout.
+    const source=git('show',`${RELEASE}:scripts/test-release-preflight-worker.mjs`);
+    const imports=['lib/test-database-capability.mjs','lib/test-resource-boundaries.mjs'];
+    for(const file of imports){
+      const {readFileSync}=await import('node:fs');
+      if(readFileSync(join(sourceRoot,file),'utf8').replace(/\r\n/g,'\n')!==git('show',`${RELEASE}:${file}`).replace(/\r\n/g,'\n'))throw Error('SOURCE_MISMATCH');
+    }
+    const require=createRequire(join(resolve(dependencyRoot),'package.json'));
+    const bundle=await (build??require('esbuild').build)({stdin:{contents:source,resolveDir:join(sourceRoot,'scripts'),sourcefile:'test-release-preflight-worker.mjs'},
+      bundle:true,write:false,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],logLevel:'silent',nodePaths:[join(dependencyRoot,'node_modules')]});
+    stage='temporary_worker_absence';
+    if(await api('GET',ROOT,undefined,true)!==null)throw Error('EXISTING_PROBE');
+    stage='temporary_worker_create';
+    const body=new FormData();body.set('metadata',JSON.stringify({main_module:'worker.mjs',compatibility_date:'2026-05-15',compatibility_flags:['nodejs_compat'],
+      observability:{enabled:true,head_sampling_rate:1},bindings:[{type:'hyperdrive',name:'HYPERDRIVE',id:DRIVE},
+        {type:'plain_text',name:'RELEASE_SHA',text:RELEASE},{type:'plain_text',name:'EXPIRES',text:String(started+20*60*1000)}]}));
+    body.set('worker.mjs',new Blob([bundle.outputFiles[0].text],{type:'application/javascript+module'}),'worker.mjs');
+    await api('PUT',ROOT,body);created=true;
+    stage='privacy';await api('POST',ROOT+'/subdomain',{enabled:false,previews_enabled:false});
+    const privacy=await api('GET',ROOT+'/subdomain');if(privacy.enabled!==false||privacy.previews_enabled!==false)throw Error('PRIVACY');
+    if((await api('GET',ROOT+'/secrets')).length!==0)throw Error('EXISTING_SECRET');
+    stage='existing_key_read';
+    let key;
+    if(loadKey)key=await loadKey();
+    else{
+      const {testSetupConnectionOptions,testSetupOperatorUrl}=await import(pathToFileURL(join(sourceRoot,'scripts/test-setup-connection.mjs')).href);
+      const {Client}=require('pg');const client=new Client(testSetupConnectionOptions(env,testSetupOperatorUrl(env).href));
+      try{
+        await client.connect();await client.query('BEGIN READ ONLY');
+        const {rows:[r]}=await client.query(`SELECT current_user AS role,current_database() AS database,r.project_ref,r.plan_sha256,
+          (SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()) AS tls,encode(c.signing_key,'hex') AS key
+          FROM brightpath_test_bootstrap.receipt r CROSS JOIN brightpath_test_runtime_security.configuration c WHERE r.singleton AND c.singleton AND c.version=1`);
+        if(r?.role!=='postgres'||r.database!=='postgres'||r.project_ref!==PROJECT||r.plan_sha256!=='41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3'||r.tls!==true)throw Error('DB_IDENTITY');
+        key=r.key;r.key=undefined;await client.query('ROLLBACK');
+      }finally{await client.query('ROLLBACK').catch(()=>{});await client.end().catch(()=>{});}
+    }
+    if(!/^[a-f0-9]{64}$/.test(key??''))throw Error('KEY_FORMAT');
+    stage='temporary_key_bind';
+    try{await api('PUT',ROOT+'/secrets',{name:'TEST_RUNTIME_SQL_SIGNING_KEY',type:'secret_text',text:key});}finally{key=undefined;}
+    if(cancelled())throw Error('CANCELLED');
+    stage='private_schedule';await api('PUT',ROOT+'/schedules',[{cron:'* * * * *'}]);
+    stage='receipt';
+    while(!cancelled()&&now()-started<18*60*1000){
+      await sleep(20000);
+      if(cancelled())break;
+      const data=await api('POST',`/accounts/${ACCOUNT}/workers/observability/telemetry/query`,{queryId:'brightpath-test-release-preflight',view:'events',dry:true,limit:20,
+        timeframe:{from:started,to:now()},parameters:{datasets:[],filters:[{key:'$metadata.service',operation:'eq',type:'string',value:NAME}]}});
+      for(const event of data.events?.events??[]){receipt=receiptFrom(event.source,started,now());if(receipt)break;}
+      if(receipt)break;
+    }
+    if(!receipt)throw Error('RECEIPT_TIMEOUT');
+  }catch{
+    receipt=undefined;
+  }finally{
+    if(created){
+      try{
+        await api('PUT',ROOT+'/schedules',[]);
+        await api('DELETE',ROOT);
+        if(await api('GET',ROOT,undefined,true)!==null)throw Error('CLEANUP');
+        cleanup='PASS';
+      }catch{cleanup='BLOCKED';}
+    }else if(stage==='temporary_worker_create')cleanup='VERIFY_ABSENCE_REQUIRED';
+  }
+  return receipt&&cleanup==='PASS'?{status:'PASS',receipt,cleanup,applicationWorkerModified:false}:
+    {status:'BLOCKED',stage,cleanup,applicationWorkerModified:false};
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+  let interrupted=false;const stop=()=>{interrupted=true;};
+  process.on('SIGINT',stop);process.on('SIGTERM',stop);
+  try{
+    if(process.argv.length!==4)throw Error('INPUT');
+    const result=await runPrivateProof(process.env,{sourceRoot:resolve(process.argv[2]),dependencyRoot:resolve(process.argv[3]),cancelled:()=>interrupted});
+    console.log(JSON.stringify(result));if(result.status!=='PASS')process.exitCode=1;
+  }catch{console.error(JSON.stringify({status:'BLOCKED',stage:'input',cleanup:'NOT_NEEDED'}));process.exitCode=1;}
+  finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);}
+}
