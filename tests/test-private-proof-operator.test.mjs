@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
-import {runPrivateProof,receiptFrom,RELEASE,PROBE_BANNER,telemetryQuery} from '../scripts/run-test-private-proof.mjs';
+import {runPrivateProof,receiptFrom as readReceipt,verifyProofRelease,PROBE_BANNER,telemetryQuery} from '../scripts/run-test-private-proof.mjs';
 import {build} from 'esbuild';
 const root=fileURLToPath(new URL('..',import.meta.url));
+const RELEASE='0139b3f9bdddc69c84f27caf0f79b063ea34d72d';
+const receiptFrom=(...args)=>readReceipt(...args,RELEASE);
+const releaseMetadata=()=>({pr:{base:{repo:{full_name:'longshao200/brightpath-attendance'},ref:'main'},merged:true,merge_commit_sha:RELEASE,merged_by:{type:'User'},head:{sha:'a'.repeat(40)}},
+  main:{object:{sha:RELEASE}},runs:{workflow_runs:[{name:'Validate BrightPath',head_sha:'a'.repeat(40),status:'completed',conclusion:'success'}]}});
 const env={ENVIRONMENT:'test',CLOUDFLARE_API_TOKEN:'synthetic-token'};
 const valid=time=>({probe:'BRIGHTPATH_TEST_RELEASE_PREFLIGHT_V1',status:'PASS',releaseSha:RELEASE,observedAt:new Date(time).toISOString(),
   hyperdrive:'355b4c451fc6461084d681e1bbaec672',project:'gglcsbjuctkumorhlqsw',role:'brightpath_test_runtime',tls:true,signedSql:true,testAdminCount:1});
@@ -15,9 +19,12 @@ test('receipt pins release, time, tenant, runtime and signed admin proof and str
 });
 async function scenario({existing=false,failSecret=false,failCleanup=false,createResponse,checkUploadOnly=false,checkTelemetryOnly=false,denyTelemetry=false}={}){
   let clock=Date.now(),present=existing;const started=clock,calls=[];let keyReads=0;
-  const result=await runPrivateProof(env,{sourceRoot:root,dependencyRoot:root,checkUploadOnly,checkTelemetryOnly,now:()=>clock,sleep:async()=>{clock+=20000;},
+  const result=await runPrivateProof(env,{sourceRoot:root,dependencyRoot:root,releaseSha:RELEASE,pullRequest:303,checkUploadOnly,checkTelemetryOnly,now:()=>clock,sleep:async()=>{clock+=20000;},
     build:async()=>({outputFiles:[{text:'export default {scheduled(){}}'}]}),loadKey:async()=>{keyReads++;return 'a'.repeat(64);},
     send:async(url,init)=>{
+      if(url.startsWith('https://api.github.com/repos/longshao200/brightpath-attendance/')){
+        const metadata=releaseMetadata();return Response.json(url.includes('/pulls/')?metadata.pr:url.includes('/git/ref/')?metadata.main:metadata.runs);
+      }
       assert.ok(url.startsWith('https://api.cloudflare.com/client/v4/accounts/0b2ea2ac2d92ca178fc2552f519af3ca/'));
       assert.doesNotMatch(url,/brightpath-attendance-test|teacher|production/);calls.push([init.method,url]);
       const reply=result=>Response.json({success:true,result});
@@ -106,4 +113,16 @@ test('telemetry-only success proves API access without claiming a runtime proof 
   assert.equal(result.telemetryAccess,'PASS');assert.equal(result.runtimeProof,'NOT_RUN');assert.equal(result.signingMaterialRead,false);
   assert.equal(keyReads,0);assert.equal(calls.length,1);assert.equal(result.receipt,undefined);
   assert.deepEqual(telemetryQuery(1000,2000).timeframe,{from:1000,to:2000});assert.throws(()=>telemetryQuery(2000,1000));
+});
+test('release alignment rejects unmerged, nonhuman, stale main, other repo and wrong-head CI',()=>{
+  const valid=releaseMetadata();assert.doesNotThrow(()=>verifyProofRelease(RELEASE,valid.pr,valid.main,valid.runs));
+  for(const mutate of [m=>m.pr.merged=false,m=>m.pr.merged_by.type='Bot',m=>m.pr.merge_commit_sha='b'.repeat(40),
+    m=>m.main.object.sha='b'.repeat(40),m=>m.pr.base.repo.full_name='foreign/repo',m=>m.pr.base.ref='teacher-staging',
+    m=>m.runs.workflow_runs[0].head_sha='b'.repeat(40),m=>m.runs.workflow_runs[0].conclusion='failure']){
+    const m=releaseMetadata();mutate(m);assert.throws(()=>verifyProofRelease(RELEASE,m.pr,m.main,m.runs));
+  }
+  assert.throws(()=>verifyProofRelease('main',valid.pr,valid.main,valid.runs));
+  const time=Date.now();assert.equal(readReceipt(validReceipt(time),time,time,'b'.repeat(40)),null);
+  function validReceipt(t){return {probe:'BRIGHTPATH_TEST_RELEASE_PREFLIGHT_V1',releaseSha:RELEASE,observedAt:new Date(t).toISOString()};}
+  assert.equal(readReceipt(validReceipt(time),time-900000,time+900000,RELEASE),null);
 });

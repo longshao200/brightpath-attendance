@@ -11,6 +11,12 @@ import { verifyTestReleaseEvidence, TEST_ACCOUNT } from '../scripts/test-release
 import { testSigningKeyInstallOptions, isReviewedTestPlaceholder, installExistingTestSigningKey } from '../scripts/install-test-signing-key.mjs';
 
 const sha = 'a'.repeat(40);
+test('private-repository Test deployment can read mandatory PR and CI evidence without write permissions',()=>{
+  const workflow=readFileSync(new URL('../.github/workflows/deploy-test.yml',import.meta.url),'utf8');
+  const permissions=workflow.split('permissions:\n')[1]?.split('\n\n')[0];
+  assert.match(permissions,/contents: read/);assert.match(permissions,/actions: read/);assert.match(permissions,/pull-requests: read/);
+  assert.doesNotMatch(permissions,/: write/);assert.match(workflow,/environment: test/);assert.match(workflow,/refs\/heads\/main/);
+});
 test('Windows masked helper accepts eight lowercase characters and retains confirmation/control-character denial', {skip:process.platform!=='win32'}, () => {
   // Evaluate the actual parsed guard only: no prompt, credential value or vault write.
   const result=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',String.raw`
