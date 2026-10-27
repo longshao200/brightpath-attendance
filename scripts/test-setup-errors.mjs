@@ -1,6 +1,6 @@
 const codes=new Set(['INPUT_REJECTED','CF_ACCESS_DENIED','CF_NOT_FOUND','CF_HTTP_FAILED','CF_TRANSPORT_FAILED','CF_RESPONSE_INVALID',
   'WORKER_PUBLIC','EXISTING_SECRET','PLACEHOLDER_MISMATCH','DB_CONNECT_FAILED','DB_AUTH_FAILED','DB_TLS_FAILED','DB_QUERY_FAILED',
-  'DB_IDENTITY_REJECTED','SECRET_METADATA_MISMATCH','UNKNOWN_SETUP_FAILURE']);
+  'DB_IDENTITY_REJECTED','SECRET_METADATA_MISMATCH','PG_DRIVER_UNAVAILABLE','UNKNOWN_SETUP_FAILURE']);
 const stages=new Set(['input','cf_worker_access','cf_secret_inventory','cf_worker_content','db_connect','db_read','cf_secret_write','cf_secret_verify',
   'runtime_material','admin_initialize','unknown']);
 const transports=new Set(['ENOTFOUND','EAI_AGAIN','ENETUNREACH','EHOSTUNREACH','ECONNREFUSED','ECONNRESET','ETIMEDOUT',

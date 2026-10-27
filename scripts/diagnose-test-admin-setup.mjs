@@ -1,15 +1,19 @@
-// Read-only diagnosis. No prompts, database login, signing-key query, PUT or setup call.
+// Read-only diagnosis. No prompts, signing-key query, PUT or setup call.
+// PostgreSQL login/catalog checks require explicit --database-read-only.
 import { pathToFileURL,fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join,resolve } from 'node:path';
+import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import tls from 'node:tls';
-import { TEST_RESOURCES } from '../lib/test-resource-boundaries.mjs';
 import { TEST_ACCOUNT,TEST_WORKER } from './test-release-preflight.mjs';
 import { isReviewedTestPlaceholder } from './install-test-signing-key.mjs';
 import { cloudflareHttpError,safeSetupError,SafeTestSetupError } from './test-setup-errors.mjs';
+import { testSetupTarget,testSetupTls } from './test-setup-connection.mjs';
+import { inspectTestSupabaseConfiguration } from './inspect-test-supabase-configuration.mjs';
+import { verifyTestSetupDatabaseReadOnly } from './check-test-setup-database.mjs';
 
 export function summarizeLockfile(before,after){
   const a=before.packages??{},b=after.packages??{};let changed=0,added=0,removed=0,versions=0,resolutions=0,integrities=0,dependencyEdges=0,platformConstraints=0;
@@ -28,13 +32,16 @@ export function summarizeLockfile(before,after){
     metadataOnly:Boolean(before.packages&&after.packages)&&!added&&!removed&&!versions&&!resolutions&&!integrities&&!dependencyEdges&&!platformConstraints&&!rootRequirementsChanged&&before.lockfileVersion===after.lockfileVersion};
 }
 
-export async function probeTestNetwork(){
-  const answers=await Promise.allSettled([dns.resolve4(TEST_RESOURCES.host),dns.resolve6(TEST_RESOURCES.host)]);
+export async function probeTestNetwork(environment={}){
+  let target,ssl;
+  try{target=testSetupTarget(environment);ssl=testSetupTls(environment,target.host);}
+  catch(error){return {status:'BLOCKED',stage:'configuration',code:['TEST_POOLER_CA_REQUIRED','TEST_POOLER_CA_INVALID','TEST_CONNECTION_MODE_REJECTED','TEST_SETUP_TLS_OR_AMBIENT_OPTIONS_REJECTED'].includes(error.message)?error.message:'TEST_NETWORK_CONFIGURATION_REJECTED',sql:'NOT_RUN'};}
+  const answers=await Promise.allSettled([dns.resolve4(target.host),dns.resolve6(target.host)]);
   const addressCounts={ipv4:answers[0].status==='fulfilled'?answers[0].value.length:0,ipv6:answers[1].status==='fulfilled'?answers[1].value.length:0};
   return new Promise(resolve=>{
     let finished=false;let stage='tcp';let secure;
-    const socket=net.connect({host:TEST_RESOURCES.host,port:5432});
-    const finish=result=>{if(finished)return;finished=true;clearTimeout(timer);secure?.destroy();socket.destroy();resolve({host:TEST_RESOURCES.host,port:5432,addressCounts,...result,sql:'NOT_RUN',authentication:'NOT_RUN'});};
+    const socket=net.connect({host:target.host,port:5432,...(target.mode==='session-pooler'?{family:4}:{})});
+    const finish=result=>{if(finished)return;finished=true;clearTimeout(timer);secure?.destroy();socket.destroy();resolve({mode:target.mode,host:target.host,port:5432,addressCounts,...result,sql:'NOT_RUN',authentication:'NOT_RUN'});};
     const fail=error=>finish({status:'BLOCKED',stage,diagnostic:safeSetupError(error,'db_connect').diagnostic()});
     const timer=setTimeout(()=>{const e=new Error('timeout');e.code='ETIMEDOUT';fail(e);},10000);
     socket.once('error',fail);
@@ -43,7 +50,7 @@ export async function probeTestNetwork(){
       socket.once('data',data=>{
         if(data.length!==1||data[0]!==83){finish({status:'FAIL',stage,code:'POSTGRES_TLS_UNAVAILABLE'});return;}
         stage='strict_tls';socket.removeListener('error',fail);
-        secure=tls.connect({socket,servername:TEST_RESOURCES.host,rejectUnauthorized:true,minVersion:'TLSv1.2'});
+        secure=tls.connect({socket,...ssl});
         secure.once('error',fail);
         secure.once('secureConnect',()=>finish({status:'PASS',stage,protocol:secure.getProtocol(),certificateAndHostnameVerified:secure.authorized===true}));
       });
@@ -53,6 +60,7 @@ export async function probeTestNetwork(){
 
 export async function inspectTestCloudflareReadOnly(environment,send=fetch){
   if(!environment.CLOUDFLARE_API_TOKEN)return {status:'BLOCKED',code:'OPERATOR_TOKEN_NOT_AVAILABLE',writePermission:'UNVERIFIED_READ_ONLY'};
+  if(environment.NODE_TLS_REJECT_UNAUTHORIZED==='0')return {status:'BLOCKED',code:'TLS_VERIFICATION_REQUIRED'};
   if(environment.CLOUDFLARE_ACCOUNT_ID&&environment.CLOUDFLARE_ACCOUNT_ID!==TEST_ACCOUNT)return {status:'BLOCKED',code:'TEST_ACCOUNT_MISMATCH'};
   const get=async(path,stage,raw=false)=>{
     try{
@@ -92,8 +100,18 @@ export function inspectLocalLockfile(root=fileURLToPath(new URL('..',import.meta
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const args=process.argv.slice(2);
-  const lockfileRoot=args.length===0?undefined:args.length===2&&args[0]==='--lockfile-root'&&args[1]?args[1]:null;
+  const withDatabase=args.includes('--database-read-only');
+  const options=args.filter(arg=>arg!=='--database-read-only');
+  const lockfileRoot=options.length===0?undefined:options.length===2&&options[0]==='--lockfile-root'&&options[1]?options[1]:null;
   if(lockfileRoot===null){console.error(JSON.stringify({status:'BLOCKED',code:'ONLY_LOCKFILE_ROOT_ARGUMENT_ACCEPTED'}));process.exitCode=1;}
-  else{const [network,cloudflare]=await Promise.all([probeTestNetwork(),inspectTestCloudflareReadOnly(process.env)]);
-    console.log(JSON.stringify({readOnly:true,environment:{platform:process.platform,nodeVersion:process.versions.node,codespaces:process.env.CODESPACES==='true'},network,cloudflare,lockfile:inspectLocalLockfile(lockfileRoot)},null,2));}
+  else{
+    const environment={...process.env,ENVIRONMENT:process.env.ENVIRONMENT??'test'};
+    const [network,cloudflare,supabase]=await Promise.all([probeTestNetwork(environment),inspectTestCloudflareReadOnly(environment),inspectTestSupabaseConfiguration(environment)]);
+    let database={status:'NOT_RUN',reason:'EXPLICIT_DATABASE_READ_ONLY_REQUIRED'};
+    if(withDatabase){try{
+        let Client;try{({Client}=createRequire(join(resolve(lockfileRoot??fileURLToPath(new URL('..',import.meta.url))),'package.json'))('pg'));}
+        catch{throw new SafeTestSetupError('PG_DRIVER_UNAVAILABLE','input');}
+        database=await verifyTestSetupDatabaseReadOnly(environment,async options=>new Client(options));}
+      catch(error){database={status:'BLOCKED',diagnostic:safeSetupError(error,'input').diagnostic()};}}
+    console.log(JSON.stringify({readOnly:true,environment:{platform:process.platform,nodeVersion:process.versions.node,codespaces:process.env.CODESPACES==='true'},network,cloudflare,supabase,database,lockfile:inspectLocalLockfile(lockfileRoot)},null,2));}
 }

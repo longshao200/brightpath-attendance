@@ -15,7 +15,7 @@ test('secure operator flow installs existing key and delegates account creation 
     assert.equal(options.host,TEST_RESOURCES.host);assert.equal(options.user,'postgres');assert.equal(options.ssl.rejectUnauthorized,true);
     return {connect:async()=>{},end:async()=>{},query:async sql=>{calls.push(sql);return {rows:[material()]};}};
   };
-  const result=await completeTestAdminSetup(environment(),{createClient,install:async env=>{
+  const result=await completeTestAdminSetup(environment(),{createClient,verify:async()=>({status:'PASS'}),install:async env=>{
     assert.equal(new URL(env.TEST_SIGNING_KEY_INSTALL_DATABASE_URL).hostname,TEST_RESOURCES.host);
     return {installed:true,keyRegenerated:false};
   },initialize:async(env,factory)=>{
@@ -39,7 +39,7 @@ test('unsafe inputs are rejected before any secret installation or database clie
 test('foreign database material and initialization failures fail closed with sanitized partial-state reporting',async()=>{
   for(const foreign of [true,false]){
     const createClient=async()=>({connect:async()=>{},end:async()=>{},query:async()=>({rows:[{...material(),project_ref:foreign?'teacher-project':TEST_RESOURCES.project}]})});
-    await assert.rejects(completeTestAdminSetup(environment(),{createClient,install:async()=>({installed:true,keyRegenerated:false}),initialize:async()=>{throw Error('synthetic-private-password');}}),error=>{
+    await assert.rejects(completeTestAdminSetup(environment(),{createClient,verify:async()=>({status:'PASS'}),install:async()=>({installed:true,keyRegenerated:false}),initialize:async()=>{throw Error('synthetic-private-password');}}),error=>{
       assert.equal(error.secretInstalled,true);assert.equal(error.phase,foreign?'runtime_material':'admin_initialize');
       assert.doesNotMatch(error.message,/synthetic-private-password/);return true;
     });

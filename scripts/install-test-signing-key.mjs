@@ -4,15 +4,10 @@ import { pathToFileURL } from 'node:url';
 import { TEST_RESOURCES } from '../lib/test-resource-boundaries.mjs';
 import { TEST_ACCOUNT, TEST_WORKER } from './test-release-preflight.mjs';
 import { SafeTestSetupError, safeSetupError, cloudflareHttpError } from './test-setup-errors.mjs';
+import { testSetupConnectionOptions } from './test-setup-connection.mjs';
 export function testSigningKeyInstallOptions(environment) {
-  let url;
-  try { url = new URL(environment.TEST_SIGNING_KEY_INSTALL_DATABASE_URL); } catch { throw Error('TEST_INSTALL_CONNECTION_REQUIRED'); }
-  if (!['postgres:','postgresql:'].includes(url.protocol) || url.hostname !== TEST_RESOURCES.host || url.port !== '5432'
-    || url.username !== 'postgres' || !url.password || url.pathname !== '/postgres' || url.search || url.hash
-    || environment.CLOUDFLARE_ACCOUNT_ID !== TEST_ACCOUNT || !environment.CLOUDFLARE_API_TOKEN
-    || environment.NODE_TLS_REJECT_UNAUTHORIZED === '0' || Object.keys(environment).some(key=>/^PG/.test(key))) throw Error('TEST_INSTALL_CONFIGURATION_REJECTED');
-  return {host:TEST_RESOURCES.host,port:5432,database:'postgres',user:'postgres',password:decodeURIComponent(url.password),
-    ssl:{rejectUnauthorized:true,servername:TEST_RESOURCES.host,minVersion:'TLSv1.2'},connectionTimeoutMillis:10000,query_timeout:10000};
+  if(environment.CLOUDFLARE_ACCOUNT_ID!==TEST_ACCOUNT||!environment.CLOUDFLARE_API_TOKEN)throw Error('TEST_INSTALL_CONFIGURATION_REJECTED');
+  return testSetupConnectionOptions(environment,environment.TEST_SIGNING_KEY_INSTALL_DATABASE_URL);
 }
 export function isReviewedTestPlaceholder(content) {
   const modules = [...content.matchAll(/Content-Disposition: form-data; name="worker\.js"\r?\n\r?\n([\s\S]*?)\r?\n--[a-z0-9]+--/g)];

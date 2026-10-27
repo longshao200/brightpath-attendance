@@ -44,7 +44,7 @@ test('database network, certificate, authentication and privilege errors are dis
 test('outer setup preserves safe cause and uncertain/partial secret-write state',async()=>{
   const failure=new SafeTestSetupError('CF_ACCESS_DENIED','cf_secret_verify',{httpStatus:403});
   failure.secretInstalled=true;failure.secretWriteAttempted=true;
-  await assert.rejects(completeTestAdminSetup(env,{createClient:async()=>assert.fail('No connection'),install:async()=>{throw failure;}}),error=>{
+  await assert.rejects(completeTestAdminSetup(env,{createClient:async()=>assert.fail('No connection'),verify:async()=>({status:'PASS'}),install:async()=>{throw failure;}}),error=>{
     assert.equal(error.phase,'secret_install');assert.equal(error.secretInstalled,true);assert.equal(error.secretWriteAttempted,true);
     assert.deepEqual(error.diagnostic,{code:'CF_ACCESS_DENIED',stage:'cf_secret_verify',httpStatus:403});return true;
   });

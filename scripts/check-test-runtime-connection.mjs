@@ -2,6 +2,7 @@ import { pathToFileURL } from 'node:url';
 import { TEST_RESOURCES } from '../lib/test-resource-boundaries.mjs';
 import net from 'node:net';
 import tls from 'node:tls';
+import { testSetupConnectionOptions } from './test-setup-connection.mjs';
 
 export async function probeTestDatabaseTls() {
   return new Promise((resolve,reject)=>{
@@ -23,14 +24,9 @@ export async function probeTestDatabaseTls() {
 }
 
 export function runtimeConnectionOptions(environment) {
-  let url;
-  try { url=new URL(environment.TEST_RUNTIME_DATABASE_URL); } catch { throw new Error('TEST_RUNTIME_DATABASE_URL_MISSING_OR_INVALID'); }
-  if(environment.ENVIRONMENT!=='test'||environment.TEST_SUPABASE_PROJECT_REF!==TEST_RESOURCES.project
-    ||!['postgres:','postgresql:'].includes(url.protocol)||url.hostname!==TEST_RESOURCES.host||url.port!=='5432'
-    ||url.username!==TEST_RESOURCES.role||!url.password||url.pathname!=='/postgres'||url.search||url.hash
-    ||environment.NODE_TLS_REJECT_UNAUTHORIZED==='0'||Object.keys(environment).some(key=>/^PG/.test(key)))throw new Error('TEST_RUNTIME_CONNECTION_IDENTITY_REJECTED');
-  return {host:TEST_RESOURCES.host,port:5432,user:TEST_RESOURCES.role,password:decodeURIComponent(url.password),database:'postgres',
-    ssl:{rejectUnauthorized:true,servername:TEST_RESOURCES.host,minVersion:'TLSv1.2'},connectionTimeoutMillis:10000,query_timeout:15000};
+  if(environment.ENVIRONMENT!=='test'||environment.TEST_SUPABASE_PROJECT_REF!==TEST_RESOURCES.project)throw Error('TEST_RUNTIME_CONNECTION_IDENTITY_REJECTED');
+  try{return {...testSetupConnectionOptions(environment,environment.TEST_RUNTIME_DATABASE_URL,TEST_RESOURCES.role),query_timeout:15000};}
+  catch{throw Error('TEST_RUNTIME_CONNECTION_IDENTITY_REJECTED');}
 }
 
 export async function checkRuntimeConnection(environment,createClient) {
