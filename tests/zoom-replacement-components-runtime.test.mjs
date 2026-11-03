@@ -90,7 +90,7 @@ test('actual form cancellation and switching to Extra clear Replacement source; 
 });
 
 test('disabled actual Zoom Schedule component hides Import and booking controls and issues no schedule request',async t=>{
-  const h=await zoomRepairFixture(t),runtime=ui(h,null,false),tree=await runtime.settle();assert.match(text(tree),/access is disabled/);assert.equal(elements(tree).filter(node=>node.type==='ZoomImport').length,0);assert.equal(elements(tree).filter(node=>node.type==='form').length,0);assert.equal(runtime.requests.length,0);
+  const h=await zoomRepairFixture(t),runtime=ui(h,null,false),tree=await runtime.settle();assert.match(text(tree),/access is disabled/);assert.equal(elements(tree).filter(node=>node.type==='ZoomImport').length,0);assert.equal(elements(tree).filter(node=>node.type==='form').length,0);assert.equal(runtime.requests.length,0);assert.equal(elements(tree).filter(node=>node.type==='Button'&&text(node)==='Add Schedule').length,0);
 });
 
 test('Replacement type/source changes preserve independently selected Teacher, dates, times, notes, Calendar and account', async t => {
@@ -123,4 +123,51 @@ test('Replacement type/source changes preserve independently selected Teacher, d
   assert.equal(runtime.select(tree,'Select Teacher').props.value,'qa-ngck');
   runtime.select(tree,'Class').props.onValueChange('qa-other-class');tree=runtime.draw();
   assert.equal(runtime.select(tree,'Select Teacher').props.value,'');
+});
+
+test('Add Schedule opens the existing form without a slot, accepts manual times, and resets source/booking identity', async t => {
+  const h=await zoomRepairFixture(t),runtime=ui(h,null);
+  let tree=await runtime.settle();
+  const clickAdd=()=>elements(tree).find(node=>node.type==='Button'&&text(node)==='Add Schedule').props.onClick();
+  clickAdd();tree=runtime.draw();
+  assert.equal(elements(tree).find(node=>node.type==='Sheet').props.open,true);
+  assert.equal(runtime.select(tree,'Lesson type').props.value,'EXTRA');
+  assert.equal(runtime.select(tree,'Class').props.value,'');
+  assert.equal(runtime.select(tree,'Select Teacher').props.value,'');
+  assert.equal(runtime.select(tree,'Zoom Account').props.value,'');
+  assert.equal(elements(tree).find(node=>node.type==='Input'&&node.props.type==='date').props.value,'');
+  runtime.select(tree,'Class').props.onValueChange('qa-fixed');tree=runtime.draw();
+  runtime.select(tree,'Select Teacher').props.onValueChange('qa-ngck');tree=runtime.draw();
+  elements(tree).find(node=>node.type==='Input'&&node.props.type==='date').props.onChange({target:{value:h.deps.addDays(h.date,1)}});tree=runtime.draw();
+  for(const [index,value] of [[0,'16:00'],[1,'17:00']]){elements(tree).filter(node=>node.type==='Input'&&node.props.type==='time')[index].props.onChange({target:{value}});tree=runtime.draw();}
+  runtime.select(tree,'Zoom Account').props.onValueChange('ZOOM_ACCOUNT_1');tree=runtime.draw();
+  await elements(tree).find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
+  const payload=runtime.requests.find(row=>row.body?.action==='submit').body;
+  assert.equal(payload.lessonDate,h.deps.addDays(h.date,1));assert.equal(payload.startTime,'16:00');assert.equal(payload.endTime,'17:00');assert.equal(payload.originalLessonId,'');assert.equal(payload.classSlotId,'');assert.equal(payload.originalMeetingId,'');
+  assert.ok(runtime.notices.some(([message])=>/submitted for approval/.test(message)));
+  tree=runtime.draw();clickAdd();tree=runtime.draw();
+  runtime.select(tree,'Class').props.onValueChange('qa-fixed');tree=runtime.draw();
+  runtime.select(tree,'Select Teacher').props.onValueChange('qa-ngck');tree=runtime.draw();
+  elements(tree).find(node=>node.type==='Input'&&node.props.type==='date').props.onChange({target:{value:h.deps.addDays(h.date,2)}});tree=runtime.draw();
+  runtime.select(tree,'Zoom Account').props.onValueChange('ZOOM_ACCOUNT_1');tree=runtime.draw();
+  await elements(tree).find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
+  const second=runtime.requests.filter(row=>row.body?.action==='submit')[1].body;
+  assert.notEqual(second.bookingId,payload.bookingId);
+});
+
+
+test('Add Schedule clears an existing Replacement source before opening a new manual booking', async t => {
+  const h=await zoomRepairFixture(t);
+  const lesson=(await h.call('ngck','zoom-schedule')).body.replacementSourceLessons[0];
+  const runtime=ui(h,contextModel.zoomReplacementContext(lesson));
+  let tree=await runtime.settle();
+  assert.equal(runtime.select(tree,'Replacement for').props.value,lesson.id);
+  elements(tree).find(node=>node.type==='Button'&&text(node)==='Add Schedule').props.onClick();tree=runtime.draw();
+  assert.equal(runtime.select(tree,'Lesson type').props.value,'EXTRA');
+  assert.equal(runtime.select(tree,'Class').props.value,'');
+  assert.equal(runtime.select(tree,'Zoom Account').props.value,'');
+  assert.equal(elements(tree).find(node=>node.type==='Input'&&node.props.type==='date').props.value,'');
+  runtime.select(tree,'Lesson type').props.onValueChange('REPLACEMENT');tree=runtime.draw();
+  assert.equal(runtime.select(tree,'Replacement for').props.value,'');
+  assert.equal(runtime.context(),null);
 });

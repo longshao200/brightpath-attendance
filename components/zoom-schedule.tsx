@@ -318,6 +318,13 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
     clearContext();
     releaseModalOrigin(drawerOrigin); setSelected(null); setDrawer(true);
   }
+  function openSchedule() {
+    setForm((current) => ({ ...clearZoomReplacementSource(current), bookingId: crypto.randomUUID(),
+      type: "EXTRA", classId: "", teacherId: "", lessonDate: "", startTime: "16:00", endTime: "17:00",
+      providerAccountKey: "", notes: "", calendarSyncEnabled: false }));
+    clearContext();
+    releaseModalOrigin(drawerOrigin); setSelected(null); setDrawer(true);
+  }
   function closeDrawer() {
     if (busy) return;
     setDrawer(false); setSelected(null); clearContext();
@@ -481,7 +488,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
       <div>
         <h2 ref={boardHeading} tabIndex={-1} className="text-2xl font-semibold tracking-[-0.025em] text-[#123b57]">Zoom Schedule</h2>
       </div>
-      <div className="flex flex-wrap items-center gap-2">{rescheduleDraft?.cancellationStatus && <><span role="status" className="text-sm text-slate-600">{recoveryVerified ? "Legacy cancellation confirmed · book manually" : "Legacy cancellation unconfirmed · recovery evidence retained"}</span><Button size="sm" variant="outline" disabled={busy} onClick={()=>void verifyRecoverySource()}>Check source</Button></>}{createClassFromZoom && <ZoomImport notify={notify} openCreateClass={createClassFromZoom} openClassDetail={openClassDetail}/>}</div>
+      <div className="flex flex-wrap items-center gap-2">{rescheduleDraft?.cancellationStatus && <><span role="status" className="text-sm text-slate-600">{recoveryVerified ? "Legacy cancellation confirmed · book manually" : "Legacy cancellation unconfirmed · recovery evidence retained"}</span><Button size="sm" variant="outline" disabled={busy} onClick={()=>void verifyRecoverySource()}>Check source</Button></>}<Button size="sm" variant="outline" className="gap-1.5" disabled={busy} onClick={openSchedule}><Plus className="size-3.5"/>Add Schedule</Button>{createClassFromZoom && <ZoomImport notify={notify} openCreateClass={createClassFromZoom} openClassDetail={openClassDetail}/>}</div>
     </header>
 
     {error && <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"><span>{error}</span><Button size="sm" variant="outline" disabled={loading} onClick={() => void load()}>{loading ? "Retrying…" : "Retry schedule"}</Button></div>}
