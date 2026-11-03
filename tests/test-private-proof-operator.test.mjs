@@ -1,10 +1,28 @@
-import test from 'node:test';
+import test,{after} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {runPrivateProof,receiptFrom as readReceipt,verifyProofRelease,PROBE_BANNER,telemetryQuery} from '../scripts/run-test-private-proof.mjs';
 import {build} from 'esbuild';
+import {copyFileSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {execFileSync} from 'node:child_process';
 const root=fileURLToPath(new URL('..',import.meta.url));
-const RELEASE='0139b3f9bdddc69c84f27caf0f79b063ea34d72d';
+// Real git-show validation must not depend on history absent from depth-one CI checkouts.
+const fixtureRoot=mkdtempSync(join(tmpdir(),'brightpath-proof-fixture-'));
+after(()=>{
+  assert.ok(resolve(fixtureRoot).startsWith(join(resolve(tmpdir()),'brightpath-proof-fixture-')));
+  rmSync(fixtureRoot,{recursive:true,force:true});
+});
+const git=(...args)=>execFileSync('git',args,{cwd:fixtureRoot,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+git('init','--quiet');
+for(const file of ['scripts/test-release-preflight-worker.mjs','lib/test-database-capability.mjs','lib/test-resource-boundaries.mjs']){
+  mkdirSync(join(fixtureRoot,file.split('/')[0]),{recursive:true});
+  copyFileSync(join(root,file),join(fixtureRoot,file));
+}
+git('add','.');
+git('-c','user.name=Test Fixture','-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false','commit','--quiet','-m','Synthetic proof release');
+const RELEASE=git('rev-parse','HEAD');
 const receiptFrom=(...args)=>readReceipt(...args,RELEASE);
 const releaseMetadata=()=>({pr:{base:{repo:{full_name:'longshao200/brightpath-attendance'},ref:'main'},merged:true,merge_commit_sha:RELEASE,merged_by:{type:'User'},head:{sha:'a'.repeat(40)}},
   main:{object:{sha:RELEASE}},runs:{workflow_runs:[{name:'Validate BrightPath',head_sha:'a'.repeat(40),status:'completed',conclusion:'success'}]}});
@@ -19,7 +37,7 @@ test('receipt pins release, time, tenant, runtime and signed admin proof and str
 });
 async function scenario({existing=false,failSecret=false,failCleanup=false,createResponse,checkUploadOnly=false,checkTelemetryOnly=false,denyTelemetry=false}={}){
   let clock=Date.now(),present=existing;const started=clock,calls=[];let keyReads=0;
-  const result=await runPrivateProof(env,{sourceRoot:root,dependencyRoot:root,releaseSha:RELEASE,pullRequest:303,checkUploadOnly,checkTelemetryOnly,now:()=>clock,sleep:async()=>{clock+=20000;},
+  const result=await runPrivateProof(env,{sourceRoot:root,dependencyRoot:fixtureRoot,releaseSha:RELEASE,pullRequest:303,checkUploadOnly,checkTelemetryOnly,now:()=>clock,sleep:async()=>{clock+=20000;},
     build:async()=>({outputFiles:[{text:'export default {scheduled(){}}'}]}),loadKey:async()=>{keyReads++;return 'a'.repeat(64);},
     send:async(url,init)=>{
       if(url.startsWith('https://api.github.com/repos/longshao200/brightpath-attendance/')){

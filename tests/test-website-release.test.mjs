@@ -12,7 +12,7 @@ import { testSigningKeyInstallOptions, isReviewedTestPlaceholder, installExistin
 
 const sha = 'a'.repeat(40);
 test('private-repository Test deployment can read mandatory PR and CI evidence without write permissions',()=>{
-  const workflow=readFileSync(new URL('../.github/workflows/deploy-test.yml',import.meta.url),'utf8');
+  const workflow=readFileSync(new URL('../.github/workflows/deploy-test.yml',import.meta.url),'utf8').replace(/\r\n/g,'\n');
   const permissions=workflow.split('permissions:\n')[1]?.split('\n\n')[0];
   assert.match(permissions,/contents: read/);assert.match(permissions,/actions: read/);assert.match(permissions,/pull-requests: read/);
   assert.doesNotMatch(permissions,/: write/);assert.match(workflow,/environment: test/);assert.match(workflow,/refs\/heads\/main/);
