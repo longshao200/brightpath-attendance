@@ -1,5 +1,5 @@
 {
-  "sourceSha": "70775026ef5cf92f15af9740fad777e39fbde5cf",
+  "sourceSha": "7869ad1ac5f5d00a05e6c71d910dc928a158fa41",
   "files": {
     "tests/app-refresh-performance-runtime.test.mjs": {
       "tests": 5,
@@ -754,6 +754,14 @@
       "todo": 0
     },
     "tests/qr-reset-round.test.mjs": {
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/qr-restart-download.test.mjs": {
       "tests": 4,
       "passed": 4,
       "failed": 0,
