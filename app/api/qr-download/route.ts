@@ -16,7 +16,7 @@ export async function GET(request:Request){
     const user=await requireUser(request);const classId=new URL(request.url).searchParams.get('classId')??'';
     const classRow=await classAccess(user,classId);
     const rows=await upcomingQrLessons(user,classId);
-    return Response.json({class:classRow,occurrences:rows.map(row=>({id:row.id,lesson_date:row.lesson_date,start_time:row.start_time,end_time:row.end_time,type:row.type,teacher_name:row.teacher_name,status:row.session_status??'UPCOMING',canStart:true}))},{headers:{'cache-control':'no-store'}});
+    return Response.json({class:classRow,occurrences:rows.map(row=>({id:row.id,lesson_date:row.lesson_date,start_time:row.start_time,end_time:row.end_time,type:row.type,teacher_name:row.teacher_name,sessionId:row.session_id,status:row.session_status??'UPCOMING',canStart:true}))},{headers:{'cache-control':'no-store'}});
   }catch(error){return error instanceof Response?error:Response.json({error:'Unable to load lesson QR downloads.'},{status:500});}
 }
 export async function POST(request:Request){

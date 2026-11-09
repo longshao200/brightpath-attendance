@@ -1,3 +1,4 @@
+import { resetLessonQr } from "@/lib/qr-reset";
 import { zoomImportOwnershipSelect, zoomImportDisposition } from "@/lib/zoom-import.mjs";
 import { finalizeAttendanceStatements } from "@/lib/attendance-finalization";
 import { issueLessonQr, qrWindow } from "@/lib/lesson-qr";
@@ -2279,6 +2280,9 @@ export async function POST(request: Request) {
         const result = await sessionRosterStatement(db, user, sessionId).all<Record<string, unknown>>();
         if (!result.results.length) return Response.json({ error: "Open session not found or access denied." }, { status: 404 });
         return Response.json({ roster: projectSessionRoster(result.results), lessonNote: result.results[0].lesson_note ?? "", qrExpiresAt: result.results[0].qr_expires_at ?? null });
+      }
+      case "deactivate_qr": {
+        return Response.json(await resetLessonQr(user, required(body.occurrenceId, "Lesson"), required(body.sessionId, "Session")));
       }
       case "set_attendance": {
         const stageStartedAt = performance.now();
