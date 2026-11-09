@@ -588,7 +588,7 @@ export async function GET(request: Request) {
           FROM students s
           LEFT JOIN enrolments e ON e.student_id=s.id AND e.status='ACTIVE'
           LEFT JOIN classes c ON c.id=e.class_id AND c.status='ACTIVE'
-          GROUP BY s.id ORDER BY s.created_at DESC`).all()
+          GROUP BY s.id ORDER BY LOWER(s.english_full_name), s.id`).all()
         : db.prepare(
           `SELECT s.*, GROUP_CONCAT(DISTINCT c.name) AS classes,
           (SELECT COUNT(*) FROM enrolments ae WHERE ae.student_id=s.id AND ae.status='ACTIVE') AS active_enrolment_count,
@@ -598,7 +598,7 @@ export async function GET(request: Request) {
           LEFT JOIN enrolments e ON e.student_id=s.id AND e.status='ACTIVE'
           LEFT JOIN classes c ON c.id=e.class_id AND c.status='ACTIVE'
           WHERE s.status='ACTIVE'
-          GROUP BY s.id ORDER BY s.created_at DESC`,
+          GROUP BY s.id ORDER BY LOWER(s.english_full_name), s.id`,
         ).all(),
       db
         .prepare(`SELECT c.*, t.english_name AS teacher_name,

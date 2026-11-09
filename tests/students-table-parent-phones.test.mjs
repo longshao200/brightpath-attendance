@@ -1,3 +1,4 @@
+import {compareStudentsByEnglishName} from "../lib/student-order.mjs";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -21,7 +22,7 @@ test('Student search matches English, Chinese/preferred and School; no extra Stu
 });
 test('table has exact columns and actions, omits all phone data; selection/pagination keep stable identities',()=>{
  const source=strip(read('components/student-bulk-list.tsx')),state=hooks();
- const render=component(source,{...primitives(source),...state,...bulk,dismissHistoricalRemovalNotice,historicalRemovalNoticeDismissed},'StudentBulkList');
+ const render=component(source,{...primitives(source),...state,compareStudentsByEnglishName,...bulk,dismissHistoricalRemovalNotice,historicalRemovalNoticeDismissed},'StudentBulkList');
  const students=Array.from({length:31},(_,i)=>({id:`s${i}`,english_full_name:'Same Name',preferred_name:'小明',school:'School',level:'F4',father_phone:'secret-father',mother_phone:'secret-mother',guardian_contact:'secret-legacy'}));
  const draw=()=>{state.reset();return render({students,layout:'table',accountId:'admin',scope:'test',showFilter:false,onExecute:async()=>{},single:s=>createElement('button',{'aria-label':`View ${s.id}`},'View')});};
  let tree=draw();assert.equal(elements(tree).filter(e=>e.type==='article').length,0);assert.deepEqual(elements(tree).filter(e=>e.type==='th'&&e.props.scope==='col').map(text),['English Name','Chinese / Preferred Name','School','Level / Form','Actions']);assert.equal(elements(tree).filter(e=>e.type==='tr').length,26);assert.doesNotMatch(text(tree),/secret-father|secret-mother|secret-legacy/);
