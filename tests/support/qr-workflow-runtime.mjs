@@ -47,6 +47,7 @@ export async function qrHarness(t,{pg=false,seed=true,legacy=false,legacyRecords
  Object.assign(deps,compile(await read('lib/lesson-qr.ts'),deps,'return {QR_DURATIONS,qrPolicyTeacherSql,qrIdentityLessonSql,prepareLessonQrIssuance,qrLessonSql,authorizedQrLesson,qrLessonEligible,issueLessonQr,findQrLesson,qrTargetAlignmentStatement};'));
  Object.assign(deps,compile(await read('lib/attendance-finalization.ts'),deps,'return {attendanceSessionLocks,finalizeAttendanceStatements};'));
  const finalizeDueQrAttendance=compile(await read('lib/attendance-auto-finalize.ts'),deps,'return finalizeDueQrAttendance;');
+ Object.assign(deps,compile(await read('lib/qr-reset.ts'),deps,'return {resetLessonQr};'));
  const app=compile(await read('app/api/app/route.ts'),deps,'return POST;');
  const qr=compile(await read('app/api/qr/route.ts'),deps,'return {GET,POST};');
  Object.assign(deps,compile(await read('lib/regular-lesson-dates.mjs'),deps,'return {currentMalaysiaDate,deterministicRegularLessonId,futureRegularDates};'));

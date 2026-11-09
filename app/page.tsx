@@ -844,6 +844,13 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
       attendanceMutationLock.current = false;
     }
   }
+  async function deactivateQr() {
+    if (!isOpen || attendanceMutationLock.current) return;
+    attendanceMutationLock.current=true;setBusy(true);setError("");
+    try { await post({action:"deactivate_qr",occurrenceId:session.lesson_instance_id,sessionId:session.id}); close(); }
+    catch(err){setError(err instanceof Error?err.message:"Unable to deactivate QR.");}
+    finally{setBusy(false);attendanceMutationLock.current=false;}
+  }
   async function finish() {
     if (!isOpen || attendanceMutationLock.current) return;
     attendanceMutationLock.current = true;
@@ -967,6 +974,7 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
         {remoteNote !== null && <div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><p>Lesson Note changed elsewhere. Your draft was kept.</p><details><summary>Latest saved Note</summary><p className="whitespace-pre-wrap">{remoteNote}</p></details><div className="mt-2 flex gap-2"><Button size="sm" variant="outline" onClick={()=>draft.current.useRemote()}>Use latest saved Note</Button>{isOpen && <Button size="sm" variant="outline" onClick={()=>{draft.current.keepDraft();void draft.current.save().catch(err=>setError(err instanceof Error?err.message:"Note could not be saved."));}}>Keep my draft</Button>}</div></div>}
         {error && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
         <div className="flex justify-end">
+          {isOpen && <Button variant="outline" disabled={busy} onClick={()=>void deactivateQr()}>Deactivate QR</Button>}
           {status === "CLOSED" && viewHistory ? <Button onClick={viewHistory}><History/> View History</Button> : <Button variant="destructive" disabled={busy || !isOpen || remoteNote !== null} onClick={() => setConfirmFinalize(true)}>Close Session & Finalize</Button>}
         </div>
         {confirmFinalize && <ConfirmationDialog title="Finalize Attendance?" description="Remaining Pending students will be marked Absent. You can edit statuses and Lesson Notes later in Attendance History." confirmLabel="Finalize" workingLabel="Finalizing…" icon={CheckCircle2} onConfirm={finish} close={() => setConfirmFinalize(false)}/>}
@@ -2625,6 +2633,15 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   }, [load, sessionPresent]);
   useEffect(() => {
     if (!data) return;
+    const qrLesson = new URLSearchParams(window.location.search).get("qrLesson");
+    if (qrLesson) {
+      const session = data.sessions.find(row => String(row.lesson_instance_id) === qrLesson && row.status === "OPEN");
+      const timer = window.setTimeout(() => {
+        if (session) { setReturnClassId(null); setActiveSession(session); setView("attendance"); }
+        window.history.replaceState({}, "", window.location.pathname);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
     const qrReturnClass = new URLSearchParams(window.location.search).get("qrClass");
     if (!qrReturnClass) return;
     const returned = data.classes.find(row => String(row.id) === qrReturnClass);
