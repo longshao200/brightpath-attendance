@@ -27,43 +27,83 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
-  validate:
-    name: Lint, build and test BrightPath
+  test-shards:
+    name: Automated tests (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['0', '1']
     steps:
-      - name: Check out proposed changes
-        uses: actions/checkout@v4
-
-      - name: Use Node.js 24
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-
       - name: Ensure SQLite test CLI is available
         run: |
           if ! command -v sqlite3 >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y sqlite3
           fi
-
-      - name: Install locked dependencies
-        run: npm ci
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Build Worker
-        run: npm run build
-
-      - name: Run automated tests
-        run: node --test tests/*.test.mjs
-
+      - run: npm ci
+      - name: Verify inventory and CI safeguards
+        run: |
+          node scripts/ci/benchmark.mjs verify
+          node --test scripts/ci/validation-contract.test.mjs
       - name: Check diff and conflict markers
         run: |
           git diff --check
-          if git grep -n -E '^(<<<<<<< |=======|>>>>>>> )' -- app components lib db drizzle drizzle-postgres tests docs; then
+          if git grep -n -E '^(<<<<<<< |=======|>>>>>>> )' -- app components lib db drizzle drizzle-postgres tests docs scripts .github; then
             echo '::error::Unresolved conflict markers found.'
             exit 1
           fi
+      - name: Lint
+        run: npm run lint
+      - name: Build Worker
+        run: npm run build
+      - name: Run assigned test inventory
+        env:
+          BENCHMARK_OUTPUT: validation-results
+        run: /usr/bin/time -v -o validation-resources.txt node scripts/ci/benchmark.mjs '${{ matrix.shard }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-shard-${{ matrix.shard }}
+          path: |
+            validation-results/
+            validation-resources.txt
+          if-no-files-found: error
+
+  validate:
+    # Preserve the existing required check name; it now aggregates all gates.
+    name: Lint, build and test BrightPath
+    if: always()
+    needs: [migration-install, test-shards]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require all validation jobs
+        env:
+          MIGRATION_STATUS: ${{ needs.migration-install.result }}
+          SHARD_STATUS: ${{ needs.test-shards.result }}
+        run: |
+          test "$MIGRATION_STATUS" = success
+          test "$SHARD_STATUS" = success
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: validation-shard-*
+          path: collected
+      - name: Verify full regression coverage
+        run: |
+          node scripts/ci/benchmark.mjs aggregate collected/validation-shard-0/validation-results/result.json collected/validation-shard-1/validation-results/result.json > validation-summary.json
+          cat validation-summary.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validation-summary
+          path: validation-summary.json
