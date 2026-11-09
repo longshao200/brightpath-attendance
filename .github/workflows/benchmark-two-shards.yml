@@ -1,10 +1,14 @@
 name: Experimental two-shard benchmark
 on:
   workflow_dispatch:
+  # Temporary: only PR 308 may execute the experimental jobs.
+  pull_request:
+    types: [opened, synchronize, reopened]
 permissions:
   contents: read
 jobs:
   benchmark:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 308
     name: Benchmark ${{ matrix.group }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -46,7 +50,7 @@ jobs:
           if-no-files-found: error
   aggregate:
     name: Benchmark inventory and results
-    if: always()
+    if: always() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 308)
     needs: benchmark
     runs-on: ubuntu-latest
     steps:
