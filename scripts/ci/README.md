@@ -15,10 +15,10 @@ Only the exact existing Windows-only helper skip is approved on Ubuntu.
 
 ## Inventory updates, including PR307
 
-The manifest currently covers all 251 files on main 92b8079. The unmerged PR307
-adds `tests/qr-page-revalidation.test.mjs`; once present, inventory validation fails
-with regeneration guidance. It cannot silently omit the file. Per-file expected
-counts also detect additions/removals inside an existing file.
+The manifest covers all 252 files on PR307 after incorporating main a16baf5,
+including `tests/qr-page-revalidation.test.mjs`. Future file additions/removals
+fail inventory validation with regeneration guidance; no file can be silently
+omitted. Per-file expected counts also detect changes inside an existing file.
 
 After intentional test changes, run a complete local control on Linux with Node 24,
 locked dependencies and sqlite3 available, then explicitly review regenerated
@@ -43,7 +43,7 @@ an unexpected skip simply to make CI pass. Expected counts are intentionally
 strict; intentional dynamic test-count changes require reviewed regeneration.
 
 Balancing uses longest measured file duration first, assigning to the lighter
-shard with deterministic ties. The proven manifest remains unchanged for adoption.
+shard with deterministic ties. Regenerate the manifest from a complete measured control after inventory changes.
 Local weights did not perfectly predict hosted timings; future tuning should use
 hosted evidence without changing assertions or coverage.
 

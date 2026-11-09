@@ -72,7 +72,8 @@ test('actual QR page loads enrolled names, requires explicit choice, and submits
   const render = component(pageSource, {
     ...primitives(pageSource), ...state,
     useEffect: callback => { effect ??= callback; },
-    window: { location: { search: '?token=token' }, setTimeout: callback => { callback(); return 1; }, clearTimeout() {} },
+    window: { location: { search: '?token=token' }, setTimeout: callback => { callback(); return 1; }, clearTimeout() {}, setInterval(){return 2;}, clearInterval(){}, addEventListener(){}, removeEventListener(){} },
+    document:{addEventListener(){},removeEventListener(){},visibilityState:"visible"},
     fetch: async (url, options) => {
       if (options?.method !== 'POST') { assert.equal(options.cache,'no-store'); pendingLoad=h.get(); return pendingLoad; }
       const body = JSON.parse(options.body);
