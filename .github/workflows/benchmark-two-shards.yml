@@ -1,0 +1,70 @@
+name: Experimental two-shard benchmark
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    name: Benchmark ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [baseline, '0', '1']
+    steps:
+      - name: Record job start
+        run: echo "BENCHMARK_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Ensure SQLite CLI
+        run: |
+          if ! command -v sqlite3 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y sqlite3
+          fi
+      - run: npm ci
+      - run: node scripts/ci/benchmark.mjs verify
+      - run: node scripts/ci/benchmark.mjs selftest
+      - run: npm run lint
+      - run: npm run build
+      - name: Run complete assigned inventory
+        env:
+          BENCHMARK_OUTPUT: benchmark-results
+        run: |
+          /usr/bin/time -v -o benchmark-resources.txt node scripts/ci/benchmark.mjs '${{ matrix.group }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-${{ matrix.group }}
+          path: |
+            benchmark-results/
+            benchmark-resources.txt
+          if-no-files-found: error
+  aggregate:
+    name: Benchmark inventory and results
+    if: always()
+    needs: benchmark
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: benchmark-*
+          path: collected
+      - name: Require successful jobs and equivalent results
+        env:
+          BENCHMARK_STATUS: ${{ needs.benchmark.result }}
+        run: |
+          test "$BENCHMARK_STATUS" = success
+          node scripts/ci/benchmark.mjs aggregate collected/benchmark-baseline/benchmark-results/result.json collected/benchmark-0/benchmark-results/result.json collected/benchmark-1/benchmark-results/result.json | tee benchmark-summary.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-summary
+          path: benchmark-summary.json
