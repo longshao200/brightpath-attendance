@@ -1,5 +1,5 @@
 {
-  "sourceSha": "92b807969b8e26f0b348e3e832e53823334f23d1",
+  "sourceSha": "70775026ef5cf92f15af9740fad777e39fbde5cf",
   "files": {
     "tests/app-refresh-performance-runtime.test.mjs": {
       "tests": 5,
@@ -716,6 +716,14 @@
     "tests/qr-no-limit.test.mjs": {
       "tests": 7,
       "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/qr-page-revalidation.test.mjs": {
+      "tests": 4,
+      "passed": 4,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
