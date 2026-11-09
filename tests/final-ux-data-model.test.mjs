@@ -48,7 +48,7 @@ test("Student identity remains one shared master table with Class-scoped enrolme
   assert.match(api, /s\.normalized_english_name LIKE \? OR s\.phone=\?/);
   assert.match(api, /ensureClassAccess\(user, classId\)/);
   assert.match(api, /SELECT s\.id, s\.status FROM students s[\s\S]*WHERE s\.id=\? LIMIT 1/);
-  assert.match(api, /WHERE s\.status='ACTIVE'[\s\S]*GROUP BY s\.id ORDER BY s\.created_at DESC/);
+  assert.match(api, /WHERE s\.status='ACTIVE'[\s\S]*GROUP BY s\.id ORDER BY LOWER\(s\.english_full_name\), s\.id/);
   assert.doesNotMatch(schema, /admin_students|teacher_students/);
 });
 

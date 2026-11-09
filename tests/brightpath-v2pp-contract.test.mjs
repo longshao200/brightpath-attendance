@@ -59,7 +59,7 @@ test("shared data refreshes intentionally while Live Attendance uses targeted po
 
 test("Teacher Dashboard and Students page count the same accessible Students", () => {
   assert.match(api, /SELECT COUNT\(\*\) AS count FROM students WHERE status='ACTIVE'/);
-  assert.match(api, /WHERE s\.status='ACTIVE'[\s\S]*GROUP BY s\.id ORDER BY s\.created_at DESC/);
+  assert.match(api, /WHERE s\.status='ACTIVE'[\s\S]*GROUP BY s\.id ORDER BY LOWER\(s\.english_full_name\), s\.id/);
   assert.doesNotMatch(api, /s\.created_by_account_id=\? OR EXISTS/);
 });
 

@@ -1,3 +1,4 @@
+import {compareStudentsByEnglishName} from "../lib/student-order.mjs";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -9,7 +10,7 @@ const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve
 const flush=()=>new Promise(r=>setImmediate(r));
 const profiles=Array.from({length:63},(_,i)=>({id:`student-${i}`,english_full_name:`Student ${i}`,status:'ACTIVE'}));
 function harness(execute,scope='qa',options={}){
- const state=hooks(),render=component(source,{...primitives(source),...state,localStorage:options.storage,dismissHistoricalRemovalNotice,historicalRemovalNoticeDismissed,studentBulkVerificationBlocked,savedStudentBulkHistory,studentBulkRunResults,studentBulkDisplayName,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,STUDENT_BULK_PENDING_KEY},'StudentBulkList');
+ const state=hooks(),render=component(source,{...primitives(source),...state,compareStudentsByEnglishName,localStorage:options.storage,dismissHistoricalRemovalNotice,historicalRemovalNoticeDismissed,studentBulkVerificationBlocked,savedStudentBulkHistory,studentBulkRunResults,studentBulkDisplayName,newStudentBulkRun,retryStudentBulk,savedStudentBulkRun,STUDENT_BULK_PENDING_KEY},'StudentBulkList');
  const draw=()=>{state.reset();return render({students:profiles,accountId:'qa',scope,classes:[{id:'class',name:'QA Class'}],onExecute:execute,...options});};
  const find=(type,match)=>elements(draw()).find(row=>row.type===type&&match(row.props));
  return{draw,find,state};

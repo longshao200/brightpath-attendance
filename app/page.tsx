@@ -8,6 +8,7 @@ import { QrExpirySettings } from "@/components/qr-expiry-settings";
 import { qrWindow } from "@/lib/lesson-qr-window";
 import { classDetailAttendanceState, useClassDetailAttendanceClock } from "@/lib/class-detail-attendance";
 import { useSessionPresence } from "@/lib/session-presence";
+import { compareStudentsByEnglishName } from "@/lib/student-order.mjs";
 import { StudentBulkList, type StudentBulkExecutor } from "@/components/student-bulk-list";
 import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertStudentRemovalUnreserved, savedPermanentRemovalRuns, studentBulkVerificationBlocked } from "@/lib/student-bulk-client.mjs";
 
@@ -1896,7 +1897,7 @@ function ManageEnrolmentDialog({ classRow, data, post, close, addStudent, onBulk
   const results = data.students
     .filter((student) => student.status === "ACTIVE")
     .filter((student) => !normalizedQuery || `${String(student.english_full_name)} ${String(student.preferred_name ?? "")} ${String(student.phone ?? "")}`.toLocaleLowerCase().includes(normalizedQuery))
-    .sort((a, b) => String(a.english_full_name).localeCompare(String(b.english_full_name)));
+    .sort(compareStudentsByEnglishName);
   async function enrol(studentId: unknown) {
     if (mutationInFlight.current) return;
     mutationInFlight.current = true;

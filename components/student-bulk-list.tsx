@@ -1,4 +1,5 @@
 "use client";
+import { compareStudentsByEnglishName } from "@/lib/student-order.mjs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { dismissHistoricalRemovalNotice, historicalRemovalNoticeDismissed } from "@/lib/historical-removal-notice.mjs";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ export function StudentBulkList({ students, accountId, scope, classes=[], classI
   }
   const lock=useRef(false);
   const identity=(row:Record<string,unknown>)=>String(row.student_id??row.id);
-  const filtered=students.filter(s=>!processed.includes(identity(s))&&`${s.english_full_name} ${s.preferred_name??""} ${s.phone??""}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const filtered=students.filter(s=>!processed.includes(identity(s))&&`${s.english_full_name} ${s.preferred_name??""} ${s.phone??""}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())).sort(compareStudentsByEnglishName);
   const maxPage=Math.max(0,Math.ceil(filtered.length/25)-1),currentPage=Math.min(page,maxPage),visible=filtered.slice(currentPage*25,(currentPage+1)*25);
   const unavailable=disabled||busy;
   const blocked=studentBulkVerificationBlocked(retry);
