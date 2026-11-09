@@ -15,8 +15,8 @@ Only the exact existing Windows-only helper skip is approved on Ubuntu.
 
 ## Inventory updates, including PR307
 
-The manifest covers all 252 files on PR307 after incorporating main a16baf5,
-including `tests/qr-page-revalidation.test.mjs`. Future file additions/removals
+The manifest covers all 253 files, including Student QR page revalidation and
+`tests/qr-restart-download.test.mjs` for restarted-lesson downloads. Future file additions/removals
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
 
