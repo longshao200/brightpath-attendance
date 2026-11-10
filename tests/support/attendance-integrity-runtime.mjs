@@ -44,7 +44,7 @@ export function fixture(context) {
       provider_account_key TEXT,external_resource_id TEXT,status TEXT,created_at TEXT,updated_at TEXT,UNIQUE(slot_id,provider));
     CREATE TABLE lesson_instances(id TEXT PRIMARY KEY,class_id TEXT REFERENCES classes(id),class_slot_id TEXT REFERENCES class_weekly_slots(id),
       teacher_id TEXT REFERENCES teachers(id),substitute_teacher_id TEXT REFERENCES teachers(id),substitute_reason TEXT,type TEXT,status TEXT DEFAULT 'ACTIVE',lesson_date TEXT,
-      start_time TEXT,end_time TEXT,original_occurrence_date TEXT,replaces_lesson_id TEXT,reason TEXT,calendar_sync_enabled INTEGER DEFAULT 0,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+      start_time TEXT,end_time TEXT,original_occurrence_date TEXT,replaces_lesson_id TEXT,reason TEXT,calendar_sync_enabled INTEGER DEFAULT 0,platform_type TEXT,platform_other_name TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE attendance_sessions(id TEXT PRIMARY KEY,lesson_instance_id TEXT REFERENCES lesson_instances(id) UNIQUE,class_id TEXT REFERENCES classes(id),
       teacher_id TEXT REFERENCES teachers(id),qr_token_hash TEXT,qr_access_code TEXT,status TEXT,lesson_note TEXT,opened_at TEXT,expires_at TEXT,closed_at TEXT);
     CREATE TABLE attendance_records(id TEXT PRIMARY KEY,attendance_session_id TEXT REFERENCES attendance_sessions(id),student_id TEXT REFERENCES students(id),

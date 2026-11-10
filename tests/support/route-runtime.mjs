@@ -5,6 +5,7 @@ import {zoomMeetingJoinUrl} from '../../lib/zoom-schedule-projection.mjs';
 import ts from 'typescript';
 import {occurrenceAt} from '../../lib/zoom-class-lifecycle.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import * as lessonPlatform from '../../lib/lesson-platform.mjs';
 
 const restoreHelperSource=readFileSync(new URL('../../lib/zoom-restore-provider.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const restoreHelperJavascript=ts.transpileModule(restoreHelperSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
@@ -15,6 +16,8 @@ const replacementHelperSource=readFileSync(new URL('../../lib/zoom-replacement-c
 const bookingLifecycleSource=readFileSync(new URL('../../lib/zoom-replacement-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 export function compile(source, dependencies = {}, result = '') {
+  // Shared pure resolver: link the real module wherever a stripped source uses it.
+  for(const [name,value] of Object.entries(lessonPlatform))if(!(name in dependencies)&&source.includes(name))dependencies={...dependencies,[name]:value};
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if (!dependencies.finalizeAttendanceStatements && /finalizeAttendanceStatements|attendanceSessionLocks/.test(source)) {
     const finalizationSource=readFileSync(new URL('../../lib/attendance-finalization.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
@@ -34,8 +37,8 @@ export function compile(source, dependencies = {}, result = '') {
     }
   }
 
-  if(source!==v3HelperSource&&(dependencies.getDb||dependencies.db)&&/zoomV3LessonAction|bookSameAccountZoomV3|zoomLifecycleStatus/.test(source)&&!dependencies.zoomV3LessonAction){
-    const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,zoomRegularSoftAction,bookSameAccountZoomV3,withCrossAccountZoomV3,zoomLifecycleStatus};');
+  if(source!==v3HelperSource&&(dependencies.getDb||dependencies.db)&&/zoomV3LessonAction|bookSameAccountZoomV3|zoomLifecycleStatus|createZoomSoftReplacement|removeZoomSoftReplacement|zoomSoftReplacementFor/.test(source)&&!dependencies.zoomV3LessonAction){
+    const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,zoomRegularSoftAction,bookSameAccountZoomV3,withCrossAccountZoomV3,zoomLifecycleStatus,createZoomSoftReplacement,removeZoomSoftReplacement,zoomSoftReplacementFor,zoomOccurrenceTimeBusy,ZoomSoftReplacementBusy};');
     dependencies={...helpers,...dependencies};
   }
 

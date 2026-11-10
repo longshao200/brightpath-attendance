@@ -217,6 +217,9 @@ export const lessonInstances = sqliteTable("lesson_instances", {
   replacesLessonId: text("replaces_lesson_id"),
   reason: text("reason"),
   calendarSyncEnabled: integer("calendar_sync_enabled", { mode: "boolean" }).notNull().default(true),
+  // NULL inherits the Weekly Slot / Class Platform; only one-off Replacement / Extra lessons store an override.
+  platformType: text("platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }),
+  platformOtherName: text("platform_other_name"),
   ...timestamps,
 }, (table) => [
   index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),
@@ -260,6 +263,7 @@ export const zoomBookingRequests = sqliteTable("zoom_booking_requests", {
   providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"] }),
   providerMeetingId: text("provider_meeting_id"),
   providerMeetingKind: text("provider_meeting_kind", { enum: ["ONE_OFF", "RECURRING"] }).notNull().default("ONE_OFF"),
+  originalPlatformType: text("original_platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }),
   approvedLessonId: text("approved_lesson_id").references(() => lessonInstances.id),
   reviewedByAccountId: text("reviewed_by_account_id").references(() => accounts.id),
   reviewedAt: text("reviewed_at"),
