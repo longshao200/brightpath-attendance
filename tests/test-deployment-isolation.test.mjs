@@ -56,9 +56,14 @@ test('test workflow is manual, uses separate environment and test secrets only',
 
 test('teacher SHA gate accepts only a full immutable SHA before checkout', () => {
   const workflow = yaml.load(read('.github/workflows/deploy-staging.yml'));
-  const steps = workflow.jobs['validate-and-deploy'].steps;
+  const steps = workflow.jobs['release-gate'].steps;
   assert.equal(steps[0].name, 'Validate fixed SHA');
-  assert.equal(steps[1].with.ref, '${{ inputs.release_sha }}');
+  for (const [id, job] of Object.entries(workflow.jobs)) {
+    if (id === 'release-gate') continue;
+    assert.ok([job.needs].flat().includes('release-gate'), id);
+    const checkout = job.steps.find(step => step.uses?.startsWith('actions/checkout@'));
+    assert.equal(checkout.with.ref, '${{ inputs.release_sha }}', id);
+  }
   for (const release of ['main', 'eaa80f4', '', 'a'.repeat(41), '$(exit 0)', 'a'.repeat(40)]) {
     const result = spawnSync('bash', ['-e', '-c', steps[0].run], {
       env: { ...process.env, RELEASE_SHA: release }, encoding: 'utf8',

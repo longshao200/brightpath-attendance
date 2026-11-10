@@ -19,46 +19,180 @@ concurrency:
   group: brightpath-staging-deployment
   cancel-in-progress: false
 
+# Two-Shard CI V2 release gate. Every job checks out and verifies the exact
+# release_sha. Only the final deploy job uses the teacher-release environment
+# and Cloudflare secrets, and it runs only after every validation job succeeds.
 jobs:
-  validate-and-deploy:
-    name: Approved fixed-SHA teacher release
+  release-gate:
+    name: Confirm fixed-SHA teacher release
     if: github.ref == 'refs/heads/main' && inputs.confirmation == 'RELEASE TEACHERS'
     runs-on: ubuntu-latest
-    environment: teacher-release
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - name: Validate fixed SHA
         env:
           RELEASE_SHA: ${{ inputs.release_sha }}
         run: '[[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]'
 
+  migration-install:
+    name: Validate migration dependency install (Node 22)
+    needs: release-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
       - name: Check out approved SHA
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.release_sha }}
           persist-credentials: false
+      - name: Verify checked-out SHA
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+      - name: Use migration Node.js version
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
 
+  test-shards:
+    name: Automated tests (shard ${{ matrix.shard }})
+    needs: release-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['0', '1']
+    steps:
+      - name: Check out approved SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
+      - name: Verify checked-out SHA
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Ensure SQLite test CLI is available
+        run: |
+          if ! command -v sqlite3 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y sqlite3
+          fi
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Verify inventory and CI safeguards
+        run: |
+          node scripts/ci/benchmark.mjs verify
+          node --test scripts/ci/validation-contract.test.mjs
+      - name: Check diff and conflict markers
+        run: |
+          git diff --check
+          if git grep -n -E '^(<<<<<<< |=======|>>>>>>> )' -- app components lib db drizzle drizzle-postgres tests docs scripts .github; then
+            echo '::error::Unresolved conflict markers found.'
+            exit 1
+          fi
+      - name: Lint
+        run: npm run lint
+      - name: Build Worker
+        run: npm run build
+      - name: Run assigned test inventory
+        env:
+          BENCHMARK_OUTPUT: validation-results
+        run: /usr/bin/time -v -o validation-resources.txt node scripts/ci/benchmark.mjs '${{ matrix.shard }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-validation-shard-${{ matrix.shard }}
+          path: |
+            validation-results/
+            validation-resources.txt
+          if-no-files-found: error
+
+  aggregate:
+    name: Verify complete release regression coverage
+    if: always() && needs.release-gate.result == 'success'
+    needs: [release-gate, migration-install, test-shards]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require all validation jobs
+        env:
+          MIGRATION_STATUS: ${{ needs.migration-install.result }}
+          SHARD_STATUS: ${{ needs.test-shards.result }}
+        run: |
+          test "$MIGRATION_STATUS" = success
+          test "$SHARD_STATUS" = success
+      - name: Check out approved SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
+      - name: Verify checked-out SHA
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-validation-shard-*
+          path: collected
+      - name: Verify full regression coverage
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          node scripts/ci/benchmark.mjs aggregate collected/release-validation-shard-0/validation-results/result.json collected/release-validation-shard-1/validation-results/result.json > release-validation-summary.json
+          cat release-validation-summary.json
+          node -e 'const s=require("./release-validation-summary.json");if(s.sourceSha!==process.env.RELEASE_SHA)throw new Error("Aggregate SHA mismatch")'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-validation-summary
+          path: release-validation-summary.json
+
+  deploy:
+    name: Approved fixed-SHA teacher release
+    needs: [release-gate, migration-install, test-shards, aggregate]
+    if: >-
+      success()
+      && github.ref == 'refs/heads/main'
+      && inputs.confirmation == 'RELEASE TEACHERS'
+      && needs.release-gate.result == 'success'
+      && needs.migration-install.result == 'success'
+      && needs.test-shards.result == 'success'
+      && needs.aggregate.result == 'success'
+    runs-on: ubuntu-latest
+    environment: teacher-release
+    timeout-minutes: 20
+    steps:
+      - name: Check out approved SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
+      - name: Verify checked-out SHA
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
       - name: Use Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-
       - name: Install locked dependencies
         run: npm ci
-
-      - name: Lint
-        run: npm run lint
-
       - name: Build Worker
         run: npm run build
-
-      - name: Run automated tests
-        run: node --test tests/*.test.mjs
-
       - name: Verify canonical staging Wrangler config
         run: npm run diagnose:staging-config
-
       - name: Deploy staging Worker
         run: npm run deploy:staging
         env:
