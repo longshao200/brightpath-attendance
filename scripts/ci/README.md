@@ -67,3 +67,22 @@ Historical experiment: run 42591462909 passed all 251 files / 2546 pass / 1 skip
 Control tests 1178.08s; shard tests 608.01s and 398.33s. The full experiment included
 a control and is not the runtime/cost of normal validation. See PR308 for the latest
 adoption run and outcome; BENCHMARK-RESULTS.md records earlier local evidence only.
+
+## Manual teacher release (`deploy-staging.yml`)
+
+The teacher staging release uses the same Two-Shard CI V2 gates instead of one
+full-suite process. On manual dispatch from `main` with `RELEASE TEACHERS` and a
+full 40-character `release_sha`, the jobs are:
+
+1. `release-gate` validates the confirmation, ref and SHA format.
+2. `migration-install` (Node 22) and `test-shards` (Node 24, shards 0 and 1) check
+   out exactly `release_sha`, verify `HEAD`, and run the same steps as `validate.yml`.
+3. `aggregate` requires both results, runs `benchmark.mjs aggregate` on the
+   release shard artifacts, and confirms the aggregate source SHA equals `release_sha`.
+4. `deploy` runs only when every job above succeeded. It is the only job bound to
+   the `teacher-release` environment and the only job that references Cloudflare
+   secrets: `npm ci`, `npm run build`, `npm run diagnose:staging-config`,
+   `npm run deploy:staging`.
+
+Workflow-level concurrency `brightpath-staging-deployment` still queues releases.
+A failed, cancelled or skipped validation job skips deployment.
