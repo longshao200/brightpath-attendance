@@ -1,6 +1,8 @@
 "use client";
-import {ApplicationSidebar} from '@/components/application-sidebar';
-import {ReportsV2} from '@/components/reports-v2';
+import { ApplicationSidebar, ReportsV2, TeacherTimetable, ZoomSchedule, navigationItems, type NavigationItem, type ZoomBookingContext } from "@/components/shared";
+import { TeacherWeeklyBoard } from "@/components/teacher";
+import { TeacherPermanentRemovalMenu } from "@/components/admin";
+import { navigationTitle, type NavigationView } from "@/lib/role-navigation.mjs";
 import { zoomBookingReviewTarget } from "@/lib/zoom-booking-review.mjs";
 
 import { reconcileLessonRequest } from "@/lib/lesson-request-reconciliation.mjs";
@@ -27,7 +29,7 @@ import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download, ClipboardCheck, Copy, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LoaderCircle, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
+import { AlertCircle, Archive, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download, ClipboardCheck, Copy, Eye, GraduationCap, History, KeyRound, LoaderCircle, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/password-input";
@@ -42,10 +44,7 @@ import { malaysiaLessonTiming } from "@/lib/lesson-time";
 import { formatMalaysiaDate, formatMalaysiaDateTime } from "@/lib/malaysia-date-time";
 import { initialLessonCalendarSync } from "@/lib/lesson-calendar-preference.mjs";
 import { AttendanceHistoryControls } from "@/components/attendance-history-controls";
-import { TeacherTimetable } from "@/components/teacher-timetable";
-import { TeacherWeeklyBoard } from "@/components/teacher-weekly-board";
 import { ClassStudentsDialog } from "@/components/class-students-dialog";
-import { ZoomSchedule, type ZoomBookingContext } from "@/components/zoom-schedule";
 import { linkedPlatformLabel } from "@/lib/zoom-platform-label.mjs";
 import { defaultScheduleLessonPlatform } from "@/lib/lesson-platform.mjs";
 import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/class-students-view.mjs";
@@ -151,7 +150,7 @@ function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeache
     <Button type="button" variant="outline" className="border-dashed" onClick={() => { const startDate = getMalaysiaDefaults().date; const teacherId = preferredTeacherId && team.includes(preferredTeacherId) ? preferredTeacherId : team[0]; setSlots([...slots, { id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: "09:00", endTime: "10:00", platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", assignmentMode: teacherId ? "FIXED" : "TEAM", teacherIds: teacherId ? [teacherId] : [] }]); }}><Plus /> Add another weekly time</Button>
   </section>;
 }
-type View = "dashboard" | "timetable" | "zoom" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports" | "recovery" | "settings";
+type View = NavigationView;
 
 function activeRosterForClass(data: Data, classId: unknown) {
   const classStudents = Array.isArray(data.classStudents) ? data.classStudents : [];
@@ -166,20 +165,6 @@ function activeRosterForClass(data: Data, classId: unknown) {
     ).values(),
   );
 }
-
-const labels: Record<View, string> = {
-  dashboard: "Dashboard",
-  timetable: "Timetable",
-  zoom: "Zoom Schedule",
-  students: "Students",
-  teachers: "Teachers",
-  classes: "Classes",
-  attendance: "QR Attendance",
-  history: "Attendance History",
-  reports: "Reports",
-  recovery: "Recovery Center",
-  settings: "Settings",
-};
 
 function getMalaysiaDefaults() {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -1578,11 +1563,6 @@ function PermanentDeleteStudentDialog({ student, submit, close }: { student: Rec
       </AlertDialogContent>
     </AlertDialog>
   );
-}
-
-function TeacherPermanentRemovalMenu({ teacher, role, onRemove }: { teacher: Record<string, unknown>; role: string; onRemove: (teacher: Record<string, unknown>) => void }) {
-  if (role !== "MAIN_ADMIN" || teacher.status !== "DISABLED") return null;
-  return <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More Actions for ${String(teacher.english_name)}`} title="More Actions"><MoreVertical /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem variant="destructive" onSelect={() => onRemove(teacher)}><Trash2 /> Permanently Remove</DropdownMenuItem></DropdownMenuContent></DropdownMenu>;
 }
 
 function PermanentDeleteTeacherDialog({ teacher, submit, close }: { teacher: Record<string, unknown>; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
@@ -3255,20 +3235,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         }}
       />
     );
-  const nav: { id: View; icon: typeof Users; admin?: boolean }[] = [
-    { id: "dashboard", icon: LayoutDashboard },
-    { id: "timetable", icon: CalendarDays },
-    { id: "zoom", icon: Video },
-    { id: "students", icon: Users },
-    { id: "teachers", icon: UserRoundPlus, admin: true },
-    { id: "classes", icon: BookOpen },
-    { id: "attendance", icon: QrCode },
-    { id: "history", icon: History },
-    { id: "reports", icon: BarChart3 },
-    { id: "recovery", icon: RotateCcw, admin: true },
-    { id: "settings", icon: Settings },
-  ];
-  const visible = nav.filter((item) => (!item.admin || user.role === "MAIN_ADMIN") && (item.id !== "settings" || user.role === "TEACHER") && (item.id !== "zoom" || user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled));
+  const nav: NavigationItem[] = navigationItems(user);
   // Permanent Delete remains available through setDeleteStudentTarget(s) semantics on each eligible row.
   const activeStudents = data.students.filter((s) => s.status !== "ARCHIVED");
   const archivedStudents = data.students.filter((s) => s.status === "ARCHIVED");
@@ -3366,7 +3333,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   }
   return (
     <div className="min-h-screen bg-[#f4f7fa]">
-      <ApplicationSidebar items={visible.map(({id,icon})=>({id,icon,label:user.role === 'TEACHER' && id === 'classes'?'My Classes':user.role === 'TEACHER' && id === 'attendance'?'My Attendance':labels[id]}))} active={view} mobileNav={mobileNav} user={user} onLogout={()=>void logout()} onNavigate={target=>{
+      <ApplicationSidebar items={nav} active={view} mobileNav={mobileNav} user={user} onLogout={()=>void logout()} onNavigate={target=>{
         const id=target as View;
         if(reportPage||view==='reports'){setReportResults(false);window.history.replaceState({},'',id==='reports'?'/reports':'/');}
         if(id==='history')clearHistoryFilters();
@@ -3380,7 +3347,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
               <Menu />
             </Button>
             <div>
-              <h1 className="font-semibold">{user.role === "TEACHER" && view === "timetable" ? "My Timetable" : user.role === "MAIN_ADMIN" && view === "timetable" ? "Centre Timetable" : user.role === "TEACHER" && view === "classes" ? "My Classes" : user.role === "TEACHER" && view === "attendance" ? "My Attendance" : labels[view]}</h1>
+              <h1 className="font-semibold">{navigationTitle(view, user)}</h1>
             </div>
           </div>
           {loading&&<span role="status" className="flex items-center gap-2 text-sm text-slate-500"><LoaderCircle className="size-4 animate-spin"/>Updating…</span>}

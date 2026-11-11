@@ -6,7 +6,8 @@ import { component, elements, hooks, primitives, text } from './support/componen
 import { applyTeacherPermanentRemoval } from '../lib/teacher-removal-state.mjs';
 const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
 const source=page.slice(page.indexOf('function PermanentDeleteTeacherDialog('),page.indexOf('function TeacherDetail('));
-const menu=page.slice(page.indexOf('function TeacherPermanentRemovalMenu('),page.indexOf('function PermanentDeleteTeacherDialog('));
+// TeacherPermanentRemovalMenu moved to the Main Admin UI module (Frontend Modularization Phase 1).
+const menu=readFileSync(new URL('../components/admin/teacher-permanent-removal-menu.tsx',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const apiSource=page.slice(page.indexOf('class ApiError'),page.indexOf('function StatusPill'));
 const preview={teacher:{id:'alice',english_name:'QA Alice'},impact:{sessions:2,notes:2,records:8},labels:{sessions:'Attendance sessions',notes:'Lesson Notes',records:'Attendance records'},blockers:[],previewToken:'reviewed-token'};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
