@@ -1,0 +1,735 @@
+{
+  "phase": "3B-2",
+  "environment": "LOCAL ONLY: Miniflare + throwaway PostgreSQL 16; Zoom/Google/Resend mocks; local R2. Not real provider or Cloudflare evidence.",
+  "baseMain": "5aa3fd1fdb9ecb6fe6bbfac1fe3b2be866bb4250",
+  "sourceHead": "2b9e115aaac7bb7dfa9cb54e238a0f04d0c30e76",
+  "generatedAt": "2026-11-11T19:08:23.888Z",
+  "steps": 89,
+  "mismatches": [],
+  "blocked": {
+    "legacy": [],
+    "api": []
+  },
+  "providerCalls": {
+    "legacy": {
+      "zoom": 47,
+      "google": 34,
+      "resend": 5
+    },
+    "api": {
+      "zoom": 47,
+      "google": 34,
+      "resend": 8
+    }
+  },
+  "note": "Resend api > legacy because the portal-URL variant test runs on the API only.",
+  "results": [
+    {
+      "id": "zoom-hosts:admin",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/users?status=active&page_size=100",
+        "200 POST zoom.us/oauth/token"
+      ]
+    },
+    {
+      "id": "zoom-import:list:admin",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/81000000001",
+        "200 GET api.zoom.us/v2/users/mock-host-1a/meetings?type=upcoming&page_size=100",
+        "200 GET api.zoom.us/v2/users/mock-host-2a/meetings?type=upcoming&page_size=100",
+        "200 GET api.zoom.us/v2/users?status=active&page_size=100",
+        "200 GET api.zoom.us/v2/users?status=active&page_size=100",
+        "200 POST zoom.us/oauth/token"
+      ]
+    },
+    {
+      "id": "zoom-import:list:teacherOne",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/81000000001",
+        "200 GET api.zoom.us/v2/users/mock-host-1a/meetings?type=upcoming&page_size=100",
+        "200 GET api.zoom.us/v2/users/mock-host-2a/meetings?type=upcoming&page_size=100",
+        "200 GET api.zoom.us/v2/users?status=active&page_size=100",
+        "200 GET api.zoom.us/v2/users?status=active&page_size=100"
+      ]
+    },
+    {
+      "id": "import:wrong-account",
+      "action": "add_class",
+      "equal": true,
+      "status": 400,
+      "providerCalls": [
+        "404 GET api.zoom.us/v2/meetings/81000000001"
+      ]
+    },
+    {
+      "id": "import:class",
+      "action": "add_class",
+      "equal": true,
+      "status": 201,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/81000000001",
+        "200 GET api.zoom.us/v2/meetings/81000000001",
+        "200 GET api.zoom.us/v2/meetings/81000000001",
+        "204 PATCH api.zoom.us/v2/meetings/81000000001"
+      ]
+    },
+    {
+      "id": "import:retry-same-mutation",
+      "action": "add_class",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "import:duplicate-meeting",
+      "action": "add_class",
+      "equal": true,
+      "status": 409,
+      "providerCalls": []
+    },
+    {
+      "id": "import:teacherTwo-denied",
+      "action": "add_class",
+      "equal": true,
+      "status": 403,
+      "providerCalls": []
+    },
+    {
+      "id": "zoom2:create-class",
+      "action": "add_class",
+      "equal": true,
+      "status": 201,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/82000000001",
+        "200 GET api.zoom.us/v2/users?status=active&page_size=100",
+        "200 POST www.googleapis.com/calendar/v3/calendars/primary/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/primary/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/primary/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/primary/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/primary/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/primary/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/primary/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/primary/events",
+        "201 POST api.zoom.us/v2/users/mock-host-2a/meetings"
+      ]
+    },
+    {
+      "id": "zoom2:retry-same-mutation",
+      "action": "add_class",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/82000000001",
+        "200 GET api.zoom.us/v2/meetings/82000000001",
+        "204 PATCH api.zoom.us/v2/meetings/82000000001"
+      ]
+    },
+    {
+      "id": "zoom2:sync-saved",
+      "action": "sync_saved_class_zoom",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "zoom2:retry-setup",
+      "action": "retry_zoom_class_setup",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "zoom2:reconcile",
+      "action": "reconcile_zoom_class_provider",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/82000000001"
+      ]
+    },
+    {
+      "id": "zoom2:reconcile-provider-error",
+      "action": "reconcile_zoom_class_provider",
+      "equal": true,
+      "status": 502,
+      "providerCalls": [
+        "500 GET api.zoom.us/v2/meetings/82000000001"
+      ]
+    },
+    {
+      "id": "zoom2:reconcile-after-error",
+      "action": "reconcile_zoom_class_provider",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/82000000001"
+      ]
+    },
+    {
+      "id": "zoom-schedule:board:admin",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "zoom-schedule:board:teacherOne",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "meeting-link:teacherOne",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/81000000001"
+      ]
+    },
+    {
+      "id": "meeting-link:teacherTwo-denied",
+      "equal": true,
+      "status": 403,
+      "providerCalls": []
+    },
+    {
+      "id": "substitute:qr-download:before-assignment",
+      "equal": true,
+      "status": 403,
+      "providerCalls": []
+    },
+    {
+      "id": "substitute:meeting-link:exact-occurrence",
+      "equal": true,
+      "status": 404,
+      "providerCalls": []
+    },
+    {
+      "id": "substitute:meeting-link:sibling-denied",
+      "equal": true,
+      "status": 404,
+      "providerCalls": []
+    },
+    {
+      "id": "substitute:qr-download:exact-occurrence",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "substitute:app-get:teacherTwo",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "extra:submit:teacherOne",
+      "action": "submit",
+      "equal": true,
+      "status": 201,
+      "providerCalls": []
+    },
+    {
+      "id": "extra:approve:teacherOne-denied",
+      "action": "approve",
+      "equal": true,
+      "status": 403,
+      "providerCalls": []
+    },
+    {
+      "id": "extra:approve:provider-error",
+      "action": "approve",
+      "equal": true,
+      "status": 502,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/users?status=active&page_size=100",
+        "201 POST api.zoom.us/v2/users/mock-host-2a/meetings",
+        "204 DELETE api.zoom.us/v2/meetings/82000000002",
+        "500 GET api.zoom.us/v2/meetings/82000000002"
+      ]
+    },
+    {
+      "id": "extra:approve:retry",
+      "action": "approve",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/82000000003",
+        "200 GET api.zoom.us/v2/users?status=active&page_size=100",
+        "201 POST api.zoom.us/v2/users/mock-host-2a/meetings"
+      ]
+    },
+    {
+      "id": "extra:approve:again",
+      "action": "approve",
+      "equal": true,
+      "status": 404,
+      "providerCalls": []
+    },
+    {
+      "id": "extra:booking-status:admin",
+      "action": "booking_status",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "replacement:submit:admin",
+      "equal": true,
+      "status": 201,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/81000000001",
+        "200 GET api.zoom.us/v2/meetings/81000000001",
+        "200 GET api.zoom.us/v2/meetings/81000000001",
+        "204 PATCH api.zoom.us/v2/meetings/81000000001?occurrence_id=1794535200000"
+      ]
+    },
+    {
+      "id": "replacement:remove",
+      "action": "cancel_lesson",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/81000000001",
+        "200 GET api.zoom.us/v2/meetings/81000000001",
+        "204 PATCH api.zoom.us/v2/meetings/81000000001?occurrence_id=1794535200000"
+      ]
+    },
+    {
+      "id": "regular:cancel",
+      "action": "cancel_lesson",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/81000000001",
+        "200 GET api.zoom.us/v2/meetings/81000000001"
+      ]
+    },
+    {
+      "id": "regular:restore",
+      "action": "restore_lesson",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/81000000001"
+      ]
+    },
+    {
+      "id": "google:get:teacherOne",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "google:get:viewAsOne-denied",
+      "equal": true,
+      "status": 403,
+      "providerCalls": []
+    },
+    {
+      "id": "google:connect:viewAsOne-denied",
+      "equal": true,
+      "status": 403,
+      "providerCalls": []
+    },
+    {
+      "id": "google:connect:teacherOne",
+      "equal": true,
+      "status": 302,
+      "providerCalls": []
+    },
+    {
+      "id": "google:callback:foreign-session",
+      "equal": true,
+      "status": 303,
+      "providerCalls": []
+    },
+    {
+      "id": "google:callback:teacherOne",
+      "equal": true,
+      "status": 303,
+      "providerCalls": [
+        "200 GET openidconnect.googleapis.com/v1/userinfo",
+        "200 GET www.googleapis.com/calendar/v3/calendars/primary",
+        "200 POST oauth2.googleapis.com/token",
+        "200 POST www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events",
+        "200 POST www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events",
+        "204 DELETE www.googleapis.com/calendar/v3/calendars/primary/events/brightpath<event>",
+        "204 DELETE www.googleapis.com/calendar/v3/calendars/primary/events/brightpath<event>",
+        "204 DELETE www.googleapis.com/calendar/v3/calendars/primary/events/brightpath<event>",
+        "204 DELETE www.googleapis.com/calendar/v3/calendars/primary/events/brightpath<event>",
+        "204 DELETE www.googleapis.com/calendar/v3/calendars/primary/events/brightpath<event>",
+        "204 DELETE www.googleapis.com/calendar/v3/calendars/primary/events/brightpath<event>",
+        "204 DELETE www.googleapis.com/calendar/v3/calendars/primary/events/brightpath<event>",
+        "204 DELETE www.googleapis.com/calendar/v3/calendars/primary/events/brightpath<event>"
+      ]
+    },
+    {
+      "id": "google:callback:replay",
+      "equal": true,
+      "status": 303,
+      "providerCalls": []
+    },
+    {
+      "id": "google:get:connected",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "google:sync-lesson",
+      "action": "set_lesson_calendar_sync",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 PATCH www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events/brightpath<event>"
+      ]
+    },
+    {
+      "id": "google:retry-after-expiry",
+      "action": "retry_calendar_sync",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 PATCH www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events/brightpath<event>",
+        "200 POST oauth2.googleapis.com/token"
+      ]
+    },
+    {
+      "id": "google:provider-error",
+      "action": "retry_calendar_sync",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "500 PATCH www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events/brightpath<event>"
+      ]
+    },
+    {
+      "id": "google:retry-after-error",
+      "action": "retry_calendar_sync",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 PATCH www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events/brightpath<event>"
+      ]
+    },
+    {
+      "id": "google:cancel-lesson",
+      "action": "cancel_lesson",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 GET api.zoom.us/v2/meetings/82000000001",
+        "200 GET api.zoom.us/v2/meetings/82000000001",
+        "204 DELETE www.googleapis.com/calendar/v3/calendars/teacher.one.calendar%40example.invalid/events/brightpath<event>"
+      ]
+    },
+    {
+      "id": "google:disconnect:viewAsOne-denied",
+      "equal": true,
+      "status": 403,
+      "providerCalls": []
+    },
+    {
+      "id": "google:disconnect:teacherOne",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 POST oauth2.googleapis.com/revoke"
+      ]
+    },
+    {
+      "id": "google:get:disconnected",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "email:forgot-password:teacher",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 POST api.resend.com/emails"
+      ]
+    },
+    {
+      "id": "email:forgot-password:admin",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 POST api.resend.com/emails"
+      ]
+    },
+    {
+      "id": "email:account-recovery:admin",
+      "action": "request",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "email:resend-activation",
+      "action": "resend_activation_email",
+      "equal": true,
+      "status": 200,
+      "providerCalls": [
+        "200 POST api.resend.com/emails"
+      ]
+    },
+    {
+      "id": "r2:create:viewAsOne-denied",
+      "action": "create",
+      "equal": true,
+      "status": 403,
+      "providerCalls": []
+    },
+    {
+      "id": "r2:create:admin",
+      "action": "create",
+      "equal": true,
+      "status": 201,
+      "providerCalls": []
+    },
+    {
+      "id": "r2:list:admin",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "qr:start",
+      "action": "start_session",
+      "equal": true,
+      "status": 201,
+      "providerCalls": []
+    },
+    {
+      "id": "qr:public-get",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "qr:download",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:add_teacher",
+      "action": "add_teacher",
+      "equal": true,
+      "status": 201,
+      "providerCalls": [
+        "200 POST api.resend.com/emails"
+      ]
+    },
+    {
+      "id": "action:copy_activation_link",
+      "action": "copy_activation_link",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:remove_teacher",
+      "action": "remove_teacher",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:restore_teacher",
+      "action": "restore_teacher",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:delete_teacher",
+      "action": "delete_teacher",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:preview_permanent_delete_teacher",
+      "action": "preview_permanent_delete_teacher",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:permanent_delete_teacher",
+      "action": "permanent_delete_teacher",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:add_class:disposable",
+      "action": "add_class",
+      "equal": true,
+      "status": 201,
+      "providerCalls": []
+    },
+    {
+      "id": "action:remove_class",
+      "action": "remove_class",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:restore_class",
+      "action": "restore_class",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:remove_class:again",
+      "action": "remove_class",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:permanent_delete_class",
+      "action": "permanent_delete_class",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:edit_class",
+      "action": "edit_class",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:schedule_lesson",
+      "action": "schedule_lesson",
+      "equal": true,
+      "status": 201,
+      "providerCalls": []
+    },
+    {
+      "id": "action:start_session:extra",
+      "action": "start_session",
+      "equal": true,
+      "status": 201,
+      "providerCalls": []
+    },
+    {
+      "id": "action:refresh_shared_sessions",
+      "action": "refresh_shared_sessions",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:edit_session",
+      "action": "edit_session",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:deactivate_qr",
+      "action": "deactivate_qr",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:start_session:extra-again",
+      "action": "start_session",
+      "equal": true,
+      "status": 201,
+      "providerCalls": []
+    },
+    {
+      "id": "action:close_session:extra",
+      "action": "close_session",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:edit_closed_attendance",
+      "action": "edit_closed_attendance",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:void_empty_class_sessions",
+      "action": "void_empty_class_sessions",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:edit_scheduled_lesson",
+      "action": "edit_scheduled_lesson",
+      "equal": true,
+      "status": 409,
+      "providerCalls": []
+    },
+    {
+      "id": "action:ensure_regular_occurrence",
+      "action": "ensure_regular_occurrence",
+      "equal": true,
+      "status": 201,
+      "providerCalls": []
+    },
+    {
+      "id": "action:lesson_cancellation_state",
+      "action": "lesson_cancellation_state",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:bulk_students",
+      "action": "bulk_students",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:student_bulk_status",
+      "action": "student_bulk_status",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:student_removal_status",
+      "action": "student_removal_status",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    },
+    {
+      "id": "action:student_removal_supersession_status",
+      "action": "student_removal_supersession_status",
+      "equal": true,
+      "status": 200,
+      "providerCalls": []
+    }
+  ]
+}

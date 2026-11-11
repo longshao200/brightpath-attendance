@@ -219,7 +219,7 @@ The legacy-vs-API comparisons run on identical PostgreSQL fixtures with outbound
 | Suite | Result |
 | --- | --- |
 | `golden.test.mjs` | **181/181** steps identical across **all 28 routes**, with all 50 actions reached at least through their guard |
-| `integration.test.mjs` (new) | **87** compared steps (60 provider scenario + 27 action success paths), **0 mismatches**; identical Zoom (47) / Google (34) / Resend call logs; **0** blocked or unmocked requests; plus 13 absolute-rule tests |
+| `integration.test.mjs` (new) | **89** compared steps (60 provider scenario + 29 action-path steps), **0 mismatches**; identical Zoom (47) / Google (34) / Resend (5) call logs; **0** blocked or unmocked requests; plus 14 tests in total incl. absolute-rule, Cron and portal-URL checks. Summary: `apps/api/evidence/integration-local-run.json` |
 | `runtime.test.mjs` | 8/8 (adds WebSocket audience + reconnect) |
 | `audience.test.mjs` | 10/10 |
 | `frontend.test.mjs` (new) | 5/5: pages, assets binding, `/api` forwarding + entrypoint identity, login, WebSocket through the frontend, bindings = `API` + `ASSETS` only |
