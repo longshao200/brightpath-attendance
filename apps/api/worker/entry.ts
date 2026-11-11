@@ -12,6 +12,9 @@ import { runWithPortal, withoutPortalIdentityHeaders, type PortalAudience } from
 type ProductionEnv = Parameters<typeof productionWorker.fetch>[1];
 type ProductionContext = Parameters<typeof productionWorker.fetch>[2];
 type DiagnosticEnv = { SHARED_API_DIAGNOSTICS?: string };
+// Transition flag (Phase 3B-2A): LEGACY sessions are accepted on a portal only when this
+// Worker's own configuration sets PORTAL_ACCEPT_LEGACY_SESSIONS="true". Default: off.
+type AudienceEnv = { PORTAL_ACCEPT_LEGACY_SESSIONS?: string };
 
 // The root type-check uses DOM Request/Response; WorkerEntrypoint is typed with the
 // Workers runtime's own Request/Response. At runtime they are the same objects.
@@ -28,7 +31,8 @@ export async function handleForPortal(portal: PortalAudience, incoming: Request,
   const { request, stripped } = withoutPortalIdentityHeaders(incoming);
   let response: Response;
   try {
-    response = await runWithPortal(portal, () => productionWorker.fetch(request, env, ctx));
+    const allowLegacySessions = (env as unknown as AudienceEnv).PORTAL_ACCEPT_LEGACY_SESSIONS === "true";
+    response = await runWithPortal(portal, allowLegacySessions, () => productionWorker.fetch(request, env, ctx));
   } catch (error) {
     // Defensive: route errors are already turned into responses by the real handlers
     // and vinext. Anything escaping is logged by correlation ID, never echoed.

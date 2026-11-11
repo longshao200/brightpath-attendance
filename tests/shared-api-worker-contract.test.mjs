@@ -75,7 +75,8 @@ test("the Shared API entry wraps the unchanged production Worker in TeacherPorta
   assert.match(entry, /import productionWorker from "\.\.\/\.\.\/\.\.\/worker\/index";/);
   assert.match(entry, /export class TeacherPortalApi extends PortalEntrypoint \{\n  fetch\(request: Request\) \{ return handleForPortal\("TEACHER"/);
   assert.match(entry, /export class AdminPortalApi extends PortalEntrypoint \{\n  fetch\(request: Request\) \{ return handleForPortal\("ADMIN"/);
-  assert.match(entry, /runWithPortal\(portal, \(\) => productionWorker\.fetch\(request, env, ctx\)\)/);
+  assert.match(entry, /runWithPortal\(portal, allowLegacySessions, \(\) => productionWorker\.fetch\(request, env, ctx\)\)/);
+  assert.match(entry, /const allowLegacySessions = \(env as unknown as AudienceEnv\)\.PORTAL_ACCEPT_LEGACY_SESSIONS === "true";/, "the LEGACY transition flag defaults to off");
   assert.match(entry, /scheduled: productionWorker\.scheduled,/);
   assert.match(entry, /error: "Not found\." \}, \{ status: 404 \}/);
   assert.doesNotMatch(entry, /export \{ TeacherUpdates|export class TeacherUpdates/, "the Durable Object class stays owned by the legacy Worker");

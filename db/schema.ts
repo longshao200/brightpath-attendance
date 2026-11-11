@@ -41,9 +41,12 @@ export const authSessions = sqliteTable("auth_sessions", {
   sessionVersion: integer("session_version").notNull(),
   expiresAt: text("expires_at").notNull(),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  // Phase 3B-2A: LEGACY (legacy Worker, default) | TEACHER | ADMIN (Shared API portals).
+  portalAudience: text("portal_audience").notNull().default("LEGACY"),
 }, (table) => [
   uniqueIndex("auth_sessions_token_unique").on(table.tokenHash),
   index("auth_sessions_account_idx").on(table.accountId),
+  check("auth_sessions_portal_audience_check", sql`${table.portalAudience} IN ('LEGACY', 'TEACHER', 'ADMIN')`),
 ]);
 
 // Deliberately no Teacher FK: a completed removal keeps only its opaque identity receipt.

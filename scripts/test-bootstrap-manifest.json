@@ -1,7 +1,7 @@
 {
   "version": 1,
   "project_ref": "gglcsbjuctkumorhlqsw",
-  "schema_sha256": "1b7d15d68921e4b3866cc308c6b2d31938079be1d098bc293b77b7494b8ffd89",
+  "schema_sha256": "42b4777b579f358163256a63c509aaec5a025bb530b15088d90c47d90e048686",
   "migrations": [
     {
       "tag": "0000_true_the_phantom",
@@ -167,6 +167,11 @@
       "tag": "0032_lesson_platform_override",
       "kind": "journal",
       "sha256": "07d57e1c5c90e4d0f7c303d034b6b6dc84d07dd5f7c78f7af612d0757e66cb5d"
+    },
+    {
+      "tag": "0033_auth_session_portal_audience",
+      "kind": "journal",
+      "sha256": "ebe5b76b771a979ad67d77318a2200942f2474c822aa2e9750a01b45fbdf2c5d"
     }
   ],
   "journal": [
@@ -309,6 +314,11 @@
       "idx": 27,
       "tag": "0032_lesson_platform_override",
       "when": 1792700000000
+    },
+    {
+      "idx": 28,
+      "tag": "0033_auth_session_portal_audience",
+      "when": 1792703600000
     }
   ],
   "corrections": [

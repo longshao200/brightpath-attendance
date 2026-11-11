@@ -197,6 +197,13 @@
       "when": 1792700000000,
       "tag": "0032_lesson_platform_override",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1792703600000,
+      "tag": "0033_auth_session_portal_audience",
+      "breakpoints": true
     }
   ]
 }
