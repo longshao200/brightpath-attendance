@@ -15,6 +15,9 @@ const eslintConfig = defineConfig([
     // Phase 2A portal spike: generated build output and local runtime state.
     "spikes/**/dist/**",
     "spikes/**/.spike-runtime/**",
+    // Shared API Worker build output and local test runtime state.
+    "apps/**/dist/**",
+    "apps/**/.runtime/**",
   ]),
   {
     files: ["components/ui/**/*.{ts,tsx}", "hooks/use-mobile.ts"],

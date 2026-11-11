@@ -28,7 +28,9 @@
     "check:test-config": "node scripts/check-test-deployment.mjs",
     "deploy:test": "node scripts/deploy-test.mjs",
     "spike:portal": "node spikes/portal-split/scripts/run-spike.mjs",
-    "proof:real-api": "node spikes/real-api/scripts/run-proof.mjs"
+    "proof:real-api": "node spikes/real-api/scripts/run-proof.mjs",
+    "build:shared-api": "node scripts/build-shared-api.mjs",
+    "test:shared-api": "node apps/api/scripts/run-tests.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
