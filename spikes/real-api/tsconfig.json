@@ -1,0 +1,8 @@
+{
+  // TEST-ONLY type-check for the Phase 3A API-only proof sources. Extends the root
+  // config (same "@/" paths) because the proof imports the real app modules.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["worker/**/*.ts", "app/**/*.ts", "../../types/**/*.d.ts", "../../next-env.d.ts"],
+  "exclude": ["dist", ".proof-runtime"]
+}

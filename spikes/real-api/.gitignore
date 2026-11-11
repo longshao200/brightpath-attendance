@@ -1,0 +1,5 @@
+# API-only proof build output and local runtime state
+dist/
+.proof-runtime/
+.wrangler/
+.sites-runtime/
