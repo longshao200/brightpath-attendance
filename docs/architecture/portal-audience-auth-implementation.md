@@ -124,6 +124,6 @@ Full `npm test`, lint, type-checks, CI inventory, shards and aggregate are repor
 
 1. **Migrations not executed** anywhere real; that needs separate approval. The Test database re-bootstrap (§1.1) needs it too.
 2. **Transition flag policy:** when (if ever) to set `PORTAL_ACCEPT_LEGACY_SESSIONS="true"` on a deployed Shared API is an owner decision. The default is off.
-3. **Portal-aware links not done** (contract §10, stage 3B-3): emails, QR, Teacher reset links and the Google OAuth callback.
-4. **Deploy configuration not done:** the Shared API and portal Workers still have no deploy config (contract §10).
+3. **Portal-aware links not done** (contract §10, stage 3B-3): emails, QR, Teacher reset links and the Google OAuth callback. *Phase 3B-2: the link model is implemented with all variables unset (legacy links preserved); the Google callback move is documented, not done. See `complete-backend-integration-report.md` §1, §5, §8.*
+4. **Deploy configuration not done:** the Shared API and portal Workers still have no deploy config (contract §10). *Phase 3B-2: Staging configs prepared and dry-run validated locally, not deployed. See `complete-backend-integration-report.md` §9.*
 5. **Contract product decisions A–D** are unchanged.

@@ -7,6 +7,12 @@ import {occurrenceAt} from '../../lib/zoom-class-lifecycle.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import * as lessonPlatform from '../../lib/lesson-platform.mjs';
 
+// lib/portal-urls.ts (Phase 3B-2): link-base resolution shared by routes and email helpers.
+// Linked like lesson-platform: whenever a stripped source uses one of its names.
+const portalUrlsSource=readFileSync(new URL('../../lib/portal-urls.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
+const portalUrls=new Function('exports',`${ts.transpileModule(portalUrlsSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText}\nreturn {PORTAL_URL_VARIABLES,configuredPortalBaseUrl,portalBaseUrl,portalForAccountRole,emailPortalBaseUrls,emailLinkBase};`)({});
+export const PORTAL_URL_HELPERS=portalUrls;
+
 const restoreHelperSource=readFileSync(new URL('../../lib/zoom-restore-provider.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const restoreHelperJavascript=ts.transpileModule(restoreHelperSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
 const restoreHelperNames=['createFreshZoomRestoreMeeting','cancelRestoredZoomProvider','archiveRestoredZoomClassOccurrences','restoreArchivedZoomClassOverrides','restoredZoomLessonProjection'];
@@ -18,6 +24,10 @@ const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',impor
 export function compile(source, dependencies = {}, result = '') {
   // Shared pure resolver: link the real module wherever a stripped source uses it.
   for(const [name,value] of Object.entries(lessonPlatform))if(!(name in dependencies)&&source.includes(name))dependencies={...dependencies,[name]:value};
+  for(const [name,value] of Object.entries(portalUrls))if(!(name in dependencies)&&source.includes(name))dependencies={...dependencies,[name]:value};
+  // Slices that now resolve a portal link base read the Worker env; an empty env is the
+  // legacy/unconfigured case (no *_PORTAL_BASE_URL), so links keep their previous base.
+  if(!('env' in dependencies)&&/portalBaseUrl\(|emailLinkBase\(/.test(source))dependencies={...dependencies,env:{}};
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if (!dependencies.finalizeAttendanceStatements && /finalizeAttendanceStatements|attendanceSessionLocks/.test(source)) {
     const finalizationSource=readFileSync(new URL('../../lib/attendance-finalization.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');

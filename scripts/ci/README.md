@@ -15,7 +15,7 @@ Only the exact existing Windows-only helper skip is approved on Ubuntu.
 
 ## Inventory updates, including PR307
 
-The manifest covers all 259 files, including `tests/portal-audience-auth.test.mjs` (Phase 3B-2A), `tests/shared-api-worker-contract.test.mjs` (Phase 3B-1A), `tests/real-api-proof-contract.test.mjs` (Phase 3A proof), `tests/portal-spike-proxy.test.mjs` (Phase 2A spike), `tests/role-navigation.test.mjs` (PR312), `tests/lesson-platform-override.test.mjs`, Student QR page revalidation and
+The manifest covers all 261 files, including `tests/portal-urls.test.mjs` and `tests/split-worker-deploy-config.test.mjs` (Phase 3B-2), `tests/portal-audience-auth.test.mjs` (Phase 3B-2A), `tests/shared-api-worker-contract.test.mjs` (Phase 3B-1A), `tests/real-api-proof-contract.test.mjs` (Phase 3A proof), `tests/portal-spike-proxy.test.mjs` (Phase 2A spike), `tests/role-navigation.test.mjs` (PR312), `tests/lesson-platform-override.test.mjs`, Student QR page revalidation and
 `tests/qr-restart-download.test.mjs` for restarted-lesson downloads. Future file additions/removals
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.

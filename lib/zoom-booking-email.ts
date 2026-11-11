@@ -1,6 +1,7 @@
 import type { ApplicationDatabase } from "@/lib/database";
 import { deliverEmail, stagingEmailConfiguration } from "@/lib/email-notifications";
 import { zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
+import { emailLinkBase } from "@/lib/portal-urls";
 
 /** Presentation only. Inline styles and tables remain usable without media queries. */
 export function zoomBookingEmailHtml(details: string[][], reviewUrl: string) {
@@ -92,7 +93,7 @@ export async function notifyPendingZoomBooking(db: ApplicationDatabase, runtime:
     const recipient = String(row?.admin_email ?? "").trim();
     if (!row || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) throw new Error("Main Admin email unavailable");
     const date = row.lesson_date instanceof Date ? row.lesson_date.toISOString().slice(0,10) : String(row.lesson_date).slice(0,10);
-    const url = new URL("/",configuration.baseUrl);
+    const url = new URL("/",emailLinkBase(configuration, "ADMIN"));
     url.searchParams.set("zoomBooking",bookingId);
     url.searchParams.set("zoomDate",date);
     const details = [

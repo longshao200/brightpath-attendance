@@ -119,19 +119,30 @@ async function bundle(contents) {
   const result = await build({ stdin: { contents, resolveDir: repoRoot, loader: "ts" }, bundle: true, format: "esm", platform: "browser", external: ["cloudflare:workers"], write: false, logLevel: "silent" });
   return result.outputFiles[0].text;
 }
-export const HOSTS = { legacy: "legacy.invalid", teacher: "teacher.portal.invalid", admin: "admin.portal.invalid", apiDirect: "api.direct.invalid", broken: "broken.portal.invalid", teacherFlag: "teacher-flag.portal.invalid", adminFlag: "admin-flag.portal.invalid" };
+export const HOSTS = { legacy: "legacy.invalid", teacher: "teacher.portal.invalid", admin: "admin.portal.invalid", apiDirect: "api.direct.invalid", broken: "broken.portal.invalid", teacherFlag: "teacher-flag.portal.invalid", adminFlag: "admin-flag.portal.invalid",
+  teacherFrontend: "teacher.frontend.invalid", adminFrontend: "admin.frontend.invalid" };
 
 /**
  * options.legacyFlag: add a second Shared API Worker with PORTAL_ACCEPT_LEGACY_SESSIONS="true"
  *   (same build, same API database) behind teacher-flag/admin-flag portal hosts.
  * options.extraEnv: extra bindings for BOTH legacy and API Workers (local dummy values only).
+ * options.providers: { legacy, api } provider mocks (tests/provider-mocks.mjs); each replaces
+ *   that Worker's blocking outboundService. Unmocked hosts are still refused and recorded.
+ * options.apiVariants: [{ name, bindings, hosts: { teacher, admin } }] extra Shared API Workers
+ *   (same build, same API database, same provider mock) with additional bindings, each
+ *   behind its own Teacher/Admin portal hosts. Used for configuration-dependent checks.
+ * options.frontends: run the BUILT Teacher/Admin portal frontend Workers (apps/teacher|admin/dist)
+ *   with their static assets and ONLY the API Service Binding, as their Staging configs declare.
+ * options.r2: bind a LOCAL Miniflare R2 bucket SYSTEM_BACKUPS (separate per Worker).
  */
 export async function startTopology(postgres, options = {}) {
   const legacyScript = join(repoRoot, "dist/server/index.js");
   const apiScript = join(apiRoot, "dist/server/index.js");
-  for (const path of [legacyScript, apiScript]) if (!existsSync(path)) throw new Error(`Missing build output ${path}; run npm run test:shared-api`);
+  const frontendScript = (portal) => join(repoRoot, "apps", portal, "dist/server/index.js");
+  for (const path of [legacyScript, apiScript, ...(options.frontends ? [frontendScript("teacher"), frontendScript("admin")] : [])]) if (!existsSync(path)) throw new Error(`Missing build output ${path}; run npm run test:shared-api`);
   const outbound = { legacy: [], api: [] };
-  const block = (name) => (request) => { outbound[name].push(`${request.method} ${request.url}`); return new Response("External network blocked by the Shared API local harness", { status: 599 }); };
+  const block = (name) => options.providers?.[name]?.outboundService ?? ((request) => { outbound[name].push(`${request.method} ${request.url}`); return new Response("External network blocked by the Shared API local harness", { status: 599 }); });
+  const r2 = (bucket) => options.r2 ? { r2Buckets: { SYSTEM_BACKUPS: bucket } } : {};
   const base = { compatibilityDate: "2026-05-15", compatibilityFlags: ["nodejs_compat"], modules: true };
   // Builds use dynamic import() for lazily loaded chunks, which Miniflare cannot
   // discover automatically, so every built JS module is listed explicitly.
@@ -149,11 +160,11 @@ export async function startTopology(postgres, options = {}) {
   const mf = new Miniflare({
     workers: [
       // Legacy monolith: UNCHANGED root build, own TeacherUpdates namespace (as today).
-      { name: "legacy", ...base, ...dist(legacyScript), routes: [`${HOSTS.legacy}/*`], bindings: env, hyperdrives: { HYPERDRIVE: postgres.legacy }, durableObjects: { TEACHER_UPDATES: { className: "TeacherUpdates", useSQLite: true } }, outboundService: block("legacy") },
+      { name: "legacy", ...base, ...dist(legacyScript), routes: [`${HOSTS.legacy}/*`], bindings: env, hyperdrives: { HYPERDRIVE: postgres.legacy }, ...r2("local-backups-legacy"), durableObjects: { TEACHER_UPDATES: { className: "TeacherUpdates", useSQLite: true } }, outboundService: block("legacy") },
       // Stand-in for the legacy-owned namespace the API binds to across scripts (contract §8 DO-1).
       { name: "updates-host", ...base, script: updatesHost, durableObjects: { TEACHER_UPDATES: { className: "TeacherUpdates", useSQLite: true } } },
       // Shared API Worker: new independent build; no public route except a probe of its default export.
-      { name: "api", ...base, ...dist(apiScript), routes: [`${HOSTS.apiDirect}/*`], bindings: { ...env, SHARED_API_DIAGNOSTICS: "1" }, hyperdrives: { HYPERDRIVE: postgres.api },
+      { name: "api", ...base, ...dist(apiScript), routes: [`${HOSTS.apiDirect}/*`], bindings: { ...env, SHARED_API_DIAGNOSTICS: "1" }, hyperdrives: { HYPERDRIVE: postgres.api }, ...r2("local-backups-api"),
         durableObjects: { TEACHER_UPDATES: { className: "TeacherUpdates", scriptName: "updates-host", useSQLite: true } }, outboundService: block("api") },
       { name: "teacher-portal", ...base, script: portalScript, routes: [`${HOSTS.teacher}/*`], serviceBindings: { API: { name: "api", entrypoint: "TeacherPortalApi" } } },
       { name: "admin-portal", ...base, script: portalScript, routes: [`${HOSTS.admin}/*`], serviceBindings: { API: { name: "api", entrypoint: "AdminPortalApi" } } },
@@ -165,6 +176,15 @@ export async function startTopology(postgres, options = {}) {
         { name: "teacher-flag-portal", ...base, script: portalScript, routes: [`${HOSTS.teacherFlag}/*`], serviceBindings: { API: { name: "api-flag", entrypoint: "TeacherPortalApi" } } },
         { name: "admin-flag-portal", ...base, script: portalScript, routes: [`${HOSTS.adminFlag}/*`], serviceBindings: { API: { name: "api-flag", entrypoint: "AdminPortalApi" } } },
       ] : []),
+      ...(options.frontends ? [["teacher", "TeacherPortalApi", HOSTS.teacherFrontend], ["admin", "AdminPortalApi", HOSTS.adminFrontend]].map(([portal, entrypoint, host]) => (
+        { name: `${portal}-frontend`, ...base, ...dist(frontendScript(portal)), routes: [`${host}/*`], assets: { directory: join(repoRoot, "apps", portal, "dist/client"), binding: "ASSETS" },
+          serviceBindings: { API: { name: "api", entrypoint } }, outboundService: block("api") })) : []),
+      ...(options.apiVariants ?? []).flatMap((variant) => [
+        { name: variant.name, ...base, ...dist(apiScript), bindings: { ...env, SHARED_API_DIAGNOSTICS: "1", ...variant.bindings }, hyperdrives: { HYPERDRIVE: postgres.api }, ...r2("local-backups-api"),
+          durableObjects: { TEACHER_UPDATES: { className: "TeacherUpdates", scriptName: "updates-host", useSQLite: true } }, outboundService: block("api") },
+        { name: `${variant.name}-teacher-portal`, ...base, script: portalScript, routes: [`${variant.hosts.teacher}/*`], serviceBindings: { API: { name: variant.name, entrypoint: "TeacherPortalApi" } } },
+        { name: `${variant.name}-admin-portal`, ...base, script: portalScript, routes: [`${variant.hosts.admin}/*`], serviceBindings: { API: { name: variant.name, entrypoint: "AdminPortalApi" } } },
+      ]),
     ],
   });
   await mf.ready;

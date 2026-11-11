@@ -1,11 +1,12 @@
 import type { ApplicationDatabase } from "@/lib/database";
 import { malaysiaLessonWindow } from "@/lib/lesson-time";
 import { testEmailConfiguration } from '@/lib/test-provider-network';
+import { emailLinkBase, emailPortalBaseUrls } from "@/lib/portal-urls";
 
 export const REMINDER_TYPES = ["CLASS_30_MIN", "CLASS_5_MIN", "CLASS_END_5_MIN"] as const;
 export type ReminderType = (typeof REMINDER_TYPES)[number];
 
-export type EmailConfiguration = { apiKey: string; from: string; baseUrl: URL; testTransport?: (url: string, init: RequestInit) => Promise<Response> };
+export type EmailConfiguration = { apiKey: string; from: string; baseUrl: URL; portalBaseUrls?: { TEACHER: URL | null; ADMIN: URL | null }; testTransport?: (url: string, init: RequestInit) => Promise<Response> };
 
 export function stagingEmailConfiguration(runtime: Record<string, unknown>): EmailConfiguration {
   if (runtime.ENVIRONMENT === 'test') return testEmailConfiguration(runtime);
@@ -16,7 +17,7 @@ export function stagingEmailConfiguration(runtime: Record<string, unknown>): Ema
   if (!apiKey || !from || !rawBaseUrl) throw new Error("Email notifications are not configured.");
   const baseUrl = new URL(rawBaseUrl);
   if (baseUrl.protocol !== "https:") throw new Error("APP_BASE_URL must use HTTPS.");
-  return { apiKey, from, baseUrl };
+  return { apiKey, from, baseUrl, portalBaseUrls: emailPortalBaseUrls(runtime) };
 }
 
 // A definite provider rejection can be retried; transport/5xx failures may have
@@ -81,7 +82,7 @@ export async function processDueReminders(db: ApplicationDatabase, configuration
     if (!claim.results.length) continue;
     const id = String(claim.results[0].id);
     try {
-      const response = await deliverEmail(configuration, { to: row.teacher_email, ...reminderMessage(row, type, configuration.baseUrl) });
+      const response = await deliverEmail(configuration, { to: row.teacher_email, ...reminderMessage(row, type, emailLinkBase(configuration, "TEACHER")) });
       await db.prepare("UPDATE email_deliveries SET status='SENT', provider_message_id=?, sent_at=CURRENT_TIMESTAMP, error_message=NULL WHERE id=?").bind(response.id ?? null, id).run();
       sent++;
     } catch (error) {
@@ -142,7 +143,7 @@ export async function processMonthlyNoteReminders(db: ApplicationDatabase, confi
   for (const [teacherId, lessons] of teachers) {
     const teacher = lessons[0];
     const key = `teacher:${teacherId}:missing-notes:${period.month}`;
-    const message = monthlyNoteMessage(teacher.teacher_name, period.month, lessons, configuration.baseUrl);
+    const message = monthlyNoteMessage(teacher.teacher_name, period.month, lessons, emailLinkBase(configuration, "TEACHER"));
     // The immutable snapshot makes any definite-rejection retry identical. The
     // unique ledger key and conditional claim serialize concurrent cron runs.
     const claim = await db.prepare(`INSERT INTO email_deliveries

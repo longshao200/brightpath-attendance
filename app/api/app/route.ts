@@ -30,6 +30,7 @@ import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
+import { emailLinkBase, portalBaseUrl } from "@/lib/portal-urls";
 
 type Payload = Record<string, unknown> & { action?: string };
 
@@ -986,7 +987,7 @@ export async function POST(request: Request) {
           db.prepare("UPDATE activation_tokens SET used_at=CURRENT_TIMESTAMP WHERE teacher_id=? AND used_at IS NULL").bind(teacherId),
           db.prepare("INSERT INTO activation_tokens (id, teacher_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(id(), teacherId, await sha256(token), expires),
         ]);
-        return Response.json({ ok: true, activationUrl: new URL(`/activate?token=${encodeURIComponent(token)}`, configuration.baseUrl).href, activationRecovered: true });
+        return Response.json({ ok: true, activationUrl: new URL(`/activate?token=${encodeURIComponent(token)}`, emailLinkBase(configuration, "TEACHER")).href, activationRecovered: true });
       }
       case "resend_activation_email": {
         if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
@@ -1008,7 +1009,7 @@ export async function POST(request: Request) {
           db.prepare("INSERT INTO activation_tokens (id, teacher_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(id(), teacherId, await sha256(token), expires),
         ]);
         const url = new URL(request.url);
-        return Response.json({ ok: true, passwordResetUrl: `${url.origin}/reset-teacher?token=${token}` });
+        return Response.json({ ok: true, passwordResetUrl: `${portalBaseUrl("TEACHER", env as unknown as Record<string, unknown>, url.origin).origin}/reset-teacher?token=${token}` });
       }
       case "edit_teacher": {
         if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
@@ -2221,7 +2222,7 @@ export async function POST(request: Request) {
         calendarMs = performance.now() - calendarStartedAt;
         const url = new URL(request.url);
         const projectedRoster = roster.results.map((student) => ({ id: student.student_id, english_full_name: student.english_full_name, status: "PENDING", method: null, check_in_time: null }));
-        return respond({ ok: true, ...calendarSyncFeedback(sync), sessionId, qrUrl: `${url.origin}/qr?token=${qrToken}`, roster: projectedRoster, session: { id: sessionId, lesson_instance_id: lessonId, class_id: classId, teacher_id: actualTeacherId, status: "OPEN", display_status: "OPEN", lesson_note: null, qr_access_code: qrToken, qr_available: attendanceMode === "QR" ? 1 : 0, class_name: classRow.class_name ?? classRow.name ?? "Class", type: lessonType, lesson_date: lessonDate, start_time: startTime, end_time: endTime, present_count: 0, roster_count: Number(roster.results.length), roster: projectedRoster } }, { status: 201 });
+        return respond({ ok: true, ...calendarSyncFeedback(sync), sessionId, qrUrl: `${portalBaseUrl("PUBLIC_QR", env as unknown as Record<string, unknown>, url.origin).origin}/qr?token=${qrToken}`, roster: projectedRoster, session: { id: sessionId, lesson_instance_id: lessonId, class_id: classId, teacher_id: actualTeacherId, status: "OPEN", display_status: "OPEN", lesson_note: null, qr_access_code: qrToken, qr_available: attendanceMode === "QR" ? 1 : 0, class_name: classRow.class_name ?? classRow.name ?? "Class", type: lessonType, lesson_date: lessonDate, start_time: startTime, end_time: endTime, present_count: 0, roster_count: Number(roster.results.length), roster: projectedRoster } }, { status: 201 });
       }
       case "edit_session": {
         const sessionId = required(body.sessionId, "Session");

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { capture, comparable, ORIGIN } from "./compare.mjs";
 import { apiRoot, CLASS_ONE_TIMES, HOSTS, IDS, mytDate, PASSWORD, PERSONAS, postgresAvailable, requester, startPostgres, startTopology } from "./harness.mjs";
 
 const today = mytDate();
@@ -135,34 +136,6 @@ const STEPS = [
 ];
 
 const ADMIN_SIDE = new Set(["admin", "viewAsOne", "viewAsTwo", "forgedView", "expired", "disabled", "logoutAdmin"]);
-const ORIGIN = /https:\/\/(legacy\.invalid|teacher\.portal\.invalid|admin\.portal\.invalid)/g;
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-const HEX64 = /\b[0-9a-f]{64}\b/g;
-const ISO = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}(:?\d{2})?)?/g;
-const TOKEN_PARAM = /([?&](token|state)=)[^&"\s]+/g;
-const norm = (value) => typeof value === "string" ? value.replace(ORIGIN, "<origin>").replace(UUID, "<uuid>").replace(HEX64, "<hex64>").replace(ISO, "<ts>").replace(TOKEN_PARAM, "$1<token>")
-  : Array.isArray(value) ? value.map(norm) : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, /^(qrToken|accessCode|token|code)$/.test(k) && typeof v === "string" ? "<secret>" : /_ms$/.test(k) && typeof v === "number" ? "<ms>" : norm(v)])) : value;
-
-async function capture(response) {
-  const type = response.headers.get("content-type") ?? "";
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  const binary = /application\/(pdf|vnd\.openxmlformats)/.test(type);
-  let body;
-  if (binary) body = { binaryLength: bytes.length, magic: Buffer.from(bytes.slice(0, 4)).toString("hex") };
-  else { const text = new TextDecoder().decode(bytes); try { body = JSON.parse(text); } catch { body = text; } }
-  return {
-    status: response.status,
-    contentType: type || null,
-    cacheControl: response.headers.get("cache-control"),
-    location: response.headers.get("location"),
-    contentDisposition: response.headers.get("content-disposition"),
-    setCookie: response.headers.getSetCookie(),
-    body,
-    raw: binary ? null : body,
-    diagnostics: { portal: response.headers.get("x-shared-api-portal"), stripped: response.headers.get("x-shared-api-stripped") },
-  };
-}
-const comparable = (r) => norm({ status: r.status, contentType: r.contentType, cacheControl: r.cacheControl, location: r.location, contentDisposition: r.contentDisposition, setCookie: r.setCookie, body: r.body });
 
 describe("golden comparison: legacy Worker vs Shared API Worker", { skip: postgresAvailable() ? false : "BLOCKED: local PostgreSQL 16 server binaries unavailable" }, () => {
   let pg, topo, send;
