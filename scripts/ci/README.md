@@ -15,7 +15,7 @@ Only the exact existing Windows-only helper skip is approved on Ubuntu.
 
 ## Inventory updates, including PR307
 
-The manifest covers all 255 files, including `tests/role-navigation.test.mjs` (PR312), `tests/lesson-platform-override.test.mjs`, Student QR page revalidation and
+The manifest covers all 256 files, including `tests/portal-spike-proxy.test.mjs` (Phase 2A spike), `tests/role-navigation.test.mjs` (PR312), `tests/lesson-platform-override.test.mjs`, Student QR page revalidation and
 `tests/qr-restart-download.test.mjs` for restarted-lesson downloads. Future file additions/removals
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
