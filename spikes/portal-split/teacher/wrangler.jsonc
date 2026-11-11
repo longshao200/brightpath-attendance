@@ -1,0 +1,12 @@
+// TEST-ONLY local configuration for the Teacher portal spike. Never deployed.
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "brightpath-portal-spike-teacher",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": { "binding": "ASSETS" },
+  "services": [{ "binding": "API", "service": "brightpath-portal-spike-api" }]
+}
