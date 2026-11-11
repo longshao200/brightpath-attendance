@@ -1,5 +1,5 @@
 {
-  "sourceSha": "f7638436ff8d7f030836dc04f1999dad888bdadb",
+  "sourceSha": "d0850d7790e2193355e33f002b47d51e69770a6d",
   "files": {
     "tests/app-refresh-performance-runtime.test.mjs": {
       "tests": 5,
@@ -964,6 +964,14 @@
     "tests/session-presence-layout.test.mjs": {
       "tests": 3,
       "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/shared-api-worker-contract.test.mjs": {
+      "tests": 7,
+      "passed": 7,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
