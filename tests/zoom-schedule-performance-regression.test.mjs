@@ -13,11 +13,14 @@ for(const postgres of [false,true])for(const actor of ['qa-admin','ngck'])test(`
  const sources=result.body.replacementSourceLessons;
  assert.equal(sources.filter(row=>row.id.startsWith('perf-source-')).length,71);
  assert.ok(!sources.some(row=>row.id==='perf-source-1'));
- assert.ok(sources.every(row=>row.original_provider_account_key&&row.original_zoom_meeting_id));
+ const zoomSources=sources.filter(row=>row.original_platform_type==='ZOOM'),otherSources=sources.filter(row=>row.original_platform_type!=='ZOOM');
+ assert.ok(zoomSources.every(row=>row.original_provider_account_key&&row.original_zoom_meeting_id));
+ // Non-Zoom Regular sources (new meeting, no provider source) never carry a Zoom identity.
+ assert.ok(otherSources.length>0&&otherSources.every(row=>!row.original_provider_account_key&&!row.original_zoom_meeting_id&&row.class_id==='qa-team'));
  assert.equal(h.calls.length,0,'board must not verify individual meetings');
  const denied=await h.call('qa-outsider','zoom-schedule');assert.equal(denied.status,200);assert.deepEqual(denied.body.replacementSourceLessons,[]);
  await h.exec("UPDATE zoom_class_mappings SET disposition='IGNORED',class_id=NULL,class_slot_id=NULL");
- const missing=await h.call(actor,'zoom-schedule');assert.equal(missing.status,200);assert.deepEqual(missing.body.replacementSourceLessons,[]);
+ const missing=await h.call(actor,'zoom-schedule');assert.equal(missing.status,200);assert.deepEqual(missing.body.replacementSourceLessons.filter(row=>row.class_id==='qa-fixed'),[],'unmapped Zoom sources are never offered');
 });
 
 for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`Extra approve for actual imported class keeps provider verification and calendar gates (${account}, ${postgres?'Postgres':'SQLite'})`,async t=>{

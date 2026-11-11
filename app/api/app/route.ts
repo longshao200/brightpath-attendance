@@ -222,24 +222,6 @@ async function ensureClassAccess(user: Awaited<ReturnType<typeof requireUser>>, 
   return row;
 }
 
-/**
- * A Zoom-source Replacement (Zoom Regular -> Zoom Replacement) keeps the existing
- * provider recovery lifecycle. Lesson-level Platform overrides never enter it:
- * a non-Zoom Replacement of a Zoom Regular keeps the original meeting untouched,
- * and a Zoom Replacement of a non-Zoom Regular owns only its own new meeting.
- */
-async function isZoomSourceReplacement(replacementId: string) {
-  const row = await getDb().prepare(`SELECT li.platform_type AS lesson_platform_type, c.platform_type AS class_platform_type, ws.platform_type AS slot_platform_type,
-      EXISTS(SELECT 1 FROM zoom_booking_requests b WHERE b.approved_lesson_id=li.id AND b.provider_account_key IS NOT NULL) AS has_zoom_booking,
-      (SELECT b.original_platform_type FROM zoom_booking_requests b WHERE b.approved_lesson_id=li.id AND b.original_platform_type IS NOT NULL LIMIT 1) AS booking_original_platform
-    FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id
-    WHERE li.id=? AND li.type='REPLACEMENT' LIMIT 1`).bind(replacementId).first<Record<string, unknown>>();
-  if (!row) return false;
-  if (row.lesson_platform_type && row.lesson_platform_type !== "ZOOM") return false;
-  if (row.booking_original_platform && row.booking_original_platform !== "ZOOM") return false;
-  return row.class_platform_type === "ZOOM" || row.slot_platform_type === "ZOOM" || Boolean(row.has_zoom_booking);
-}
-
 async function ensureLessonAttendanceAccess(user: Awaited<ReturnType<typeof requireUser>>, lessonInstanceId: string) {
   const row = await getDb().prepare(`SELECT li.*, c.teacher_id AS class_teacher_id, c.name AS class_name, c.subject AS class_subject
     FROM lesson_instances li JOIN classes c ON c.id=li.class_id
@@ -1724,6 +1706,23 @@ export async function POST(request: Request) {
         return Response.json({ok:true,cancellationConfirmed:confirmed,occurrenceStatus:lesson.status,providerStatus:booking?.provider_status ?? "UNKNOWN"});
       }
       case "cancel_lesson": {
+        /**
+         * A Zoom-source Replacement (Zoom Regular -> Zoom Replacement) keeps the existing
+         * provider recovery lifecycle. Lesson-level Platform overrides never enter it:
+         * a non-Zoom Replacement of a Zoom Regular keeps the original meeting untouched,
+         * and a Zoom Replacement of a non-Zoom Regular owns only its own new meeting.
+         */
+        async function isZoomSourceReplacement(replacementId: string) {
+          const row = await getDb().prepare(`SELECT li.platform_type AS lesson_platform_type, c.platform_type AS class_platform_type, ws.platform_type AS slot_platform_type,
+              EXISTS(SELECT 1 FROM zoom_booking_requests b WHERE b.approved_lesson_id=li.id AND b.provider_account_key IS NOT NULL) AS has_zoom_booking,
+              (SELECT b.original_platform_type FROM zoom_booking_requests b WHERE b.approved_lesson_id=li.id AND b.original_platform_type IS NOT NULL LIMIT 1) AS booking_original_platform
+            FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id
+            WHERE li.id=? AND li.type='REPLACEMENT' LIMIT 1`).bind(replacementId).first<Record<string, unknown>>();
+          if (!row) return false;
+          if (row.lesson_platform_type && row.lesson_platform_type !== "ZOOM") return false;
+          if (row.booking_original_platform && row.booking_original_platform !== "ZOOM") return false;
+          return row.class_platform_type === "ZOOM" || row.slot_platform_type === "ZOOM" || Boolean(row.has_zoom_booking);
+        }
         const classId = required(body.classId, "Class");
         const lessonDate = required(body.lessonDate, "Lesson Date");
         if (lessonDate < malaysiaNow().date && !(await db.prepare("SELECT 1 FROM lesson_instances li WHERE li.id=? AND li.class_id=? AND li.type='REPLACEMENT' AND li.status='CANCELLED'").bind(text(body.occurrenceId),classId).first() && await isZoomSourceReplacement(text(body.occurrenceId)))) return Response.json({ error: "Past lesson occurrences cannot be cancelled from this workflow." }, { status: 409 });

@@ -11,7 +11,7 @@ const now = Date.parse('2026-10-09T10:00:00Z'); // 18:00 Malaysia.
 function harness(t) {
   const h = fixture(t), calls = [], seriesCalls = [], calendarCalls = [];
   h.sqlite.exec(`DROP TABLE zoom_booking_requests;
-    CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,class_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,
+    CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,original_platform_type TEXT,class_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,
       status TEXT,provider_status TEXT,provider_account_key TEXT,provider_meeting_id TEXT,approved_lesson_id TEXT,updated_at TEXT);
   `);
   let failure = null;
