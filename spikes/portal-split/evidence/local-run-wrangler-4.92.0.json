@@ -1,0 +1,634 @@
+{
+  "sourceHead": "afd7f01fc4be830b10a5dc743409a1c5c27f20ac",
+  "started": "2026-11-11T13:14:08.345Z",
+  "finished": "2026-11-11T13:14:45.999Z",
+  "node": "v24.22.1",
+  "wrangler": "4.92.0",
+  "wranglerMode": "vite-plugin pinned wrangler",
+  "upstreamProtocol": "https",
+  "summary": {
+    "PASS": 52,
+    "FAIL": 2
+  },
+  "results": [
+    {
+      "id": "BUILD-TEACHER",
+      "title": "teacher independent build (vinext)",
+      "status": "PASS",
+      "evidence": {
+        "exitCode": 0,
+        "seconds": 3.117,
+        "tail": [
+          "    Automatic classification will be improved in a future release.",
+          "  Build complete. Run `vinext start` to start the production server."
+        ]
+      }
+    },
+    {
+      "id": "BUILD-ADMIN",
+      "title": "admin independent build (vinext)",
+      "status": "PASS",
+      "evidence": {
+        "exitCode": 0,
+        "seconds": 3.228,
+        "tail": [
+          "    Automatic classification will be improved in a future release.",
+          "  Build complete. Run `vinext start` to start the production server."
+        ]
+      }
+    },
+    {
+      "id": "BUILD-API",
+      "title": "api independent build (Vite + Cloudflare plugin)",
+      "status": "PASS",
+      "evidence": {
+        "exitCode": 0,
+        "seconds": 1.1,
+        "tail": [
+          "dist/brightpath_portal_spike_api/wrangler.json         1.57 kB │ gzip: 0.78 kB",
+          "dist/brightpath_portal_spike_api/index.js             12.04 kB │ gzip: 3.79 kB",
+          "✓ built in 44ms"
+        ]
+      }
+    },
+    {
+      "id": "IND-00",
+      "title": "Three independent wrangler dev processes started locally",
+      "status": "PASS",
+      "evidence": {
+        "api": {
+          "pid": 3443,
+          "port": 8800
+        },
+        "teacher": {
+          "pid": 3491,
+          "port": 8801
+        },
+        "admin": {
+          "pid": 3492,
+          "port": 8802
+        }
+      }
+    },
+    {
+      "id": "SB-01",
+      "title": "Teacher portal GET /api/echo reaches shared API through Service Binding",
+      "status": "PASS",
+      "evidence": {
+        "status": 200,
+        "contentType": "application/json",
+        "portal": "teacher",
+        "apiIsolateId": "ceef53bf-452f-405e-8397-b071b5a20b12"
+      }
+    },
+    {
+      "id": "SB-02",
+      "title": "Admin portal reaches the same shared API Worker",
+      "status": "PASS",
+      "evidence": {
+        "teacherApiIsolate": "ceef53bf-452f-405e-8397-b071b5a20b12",
+        "adminApiIsolate": "ceef53bf-452f-405e-8397-b071b5a20b12",
+        "sameIsolate": true,
+        "note": "Same API Worker name/binding target; isolate identity is informational (workerd may reuse or recycle isolates)."
+      }
+    },
+    {
+      "id": "SB-03",
+      "title": "POST JSON body and Content-Type are forwarded",
+      "status": "PASS",
+      "evidence": {
+        "method": "POST",
+        "body": {
+          "lesson": "dummy",
+          "n": 3,
+          "nested": {
+            "ok": true
+          },
+          "text": "陈 Mei"
+        },
+        "requestContentType": "application/json; charset=utf-8"
+      }
+    },
+    {
+      "id": "SB-04",
+      "title": "Query parameters are forwarded",
+      "status": "PASS",
+      "evidence": {
+        "week": "2026-11-09",
+        "teacher": "t 1",
+        "flag": ""
+      }
+    },
+    {
+      "id": "SB-05",
+      "title": "Service Binding preserves the request URL the portal Worker received",
+      "status": "PASS",
+      "evidence": {
+        "clientRequested": "https://teacher.brightpath.test:8801/api/echo?x=1",
+        "portalWorkerSaw": "https://teacher.brightpath.test:8801/api/echo?x=1",
+        "apiWorkerSaw": "https://teacher.brightpath.test:8801/api/echo?x=1"
+      }
+    },
+    {
+      "id": "SB-05b",
+      "title": "Browser-facing scheme reaches the Workers unchanged (https stays https)",
+      "status": "PASS",
+      "evidence": {
+        "portalWorkerSaw": "https://teacher.brightpath.test:8801/__spike/echo",
+        "upstreamProtocolFlag": "https"
+      }
+    },
+    {
+      "id": "SB-06",
+      "title": "Host header seen by the API",
+      "status": "PASS",
+      "evidence": {
+        "hostHeaderSentByClient": "teacher.brightpath.test:8801",
+        "hostHeaderSeenByApi": "teacher.brightpath.test:8801",
+        "urlHostSeenByApi": "teacher.brightpath.test:8801",
+        "forwardedHeaders": {
+          "cf-connecting-ip": "127.0.0.1"
+        }
+      }
+    },
+    {
+      "id": "SB-07",
+      "title": "Service Binding forwards the Origin header the portal Worker received",
+      "status": "PASS",
+      "evidence": {
+        "clientSent": "https://admin.brightpath.test:8802",
+        "portalWorkerSaw": "https://admin.brightpath.test:8802",
+        "apiWorkerSaw": "https://admin.brightpath.test:8802",
+        "originEqualsApiUrlOrigin": true
+      }
+    },
+    {
+      "id": "SB-08",
+      "title": "Cookie header is forwarded",
+      "status": "PASS",
+      "evidence": {
+        "cookie": "a=1; bp_spike_other=xyz"
+      }
+    },
+    {
+      "id": "SB-09",
+      "title": "Non-200 status, body and Content-Type are returned unchanged",
+      "status": "PASS",
+      "evidence": {
+        "status": 418,
+        "body": "status 418",
+        "contentType": "text/plain; charset=utf-8",
+        "notFound": 404
+      }
+    },
+    {
+      "id": "SB-10",
+      "title": "Multiple Set-Cookie headers survive Service Binding proxying",
+      "status": "PASS",
+      "evidence": {
+        "setCookie": [
+          "bp_spike_a=1; HttpOnly; Secure; SameSite=Lax; Path=/",
+          "bp_spike_b=2; HttpOnly; Secure; SameSite=Lax; Path=/"
+        ]
+      }
+    },
+    {
+      "id": "SB-11",
+      "title": "Client-supplied internal portal headers are stripped and replaced",
+      "status": "PASS",
+      "evidence": {
+        "portalSeenByApi": "teacher",
+        "internalHeadersSeenByApi": [
+          "x-brightpath-portal"
+        ],
+        "spoofedAdminLoginOnTeacher": 403
+      }
+    },
+    {
+      "id": "SB-12",
+      "title": "Uncaught API exception is returned to the portal as an error response",
+      "status": "PASS",
+      "evidence": {
+        "status": 502,
+        "contentType": "application/json",
+        "bodyStart": "{\"error\":\"API_UNAVAILABLE\",\"portal\":\"teacher\",\"detail\":\"Spike API deliberate exception\"}",
+        "proxyCaught": true
+      }
+    },
+    {
+      "id": "SB-13a",
+      "title": "Portal-side cancellation of a streamed API response propagates over the Service Binding",
+      "status": "PASS",
+      "evidence": {
+        "probe": {
+          "status": 200,
+          "first": "tick 1\n"
+        },
+        "apiState": "aborted-signal"
+      }
+    },
+    {
+      "id": "SB-13",
+      "title": "Browser/client disconnect propagates through local ingress, portal and binding to the API stream",
+      "status": "PASS",
+      "evidence": {
+        "firstChunk": {
+          "status": 200,
+          "first": "tick 1\n"
+        },
+        "apiState": "aborted-signal"
+      }
+    },
+    {
+      "id": "SB-14",
+      "title": "Portal proxy refuses the other portal's API namespace before forwarding",
+      "status": "PASS",
+      "evidence": {
+        "teacherToAdminApi": 404,
+        "adminToTeacherApi": 404
+      }
+    },
+    {
+      "id": "SB-15",
+      "title": "Shared API rejects direct requests without a portal identity",
+      "status": "PASS",
+      "evidence": {
+        "status": 400,
+        "note": "Local wrangler dev always opens a port; production API must have no routes/workers.dev so only bindings reach it."
+      }
+    },
+    {
+      "id": "AUTH-01",
+      "title": "Teacher login on Teacher portal sets a host-only HttpOnly; Secure; SameSite=Lax; Path=/ cookie",
+      "status": "PASS",
+      "evidence": {
+        "setCookie": "bp_spike_session=<session-id>; HttpOnly; Secure; SameSite=Lax; Path=/"
+      }
+    },
+    {
+      "id": "AUTH-02",
+      "title": "Teacher portal rejects Main Admin login",
+      "status": "PASS",
+      "evidence": {
+        "status": 403,
+        "error": "PORTAL_ROLE_MISMATCH"
+      }
+    },
+    {
+      "id": "AUTH-03",
+      "title": "Admin portal rejects Teacher login",
+      "status": "PASS",
+      "evidence": {
+        "status": 403,
+        "error": "PORTAL_ROLE_MISMATCH"
+      }
+    },
+    {
+      "id": "AUTH-04",
+      "title": "Each portal authorizes only its own role's resource",
+      "status": "PASS",
+      "evidence": {
+        "teacherResource": 200,
+        "adminResource": 200,
+        "adminResourceWithoutSession": 401
+      }
+    },
+    {
+      "id": "AUTH-05",
+      "title": "A Teacher session cookie replayed on the Admin portal is rejected (session bound to portal)",
+      "status": "PASS",
+      "evidence": {
+        "ownPortal": 200,
+        "replayedOnAdmin": 401,
+        "replayedOnAdminResource": 401
+      }
+    },
+    {
+      "id": "AUTH-06",
+      "title": "Logout revokes the session in the shared API and clears the cookie",
+      "status": "PASS",
+      "evidence": {
+        "logout": 200,
+        "revoked": true,
+        "clearingCookie": "bp_spike_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0",
+        "oldCookieAfterLogout": 401
+      }
+    },
+    {
+      "id": "WS-01",
+      "title": "Unauthenticated WebSocket upgrade is rejected",
+      "status": "PASS",
+      "evidence": {
+        "status": 401,
+        "body": "{\"error\":\"UNAUTHENTICATED\"}"
+      }
+    },
+    {
+      "id": "WS-02",
+      "title": "WebSocket upgrade with a foreign Origin is rejected",
+      "status": "PASS",
+      "evidence": {
+        "status": 403,
+        "body": "{\"error\":\"Cross-origin subscription denied.\",\"origin\":\"https://admin.brightpath.test:8802\",\"expected\":\"https://teacher.brightpath.test:8801\"}"
+      }
+    },
+    {
+      "id": "WS-03",
+      "title": "Teacher portal WebSocket handshake, ready message, ping/pong, server push and client close",
+      "status": "PASS",
+      "evidence": {
+        "ready": {
+          "type": "ready",
+          "portal": "teacher",
+          "leaseUntil": 1794402863989
+        },
+        "messages": [
+          "{\"type\":\"ready\",\"portal\":\"teacher\",\"leaseUntil\":1794402863989}",
+          "pong",
+          "{\"type\":\"changed\",\"message\":\"changed-by-teacher\"}"
+        ],
+        "delivered": 1,
+        "closed": {
+          "code": 1000,
+          "reason": "Closed"
+        }
+      }
+    },
+    {
+      "id": "WS-04",
+      "title": "Admin portal WebSocket works and is isolated from Teacher channel",
+      "status": "PASS",
+      "evidence": {
+        "adminMessages": [
+          "{\"type\":\"ready\",\"portal\":\"admin\",\"leaseUntil\":1794402864223}",
+          "{\"type\":\"changed\",\"message\":\"changed-by-admin\"}"
+        ],
+        "teacherMessages": [
+          "{\"type\":\"ready\",\"portal\":\"teacher\",\"leaseUntil\":1794402864215}"
+        ]
+      }
+    },
+    {
+      "id": "WS-05",
+      "title": "Teacher session cannot open the Admin portal live channel",
+      "status": "PASS",
+      "evidence": {
+        "status": 401,
+        "body": "{\"error\":\"UNAUTHENTICATED\"}"
+      }
+    },
+    {
+      "id": "WS-06a",
+      "title": "Client-driven renewal: a new connection before expiry gets a fresh lease (current client pattern: renew at 55s of 60s)",
+      "status": "PASS",
+      "evidence": {
+        "firstLeaseUntil": 1794402864655,
+        "renewedLeaseUntil": 1794402866219,
+        "renewedPong": true
+      }
+    },
+    {
+      "id": "WS-06b",
+      "title": "Server backstop: Durable Object alarm closes an expired-lease socket and the close reaches the client through the binding",
+      "status": "FAIL",
+      "evidence": {
+        "error": "client did not observe lease close",
+        "observed": {
+          "closed": null,
+          "closedAfterMs": 9014,
+          "before": {
+            "alarms": 0,
+            "leaseCloses": 0,
+            "openSockets": 0
+          },
+          "after": {
+            "alarms": 2,
+            "leaseCloses": 1,
+            "openSockets": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "WS-08",
+      "title": "Server-initiated close from a Durable Object message handler reaches the client through the binding",
+      "status": "PASS",
+      "evidence": {
+        "code": 1000,
+        "reason": "Client requested close"
+      }
+    },
+    {
+      "id": "WS-07",
+      "title": "Logout invalidates future live-channel connections",
+      "status": "PASS",
+      "evidence": {
+        "status": 401,
+        "body": "{\"error\":\"UNAUTHENTICATED\"}",
+        "note": "Already-open sockets end at lease expiry (max lease), matching the current TeacherUpdates design."
+      }
+    },
+    {
+      "id": "CTRL-01",
+      "title": "Control (no binding): client disconnect cancels a streamed API response",
+      "status": "PASS",
+      "evidence": {
+        "firstChunk": {
+          "status": 200,
+          "first": "tick 1\n"
+        },
+        "apiState": "aborted-signal"
+      }
+    },
+    {
+      "id": "CTRL-02",
+      "title": "Control (no binding): Durable Object lease close reaches a directly connected client",
+      "status": "FAIL",
+      "evidence": {
+        "error": "direct client did not observe lease close",
+        "observed": {
+          "opened": true,
+          "closed": null,
+          "rejected": null,
+          "apiOrigin": "https://localhost:8800",
+          "messages": [
+            "{\"type\":\"ready\",\"portal\":\"teacher\",\"leaseUntil\":1794402876266}"
+          ]
+        }
+      }
+    },
+    {
+      "id": "ST-01",
+      "title": "Each portal serves only its own pages",
+      "status": "PASS",
+      "evidence": {
+        "teacher": 200,
+        "admin": 200,
+        "teacherContentType": "text/html; charset=utf-8"
+      }
+    },
+    {
+      "id": "ST-02",
+      "title": "Deep links render directly on first request (refresh-safe)",
+      "status": "PASS",
+      "evidence": {
+        "teacherDeepLink": 200,
+        "adminDeepLink": 200
+      }
+    },
+    {
+      "id": "ST-03",
+      "title": "Routes of the other portal are not served",
+      "status": "PASS",
+      "evidence": {
+        "teacherServesAdminRoute": 404,
+        "adminServesTeacherRoute": 404
+      }
+    },
+    {
+      "id": "ST-04",
+      "title": "Static assets are served by the owning portal only",
+      "status": "PASS",
+      "evidence": {
+        "pngOwn": 200,
+        "pngOnOtherPortal": 404,
+        "clientBundle": "/assets/layout-segment-context-3cWEoNh2.js",
+        "bundleStatus": 200,
+        "bundleOnOtherPortal": 404
+      }
+    },
+    {
+      "id": "ST-05",
+      "title": "Image endpoint is owned by each portal (not proxied to API)",
+      "status": "PASS",
+      "evidence": {
+        "teacherImage": 200,
+        "teacherImageType": "image/png",
+        "adminImage": 200,
+        "adminRequestingTeacherAsset": 404,
+        "transform": "passthrough (no IMAGES binding in spike)"
+      }
+    },
+    {
+      "id": "BR-01",
+      "title": "Browser: Teacher deep link loads over HTTPS, hydrates, reload keeps the route",
+      "status": "PASS",
+      "evidence": {
+        "status": 200,
+        "id": "dummy-42",
+        "hydrated": true,
+        "failedRequests": 0
+      }
+    },
+    {
+      "id": "BR-02",
+      "title": "Browser: Admin deep link loads, hydrates and loads its own image",
+      "status": "PASS",
+      "evidence": {
+        "status": 200,
+        "imageLoaded": true
+      }
+    },
+    {
+      "id": "CK-01",
+      "title": "Browser: Teacher session cookie is host-only with the intended attributes",
+      "status": "PASS",
+      "evidence": {
+        "domain": "teacher.brightpath.test",
+        "hostOnly": true,
+        "httpOnly": true,
+        "secure": true,
+        "sameSite": "Lax",
+        "path": "/",
+        "readableByScript": false
+      }
+    },
+    {
+      "id": "CK-02",
+      "title": "Browser: Teacher cookie is not sent to the Admin portal",
+      "status": "PASS",
+      "evidence": {
+        "cookieSeenByApiViaAdmin": null,
+        "adminSession": 401
+      }
+    },
+    {
+      "id": "CK-03",
+      "title": "Browser: both portals hold independent sessions in one browser profile",
+      "status": "PASS",
+      "evidence": {
+        "cookieDomains": [
+          "admin.brightpath.test",
+          "teacher.brightpath.test"
+        ],
+        "adminRole": "MAIN_ADMIN",
+        "teacherRole": "TEACHER"
+      }
+    },
+    {
+      "id": "CK-04",
+      "title": "Browser negative control: a parent-Domain cookie WOULD be shared (proves CK-02 can detect sharing)",
+      "status": "PASS",
+      "evidence": {
+        "controlCookieDomain": ".brightpath.test",
+        "sentToAdmin": true
+      }
+    },
+    {
+      "id": "CK-05",
+      "title": "Browser: Teacher logout does not affect the Admin session",
+      "status": "PASS",
+      "evidence": {
+        "teacherAfterLogout": 401,
+        "adminAfterTeacherLogout": 200,
+        "remainingCookieDomains": [
+          "admin.brightpath.test"
+        ]
+      }
+    },
+    {
+      "id": "BR-WS-01",
+      "title": "Browser: Admin page WebSocket via /api/updates (real Origin + cookie) round-trips",
+      "status": "PASS",
+      "evidence": {
+        "messages": [
+          "{\"type\":\"ready\",\"portal\":\"admin\",\"leaseUntil\":1794402887047}",
+          "pong"
+        ],
+        "code": 1000,
+        "wasClean": true
+      }
+    },
+    {
+      "id": "BR-WS-02",
+      "title": "Browser: logged-out Teacher page WebSocket is refused",
+      "status": "PASS",
+      "evidence": {
+        "opened": false,
+        "code": 1006,
+        "note": "Browsers do not expose the HTTP 401 body; Node test WS-01 records the status."
+      }
+    },
+    {
+      "id": "IND-01",
+      "title": "Teacher portal keeps serving while the Admin portal process is stopped",
+      "status": "PASS",
+      "evidence": {
+        "adminProcessStopped": true,
+        "teacherPage": 200,
+        "teacherApi": 200
+      }
+    },
+    {
+      "id": "SB-16",
+      "title": "Shared API unavailable: portal pages still render and /api returns a controlled error",
+      "status": "PASS",
+      "evidence": {
+        "teacherPage": 200,
+        "apiStatus": 503,
+        "apiBody": "Worker \"brightpath-portal-spike-api\" not found. Make sure it is running locally.",
+        "proxyCaught": false
+      }
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "sourceSha": "1a1f0a2302633cb47a61308e53a1e4af59075100",
+  "sourceSha": "dab038dab38413eb031d0ffaca67be0c51ddbe45",
   "files": {
     "tests/app-refresh-performance-runtime.test.mjs": {
       "tests": 5,
@@ -636,6 +636,14 @@
     "tests/pilot-ux-consolidation.test.mjs": {
       "tests": 4,
       "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/portal-spike-proxy.test.mjs": {
+      "tests": 6,
+      "passed": 6,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

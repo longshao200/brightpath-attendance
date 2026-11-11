@@ -1,0 +1,5 @@
+# Spike build output and local runtime state (certificates, wrangler state, evidence)
+dist/
+.spike-runtime/
+.wrangler/
+.sites-runtime/

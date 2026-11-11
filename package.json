@@ -26,7 +26,8 @@
     "test:teacher-updates:browser": "node scripts/test-teacher-updates-browser.mjs",
     "test:qr:browser": "node scripts/test-qr-download-browser.mjs",
     "check:test-config": "node scripts/check-test-deployment.mjs",
-    "deploy:test": "node scripts/deploy-test.mjs"
+    "deploy:test": "node scripts/deploy-test.mjs",
+    "spike:portal": "node spikes/portal-split/scripts/run-spike.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
