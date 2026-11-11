@@ -28,7 +28,7 @@ function qa(t) {
     ALTER TABLE teachers ADD COLUMN zoom_scheduling_enabled INTEGER DEFAULT 1;
     ALTER TABLE audit_logs ADD COLUMN created_at TEXT DEFAULT '';
     DROP TABLE zoom_booking_requests; DROP TABLE zoom_class_mappings;
-    CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,class_id TEXT,teacher_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,
+    CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,original_platform_type TEXT,class_id TEXT,teacher_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,
       original_occurrence_date TEXT,original_lesson_id TEXT,notes TEXT,status TEXT,provider_status TEXT,provider_account_key TEXT,provider_meeting_id TEXT,provider_meeting_kind TEXT,approved_lesson_id TEXT,
       reviewed_by_account_id TEXT,reviewed_at TEXT,updated_at TEXT);
     CREATE TABLE zoom_class_mappings(class_id TEXT,class_slot_id TEXT,provider_account_key TEXT,zoom_meeting_id TEXT,zoom_host_id TEXT,disposition TEXT,reconciliation_state TEXT,updated_at TEXT);

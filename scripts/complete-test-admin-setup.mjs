@@ -35,7 +35,7 @@ export async function completeTestAdminSetup(environment, {createClient,send=fet
         FROM brightpath_test_bootstrap.receipt r CROSS JOIN brightpath_test_runtime_security.configuration c
         WHERE r.singleton AND c.singleton AND c.version=1`);
       if(row?.username!=='postgres'||row.database!=='postgres'||row.project_ref!==TEST_RESOURCES.project||row.tls!==true
-        ||row.plan_sha256!=='41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3'
+        ||row.plan_sha256!=='e8351df9c5b8cdae7c99f0d6dde52fb276b568ae03625f07ae6b57cd45946022'
         ||!/^[a-f0-9]{64}$/.test(row.signing_key??'')||!/^[a-f0-9]{64}$/.test(row.runtime_password??''))throw Error('IDENTITY');
       const runtimeUrl=new URL(operatorUrl);runtimeUrl.username=testSetupTarget(environment,TEST_RESOURCES.role).user;runtimeUrl.password=row.runtime_password;
       await operator.query('ROLLBACK');

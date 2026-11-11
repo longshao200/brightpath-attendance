@@ -1,5 +1,5 @@
 {
-  "sourceSha": "7869ad1ac5f5d00a05e6c71d910dc928a158fa41",
+  "sourceSha": "16c2bfd91b9ffda140a2fcfb45cfe1a61facebbc",
   "files": {
     "tests/app-refresh-performance-runtime.test.mjs": {
       "tests": 5,
@@ -508,6 +508,14 @@
     "tests/lesson-card-meta-runtime.test.mjs": {
       "tests": 13,
       "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/lesson-platform-override.test.mjs": {
+      "tests": 30,
+      "passed": 30,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

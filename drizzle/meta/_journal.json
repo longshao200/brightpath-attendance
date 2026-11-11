@@ -162,6 +162,13 @@
       "when": 1792670400000,
       "tag": "0026_attendance_all_marked_grace",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1792700000000,
+      "tag": "0027_lesson_platform_override",
+      "breakpoints": true
     }
   ]
 }

@@ -97,7 +97,9 @@ for(const postgres of [false,true])test(`${postgres?'PostgreSQL':'SQLite'} Repla
     const source=sources.find(row=>row.id===id);assert.equal(source.original_provider_account_key,account);assert.equal(source.class_slot_id,slot);
   }
   const body=replacement(h);assert.equal((await h.call('ngck','zoom-schedule',{...body,teacherId:''})).status,403);
-  for(const forged of [{classSlotId:'qa-fixed-slot'},{originalProviderAccountKey:'ZOOM_ACCOUNT_1'},{originalMeetingId:'9999'},{classId:'qa-team'}]) assert.equal((await h.call('ngck','zoom-schedule',{...body,bookingId:crypto.randomUUID(),...forged})).status,forged.classId?403:409);
+  // A Zoom Slot Request may target a non-Zoom Class, but a source that belongs to another Class is still refused (no request saved).
+  for(const forged of [{classSlotId:'qa-fixed-slot'},{originalProviderAccountKey:'ZOOM_ACCOUNT_1'},{originalMeetingId:'9999'},{classId:'qa-team'}]) assert.equal((await h.call('ngck','zoom-schedule',{...body,bookingId:crypto.randomUUID(),...forged})).status,409);
+  assert.equal((await h.exec('SELECT COUNT(*) AS n FROM zoom_booking_requests')).results[0].n,0);
   assert.equal((await h.call('qa-outsider','zoom-schedule',body)).status,403);
   const before=h.calls.length,request=await h.call('ngck','zoom-schedule',body);assert.equal(request.status,201);assert.equal(request.body.status,'PENDING');assert.equal(h.calls.length,before);
   assert.equal((await h.call('ngck','zoom-schedule',{...body})).body.retried,true);
