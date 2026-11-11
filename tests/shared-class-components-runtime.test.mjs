@@ -6,7 +6,7 @@ import { component,hooks,elements,text,primitives } from './support/component-ru
 import { initialLessonCalendarSync } from '../lib/lesson-calendar-preference.mjs';
 import { classDetailLessonAccess } from '../lib/class-detail-lessons.mjs';
 const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
-const klass={id:'class',teacher_id:'alice',status:'ACTIVE',start_time:'10:00',end_time:'11:00'};
+const klass={id:'class',teacher_id:'alice',status:'ACTIVE',start_time:'10:00',end_time:'11:00',platform_type:'GOOGLE_MEET'};
 const teachers=[{id:'alice',english_name:'Alice',status:'ACTIVE',calendar_connected:1,calendar_sync_default_enabled:1},{id:'bob',english_name:'Bob',status:'ACTIVE',calendar_connected:1,calendar_sync_default_enabled:1},{id:'disabled',english_name:'Disabled',status:'DISABLED'},{id:'outsider',english_name:'Outsider',status:'ACTIVE'}];
 const members=[{class_id:'class',teacher_id:'alice'},{class_id:'class',teacher_id:'bob'},{class_id:'class',teacher_id:'disabled'}];
 const lesson={class_id:'class',occurrence_id:'exact',occurrence_key:'instance:exact',type:'REGULAR',teacher_id:'alice',teacher_name:'Alice',lesson_date:'2026-10-11',start_time:'10:00',end_time:'11:00',occurrence_status:'ACTIVE',attendance_state:'UPCOMING'};

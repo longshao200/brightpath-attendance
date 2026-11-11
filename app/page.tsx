@@ -1773,8 +1773,8 @@ function TeacherDetail({ teacher, data, close, edit, enterView, copyActivationLi
 }
 
 export type ZoomSlotRequestHandoff = { type: "REPLACEMENT" | "EXTRA"; originalLesson?: Record<string, unknown>; teacherId: string; lessonDate: string; startTime: string; endTime: string; calendarSyncEnabled: boolean };
-const LESSON_PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["GOOGLE_MEET", "Google Meet"], ["MICROSOFT_TEAMS", "Microsoft Teams"], ["OTHER", "Other"]] as const;
 function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, replacementOnly = false, canRequestZoom = true, requestZoomSlot }: { classRow: Record<string, unknown>; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void; originalLesson?: Record<string, unknown>; replacementOnly?: boolean; canRequestZoom?: boolean; requestZoomSlot?: (handoff: ZoomSlotRequestHandoff) => void }) {
+  const LESSON_PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["GOOGLE_MEET", "Google Meet"], ["MICROSOFT_TEAMS", "Microsoft Teams"], ["OTHER", "Other"]] as const;
   const [type, setType] = useState("REPLACEMENT");
   const [originalOccurrenceId, setOriginalOccurrenceId] = useState(String(originalLesson?.replaces_lesson_id ?? originalLesson?.occurrence_id ?? originalLesson?.id ?? ""));
   const [lessonDate, setLessonDate] = useState(getMalaysiaDefaults().date);

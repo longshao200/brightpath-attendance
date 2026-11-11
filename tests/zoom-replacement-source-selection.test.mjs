@@ -43,7 +43,8 @@ test("backend validates source identity and persists the exact replacement relat
   assert.match(route, /replacement\.replaces_lesson_id=li\.id/);
   assert.match(route, /originalLessonId = clean\(body\.originalLessonId\)/);
   assert.match(route, /status='REPLACED'[\s\S]*status='ACTIVE'/);
-  assert.match(route, /'REPLACEMENT','ACTIVE'[\s\S]*originalDate,originalId/);
+  assert.match(route, /function newMeetingReplacementStatements[\s\S]*'REPLACEMENT','ACTIVE'[\s\S]*String\(original\.lesson_date\)\.slice\(0, 10\), original\.id/);
+  assert.match(route, /original: \{ \.\.\.eligibleApprovalOriginal, id: originalId, lesson_date: eligibleApprovalOriginal\?\.lesson_date \?\? originalDate \}/);
 });
 
 test("Zoom capacity uses the selected account and excludes the booking under review", async () => {

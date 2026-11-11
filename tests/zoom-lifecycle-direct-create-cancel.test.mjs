@@ -10,7 +10,10 @@ test("Main Admin creates provider-backed Extra or Replacement directly after acc
   assert.ok(submit.indexOf("accountConflicts") < submit.indexOf('user.role === "MAIN_ADMIN"'));
   assert.match(submit, /createOrVerifyZoomBookingMeeting/);
   assert.match(submit, /'EXTRA','ACTIVE'/);
-  assert.match(submit, /'REPLACEMENT','ACTIVE'/);
+  // Zoom-source Replacements use the occurrence workflow; non-Zoom sources publish through the guarded helper.
+  assert.match(submit, /finishReplacementBooking\(providerBooking,user,201\)/);
+  assert.match(submit, /newMeetingReplacementStatements\(\{ lessonId, classId, teacherId/);
+  assert.match(route, /function newMeetingReplacementStatements[\s\S]*'REPLACEMENT','ACTIVE'/);
   assert.match(submit, /status: "BOOKED"/);
 });
 

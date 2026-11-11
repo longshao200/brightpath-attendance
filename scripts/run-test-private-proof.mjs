@@ -107,7 +107,7 @@ export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,
         const {rows:[r]}=await client.query(`SELECT current_user AS role,current_database() AS database,r.project_ref,r.plan_sha256,
           (SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()) AS tls,encode(c.signing_key,'hex') AS key
           FROM brightpath_test_bootstrap.receipt r CROSS JOIN brightpath_test_runtime_security.configuration c WHERE r.singleton AND c.singleton AND c.version=1`);
-        if(r?.role!=='postgres'||r.database!=='postgres'||r.project_ref!==PROJECT||r.plan_sha256!=='41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3'||r.tls!==true)throw Error('DB_IDENTITY');
+        if(r?.role!=='postgres'||r.database!=='postgres'||r.project_ref!==PROJECT||r.plan_sha256!=='e8351df9c5b8cdae7c99f0d6dde52fb276b568ae03625f07ae6b57cd45946022'||r.tls!==true)throw Error('DB_IDENTITY');
         key=r.key;r.key=undefined;await client.query('ROLLBACK');
       }finally{await client.query('ROLLBACK').catch(()=>{});await client.end().catch(()=>{});}
     }

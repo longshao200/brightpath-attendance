@@ -180,7 +180,7 @@ export class PostgresD1Database implements ApplicationDatabase {
           FROM pg_catalog.pg_roles r WHERE r.rolname=current_user`)).rows[0];
         assertTestDatabaseIdentity({ ...identity, user: identity.username, project: identity.installed?.project,
           host: TEST_RESOURCES.host, hyperdrive: TEST_RESOURCES.hyperdrive });
-        if (identity.unsafeCreate !== false || identity.installed?.version !== 1 || identity.installed?.plan !== '41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3'
+        if (identity.unsafeCreate !== false || identity.installed?.version !== 1 || identity.installed?.plan !== 'e8351df9c5b8cdae7c99f0d6dde52fb276b568ae03625f07ae6b57cd45946022'
           || identity.installed.executorSecure !== true || identity.installed.allRls !== true || identity.installed.policies !== 115) throw new Error('TEST_RUNTIME_POLICY_IDENTITY_REJECTED');
         return String(identity.transaction);
       }
