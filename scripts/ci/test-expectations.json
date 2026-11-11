@@ -1,5 +1,5 @@
 {
-  "sourceSha": "dab038dab38413eb031d0ffaca67be0c51ddbe45",
+  "sourceSha": "f7638436ff8d7f030836dc04f1999dad888bdadb",
   "files": {
     "tests/app-refresh-performance-runtime.test.mjs": {
       "tests": 5,
@@ -804,6 +804,14 @@
     "tests/qr-workflow.test.mjs": {
       "tests": 19,
       "passed": 19,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/real-api-proof-contract.test.mjs": {
+      "tests": 5,
+      "passed": 5,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
