@@ -1,12 +1,12 @@
 // Request-scoped, server-only portal identity for the Shared API Worker.
 // Set by the named WorkerEntrypoint a portal is bound to — never by a request header.
-import { AsyncLocalStorage } from "node:async_hooks";
+// The store lives in lib/portal-audience.ts so lib/server-auth.ts (getUser,
+// createSession) and the login route can read the same trusted context.
+import { currentPortalAudience, runWithPortalContext, type PortalAudience } from "@/lib/portal-audience";
 
-export type PortalAudience = "TEACHER" | "ADMIN";
-const portalStore = new AsyncLocalStorage<PortalAudience>();
-
-export const runWithPortal = <T>(portal: PortalAudience, run: () => T) => portalStore.run(portal, run);
-export const currentPortal = (): PortalAudience | null => portalStore.getStore() ?? null;
+export type { PortalAudience };
+export const runWithPortal = <T>(portal: PortalAudience, allowLegacySessions: boolean, run: () => T) => runWithPortalContext({ audience: portal, allowLegacySessions }, run);
+export const currentPortal = currentPortalAudience;
 
 /** Client-supplied portal identity headers. Other x-brightpath-* headers (notably
  *  x-brightpath-mutation-id, used by worker/index.ts publication) are preserved. */

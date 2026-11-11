@@ -101,6 +101,10 @@ export async function startPostgres() {
   psql(`SET ROLE fixture_app;\n${migrationStatements().join(";\n")};\n`, "fixture_template");
   psql(`SET ROLE fixture_app; SET search_path TO brightpath;\n${(await fixtureSql()).join(";\n")};\n`, "fixture_template");
   for (const name of ["fixture_legacy", "fixture_api"]) psql(`CREATE DATABASE ${name} OWNER fixture_app TEMPLATE fixture_template;`);
+  // Phase 3B-2A: after the additive migration every pre-existing session is LEGACY. The
+  // legacy database keeps that; on the Shared API side each persona's session carries the
+  // audience a portal login would have created (Teacher -> TEACHER, Main Admin -> ADMIN).
+  psql(`SET search_path TO brightpath; UPDATE auth_sessions s SET portal_audience = CASE a.role WHEN 'TEACHER' THEN 'TEACHER' ELSE 'ADMIN' END FROM accounts a WHERE a.id = s.account_id;`, "fixture_api");
   const url = (db) => `postgres://fixture_app:local-fixture-only@127.0.0.1:${PG_PORT}/${db}`;
   return {
     legacy: url("fixture_legacy"),
@@ -115,9 +119,14 @@ async function bundle(contents) {
   const result = await build({ stdin: { contents, resolveDir: repoRoot, loader: "ts" }, bundle: true, format: "esm", platform: "browser", external: ["cloudflare:workers"], write: false, logLevel: "silent" });
   return result.outputFiles[0].text;
 }
-export const HOSTS = { legacy: "legacy.invalid", teacher: "teacher.portal.invalid", admin: "admin.portal.invalid", apiDirect: "api.direct.invalid", broken: "broken.portal.invalid" };
+export const HOSTS = { legacy: "legacy.invalid", teacher: "teacher.portal.invalid", admin: "admin.portal.invalid", apiDirect: "api.direct.invalid", broken: "broken.portal.invalid", teacherFlag: "teacher-flag.portal.invalid", adminFlag: "admin-flag.portal.invalid" };
 
-export async function startTopology(postgres) {
+/**
+ * options.legacyFlag: add a second Shared API Worker with PORTAL_ACCEPT_LEGACY_SESSIONS="true"
+ *   (same build, same API database) behind teacher-flag/admin-flag portal hosts.
+ * options.extraEnv: extra bindings for BOTH legacy and API Workers (local dummy values only).
+ */
+export async function startTopology(postgres, options = {}) {
   const legacyScript = join(repoRoot, "dist/server/index.js");
   const apiScript = join(apiRoot, "dist/server/index.js");
   for (const path of [legacyScript, apiScript]) if (!existsSync(path)) throw new Error(`Missing build output ${path}; run npm run test:shared-api`);
@@ -136,7 +145,7 @@ export async function startTopology(postgres) {
     export default { fetch(request, env) { return forwardToSharedApi(request, env.API, { error() {} }); } };`);
   const updatesHost = await bundle(`export { TeacherUpdates } from "./lib/teacher-updates-object.ts";
     export default { fetch() { return new Response("not routed", { status: 404 }); } };`);
-  const env = { BRIGHTPATH_DATABASE: "postgres", ENVIRONMENT: "local-golden" };
+  const env = { BRIGHTPATH_DATABASE: "postgres", ENVIRONMENT: "local-golden", ...(options.extraEnv ?? {}) };
   const mf = new Miniflare({
     workers: [
       // Legacy monolith: UNCHANGED root build, own TeacherUpdates namespace (as today).
@@ -150,6 +159,12 @@ export async function startTopology(postgres) {
       { name: "admin-portal", ...base, script: portalScript, routes: [`${HOSTS.admin}/*`], serviceBindings: { API: { name: "api", entrypoint: "AdminPortalApi" } } },
       { name: "broken-api", ...base, script: `export default { fetch() { throw new Error("internal detail that must not leak: db password=secret"); } };` },
       { name: "broken-portal", ...base, script: portalScript, routes: [`${HOSTS.broken}/*`], serviceBindings: { API: "broken-api" } },
+      ...(options.legacyFlag ? [
+        { name: "api-flag", ...base, ...dist(apiScript), bindings: { ...env, SHARED_API_DIAGNOSTICS: "1", PORTAL_ACCEPT_LEGACY_SESSIONS: "true" }, hyperdrives: { HYPERDRIVE: postgres.api },
+          durableObjects: { TEACHER_UPDATES: { className: "TeacherUpdates", scriptName: "updates-host", useSQLite: true } }, outboundService: block("api") },
+        { name: "teacher-flag-portal", ...base, script: portalScript, routes: [`${HOSTS.teacherFlag}/*`], serviceBindings: { API: { name: "api-flag", entrypoint: "TeacherPortalApi" } } },
+        { name: "admin-flag-portal", ...base, script: portalScript, routes: [`${HOSTS.adminFlag}/*`], serviceBindings: { API: { name: "api-flag", entrypoint: "AdminPortalApi" } } },
+      ] : []),
     ],
   });
   await mf.ready;

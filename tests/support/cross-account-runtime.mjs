@@ -12,6 +12,7 @@ import {attendanceSessionForOccurrence} from '../../lib/attendance-occurrence.mj
 import {lessonCalendarSyncRequested} from '../../lib/lesson-calendar-preference.mjs';
 import {weekdayFromCalendarDate} from '../../lib/calendar-date.mjs';
 import {ZOOM_PROVIDER_ACCOUNTS} from '../../lib/zoom-provider-accounts.mjs';
+import { LEGACY_PORTAL_DEPS } from './legacy-portal-context.mjs';
 const read=name=>readFile(new URL(`../../${name}`,import.meta.url),'utf8');
 export const strip=source=>source.replace(/^import .*;\n/gm,'').replace(/^export \{[^\n]*\} from [^\n]*\n/gm,'').replace(/^export /gm,'');
 const route=await read('app/api/app/route.ts');
@@ -24,7 +25,7 @@ export async function crossAccountFixture(t,postgres=false){
  const normalizeResult=result=>({...result,results:result.results?.map(normalizeRow)});
  const db={prepare(sql){const raw=h.db.prepare(sql);return{sql,bind(...values){raw.bind(...values);return this;},first:async()=>normalizeRow(await raw.first()),all:async()=>normalizeResult(await raw.all()),run:async()=>normalizeResult(await raw.run())};},batch:async statements=>(await h.db.batch(statements)).map(normalizeResult)};
  const getDb=()=>observeDatabase(db);
- const auth=compile(strip(await read('lib/server-auth.ts')),{env:{},getDatabase:getDb,hashPassword,randomToken,sha256},'return {getUser,requireUser,normalizeStudentName};');
+ const auth=compile(strip(await read('lib/server-auth.ts')),{env:{},getDatabase:getDb,hashPassword,randomToken,sha256,...LEGACY_PORTAL_DEPS},'return {getUser,requireUser,normalizeStudentName};');
  const cookies={};
  for(const [id,username,name,role] of actors){
   if(role==='TEACHER')await h.exec("INSERT INTO teachers(id,english_name,email,status)VALUES(?,?,?,'ACTIVE')",[id,name,`${id}@example.test`]);

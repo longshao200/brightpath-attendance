@@ -139,7 +139,7 @@
    "equal": true,
    "status": 200,
    "contentType": "application/json",
-   "apiPortal": "TEACHER",
+   "apiPortal": "ADMIN",
    "body": "{\"user\":{\"id\":\"fx-admin\",\"username\":\"Fixture Admin\",\"role\":\"MAIN_ADMIN\",\"teacherId\":null,\"actorRole\":\"MAIN_ADMIN\",\"zoomSchedulingEnabled\":true,\"viewingAsTeacher\":null}}"
   },
   {
@@ -1515,7 +1515,7 @@
    "status": 200,
    "contentType": "application/json",
    "apiPortal": "TEACHER",
-   "body": "{\"class\":{\"id\":\"fx-class-1\",\"name\":\"Fixture Class One\"},\"occurrences\":[{\"id\":\"regular:fx-class-1:2026-11-19\",\"lesson_date\":\"2026-11-19\",\"start_time\":\"00:00:00\",\"end_time\":\"00:57:00\",\"type\":\"REGULAR\",\"status\":\"UPCOMING\",\"canStart\":true,\"hasPreviousRound\":false},{\"id\":\"regular:fx-class-1:2026-11-26\",\""
+   "body": "{\"class\":{\"id\":\"fx-class-1\",\"name\":\"Fixture Class One\"},\"occurrences\":[{\"id\":\"regular:fx-class-1:2026-11-19\",\"lesson_date\":\"2026-11-19\",\"start_time\":\"01:08:00\",\"end_time\":\"02:08:00\",\"type\":\"REGULAR\",\"status\":\"UPCOMING\",\"canStart\":true,\"hasPreviousRound\":false},{\"id\":\"regular:fx-class-1:2026-11-26\",\""
   },
   {
    "id": "qr-download:get:teacherTwo",

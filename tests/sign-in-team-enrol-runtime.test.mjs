@@ -4,13 +4,14 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {compile} from './support/route-runtime.mjs';
 import {fixture,action} from './support/attendance-integrity-runtime.mjs';
+import { LEGACY_PORTAL_DEPS } from './support/legacy-portal-context.mjs';
 const read=path=>readFileSync(new URL(`../${path}`,import.meta.url),'utf8');
 const strip=source=>source.replace(/^import .*;\n/gm,'').replace(/^export \{.*\}.*;\n/gm,'').replace(/^export /gm,'');
 function auth(t,status='ACTIVE'){
  const sqlite=new DatabaseSync(':memory:');t.after(()=>sqlite.close());sqlite.exec(`CREATE TABLE accounts(id TEXT,username TEXT,username_normalized TEXT,password_hash TEXT,password_salt TEXT,role TEXT,status TEXT,teacher_id TEXT,session_version INTEGER,updated_at TEXT);CREATE TABLE teachers(id TEXT,english_name TEXT,status TEXT,last_login_at TEXT,updated_at TEXT,zoom_scheduling_enabled INTEGER DEFAULT 1);CREATE TABLE auth_sessions(id TEXT,account_id TEXT,token_hash TEXT,session_version INTEGER,expires_at TEXT);CREATE TABLE classes(id TEXT,teacher_id TEXT,previous_teacher_id TEXT,status TEXT,updated_at TEXT);CREATE TABLE attendance_sessions(class_id TEXT,teacher_id TEXT);
  INSERT INTO teachers(id,english_name,status,last_login_at,updated_at) VALUES('bob','Bob','${status}',NULL,'2000-01-01');INSERT INTO accounts VALUES('bob','BOB','BOB','hash','salt','TEACHER','ACTIVE','bob',1,'2000-01-01');`);
  const db={prepare(sql){let values=[];return{bind(...args){values=args;return this;},async first(){return sqlite.prepare(sql).get(...values)??null;},async run(){return {meta:{changes:Number(sqlite.prepare(sql).run(...values).changes)}};}};},async batch(rows){return Promise.all(rows.map(row=>row.run()));}};
- const deps={getDatabase:()=>db,env:{},randomToken:()=>crypto.randomUUID(),sha256:async token=>`sha:${token}`,hashPassword:async()=>({hash:'hash',salt:'salt'}),verifyPassword:async password=>password==='correct'};
+ const deps={...LEGACY_PORTAL_DEPS,getDatabase:()=>db,env:{},randomToken:()=>crypto.randomUUID(),sha256:async token=>`sha:${token}`,hashPassword:async()=>({hash:'hash',salt:'salt'}),verifyPassword:async password=>password==='correct'};
  const server=compile(strip(read('lib/server-auth.ts')),deps,'return {getDb,getUser,createSession,normalizeUsername,ensureInitialAdmin,revokeCurrentSession};');
  const login=compile(strip(read('app/api/auth/login/route.ts')),{...deps,...server},'return POST;');
  const me=compile(strip(read('app/api/auth/me/route.ts')),server,'return GET;');

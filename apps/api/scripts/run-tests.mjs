@@ -21,4 +21,4 @@ if (!process.argv.includes("--skip-build")) {
   step("legacy build (npm run build)", "npm", ["run", "build"], repoRoot);
   step("Shared API build (apps/api)", process.execPath, [join(repoRoot, "scripts/build-shared-api.mjs")], repoRoot);
 }
-step("Shared API tests", process.execPath, ["--test", "--test-concurrency=1", "--test-reporter=spec", join(apiRoot, "tests/golden.test.mjs"), join(apiRoot, "tests/runtime.test.mjs")], repoRoot);
+step("Shared API tests", process.execPath, ["--test", "--test-concurrency=1", "--test-reporter=spec", join(apiRoot, "tests/golden.test.mjs"), join(apiRoot, "tests/runtime.test.mjs"), join(apiRoot, "tests/audience.test.mjs")], repoRoot);

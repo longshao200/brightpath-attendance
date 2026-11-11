@@ -12,6 +12,7 @@ import * as password from '../lib/password-security.mjs';
 import * as boundaries from '../lib/test-resource-boundaries.mjs';
 import { preparedRuntimeSql } from '../scripts/prepare-test-runtime.mjs';
 import { initializeTestAdmin } from '../scripts/initialize-test-admin.mjs';
+import { LEGACY_PORTAL_DEPS } from './support/legacy-portal-context.mjs';
 
 test('bind rendering preserves SQL strings/comments and prevents injected statements',async()=>{
   assert.equal(renderTestStatement("SELECT $1, '$2', \"$3\" -- $4\n",["x'); DELETE FROM teachers; --"]),"SELECT 'x''); DELETE FROM teachers; --', '$2', \"$3\" -- $4\n");
@@ -115,7 +116,8 @@ test('restricted gateway: signed bound CRUD, triggers, replay/forgery denial, tr
     const material=await adapter.prepare('SELECT password_hash,password_salt FROM accounts WHERE username_normalized=?').bind('SYNTHETIC').first();
     assert.ok(await password.verifyPassword('Synthetic-only-password',material.password_salt,material.password_hash));
     assert.equal(await password.verifyPassword('wrong',material.password_salt,material.password_hash),false);
-    const auth=load('../lib/server-auth.ts',name=>name==='cloudflare:workers'?{env:{ENVIRONMENT:'test'}}:name.includes('database')?{getDatabase:()=>adapter}:password);
+    // lib/portal-audience: no trusted portal context, exactly as in the legacy/Test Worker.
+    const auth=load('../lib/server-auth.ts',name=>name==='cloudflare:workers'?{env:{ENVIRONMENT:'test'}}:name.includes('database')?{getDatabase:()=>adapter}:name.includes('portal-audience')?LEGACY_PORTAL_DEPS:password);
     const cookie=await auth.createSession({id:'auth-account',session_version:1});
     const request=new Request('https://test.example.invalid/',{headers:{cookie:cookie.split(';')[0]}});
     assert.equal((await auth.requireUser(request)).teacherId,'auth-teacher');

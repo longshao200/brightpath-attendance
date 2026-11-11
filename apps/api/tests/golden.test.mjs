@@ -21,7 +21,7 @@ const STEPS = [
   ...["signedOut", "admin", "teacherOne", "teacherTwo", "viewAsOne", "viewAsTwo", "forgedView", "expired", "disabled"].map((p) => ({ id: `me:${p}`, ...get(p, "/api/auth/me") })),
   { id: "login:missing", ...post("signedOut", "/api/auth/login", {}) },
   { id: "login:bad-password", ...post("signedOut", "/api/auth/login", { username: "Fixture Admin", password: "wrong" }) },
-  { id: "login:admin", ...post("signedOut", "/api/auth/login", { username: "Fixture Admin", password: PASSWORD }) },
+  { id: "login:admin", ...post("signedOut", "/api/auth/login", { username: "Fixture Admin", password: PASSWORD }), portal: "admin" },
   { id: "login:teacher", ...post("signedOut", "/api/auth/login", { username: "Fixture Teacher Two", password: PASSWORD }) },
   { id: "logout:admin", ...post("logoutAdmin", "/api/auth/logout", {}) },
   { id: "logout:after", ...get("logoutAdmin", "/api/auth/me") },
@@ -179,14 +179,15 @@ describe("golden comparison: legacy Worker vs Shared API Worker", { skip: postgr
     for (const step of STEPS) {
       const side = {};
       for (const name of ["legacy", "api"]) {
-        const host = name === "legacy" ? HOSTS.legacy : ADMIN_SIDE.has(step.persona) ? HOSTS.admin : HOSTS.teacher;
+        // Shared API: Admin-side identities (and steps marked portal:"admin") use the Admin portal.
+        const host = name === "legacy" ? HOSTS.legacy : step.portal === "admin" || ADMIN_SIDE.has(step.persona) ? HOSTS.admin : HOSTS.teacher;
         const body = typeof step.body === "function" ? step.body(ctx[name]) : step.body;
         const response = await send(host, step.path, { method: step.method, cookies: PERSONAS[step.persona], headers: { ...(step.method !== "GET" ? { "content-type": "application/json" } : {}), ...(step.headers ?? {}) }, body });
         side[name] = await capture(response);
         if (side[name].raw && typeof side[name].raw === "object") ctx[name][step.id] = side[name].raw;
       }
       const equal = JSON.stringify(comparable(side.legacy)) === JSON.stringify(comparable(side.api));
-      results.push({ id: step.id, persona: step.persona, method: step.method, path: step.path, equal, legacy: comparable(side.legacy), ...(equal ? {} : { api: comparable(side.api) }), apiDiagnostics: side.api.diagnostics });
+      results.push({ id: step.id, persona: step.persona, portal: step.portal, method: step.method, path: step.path, equal, legacy: comparable(side.legacy), ...(equal ? {} : { api: comparable(side.api) }), apiDiagnostics: side.api.diagnostics });
     }
     const mismatches = results.filter((r) => !r.equal);
     assert.deepEqual(mismatches.map((r) => ({ id: r.id, legacy: r.legacy, api: r.api })), []);
@@ -194,7 +195,7 @@ describe("golden comparison: legacy Worker vs Shared API Worker", { skip: postgr
 
   test("API side was served through the trusted entrypoint matching the portal", () => {
     for (const r of results) {
-      const expected = ADMIN_SIDE.has(r.persona) ? "ADMIN" : "TEACHER";
+      const expected = r.portal === "admin" || ADMIN_SIDE.has(r.persona) ? "ADMIN" : "TEACHER";
       assert.equal(r.apiDiagnostics.portal, expected, r.id);
     }
   });
