@@ -1,0 +1,13 @@
+// TEST-ONLY local build configuration for the Phase 3A API-only proof. Never deployed:
+// no routes, no workers.dev, no account, no Hyperdrive id, no secrets, no Durable Object.
+// Bindings (local D1 / local Hyperdrive to a throwaway Postgres) are supplied only by
+// the local Miniflare test harness in tests/.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "brightpath-real-api-proof",
+  "main": "./worker/entry.ts",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false
+}

@@ -1,0 +1,825 @@
+{
+  "d1": {
+    "authMe": {
+      "none": {
+        "status": 401,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": null
+        }
+      },
+      "admin": {
+        "status": 200,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": {
+            "id": "proof-admin",
+            "username": "Proof Admin",
+            "role": "MAIN_ADMIN",
+            "teacherId": null,
+            "actorRole": "MAIN_ADMIN",
+            "zoomSchedulingEnabled": true,
+            "viewingAsTeacher": null
+          }
+        }
+      },
+      "teacherOne": {
+        "status": 200,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": {
+            "id": "proof-account-t1",
+            "username": "Proof Teacher One",
+            "role": "TEACHER",
+            "teacherId": "proof-teacher-1",
+            "actorRole": "TEACHER",
+            "zoomSchedulingEnabled": true,
+            "viewingAsTeacher": null
+          }
+        }
+      },
+      "viewAsOne": {
+        "status": 200,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": {
+            "id": "proof-admin",
+            "username": "Proof Admin",
+            "role": "TEACHER",
+            "teacherId": "proof-teacher-1",
+            "actorRole": "MAIN_ADMIN",
+            "zoomSchedulingEnabled": true,
+            "viewingAsTeacher": {
+              "id": "proof-teacher-1",
+              "name": "Proof Teacher One"
+            }
+          }
+        }
+      },
+      "forgedView": {
+        "status": 200,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": {
+            "id": "proof-admin",
+            "username": "Proof Admin",
+            "role": "MAIN_ADMIN",
+            "teacherId": null,
+            "actorRole": "MAIN_ADMIN",
+            "zoomSchedulingEnabled": true,
+            "viewingAsTeacher": null
+          }
+        }
+      },
+      "expired": {
+        "status": 401,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": null
+        }
+      },
+      "disabled": {
+        "status": 401,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": null
+        }
+      }
+    },
+    "appGet": {
+      "none": {
+        "status": 401,
+        "cacheControl": null,
+        "topLevelKeys": [
+          "error"
+        ],
+        "error": "Please sign in."
+      },
+      "admin": {
+        "status": 500,
+        "cacheControl": null,
+        "topLevelKeys": [
+          "error"
+        ],
+        "error": "D1_ERROR: no such column: t.last_login_at at offset 122: SQLITE_ERROR"
+      },
+      "teacherOne": {
+        "status": 500,
+        "cacheControl": null,
+        "topLevelKeys": [
+          "error"
+        ],
+        "error": "D1_ERROR: no such column: c.calendar_sync_enabled at offset 713: SQLITE_ERROR"
+      },
+      "teacherTwo": {
+        "status": 500,
+        "cacheControl": null,
+        "topLevelKeys": [
+          "error"
+        ],
+        "error": "D1_ERROR: no such column: c.calendar_sync_enabled at offset 713: SQLITE_ERROR"
+      },
+      "viewAsOne": {
+        "status": 500,
+        "cacheControl": null,
+        "topLevelKeys": [
+          "error"
+        ],
+        "error": "D1_ERROR: no such column: c.calendar_sync_enabled at offset 713: SQLITE_ERROR"
+      }
+    },
+    "appPostReadOnly": {
+      "adminClassTwo": {
+        "status": 200,
+        "cacheControl": "private, no-store, max-age=0",
+        "ids": [
+          "proof-student-3"
+        ]
+      },
+      "teacherOneOwn": {
+        "status": 200,
+        "cacheControl": "private, no-store, max-age=0",
+        "ids": [
+          "proof-student-1",
+          "proof-student-2"
+        ]
+      },
+      "teacherOneOther": {
+        "status": 403,
+        "cacheControl": null,
+        "error": "Class not found or access denied."
+      },
+      "viewAsOneOwn": {
+        "status": 200,
+        "cacheControl": "private, no-store, max-age=0",
+        "ids": [
+          "proof-student-1",
+          "proof-student-2"
+        ]
+      },
+      "viewAsOneOther": {
+        "status": 403,
+        "cacheControl": null,
+        "error": "Class not found or access denied."
+      },
+      "signedOut": {
+        "status": 401,
+        "cacheControl": null,
+        "error": "Please sign in."
+      },
+      "search": {
+        "status": 200,
+        "cacheControl": null,
+        "ids": [
+          "proof-student-1",
+          "proof-student-2",
+          "proof-student-3"
+        ]
+      }
+    },
+    "zoomScheduleGet": {
+      "none": {
+        "status": 401,
+        "cacheControl": null,
+        "error": "Please sign in."
+      },
+      "admin": {
+        "status": 500,
+        "cacheControl": null,
+        "error": "D1_ERROR: no such column: c.calendar_sync_enabled at offset 29: SQLITE_ERROR"
+      },
+      "teacherOne": {
+        "status": 500,
+        "cacheControl": null,
+        "error": "D1_ERROR: no such column: c.calendar_sync_enabled at offset 29: SQLITE_ERROR"
+      },
+      "teacherTwo": {
+        "status": 403,
+        "cacheControl": null,
+        "error": "Zoom Schedule access denied."
+      },
+      "viewAsOne": {
+        "status": 500,
+        "cacheControl": null,
+        "error": "D1_ERROR: no such column: c.calendar_sync_enabled at offset 29: SQLITE_ERROR"
+      },
+      "viewAsTwo": {
+        "status": 403,
+        "cacheControl": null,
+        "error": "Zoom Schedule access denied."
+      }
+    },
+    "googleCalendarGet": {
+      "none": {
+        "status": 401,
+        "cacheControl": null,
+        "error": "Please sign in."
+      },
+      "admin": {
+        "status": 403,
+        "cacheControl": null,
+        "error": "The Teacher must connect their own Google account while signed in."
+      },
+      "teacherOne": {
+        "status": 200,
+        "cacheControl": "private, no-store",
+        "connected": true,
+        "calendarName": "Proof Calendar"
+      },
+      "teacherTwo": {
+        "status": 200,
+        "cacheControl": "private, no-store",
+        "connected": false
+      },
+      "viewAsOne": {
+        "status": 403,
+        "cacheControl": null,
+        "error": "The Teacher must connect their own Google account while signed in."
+      }
+    },
+    "middlewareUpdates": {
+      "plain": {
+        "status": 400,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "A WebSocket subscription is required."
+        }
+      },
+      "crossOrigin": {
+        "status": 403,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "Cross-origin subscription denied."
+        }
+      },
+      "sameOrigin": {
+        "status": 503,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "Live update binding is not configured."
+        }
+      }
+    },
+    "entrypoints": {
+      "viaTeacher": {
+        "portal": "TEACHER",
+        "url": "https://teacher.proof.invalid/api/proof/context?x=1",
+        "origin": "https://teacher.proof.invalid",
+        "identityHeaders": [
+          "x-brightpath-mutation-id"
+        ],
+        "mutationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "viaAdmin": {
+        "portal": "ADMIN",
+        "url": "https://admin.proof.invalid/api/proof/context",
+        "origin": null,
+        "identityHeaders": [],
+        "mutationId": null
+      },
+      "directDefaultExport": {
+        "status": 404,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "Use a portal entrypoint."
+        }
+      }
+    },
+    "waitUntil": {
+      "first": 200,
+      "result": "done:TEACHER"
+    },
+    "crossPortalBaseline": {
+      "teacherViaAdmin": 200,
+      "adminViaTeacher": 200
+    },
+    "errors": {
+      "unknownAction": {
+        "status": 400,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "Unknown action."
+        }
+      },
+      "malformed": {
+        "status": 400,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+        }
+      },
+      "missingClass": {
+        "status": 400,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "Class is required."
+        }
+      },
+      "unexportedMethod": {
+        "status": 405,
+        "contentType": null,
+        "cacheControl": null,
+        "json": null,
+        "text": ""
+      },
+      "unknownRoute": {
+        "status": 404,
+        "contentType": "text/plain;charset=UTF-8",
+        "cacheControl": null,
+        "json": null,
+        "text": "Not Found"
+      }
+    },
+    "outbound": []
+  },
+  "postgres": {
+    "authMe": {
+      "none": {
+        "status": 401,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": null
+        }
+      },
+      "admin": {
+        "status": 200,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": {
+            "id": "proof-admin",
+            "username": "Proof Admin",
+            "role": "MAIN_ADMIN",
+            "teacherId": null,
+            "actorRole": "MAIN_ADMIN",
+            "zoomSchedulingEnabled": true,
+            "viewingAsTeacher": null
+          }
+        }
+      },
+      "teacherOne": {
+        "status": 200,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": {
+            "id": "proof-account-t1",
+            "username": "Proof Teacher One",
+            "role": "TEACHER",
+            "teacherId": "proof-teacher-1",
+            "actorRole": "TEACHER",
+            "zoomSchedulingEnabled": true,
+            "viewingAsTeacher": null
+          }
+        }
+      },
+      "viewAsOne": {
+        "status": 200,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": {
+            "id": "proof-admin",
+            "username": "Proof Admin",
+            "role": "TEACHER",
+            "teacherId": "proof-teacher-1",
+            "actorRole": "MAIN_ADMIN",
+            "zoomSchedulingEnabled": true,
+            "viewingAsTeacher": {
+              "id": "proof-teacher-1",
+              "name": "Proof Teacher One"
+            }
+          }
+        }
+      },
+      "forgedView": {
+        "status": 200,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": {
+            "id": "proof-admin",
+            "username": "Proof Admin",
+            "role": "MAIN_ADMIN",
+            "teacherId": null,
+            "actorRole": "MAIN_ADMIN",
+            "zoomSchedulingEnabled": true,
+            "viewingAsTeacher": null
+          }
+        }
+      },
+      "expired": {
+        "status": 401,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": null
+        }
+      },
+      "disabled": {
+        "status": 401,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "user": null
+        }
+      }
+    },
+    "appGet": {
+      "none": {
+        "status": 401,
+        "cacheControl": null,
+        "topLevelKeys": [
+          "error"
+        ],
+        "error": "Please sign in."
+      },
+      "admin": {
+        "status": 200,
+        "cacheControl": "private, no-store, max-age=0",
+        "user": {
+          "role": "MAIN_ADMIN",
+          "actorRole": "MAIN_ADMIN"
+        },
+        "classIds": [
+          "proof-class-1",
+          "proof-class-2"
+        ],
+        "studentIds": [
+          "proof-student-1",
+          "proof-student-2",
+          "proof-student-3"
+        ],
+        "topLevelKeys": [
+          "attendanceLessons",
+          "classStudents",
+          "classTeachers",
+          "classes",
+          "history",
+          "historyRecords",
+          "legacyZoomMappings",
+          "removedClasses",
+          "sessions",
+          "slotProviderMappings",
+          "slotTeachers",
+          "students",
+          "substituteDuties",
+          "summary",
+          "teachers",
+          "upcoming",
+          "user",
+          "weeklySlots"
+        ]
+      },
+      "teacherOne": {
+        "status": 200,
+        "cacheControl": "private, no-store, max-age=0",
+        "user": {
+          "role": "TEACHER",
+          "actorRole": "TEACHER"
+        },
+        "classIds": [
+          "proof-class-1"
+        ],
+        "studentIds": [
+          "proof-student-1",
+          "proof-student-2",
+          "proof-student-3"
+        ],
+        "topLevelKeys": [
+          "attendanceLessons",
+          "classStudents",
+          "classTeachers",
+          "classes",
+          "history",
+          "historyRecords",
+          "legacyZoomMappings",
+          "removedClasses",
+          "sessions",
+          "slotProviderMappings",
+          "slotTeachers",
+          "students",
+          "substituteDuties",
+          "summary",
+          "teachers",
+          "upcoming",
+          "user",
+          "weeklySlots"
+        ]
+      },
+      "teacherTwo": {
+        "status": 200,
+        "cacheControl": "private, no-store, max-age=0",
+        "user": {
+          "role": "TEACHER",
+          "actorRole": "TEACHER"
+        },
+        "classIds": [
+          "proof-class-2"
+        ],
+        "studentIds": [
+          "proof-student-1",
+          "proof-student-2",
+          "proof-student-3"
+        ],
+        "topLevelKeys": [
+          "attendanceLessons",
+          "classStudents",
+          "classTeachers",
+          "classes",
+          "history",
+          "historyRecords",
+          "legacyZoomMappings",
+          "removedClasses",
+          "sessions",
+          "slotProviderMappings",
+          "slotTeachers",
+          "students",
+          "substituteDuties",
+          "summary",
+          "teachers",
+          "upcoming",
+          "user",
+          "weeklySlots"
+        ]
+      },
+      "viewAsOne": {
+        "status": 200,
+        "cacheControl": "private, no-store, max-age=0",
+        "user": {
+          "role": "TEACHER",
+          "actorRole": "MAIN_ADMIN"
+        },
+        "classIds": [
+          "proof-class-1"
+        ],
+        "studentIds": [
+          "proof-student-1",
+          "proof-student-2",
+          "proof-student-3"
+        ],
+        "topLevelKeys": [
+          "attendanceLessons",
+          "classStudents",
+          "classTeachers",
+          "classes",
+          "history",
+          "historyRecords",
+          "legacyZoomMappings",
+          "removedClasses",
+          "sessions",
+          "slotProviderMappings",
+          "slotTeachers",
+          "students",
+          "substituteDuties",
+          "summary",
+          "teachers",
+          "upcoming",
+          "user",
+          "weeklySlots"
+        ]
+      }
+    },
+    "appPostReadOnly": {
+      "adminClassTwo": {
+        "status": 200,
+        "cacheControl": "private, no-store, max-age=0",
+        "ids": [
+          "proof-student-3"
+        ]
+      },
+      "teacherOneOwn": {
+        "status": 200,
+        "cacheControl": "private, no-store, max-age=0",
+        "ids": [
+          "proof-student-1",
+          "proof-student-2"
+        ]
+      },
+      "teacherOneOther": {
+        "status": 403,
+        "cacheControl": null,
+        "error": "Class not found or access denied."
+      },
+      "viewAsOneOwn": {
+        "status": 200,
+        "cacheControl": "private, no-store, max-age=0",
+        "ids": [
+          "proof-student-1",
+          "proof-student-2"
+        ]
+      },
+      "viewAsOneOther": {
+        "status": 403,
+        "cacheControl": null,
+        "error": "Class not found or access denied."
+      },
+      "signedOut": {
+        "status": 401,
+        "cacheControl": null,
+        "error": "Please sign in."
+      },
+      "search": {
+        "status": 200,
+        "cacheControl": null,
+        "ids": [
+          "proof-student-1",
+          "proof-student-2",
+          "proof-student-3"
+        ]
+      }
+    },
+    "zoomScheduleGet": {
+      "none": {
+        "status": 401,
+        "cacheControl": null,
+        "error": "Please sign in."
+      },
+      "admin": {
+        "status": 200,
+        "cacheControl": "private, no-store",
+        "canApprove": true,
+        "teacherId": null,
+        "weekStart": "2026-11-09",
+        "requestClassIds": [
+          "proof-class-1",
+          "proof-class-2"
+        ]
+      },
+      "teacherOne": {
+        "status": 200,
+        "cacheControl": "private, no-store",
+        "canApprove": false,
+        "teacherId": "proof-teacher-1",
+        "weekStart": "2026-11-09",
+        "requestClassIds": [
+          "proof-class-1"
+        ]
+      },
+      "teacherTwo": {
+        "status": 403,
+        "cacheControl": null,
+        "error": "Zoom Schedule access denied."
+      },
+      "viewAsOne": {
+        "status": 200,
+        "cacheControl": "private, no-store",
+        "canApprove": false,
+        "teacherId": "proof-teacher-1",
+        "weekStart": "2026-11-09",
+        "requestClassIds": [
+          "proof-class-1"
+        ]
+      },
+      "viewAsTwo": {
+        "status": 403,
+        "cacheControl": null,
+        "error": "Zoom Schedule access denied."
+      }
+    },
+    "googleCalendarGet": {
+      "none": {
+        "status": 401,
+        "cacheControl": null,
+        "error": "Please sign in."
+      },
+      "admin": {
+        "status": 403,
+        "cacheControl": null,
+        "error": "The Teacher must connect their own Google account while signed in."
+      },
+      "teacherOne": {
+        "status": 200,
+        "cacheControl": "private, no-store",
+        "connected": true,
+        "calendarName": "Proof Calendar"
+      },
+      "teacherTwo": {
+        "status": 200,
+        "cacheControl": "private, no-store",
+        "connected": false
+      },
+      "viewAsOne": {
+        "status": 403,
+        "cacheControl": null,
+        "error": "The Teacher must connect their own Google account while signed in."
+      }
+    },
+    "middlewareUpdates": {
+      "plain": {
+        "status": 400,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "A WebSocket subscription is required."
+        }
+      },
+      "crossOrigin": {
+        "status": 403,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "Cross-origin subscription denied."
+        }
+      },
+      "sameOrigin": {
+        "status": 503,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "Live update binding is not configured."
+        }
+      }
+    },
+    "entrypoints": {
+      "viaTeacher": {
+        "portal": "TEACHER",
+        "url": "https://teacher.proof.invalid/api/proof/context?x=1",
+        "origin": "https://teacher.proof.invalid",
+        "identityHeaders": [
+          "x-brightpath-mutation-id"
+        ],
+        "mutationId": "11111111-2222-4333-8444-555555555555"
+      },
+      "viaAdmin": {
+        "portal": "ADMIN",
+        "url": "https://admin.proof.invalid/api/proof/context",
+        "origin": null,
+        "identityHeaders": [],
+        "mutationId": null
+      },
+      "directDefaultExport": {
+        "status": 404,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "Use a portal entrypoint."
+        }
+      }
+    },
+    "waitUntil": {
+      "first": 200,
+      "result": "done:TEACHER"
+    },
+    "crossPortalBaseline": {
+      "teacherViaAdmin": 200,
+      "adminViaTeacher": 200
+    },
+    "errors": {
+      "unknownAction": {
+        "status": 400,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "Unknown action."
+        }
+      },
+      "malformed": {
+        "status": 400,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+        }
+      },
+      "missingClass": {
+        "status": 400,
+        "contentType": "application/json",
+        "cacheControl": null,
+        "json": {
+          "error": "Class is required."
+        }
+      },
+      "unexportedMethod": {
+        "status": 405,
+        "contentType": null,
+        "cacheControl": null,
+        "json": null,
+        "text": ""
+      },
+      "unknownRoute": {
+        "status": 404,
+        "contentType": "text/plain;charset=UTF-8",
+        "cacheControl": null,
+        "json": null,
+        "text": "Not Found"
+      }
+    },
+    "outbound": []
+  }
+}
