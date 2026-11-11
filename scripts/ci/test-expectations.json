@@ -1,5 +1,5 @@
 {
-  "sourceSha": "a7c83f73e1bf143290226c90d96bc7d7b4952612",
+  "sourceSha": "5aa3fd1fdb9ecb6fe6bbfac1fe3b2be866bb4250",
   "files": {
     "tests/app-refresh-performance-runtime.test.mjs": {
       "tests": 5,
@@ -657,6 +657,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/portal-urls.test.mjs": {
+      "tests": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/post-qa-recovery.test.mjs": {
       "tests": 5,
       "passed": 5,
@@ -1020,6 +1028,14 @@
     "tests/sign-in-team-enrol-runtime.test.mjs": {
       "tests": 24,
       "passed": 24,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/split-worker-deploy-config.test.mjs": {
+      "tests": 7,
+      "passed": 7,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
