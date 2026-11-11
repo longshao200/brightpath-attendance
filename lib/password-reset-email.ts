@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { testEmailConfiguration } from '@/lib/test-provider-network';
+import { emailPortalBaseUrls } from "@/lib/portal-urls";
 
 type PasswordResetEnvironment = {
   ENVIRONMENT?: string;
@@ -17,7 +18,7 @@ export function getPasswordResetEnvironment() {
   }
   const baseUrl = new URL(runtime.APP_BASE_URL);
   if (baseUrl.protocol !== "https:") throw new Error("APP_BASE_URL must use HTTPS.");
-  return { apiKey: runtime.RESEND_API_KEY, from: runtime.PASSWORD_RESET_FROM_EMAIL, baseUrl, testTransport: undefined };
+  return { apiKey: runtime.RESEND_API_KEY, from: runtime.PASSWORD_RESET_FROM_EMAIL, baseUrl, portalBaseUrls: emailPortalBaseUrls(runtime as unknown as Record<string, unknown>), testTransport: undefined };
 }
 
 type RecoveryPurpose = "PASSWORD_RESET" | "USERNAME_RECOVERY" | "ACCOUNT_RECOVERY";

@@ -98,6 +98,28 @@ describe("Shared API Worker runtime", { skip: postgresAvailable() ? false : "BLO
     admin.socket.close(1000, "done");
   });
 
+  test("WebSocket /api/updates enforces the portal audience, and a closed subscription can reconnect", async () => {
+    // Phase 3B-2: the subscription authenticates through requireUser, so a session is only
+    // accepted on its own portal; a mismatch looks exactly like signed out (401).
+    assert.equal((await openSocket(topo.mf, HOSTS.admin, PERSONAS.teacherOne)).status, 401, "TEACHER session on the Admin portal");
+    assert.equal((await openSocket(topo.mf, HOSTS.teacher, PERSONAS.admin)).status, 401, "ADMIN session on the Teacher portal");
+    assert.equal((await openSocket(topo.mf, HOSTS.teacher, PERSONAS.viewAsOne)).status, 401, "Teacher View never runs on the Teacher portal");
+    assert.equal((await openSocket(topo.mf, HOSTS.admin, PERSONAS.expired)).status, 401, "expired session");
+    const viewing = await openSocket(topo.mf, HOSTS.admin, PERSONAS.viewAsOne);
+    assert.equal(viewing.status, 101, "Main Admin in Teacher View subscribes through the Admin portal");
+    viewing.socket.close(1000, "done");
+    // Reconnection after a client close: a fresh subscription to the same per-user object is accepted.
+    const first = await openSocket(topo.mf, HOSTS.teacher, PERSONAS.teacherOne);
+    assert.equal(first.status, 101);
+    await waitFor(() => first.messages.length);
+    first.socket.close(1000, "client navigates away");
+    const again = await openSocket(topo.mf, HOSTS.teacher, PERSONAS.teacherOne);
+    assert.equal(again.status, 101);
+    await waitFor(() => again.messages.length);
+    assert.equal(JSON.parse(again.messages[0]).type, "ready");
+    again.socket.close(1000, "done");
+  });
+
   test("Teacher View cookie issued by the real handler works through the Admin portal", async () => {
     const enter = await send(HOSTS.admin, "/api/app", { method: "GET", cookies: PERSONAS.admin });
     assert.equal(enter.status, 200);
