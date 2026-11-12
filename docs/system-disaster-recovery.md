@@ -57,3 +57,50 @@ Seed isolated Teachers, Students, Classes, Enrolments, lesson instances, Attenda
 ## Failure and performance behavior
 
 Backup failures update metadata and health but do not block classes or Attendance. Restore failure preserves the emergency object, names the failed phase, and is not automatically retried. Snapshot generation uses one bounded query per protected table and one bulk R2 object write—never one remote write per row. Queries do not request table locks; exact impact depends on primary database size and should be measured during the staging drill.
+
+## Interrupted backup repair (November 2026)
+
+Read-only staging investigation confirmed the latest job from 2026-10-23 06:00
+UTC remains RUNNING, with no point link. The sole corresponding point from 06:00
+is CREATING/PENDING and its R2 key is absent. The 05:30 point is HEALTHY/PASS and
+its object exists. R2 list queries returned no staging objects for 8–12 November.
+The deployed Cron remains every minute. PostgreSQL logs show rejection by
+`system_recovery_jobs_single_running_idx` (48 rejected claims in the sampled
+11 November 04:00–12 November 04:00 UTC window); current activity has no blocked or
+idle-in-transaction sessions. This is a persisted logical mutex, not an open
+PostgreSQL transaction. The adapter commits/rolls back and closes each operation;
+R2 is outside those transactions.
+
+The confirmed cause of continuing backup suppression is that RUNNING had no
+expiry. A Worker interruption, or a failure persisting error metadata, could
+leave that partial-index slot occupied forever; all subsequent claims were
+reported as overlap. Point creation also occurred outside failure handling, and
+was not atomic with the claim. The historical Cloudflare query returned no
+events (its start was clamped to retention); no evidence identifies the initial
+23 October interruption as CPU, memory, network, deployment or another cause.
+Do not label any of those initiating causes as confirmed.
+
+Backup attempts now have a 30-minute ownership budget, exceeding the documented
+15-minute scheduled-invocation wall-time limit. This budget also applies to manual
+and pre-restore snapshots: an expired attempt fails closed and cannot authorize a
+restore. At the next invocation, expired RUNNING metadata can be failed and replaced
+atomically. New claims, point creation and the point/job link commit together.
+Legacy unlinked jobs are associated only when exactly one CREATING point in the
+same environment falls within that owner's 30-minute creation window; ambiguous
+or foreign points are left untouched. Healthy points and R2 objects are never
+removed by this repair.
+
+R2 write and readback/checksum validation occur without holding a database
+transaction. Ownership is rechecked before R2 and after readback; final HEALTHY
+and COMPLETED updates are atomic and conditional on the still-RUNNING owner.
+A late superseded invocation cannot publish healthy metadata or change the new
+owner. Error transitions are atomic; if their database write also fails, a
+structured error is logged and lease expiry permits a later attempt to recover.
+Only the known uniqueness conflict is SKIPPED; other acquisition failures reject
+and reach scheduled-task error logging. Retention classification failures are
+logged separately and do not downgrade a successfully committed valid backup.
+
+This repair requires no schema migration. No live jobs, points or objects were
+changed during investigation; no backup, restore or deployment was triggered.
+After an explicitly approved deployment, ordinary Cron will exercise this code;
+a green unit/CI run is not evidence that staging backups have resumed.
