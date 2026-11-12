@@ -4,8 +4,10 @@ import { readFileSync } from 'node:fs';
 import { compile } from './support/route-runtime.mjs';
 import { component, elements, hooks, primitives, text } from './support/component-runtime.mjs';
 import { applyTeacherPermanentRemoval } from '../lib/teacher-removal-state.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
-const source=page.slice(page.indexOf('function PermanentDeleteTeacherDialog('),page.indexOf('function TeacherDetail('));
+const page=readFileSync(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');
+// Main Admin-only screens live in the Admin module (Phase 4 portal separation).
+const adminModule=readFileSync(new URL('../components/admin/main-admin-workspace.tsx',import.meta.url),'utf8');
+const source=adminModule.slice(adminModule.indexOf('function PermanentDeleteTeacherDialog('),adminModule.indexOf('function TeacherDetail('));
 // TeacherPermanentRemovalMenu moved to the Main Admin UI module (Frontend Modularization Phase 1).
 const menu=readFileSync(new URL('../components/admin/teacher-permanent-removal-menu.tsx',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const apiSource=page.slice(page.indexOf('class ApiError'),page.indexOf('function StatusPill'));

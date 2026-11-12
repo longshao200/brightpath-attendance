@@ -23,7 +23,7 @@ test("single and multiple candidates use editable review drafts", async () => {
 });
 
 test("preview is read-only and normal add_class owns exact provider mapping", async () => {
-  const [ui, importRoute, appRoute, page] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts"), read("app/api/app/route.ts"), read("app/page.tsx")]);
+  const [ui, importRoute, appRoute, page] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/zoom-import/route.ts"), read("app/api/app/route.ts"), read("components/workspace/brightpath-workspace.tsx")]);
   assert.doesNotMatch(ui, /method: "POST"|add_class|createZoomMeeting/);
   assert.match(ui, /forwardZoomImportReview\(meetings/);
   assert.match(importRoute, /export async function POST\(request: Request\)/);

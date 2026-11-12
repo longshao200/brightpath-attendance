@@ -38,7 +38,7 @@ test("time axis reserves a single-line desktop label column without changing geo
 });
 
 test("Teacher Create defaults self in the team and first schedule while admin stays unassigned", async () => {
-  const page = await read("app/page.tsx");
+  const page = await read("components/workspace/brightpath-workspace.tsx");
   assert.match(page, /data\.user\.role === "TEACHER" && data\.user\.teacherId \? \[data\.user\.teacherId\] : \[\]/);
   assert.match(page, /teacherIds: defaultTeacherIds/);
   assert.match(page, /lockedTeacherId=\{data\.user\.role === "TEACHER" \? data\.user\.teacherId : null\}/);

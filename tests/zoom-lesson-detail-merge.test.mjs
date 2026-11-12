@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 const detail = page.match(/function ClassDetail[\s\S]*?function ReportsPanel/)?.[0] ?? "";
 
 test("Class lesson detail has one responsive DialogContent and no merge artifacts", () => {

@@ -11,7 +11,7 @@ import {reportMonthWindow} from '../lib/report-month.mjs';
 import {classRosterXlsx} from '../lib/class-roster-xlsx.ts';
 import ExcelJS from 'exceljs';
 
-const page=await read('app/page.tsx');
+const page=await read('components/workspace/brightpath-workspace.tsx');
 test('History shows Regular with actual Replacement schedule while Class Detail retains Replacement',async()=>{
  const session={id:'replacement-session',lesson_instance_id:'replacement',class_id:'class',class_name:'Math',type:'REPLACEMENT',lesson_date:'2026-10-18',start_time:'19:00',end_time:'20:00',lesson_note:'Preserved note',status:'CLOSED',total_count:1,present_count:1,absent_count:0};
  const before=structuredClone(session);const source=page.slice(page.indexOf('function HistoryDetail('),page.indexOf('function EditClosedAttendanceDialog('));

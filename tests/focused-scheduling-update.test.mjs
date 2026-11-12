@@ -17,7 +17,7 @@ test("Weekly Schedules have additive per-schedule start dates with legacy fallba
 });
 
 test("Class editor uses natural scheduling terminology and offers a fixed Teacher or Teaching Team", async () => {
-  const page = await read("app/page.tsx");
+  const page = await read("components/workspace/brightpath-workspace.tsx");
   assert.match(page, /Weekly Schedule/);
   assert.match(page, /Start Date \*/);
   assert.match(page, /Add another weekly time/);
@@ -27,7 +27,7 @@ test("Class editor uses natural scheduling terminology and offers a fixed Teache
 });
 
 test("Create and Edit Class share the numbered, compact three-section presentation", async () => {
-  const page = await read("app/page.tsx");
+  const page = await read("components/workspace/brightpath-workspace.tsx");
   assert.match(page, />1<\/span><h3 className="font-semibold text-slate-900">Basic Information/);
   assert.match(page, />2<\/span><h3 className="font-semibold text-slate-900">Teachers/);
   assert.match(page, />3<\/span><h3 className="font-semibold text-slate-900">Weekly Schedule/);
@@ -76,7 +76,7 @@ test("Zoom import defers all Class persistence to the normal add Class lifecycle
 });
 
 test("single occurrence cancellation, Replacement context, and Extra Date remain focused", async () => {
-  const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
+  const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("components/workspace/brightpath-workspace.tsx")]);
   assert.match(route, /UPDATE lesson_instances SET status='CANCELLED'/);
   assert.match(route, /status='REPLACED'/);
   assert.match(route, /type === "EXTRA"/);

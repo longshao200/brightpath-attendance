@@ -4,7 +4,8 @@ import test from "node:test";
 
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const resetApi = await readFile(new URL("../app/api/auth/reset-teacher/route.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+// Legacy website UI = shared workspace core + Main Admin module (Phase 4 portal separation).
+const page = (await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8")) + "\n" + (await readFile(new URL("../components/admin/main-admin-workspace.tsx", import.meta.url), "utf8"));
 const resetPage = await readFile(new URL("../app/reset-teacher/page.tsx", import.meta.url), "utf8");
 
 test("Main Admin creates a short-lived reset link only for an Active Teacher account", () => {

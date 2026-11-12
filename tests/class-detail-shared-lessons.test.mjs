@@ -7,7 +7,7 @@ import ts from 'typescript';
 const classRow={id:'class'};
 const lesson={occurrence_key:'key',lesson_date:'2026-10-08'};
 
-const page = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8');
+const page = await readFile(new URL('../components/workspace/brightpath-workspace.tsx', import.meta.url), 'utf8');
 const require = createRequire(import.meta.url);
 function compile(source, dependencies, exported) {
   const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;

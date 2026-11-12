@@ -55,7 +55,7 @@ test('clock schedules an automatic render at end+15 and cleans up on unmount', (
   cleanup();assert.ok(cleared&&removed);
 });
 test('Class Detail uses projected actions but leaves Calendar and cancellation availability on existing lesson state', async () => {
-  const page=await read('app/page.tsx');
+  const page=await read('components/workspace/brightpath-workspace.tsx');
   const detail=page.slice(page.indexOf('function ClassDetail('),page.indexOf('function ClassDetail(')+35000);
   assert.match(detail,/classDetailAttendanceState\(row, attendanceNow\)/);
   assert.match(detail,/useClassDetailAttendanceClock\(data.attendanceLessons\)/);
@@ -87,7 +87,7 @@ for(const type of ['REGULAR','REPLACEMENT','EXTRA']) test(`${type}: Start QR API
 });
 
 test('actual Class Detail buttons transition QR → Manual and continue an existing OPEN session', async () => {
-  const page=await read('app/page.tsx');
+  const page=await read('components/workspace/brightpath-workspace.tsx');
   const start=page.indexOf('  function lessonActions(');
   const source=page.slice(start,page.indexOf('  return (',start));
   const calls=[];

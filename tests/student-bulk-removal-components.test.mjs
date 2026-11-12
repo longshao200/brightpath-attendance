@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {compile} from './support/route-runtime.mjs';
 import {assertStudentRemovalUnreserved} from '../lib/student-bulk-client.mjs';
 import {resolveStudentRemoval,applyStudentBulkRemoval} from '../lib/student-bulk-removal-client.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=readFileSync(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{promise,resolve,reject};};
 const flush=()=>new Promise(r=>setImmediate(r));
 const response={ok:true,operationId:'qa-op',outcome:'COMPLETED',studentsPermanentlyRemoved:true,studentIds:['removed'],affectedClassIds:['shared'],rosters:[{class_id:'shared',student_id:'kept',enrolment_status:'ACTIVE',student_status:'ACTIVE'}],sessionCounts:[{id:'closed',class_id:'shared',total_count:1,present_count:1,roster_count:1}],activeStudentCount:1,attendanceRate:100};

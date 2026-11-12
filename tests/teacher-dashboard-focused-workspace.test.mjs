@@ -3,12 +3,14 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const board=await readFile(new URL("../components/teacher-weekly-board.tsx",import.meta.url),"utf8");
-const page=await readFile(new URL("../app/page.tsx",import.meta.url),"utf8");
+// Legacy website UI = shared workspace core + Main Admin module (Phase 4 portal separation).
+const page=(await readFile(new URL("../components/workspace/brightpath-workspace.tsx",import.meta.url),"utf8"))+"\n"+(await readFile(new URL("../components/admin/main-admin-workspace.tsx",import.meta.url),"utf8"));
 const timetableModel=await readFile(new URL("../lib/timetable.ts",import.meta.url),"utf8");
 
 test("daily workspace is isolated to Teacher Dashboard and Main Admin remains separate",()=>{
   assert.match(page,/view === "dashboard" && user\.role === "TEACHER" && <TeacherWeeklyBoard/);
-  assert.match(page,/view === "dashboard" && user\.role === "MAIN_ADMIN" && \(/);
+  // The Main Admin Dashboard renders only through the Main Admin module slot.
+  assert.match(page,/view === "dashboard" && user\.role === "MAIN_ADMIN" && admin\.dashboardView/);
   assert.match(board,/data-teacher-dashboard="daily-workspace"/);
   assert.match(page,/Active Students/);
   assert.match(page,/Recent Attendance/);

@@ -21,8 +21,8 @@ for(const scope of [undefined,'meeting:read:meeting:admin','meeting:read:meeting
  assert.doesNotMatch(JSON.stringify(logs),/synthetic-token|synthetic-secret|synthetic-client|synthetic-account/);
 });
 
-for(const file of ['../app/page.tsx','../components/zoom-schedule.tsx'])for(const phase of ['fetch','body'])test(`actual lifecycle client ${file}/${phase} times out with unconfirmed status and releases request`,async()=>{
- const text=await readFile(new URL(file,import.meta.url),'utf8');const name=file.includes('page.tsx')?'api':'request';const start=text.indexOf(`async function ${name}(`),end=text.indexOf('\n}',start)+2;let deadline,signal;
+for(const file of ['../components/workspace/brightpath-workspace.tsx','../components/zoom-schedule.tsx'])for(const phase of ['fetch','body'])test(`actual lifecycle client ${file}/${phase} times out with unconfirmed status and releases request`,async()=>{
+ const text=await readFile(new URL(file,import.meta.url),'utf8');const name=file.includes('brightpath-workspace')?'api':'request';const start=text.indexOf(`async function ${name}(`),end=text.indexOf('\n}',start)+2;let deadline,signal;
  let checked=false;const request=compile(text.slice(start,end),{reconcileLessonRequest:async intent=>{checked=true;assert.equal(intent.action,'restore_lesson');assert.ok(intent.operationId);throw new Error('final status is unconfirmed');},window:undefined,beginUpdateMutation:()=>assert.fail('SSR has no client mutation'),fetch:async(url,init)=>{signal=init.signal;return phase==='fetch'?new Promise(()=>{}):{json:()=>new Promise(()=>{})};},setTimeout:(fn,ms)=>{assert.equal(ms,60000);deadline=fn;return 1;},clearTimeout(){}},`return ${name};`);
  const pending=request('/api/app',{method:'POST',body:JSON.stringify({action:'restore_lesson',occurrenceId:'exact'})});deadline();await assert.rejects(pending,/final status is unconfirmed/);assert.equal(signal.aborted,true);assert.equal(checked,true);
 });
@@ -33,8 +33,8 @@ for(const status of ['CONFIRMED','UNCONFIRMED','SUPERSEDED'])test(`receipt recon
  if(status==='CONFIRMED')assert.equal((await run).cancelledOccurrence.id,'exact');else await assert.rejects(run,/unconfirmed/);
  assert.equal(calls.length,status==='UNCONFIRMED'?3:1);assert.ok(calls.every(c=>c.action==='lifecycle_status'&&c.lessonAction==='cancel_lesson'&&c.operationId===intent.operationId));
 });
-for(const file of ['../app/page.tsx','../components/zoom-schedule.tsx'])for(const failure of ['network','unreadable acknowledgement'])test(`actual lifecycle client reconciles ${file}/${failure} without replay`,async()=>{
- const source=await readFile(new URL(file,import.meta.url),'utf8'),name=file.includes('page.tsx')?'api':'request',start=source.indexOf(`async function ${name}(`),end=source.indexOf('\n}',start)+2;
+for(const file of ['../components/workspace/brightpath-workspace.tsx','../components/zoom-schedule.tsx'])for(const failure of ['network','unreadable acknowledgement'])test(`actual lifecycle client reconciles ${file}/${failure} without replay`,async()=>{
+ const source=await readFile(new URL(file,import.meta.url),'utf8'),name=file.includes('brightpath-workspace')?'api':'request',start=source.indexOf(`async function ${name}(`),end=source.indexOf('\n}',start)+2;
  let writes=0,reads=0;const receipt={ok:true,cancelledOccurrence:{id:'exact'}};
  const request=compile(source.slice(start,end),{window:undefined,reconcileLessonRequest:async intent=>{reads++;assert.equal(intent.operationId,'stable-operation');assert.equal(intent.occurrenceId,'exact');return receipt;},fetch:async()=>{writes++;if(failure==='network')throw new TypeError('response lost');return{ok:true,json:async()=>{throw new SyntaxError('partial response');}};}},`return ${name};`);
  const result=await request('/api/app',{method:'POST',body:JSON.stringify({action:'cancel_lesson',occurrenceId:'exact',operationId:'stable-operation'})});

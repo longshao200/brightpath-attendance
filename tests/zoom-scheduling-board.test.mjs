@@ -201,7 +201,7 @@ test("initial Zoom Schedule render succeeds and leaves the teacher API load reac
 });
 
 test("Class Detail opens the Schedule Lesson form; Zoom is routed from it to the existing Zoom Slot Request", async () => {
-  const page = await read("app/page.tsx");
+  const page = await read("components/workspace/brightpath-workspace.tsx");
   // Both entry points use the same form for every Class; choosing Zoom hands off to Zoom Schedule.
   assert.match(page, /setScheduleLessonTarget\(\{ classRow: selectedClass, originalLesson: lesson, replacementOnly: true \}\)/);
   assert.match(page, /requestZoomSlot=\{\(handoff\) => \{/);
@@ -215,7 +215,7 @@ test("Class Detail opens the Schedule Lesson form; Zoom is routed from it to the
 });
 
 test("Create Class, Attendance, Reports and Calendar integrations remain independent", async () => {
-  const [page, appRoute, zoomRoute] = await Promise.all([read("app/page.tsx"), read("app/api/app/route.ts"), read("app/api/zoom-schedule/route.ts")]);
+  const [page, appRoute, zoomRoute] = await Promise.all([read("components/workspace/brightpath-workspace.tsx"), read("app/api/app/route.ts"), read("app/api/zoom-schedule/route.ts")]);
   const createClass = page.slice(page.indexOf('<input type="hidden" name="action" value="add_class"'), page.indexOf('{kind === "enrol"'));
   const orderedFields = ["Class Name *", "Subject *", "Notes", "Teaching Team", "<WeeklyScheduleEditor"];
   let cursor = 0;

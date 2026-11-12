@@ -7,7 +7,7 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const [component, route, page, regularSync] = await Promise.all([
   read("components/zoom-schedule.tsx"),
   read("app/api/zoom-schedule/route.ts"),
-  read("app/page.tsx"),
+  read("components/workspace/brightpath-workspace.tsx"),
   read("lib/zoom-class-sync.ts"),
 ]);
 

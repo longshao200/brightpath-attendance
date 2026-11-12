@@ -11,7 +11,7 @@ import {component,elements,hooks,primitives,text} from './support/component-runt
 import * as bulk from '../lib/student-bulk-client.mjs';
 import {dismissHistoricalRemovalNotice,historicalRemovalNoticeDismissed} from '../lib/historical-removal-notice.mjs';
 const read=p=>readFileSync(new URL(`../${p}`,import.meta.url),'utf8');
-const page=read('app/page.tsx');
+const page=read('components/workspace/brightpath-workspace.tsx');
 test('Student search matches English, Chinese/preferred and School; no extra Student dropdowns',()=>{
  const expression=page.match(/const matchesStudentSearch = ([^\n]+);/)?.[1];assert.ok(expression);
  const row={english_full_name:'Alex Tan',preferred_name:'陈小明',school:'SMK BrightPath'};

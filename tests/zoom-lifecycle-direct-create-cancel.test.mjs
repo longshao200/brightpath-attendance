@@ -35,7 +35,7 @@ test("role-aware Zoom UI uses create wording for Admin and request wording for T
 });
 
 test("cancelled Zoom Extra/Replacement are terminal; only Regular restores and cancellation releases capacity", async () => {
-  const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
+  const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("components/workspace/brightpath-workspace.tsx")]);
   const cancel = route.slice(route.indexOf('case "cancel_lesson"'), route.indexOf('case "restore_lesson"'));
   const restore = route.slice(route.indexOf('case "restore_lesson"'), route.indexOf('case "start_session"'));
   assert.match(cancel, /UPDATE zoom_booking_requests SET status='CANCELLED'/);

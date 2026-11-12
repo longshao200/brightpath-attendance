@@ -37,7 +37,7 @@ test("changed, missing, unhealthy, or remapped slots still reconcile", () => {
 test("Class mutation calls and timings distinguish database, Zoom, Calendar, response, and authoritative refresh", async () => {
   const [route, client] = await Promise.all([
     readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8"),
   ]);
   const edit = route.slice(route.indexOf('case "edit_class"'), route.indexOf('case "sync_saved_class_zoom"'));
   const projection = route.slice(route.indexOf('case "sync_saved_class_zoom"'), route.indexOf('case "retry_zoom_class_setup"'));

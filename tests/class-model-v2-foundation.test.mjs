@@ -71,7 +71,7 @@ test("SQLite migration enforces relationship integrity while preserving stable S
 });
 
 test("V2 replacement, cancellation, and Attendance paths require exact occurrence identity", async () => {
-  const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
+  const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("components/workspace/brightpath-workspace.tsx")]);
   assert.match(route, /Select the exact Regular lesson occurrence being replaced/);
   assert.match(route, /SELECT id FROM lesson_instances WHERE replaces_lesson_id=\?/);
   assert.match(route, /Select the exact Weekly Slot occurrence to cancel/);

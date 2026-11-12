@@ -4,7 +4,7 @@ import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {component,hooks,elements,text,primitives} from './support/component-runtime.mjs';
 import {compile} from './support/route-runtime.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=readFileSync(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return{promise,resolve,reject};};
 const apiSource=page.slice(page.indexOf('class ApiError'),page.indexOf('function StatusPill'));
 const user={id:'bob',username:'BOB',role:'TEACHER',teacherId:'bob',actorRole:'TEACHER',viewingAsTeacher:null};
@@ -23,7 +23,7 @@ const loadSource=page.slice(page.indexOf('  const load = useCallback(async (vers
 const loginBegin=page.indexOf('        onLogin={(value) => {');const loginBody=page.slice(loginBegin+'        onLogin={(value) => {'.length,page.indexOf('\n        }}',loginBegin));
 function homeHarness(api){const dataVersion={current:0},loadSequence={current:0},hasAuthenticated={current:false};const state={data:null,user:null,loading:true,error:'',unavailable:false};
  const callbacks={setData:value=>{state.data=value;},setUser:value=>{state.user=value;},setLoading:value=>{state.loading=value;},setSignInError:value=>{state.error=value;},setSharedSessionsUnavailable(){},setBootstrapUnavailable:value=>{state.unavailable=value;},setSelectedClass(){},setSelectedStudent(){},setSelectedTeacher(){}};
- const {ApiError}=compile(apiSource,{fetch(){}},'return {ApiError};');const routes=compile(loadSource+`\nfunction onLogin(value){${loginBody}}`,{studentAuthorityVersion:{current:0},...callbacks,api,dataVersion,loadSequence,loadRequests:{current:new Map()},hasAuthenticated,dashboardWeekStart:'2026-10-05',useCallback:fn=>fn,ApiError},'return {load,onLogin};');const logoutSource=page.slice(page.indexOf('  async function logout()'),page.indexOf('  async function enterTeacherView('));const logout=compile(logoutSource,{...callbacks,api,dataVersion},'return logout;');return{...routes,logout,state,ApiError};
+ const {ApiError}=compile(apiSource,{fetch(){}},'return {ApiError};');const routes=compile(loadSource+`\nfunction onLogin(value){${loginBody}}`,{studentAuthorityVersion:{current:0},...callbacks,api,dataVersion,loadSequence,loadRequests:{current:new Map()},hasAuthenticated,dashboardWeekStart:'2026-10-05',useCallback:fn=>fn,ApiError},'return {load,onLogin};');const logoutSource=page.slice(page.indexOf('  async function logout()'),page.indexOf('  /** Re-reads the authoritative identity'));const logout=compile(logoutSource,{...callbacks,api,dataVersion},'return logout;');return{...routes,logout,state,ApiError};
 }
 test('actual Home ignores pre-login 401 and its finally while newer authenticated bootstrap is loading',async()=>{
  const old=deferred(),fresh=deferred();let n=0;const h=homeHarness(()=>++n===1?old.promise:fresh.promise);const initial=h.load();h.onLogin(user);old.reject(new h.ApiError('Please sign in.',{},401));await initial;assert.equal(h.state.user,user);assert.equal(h.state.loading,true);assert.equal(h.state.error,'');

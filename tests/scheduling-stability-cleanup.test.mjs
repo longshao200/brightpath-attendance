@@ -15,7 +15,7 @@ test("calendar dates derive weekdays deterministically without timezone conversi
 });
 
 test("Create and Edit Class derive read-only Day from each authoritative Start Date", async () => {
-  const page = await read("app/page.tsx");
+  const page = await read("components/workspace/brightpath-workspace.tsx");
   assert.match(page, /readOnly value=\{WEEKDAYS\[slot\.weekday\]\}/);
   assert.match(page, /weekday: event\.target\.value \? weekdayFromCalendarDate\(event\.target\.value\) : slot\.weekday/);
   assert.match(page, /weekday: weekdayFromCalendarDate\(startDate\), startDate/);
@@ -74,7 +74,7 @@ test("pending actions and API authorization are separated by reviewer and reques
 });
 
 test("Class Detail uses compact secondary Zoom diagnostics without the oversized status card", async () => {
-  const page = await read("app/page.tsx");
+  const page = await read("components/workspace/brightpath-workspace.tsx");
   const detail = page.match(/function ClassDetail[\s\S]*?function ReportsPanel/)?.[0] ?? "";
   assert.match(detail, /Zoom · \{zoomProviderState/);
   assert.match(detail, /Check Zoom status/);

@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("one ZoomSchedule invocation merges import and lesson-action props", async () => {
-  const page = await read("app/page.tsx");
+  const page = await read("components/workspace/brightpath-workspace.tsx");
   assert.equal((page.match(/<ZoomSchedule\b/g) ?? []).length, 1);
   const invocation = page.slice(page.indexOf("<ZoomSchedule"), page.indexOf("/>", page.indexOf("<ZoomSchedule")) + 2);
   for (const prop of ["currentUser", "initialContext", "clearContext", "notify", "createClassFromZoom", "openClassDetail", "createReplacement", "openAttendance"]) assert.match(invocation, new RegExp(`${prop}=`));

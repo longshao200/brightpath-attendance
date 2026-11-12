@@ -24,7 +24,7 @@ test('overnight Substitute uses exact occurrence schedule through next-day grace
  assert.equal(primaryStatus(lesson,'2026-10-20',45),'ATTENDANCE REQUIRED');
 });
 test('Dashboard actual attendance handler selects QR during grace and Manual after cutoff',async()=>{
- const page=await read('app/page.tsx');const start=page.indexOf('  async function openDashboardAttendance('),end=page.indexOf('  async function removeTeacher(',start);
+ const page=await read('components/workspace/brightpath-workspace.tsx');const start=page.indexOf('  async function openDashboardAttendance('),end=page.indexOf('  async function logout(',start);
  const row={occurrence_key:'lesson',class_id:'class',lesson_date:'2026-10-19',start_time:'18:00',end_time:'18:30',attendance_state:'NOT_RECORDED'};
  for(const [now,mode] of [['2026-10-19T10:44:59.999Z','QR'],['2026-10-19T10:45:00Z','MANUAL']]){
   const sent=[];const handler=compile(page.slice(start,end),{data:{attendanceLessons:[row]},qrWindow:row=>window.qrWindow(row,Date.parse(now)),malaysiaLessonTiming:()=>({ended:true}),dashboardAttendanceLock:{current:''},setDashboardBusy(){},resolveDashboardAttendanceOccurrence:async()=> 'lesson',post:async body=>{sent.push(body);return {session:{id:'session'}};},setActiveSession(){},load:async()=>{},showNotice(){}},'return openDashboardAttendance;');

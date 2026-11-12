@@ -4,7 +4,8 @@ import test from "node:test";
 
 const auth = await readFile(new URL("../lib/server-auth.ts", import.meta.url), "utf8");
 const teacherView = await readFile(new URL("../app/api/auth/teacher-view/route.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+// Legacy website UI = shared workspace core + Main Admin module (Phase 4 portal separation).
+const page = (await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8")) + "\n" + (await readFile(new URL("../components/admin/main-admin-workspace.tsx", import.meta.url), "utf8"));
 
 test("Main Admin Teacher View is signed, HttpOnly, and server-enforced", () => {
   assert.match(auth, /sha256\(`\$\{token\}:\$\{teacherId\}:teacher-view`\)/);

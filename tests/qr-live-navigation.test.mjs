@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {compile} from './support/qr-workflow-runtime.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=readFileSync(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');
 test('Download QR routes by exact lesson directly to its existing open Live Attendance',()=>{
  const start=page.indexOf('    const qrLesson =');
  const source=page.slice(start,page.indexOf('  },[data]);',start));

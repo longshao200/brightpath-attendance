@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {compile} from './support/route-runtime.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=readFileSync(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');
 const markSource=page.slice(page.indexOf('  async function mark(status:'),page.indexOf('  async function finish()'));
 const finishSource=page.slice(page.indexOf('  async function finish()'),page.indexOf('\n  return (',page.indexOf('  async function finish()')));
 test('actual Live Manual handler cannot overwrite a newer peer roster with an older mutation response',async()=>{

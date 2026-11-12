@@ -4,7 +4,7 @@ import test from "node:test";
 
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const auth = await readFile(new URL("../lib/server-auth.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 const migration = await readFile(new URL("../drizzle/0002_colorful_dagger.sql", import.meta.url), "utf8");
 
 test("Teacher self-service remains scoped to an active Teacher profile", () => {

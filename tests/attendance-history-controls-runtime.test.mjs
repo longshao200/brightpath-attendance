@@ -6,7 +6,7 @@ import ts from 'typescript';
 import { reportMonthWindow } from '../lib/report-month.mjs';
 import { effectiveAttendanceLesson } from '../lib/monthly-attendance.mjs';
 const require = createRequire(import.meta.url);
-const page = readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page = readFileSync(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');
 function compile(source, deps = {}, result = 'exports') {
   const output = ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
   return new Function('require',...Object.keys(deps),`const exports={};\n${output}\nreturn ${result};`)(require,...Object.values(deps));

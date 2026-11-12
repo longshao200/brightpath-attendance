@@ -4,7 +4,7 @@ import test from "node:test";
 import { initialLessonCalendarSync, lessonCalendarSyncRequested } from "../lib/lesson-calendar-preference.mjs";
 
 const api = fs.readFileSync("app/api/app/route.ts", "utf8");
-const page = fs.readFileSync("app/page.tsx", "utf8");
+const page = fs.readFileSync("components/workspace/brightpath-workspace.tsx", "utf8");
 
 test("lesson-level preference accepts browser and JSON values without inheriting Class Auto Sync", () => {
   for (const value of [true, "true", "on"]) assert.equal(lessonCalendarSyncRequested(value), true);

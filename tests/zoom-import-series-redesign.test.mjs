@@ -36,7 +36,7 @@ test("stable meeting-derived mutation identity makes import retries idempotent",
 });
 
 test("Import prefill leaves Teaching Team ownership to the normal Class editor", async () => {
-  const [ui, page, prefill] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx"), read("lib/zoom-import-prefill.mjs")]);
+  const [ui, page, prefill] = await Promise.all([read("components/zoom-import.tsx"), read("components/workspace/brightpath-workspace.tsx"), read("lib/zoom-import-prefill.mjs")]);
   assert.match(prefill, /teacherIds: \[\]/);
   assert.doesNotMatch(ui, /teacherId: meeting\.hostId|bulkTeacherId/);
   assert.match(page, /<TeacherPicker label="Teaching Team"/);
@@ -53,7 +53,7 @@ test("normal save maps the existing meeting before materialization without dupli
 });
 
 test("legacy provider creation validates a host while V2 uses schedule-level static accounts", async () => {
-  const [sync, page, hosts] = await Promise.all([read("lib/zoom-class-sync.ts"), read("app/page.tsx"), read("app/api/zoom-hosts/route.ts")]);
+  const [sync, page, hosts] = await Promise.all([read("lib/zoom-class-sync.ts"), read("components/workspace/brightpath-workspace.tsx"), read("app/api/zoom-hosts/route.ts")]);
   assert.doesNotMatch(sync, /\?\? users\[0\]/);
   assert.match(sync, /if \(!requiredHostId\) throw new Error\("zoom_host_required"\)/);
   assert.match(sync, /users\.find\(\(user\) => user\.id === requiredHostId\)/);

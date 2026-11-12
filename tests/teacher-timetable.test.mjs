@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { positionTimetableIntervals, timetableDateHeaderOffset, timetableGridTemplate, timetableIntervalGeometry, timetableIntervalPixels, timetableVisibleRange } from "../lib/timetable-geometry.mjs";
 
-const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = readFileSync(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 const timetable = readFileSync(new URL("../components/teacher-timetable.tsx", import.meta.url), "utf8");
 const model = readFileSync(new URL("../lib/timetable.ts", import.meta.url), "utf8");
 const pngExport = readFileSync(new URL("../lib/timetable-png-export.ts", import.meta.url), "utf8");

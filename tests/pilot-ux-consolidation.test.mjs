@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { buildTeacherReport } from "../lib/teacher-report-model.ts";
-const page=await readFile(new URL("../app/page.tsx",import.meta.url),"utf8");
+const page=await readFile(new URL("../components/workspace/brightpath-workspace.tsx",import.meta.url),"utf8");
 const pdf=await readFile(new URL("../app/api/reports/pdf/route.ts",import.meta.url),"utf8");
 const renderer=await readFile(new URL("../lib/report-pdf-renderer.mjs",import.meta.url),"utf8");
 test("Student Phone is a stable controlled tel field",()=>{assert.match(page,/function PhoneField/);assert.match(page,/type="tel" inputMode="tel"/);assert.match(page,/value=\{value\} onChange=/);assert.match(page,/PhoneField defaultValue=\{String\(student\.phone/)});
