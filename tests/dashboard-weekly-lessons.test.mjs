@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
+// Legacy website UI = shared workspace core + Main Admin module (Phase 4 portal separation).
+const page = (await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8")) + "\n" + (await readFile(new URL("../components/admin/main-admin-workspace.tsx", import.meta.url), "utf8"));
 
 test("Dashboard reuses effective lesson occurrences without duplicates", () => {
   assert.match(page, /dashboardOccurrenceMap/);

@@ -29,7 +29,7 @@ import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Archive, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download, ClipboardCheck, Eye, GraduationCap, History, LoaderCircle, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, XCircle } from "lucide-react";
+import { AlertCircle, Archive, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, Download, ClipboardCheck, Eye, GraduationCap, History, LoaderCircle, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/password-input";
@@ -148,12 +148,24 @@ export type WorkspaceAdminContext = {
   showNotice: (message: string, kind?: "success" | "error") => void;
   openClassDetail: (classRow: Record<string, unknown>) => void;
   reloadIdentity: () => Promise<void>;
+  /** Shared Dashboard state and actions the Main Admin Dashboard renders with. */
+  dashboard: {
+    dashboardWeekStart: string;
+    setDashboardWeekStart: (value: string | ((current: string) => string)) => void;
+    dashboardBusy: string;
+    setDashboardBusy: (value: string) => void;
+    setView: (view: View) => void;
+    setActiveSession: (session: Record<string, unknown> | null) => void;
+    setHistorySession: (session: Record<string, unknown> | null) => void;
+    setReturnClassId: (classId: string | null) => void;
+    resolveDashboardAttendanceOccurrence: (row: Record<string, unknown>) => Promise<unknown>;
+  };
 };
 /** Rendered output of the Main Admin module, placed by the core at fixed slots. */
-export type WorkspaceAdminSlots = { banner: ReactNode; headerActions: ReactNode; teachersView: ReactNode; recoveryView: ReactNode; dialogs: ReactNode };
+export type WorkspaceAdminSlots = { banner: ReactNode; headerActions: ReactNode; dashboardView: ReactNode; teachersView: ReactNode; recoveryView: ReactNode; dialogs: ReactNode };
 export type WorkspaceAdminModule = { useWorkspace: (context: WorkspaceAdminContext | null) => WorkspaceAdminSlots };
 export type WorkspaceProps = { portal: PortalComposition; adminModule?: WorkspaceAdminModule; reportPage?: "home" | "results" };
-const NO_ADMIN_SLOTS: WorkspaceAdminSlots = Object.freeze({ banner: null, headerActions: null, teachersView: null, recoveryView: null, dialogs: null });
+const NO_ADMIN_SLOTS: WorkspaceAdminSlots = Object.freeze({ banner: null, headerActions: null, dashboardView: null, teachersView: null, recoveryView: null, dialogs: null });
 /** The Teacher portal composes no Main Admin module. */
 function useNoAdminWorkspace(context: WorkspaceAdminContext | null): WorkspaceAdminSlots {
   void context;
@@ -441,28 +453,7 @@ function ConfirmationDialog({
   );
 }
 
-function WeekPickerDialog({ currentStart, select, close }: { currentStart: string; select: (weekStart: string) => void; close: () => void }) {
-  const [date, setDate] = useState(currentStart);
-  const week = weekForDate(date);
-  return (
-    <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="rounded-2xl sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Select Week</DialogTitle>
-        </DialogHeader>
-        <label className="text-sm font-medium text-slate-700">Date in week<Input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="mt-2 h-11 rounded-xl" /></label>
-        <div className="rounded-xl bg-sky-50 px-4 py-3 text-center font-medium text-sky-900">{formatWeekRange(week.start, week.end)}</div>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" onClick={close}>Cancel</Button>
-          <Button type="button" variant="outline" onClick={() => select(malaysiaWeek(0).start)}>Current Week</Button>
-          <Button type="button" onClick={() => select(week.start)}>Select Week</Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", calendarConnection, classPrefill, reviewPosition = 1, reviewTotal = 1 }: { kind: "student" | "teacher" | "class" | "enrol" | "session"; open: boolean; onClose: (saved?: boolean) => void; data: Data; submit: (payload: Record<string, unknown>, onStage?: (stage: string) => void) => Promise<unknown>; initialClassId?: string; calendarConnection?: Record<string, unknown> | null; classPrefill?: ImportClassDraft | null; reviewPosition?: number; reviewTotal?: number }) {
+function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", calendarConnection, classPrefill, reviewPosition = 1, reviewTotal = 1 }: { kind: "student" | "class" | "enrol" | "session"; open: boolean; onClose: (saved?: boolean) => void; data: Data; submit: (payload: Record<string, unknown>, onStage?: (stage: string) => void) => Promise<unknown>; initialClassId?: string; calendarConnection?: Record<string, unknown> | null; classPrefill?: ImportClassDraft | null; reviewPosition?: number; reviewTotal?: number }) {
   const defaults = getMalaysiaDefaults();
   const defaultTeacherIds = data.user.role === "TEACHER" && data.user.teacherId ? [data.user.teacherId] : [];
   const [classTeacherIds, setClassTeacherIds] = useState<string[]>(classPrefill?.teacherIds.length ? classPrefill.teacherIds : defaultTeacherIds);
@@ -477,7 +468,6 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
   const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(Boolean(calendarConnection?.calendarSyncDefaultEnabled));
   const titles = {
     student: "Add Student",
-    teacher: "Add Teacher",
     class: "Create Class",
     enrol: "Enrol Student",
     session: "Start QR Attendance",
@@ -561,15 +551,6 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
                   </Select>
                 </label>
               )}
-            </>
-          )}
-          {kind === "teacher" && (
-            <>
-              <input type="hidden" name="action" value="add_teacher" />
-              <Field label="English Name *" name="englishName" required />
-              <Field label="Chinese Name" name="chineseName" />
-              <Field label="Email / Gmail *" name="email" type="email" required />
-              <Field label="Phone" name="phone" />
             </>
           )}
           {kind === "class" && (
@@ -2128,10 +2109,7 @@ export function BrightPathWorkspace({ portal, adminModule, reportPage }: Workspa
   const [historyStartDate, setHistoryStartDate] = useState(`${initialHistoryMonth}-01`);
   const [historyEndDate, setHistoryEndDate] = useState(addIsoDays(`${initialHistoryMonth}-01`, new Date(Date.UTC(Number(initialHistoryMonth.slice(0,4)), Number(initialHistoryMonth.slice(5,7)), 0)).getUTCDate()-1));
   const [historySearch, setHistorySearch] = useState("");
-  const dashboardMutationLock = useRef(false);
   const [dashboardWeekStart, setDashboardWeekStart] = useState(() => malaysiaWeek(0).start);
-  const [weekPickerOpen, setWeekPickerOpen] = useState(false);
-  const [dashboardTeacherId, setDashboardTeacherId] = useState("all");
   const [timetableTeacherId, setTimetableTeacherId] = useState("");
   const [dashboardBusy, setDashboardBusy] = useState("");
   const dashboardAttendanceLock = useRef("");
@@ -2775,7 +2753,7 @@ export function BrightPathWorkspace({ portal, adminModule, reportPage }: Workspa
   // Main Admin composition (Teachers, Recovery Center, Enter Teacher View). Absent in
   // the Teacher portal. The module is fixed for the lifetime of a portal app, so the
   // hook order is stable.
-  const admin = useAdminWorkspace(user && data ? { user, data, view, post, load, showNotice, openClassDetail, reloadIdentity } : null);
+  const admin = useAdminWorkspace(user && data ? { user, data, view, post, load, showNotice, openClassDetail, reloadIdentity, dashboard: { dashboardWeekStart, setDashboardWeekStart, dashboardBusy, setDashboardBusy, setView, setActiveSession, setHistorySession, setReturnClassId, resolveDashboardAttendanceOccurrence } } : null);
   // Defence in depth for a session the server should already have refused on this
   // portal (wrong audience/actor): never render it; ask for a sign-in instead.
   const portalRejected = Boolean(user && data && data.user && !portalAcceptsUser(portal, user));
@@ -2844,7 +2822,6 @@ export function BrightPathWorkspace({ portal, adminModule, reportPage }: Workspa
       {view === "attendance" && <Button onClick={() => setDialog("session")} className="bg-[#0e3a5a] hover:bg-[#0a304b]"><QrCode /> Start QR</Button>}
     </div>
   );
-  const liveSessions = data.sessions.filter((row) => row.display_status === "OPEN");
   const attendanceCards: Record<string, unknown>[] = [
     ...data.sessions,
     ...data.history.filter(effectiveAttendanceLesson).slice(0, 10).map<Record<string, unknown>>((row) => ({
@@ -2858,62 +2835,6 @@ export function BrightPathWorkspace({ portal, adminModule, reportPage }: Workspa
     && (!historyEndDate || String(row.lesson_date) <= historyEndDate)
     && (!historySearch || `${String(row.class_name)} ${String(row.lesson_note ?? "")}`.toLowerCase().includes(historySearch.toLowerCase())));
   const allClassesForHistory = [...data.classes, ...data.removedClasses];
-  const dashboardWeek = { start: dashboardWeekStart, end: addIsoDays(dashboardWeekStart, 6) };
-  const dashboardOccurrenceMap = new Map<string, Record<string, unknown>>();
-  data.upcoming.forEach((row) => {
-    const occurrenceStatus = String(row.occurrence_status ?? row.status ?? "ACTIVE");
-    dashboardOccurrenceMap.set(String(row.occurrence_key), { ...row, attendance_state: ["CANCELLED", "REPLACED"].includes(occurrenceStatus) ? occurrenceStatus : "UPCOMING" });
-  });
-  data.attendanceLessons.forEach((row) => dashboardOccurrenceMap.set(String(row.occurrence_key), row));
-  function dashboardLessonAccess(row: Record<string, unknown>) {
-    const classRow = data!.classes.find((candidate) => String(candidate.id) === String(row.class_id)) ?? { id: row.class_id };
-    const slot = data!.weeklySlots.find((candidate) => String(candidate.id) === String(row.class_slot_id));
-    return classDetailLessonAccess(row, user!, classRow, slot, data!.classTeachers);
-  }
-  const dashboardLessons = [...dashboardOccurrenceMap.values()]
-    .filter((row) => dashboardLessonAccess(row).inMyLessons)
-    .filter((row) => String(row.lesson_date) >= dashboardWeek.start && String(row.lesson_date) <= dashboardWeek.end)
-    .filter((row) => dashboardTeacherId === "all" || String(row.teacher_id) === dashboardTeacherId)
-    .map((row): Record<string, unknown> => {
-      const classRow = data.classes.find((item) => item.id === row.class_id);
-      return { ...row, subject: classRow?.subject, location: classRow?.location, classRow };
-    })
-    .sort((a, b) => `${a.lesson_date} ${a.start_time}`.localeCompare(`${b.lesson_date} ${b.start_time}`));
-  const dashboardLessonGroups = Array.from(new Map(dashboardLessons.map((row) => [String(row.lesson_date), dashboardLessons.filter((item) => item.lesson_date === row.lesson_date)])).entries());
-  const current = malaysiaWeek(0);
-  const currentWeekLessonCount = [...dashboardOccurrenceMap.values()].filter((row) => dashboardLessonAccess(row).inMyLessons && !["CANCELLED", "REPLACED"].includes(String(row.attendance_state)) && String(row.lesson_date) >= current.start && String(row.lesson_date) <= current.end).length;
-  const dashboardSummary = user.role === "MAIN_ADMIN"
-    ? [
-        { label: "Active Students", value: data.summary.students, icon: Users },
-        { label: "Teachers", value: data.summary.teachers ?? 0, icon: GraduationCap },
-        { label: "Active Classes", value: data.summary.classes, icon: BookOpen },
-        { label: "Attendance Rate", value: data.summary.attendanceRate === null ? "—" : `${data.summary.attendanceRate}%`, icon: ClipboardCheck },
-      ]
-    : [
-        { label: "Students", value: data.summary.students, icon: Users },
-        { label: "My Classes", value: data.summary.classes, icon: GraduationCap },
-        { label: "Lessons This Week", value: currentWeekLessonCount, icon: CalendarDays },
-        { label: "My Attendance Rate", value: data.summary.attendanceRate === null ? "—" : `${data.summary.attendanceRate}%`, icon: ClipboardCheck },
-      ];
-  async function startDashboardLesson(row: Record<string, unknown>, mode: "QR" | "MANUAL" = "QR") {
-    if (dashboardMutationLock.current) return;
-    dashboardMutationLock.current = true;
-    setDashboardBusy(String(row.occurrence_key));
-    try {
-      const occurrenceId = await resolveDashboardAttendanceOccurrence(row);
-      const result = await post({ action: "start_session", attendanceMode: mode, classId: row.class_id, lessonDate: row.lesson_date, occurrenceId });
-      if (result.session) setActiveSession(result.session as Record<string, unknown>);
-      else {
-        const token = String(result.qrUrl ?? "").split("token=")[1] ?? "";
-        setActiveSession({ ...row, id: result.sessionId, status: "OPEN", display_status: "OPEN", qr_access_code: decodeURIComponent(token), qr_available: mode === "QR" ? 1 : 0, present_count: 0 });
-      }
-    } catch (err) {
-      showNotice(err instanceof Error ? err.message : "Unable to start Attendance.", "error");
-    } finally {
-      setDashboardBusy("");
-      dashboardMutationLock.current = false;
-    }
-  }
   function clearHistoryFilters() {
     setHistoryClassFilter(null);
     setHistoryTeacherFilter("all");
@@ -2991,58 +2912,7 @@ export function BrightPathWorkspace({ portal, adminModule, reportPage }: Workspa
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
           {view === "zoom" && (user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled) && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createClassFromZoom={reviewZoomClasses} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} onOccurrenceCancelled={applyZoomCancellation} />}
           {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
-          {view === "dashboard" && user.role === "MAIN_ADMIN" && (
-            <>
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {dashboardSummary.map(({ label, value, icon: Icon }) => (
-                  <article key={label} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-                    <div className="flex items-center justify-between">
-                      <div className="rounded-xl bg-sky-50 p-2.5 text-sky-700">
-                        <Icon className="size-5" />
-                      </div>
-                    </div>
-                    <div className="mt-5 text-3xl font-semibold">{value}</div>
-                    <div className="mt-1 text-sm text-slate-500">{label}</div>
-                  </article>
-                ))}
-              </div>
-              {liveSessions.length > 0 && <section className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4"><div className="mb-3 flex items-center justify-between gap-3"><h2 className="flex items-center gap-2 font-semibold text-emerald-950"><QrCode className="size-4"/> Open Attendance</h2><button className="text-sm font-medium text-emerald-800" onClick={()=>setView("attendance")}>View all</button></div><div className="grid gap-2 md:grid-cols-2">{liveSessions.slice(0,4).map((s)=><button key={String(s.id)} onClick={()=>setActiveSession(s)} className="flex items-center justify-between gap-3 rounded-xl bg-white p-3 text-left"><div><p className="font-medium">{String(s.class_name)}</p><p className="mt-1 text-xs text-slate-500">{String(s.start_time)}–{String(s.end_time)}{user.role==="MAIN_ADMIN"&&s.teacher_name?` · ${String(s.teacher_name)}`:""}</p></div><span className="flex items-center gap-1 text-sm font-medium text-emerald-700"><Eye className="size-4"/> Continue Attendance</span></button>)}</div></section>}
-              <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,.6fr)]">
-                <section className="min-w-0">
-                  <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-                    <div><h2 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-sky-700"/> {user.role==="MAIN_ADMIN"?"All Lessons":"My Lessons"}</h2><p className="mt-1 text-sm text-slate-500">Malaysia time</p></div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button size="sm" variant="ghost" onClick={()=>{setDashboardWeekStart(weekForDate(getMalaysiaDefaults().date).start);setDashboardTeacherId("all");setWeekPickerOpen(false)}}>Reset</Button>{user.role==="MAIN_ADMIN"&&<Select value={dashboardTeacherId} onValueChange={setDashboardTeacherId}><SelectTrigger className="h-9 w-44 rounded-xl bg-white"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">All Teachers</SelectItem>{data.teachers.filter((teacher)=>teacher.status!=="DISABLED").map((teacher)=><SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select>}
-                      <Button size="icon" variant="outline" aria-label="Previous Week" title="Previous Week" onClick={()=>setDashboardWeekStart((value)=>addIsoDays(value,-7))}><ChevronLeft/></Button>
-                      <button type="button" onClick={()=>setWeekPickerOpen(true)} className="min-w-52 rounded-xl border border-slate-200 bg-white px-3 py-2 text-center text-sm font-medium text-slate-700 transition hover:border-sky-300 hover:text-sky-800" aria-label="Select Week"><CalendarDays className="mr-2 inline size-4"/>{formatWeekRange(dashboardWeek.start,dashboardWeek.end)}</button>
-                      <Button size="icon" variant="outline" aria-label="Next Week" title="Next Week" onClick={()=>setDashboardWeekStart((value)=>addIsoDays(value,7))}><ChevronRight/></Button>
-                    </div>
-                  </div>
-                  {dashboardLessonGroups.length ? <div className="space-y-5">{dashboardLessonGroups.map(([date,rows])=><div key={date}><h3 className="mb-2 text-sm font-semibold text-slate-600">{formatLessonDate(date)}</h3><div className="space-y-2">{rows.map((row)=>{const { canOperate, canClaim }=dashboardLessonAccess(row);const state=String(row.attendance_state);const status=state==="CLOSED"?"COMPLETED":state==="NOT_RECORDED"?"Attendance Not Recorded":state;const session=row.session as Record<string,unknown>|undefined;const classRow=row.classRow as Record<string,unknown>|undefined;return <article key={String(row.occurrence_key)} className={`rounded-2xl border p-4 shadow-sm ${state==="NOT_RECORDED"?"border-rose-200 bg-white":state==="OPEN"?"border-emerald-200 bg-white":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><button className="text-left font-semibold text-sky-800 hover:underline" onClick={()=>classRow&&openClassDetail(classRow)}>{String(row.class_name)}</button><p className="mt-1 text-sm text-slate-600">{String(row.subject??"No subject")} · {String(row.start_time)}–{String(row.end_time)}</p><div className="mt-2 flex flex-wrap items-center gap-2"><StatusPill value={row.type}/><StatusPill value={status}/>{user.role==="MAIN_ADMIN"&&<span className="text-xs text-slate-500">Teacher: {String(row.teacher_name??"Unassigned")}</span>}{Boolean(row.location)&&<span className="text-xs text-slate-500">· {String(row.location)}</span>}</div></div><div className="flex shrink-0 flex-wrap gap-2">{!canOperate&&!canClaim?null:state==="NOT_RECORDED"?<Button size="sm" disabled={dashboardBusy===String(row.occurrence_key)} onClick={()=>startDashboardLesson(row,"MANUAL")}><ClipboardCheck/> Manual Attendance</Button>:state==="AVAILABLE"?<Button size="sm" disabled={dashboardBusy===String(row.occurrence_key)} onClick={()=>startDashboardLesson(row)}><QrCode/> Start QR</Button>:state==="OPEN"&&session?<Button size="sm" variant="outline" onClick={()=>{setReturnClassId(null);setActiveSession(session);}}><Eye/> Continue Attendance</Button>:state==="CLOSED"?<Button size="sm" variant="outline" onClick={()=>{setReturnClassId(null);const closed=data.history.find((item)=>item.id===row.session_id||item.id===session?.id);if(closed)setHistorySession(closed);}}><History/> View Attendance</Button>:<Button size="sm" variant="ghost" onClick={()=>classRow&&openClassDetail(classRow)}><BookOpen/> View Class</Button>}</div></div></article>;})}</div></div>)}</div>:<EmptyState icon={CalendarDays} title="No lessons this week" detail="Select another week."/>}
-                </section>
-                <section>
-                  <h2 className="mb-3 flex items-center gap-2 font-semibold"><History className="size-4 text-sky-700"/> Recent Attendance</h2>
-                  {data.history.length ? (
-                    <div className="rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
-                      {data.history.slice(0, 4).map((h) => (
-                        <button key={String(h.id)} onClick={()=>setHistorySession(h)} className="block w-full border-b border-slate-100 p-3 text-left last:border-0 hover:bg-slate-50">
-                          <div className="flex justify-between gap-3">
-                            <span className="text-sm font-medium">{String(h.class_name)}</span>
-                            <span className="text-xs text-slate-400">{String(h.lesson_date)}</span>
-                          </div>
-                          <div className="mt-1 text-xs text-slate-500">
-                            {String(h.present_count)} of {String(h.total_count)} present
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <EmptyState icon={History} title="No completed sessions" detail="Closed attendance sessions will appear here automatically." />
-                  )}
-                </section>
-              </div>
-            </>
-          )}
+          {view === "dashboard" && user.role === "MAIN_ADMIN" && admin.dashboardView}
           {view === "students" && (
             <section>
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div className="relative w-full max-w-sm"><Search className="absolute left-3 top-3 size-4 text-slate-400"/><Input value={search} disabled={studentBulkBusy} onChange={(e)=>setSearch(e.target.value)} className="h-10 rounded-xl pl-9" placeholder="Search Student"/></div><Button onClick={()=>setDialog("student")}><UserRoundPlus/> Add Student</Button></div>
@@ -3359,12 +3229,11 @@ export function BrightPathWorkspace({ portal, adminModule, reportPage }: Workspa
         setScheduleLessonTarget(null);
         restoreClassContext();
       }} />}
-      {weekPickerOpen && <WeekPickerDialog currentStart={dashboardWeekStart} select={(weekStart) => { setDashboardWeekStart(weekStart); setWeekPickerOpen(false); }} close={() => setWeekPickerOpen(false)} />}
     </div>
   );
 }
 
 // Shared building blocks reused by portal modules (components/admin). Exported in one
 // list so the declarations above keep their original text.
-export { ApiError, api, StatusPill, EmptyState, Field, ConfirmationDialog };
+export { ApiError, api, StatusPill, EmptyState, Field, ConfirmationDialog, getMalaysiaDefaults, addIsoDays, malaysiaWeek, weekForDate, formatLessonDate, formatWeekRange };
 export type { User, Data, View };

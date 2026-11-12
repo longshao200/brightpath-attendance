@@ -48,7 +48,22 @@ Baseline: `42da5e6ee32b4e5535315ff254e67368b9fc9ea7`. Source-level separation on
 | `apps/teacher/app/page.tsx` → `@/app/page` | `apps/teacher/app/teacher-portal.tsx` | `BrightPathWorkspace` + `TEACHER_PORTAL`, **no admin module**. `page.tsx`, `reports/page.tsx`, `reports/results/page.tsx` compose it. |
 | `apps/teacher/app/recover-admin` | removed | Main Admin recovery is not part of the Teacher route tree. |
 
-## Composition rules
+### Review follow-up: Main Admin Dashboard and dead Admin UI
+
+- The Main Admin Dashboard (summary tiles, Open Attendance, All Lessons with Teacher filter, Recent Attendance, `WeekPickerDialog`, `startDashboardLesson` and its Admin-only derivations) moved verbatim into the Main Admin module (`dashboardView` slot). Its Teacher filter and week-picker state live in the always-mounted module hook, so they persist across navigation exactly as before. Shared Dashboard state (selected week, which drives `load`; busy flag) and the shared exact-occurrence resolver stay in the core and are passed in.
+- `RecordDialog`'s `kind === "teacher"` form was unreachable on `main` (`RecordDialog` was only rendered when `dialog !== "teacher"`); it was removed.
+
+### Accepted shared-code exceptions (remain in the core, therefore in the Teacher bundle)
+
+| Code | Why it stays shared |
+| --- | --- |
+| `post()` handling of Main Admin results (`teacherPermanentlyDeleted` → `applyTeacherPermanentRemoval`, activation/reset link copy, Teacher email notices) | Part of the single mutation pipeline every screen uses; a Teacher never receives these results. Splitting it would fork the pipeline. Pure result handling, no screen or endpoint. |
+| Enrol Student entry (`RecordDialog kind="enrol"`, header/Classes buttons gated by `user.role === "MAIN_ADMIN"`) | `enrol_student` is role-neutral on the server (`ensureClassAccess`); Teachers enrol through the shared roster dialog. Only the entry point is role-gated. |
+| Student Edit status field (`user.role === "MAIN_ADMIN"`) | Role-projected field inside the shared Student dialog; server authorizes archive. |
+| Zoom booking review deep link (`zoomBookingReviewTarget`, Main Admin only) | 4-line role-guarded redirect; the same helper is already used by the shared `ZoomSchedule`. |
+| Main Admin labels in shared lists (e.g. `Teacher:` on lessons, Zoom/Class Detail Main Admin branches) | Role projection of shared screens, not separate screens. |
+| `lib/portal-composition.mjs` labels/messages for all portals | Policy data only. |
+
 
 - Portal identity is a compile-time composition prop of each application entry; it is never read from a header, URL parameter or browser storage.
 - `TEACHER_PORTAL` renders only a real Teacher actor (`role` and `actorRole` `TEACHER`, no Teacher View). Main Admin-owned views (`teachers`, `recovery`) are outside its route tree; a deep link falls back to Dashboard.
@@ -57,6 +72,6 @@ Baseline: `42da5e6ee32b4e5535315ff254e67368b9fc9ea7`. Source-level separation on
 
 ## Verification
 
-- `tests/portal-composition.test.mjs`: policy matrix, Teacher route tree, and a static import-graph walk proving the Teacher application never reaches `components/admin`, `app/page.tsx` or `apps/admin`.
-- `apps/api/tests/frontend.test.mjs` (`npm run test:shared-api`): built Teacher bundle contains none of the Main Admin-only markers; the Admin bundle keeps them.
+- `tests/portal-composition.test.mjs`: policy matrix, Teacher route tree, a static import-graph walk proving the Teacher application never reaches `components/admin`, `app/page.tsx` or `apps/admin`, a guard that the core contains none of the moved Admin screens/markers, and a check that public Student QR / account pages stay standalone.
+- `apps/api/tests/frontend.test.mjs` (`npm run test:shared-api`): built Teacher bundle contains none of the 13 Main Admin-only markers (Teachers, Recovery, Teacher View, Main Admin Dashboard); the Admin bundle keeps them.
 - Source-contract tests that read the monolith now read the workspace core (path rename) and, for Main Admin features, the Admin module.

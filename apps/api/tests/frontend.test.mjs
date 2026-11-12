@@ -92,7 +92,12 @@ describe("portal frontend Workers (built output, local Miniflare)", { skip: post
 // bundle contains no Main Admin-only screen code. Markers are strings that exist only in
 // components/admin/main-admin-workspace.tsx (and the API routes it calls).
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
-const ADMIN_ONLY_MARKERS = ["Copy / Regenerate Link", "Return to Main Admin", "Enter Teacher View for", "/api/system-recovery", "/api/auth/teacher-view", "preview_permanent_delete_teacher", "reset_teacher_password", "Full System Restore"];
+const ADMIN_ONLY_MARKERS = [
+  // Teachers management, Recovery Center, Enter/Return Teacher View
+  "Copy / Regenerate Link", "Return to Main Admin", "Enter Teacher View for", "/api/system-recovery", "/api/auth/teacher-view", "preview_permanent_delete_teacher", "reset_teacher_password", "Full System Restore",
+  // Main Admin Dashboard (summary tiles, All Lessons, Recent Attendance, week picker)
+  "Active Students", "Recent Attendance", "All Lessons", "Closed attendance sessions will appear here automatically", "Date in week",
+];
 function builtText(dist) {
   const out = [];
   const walk = (dir) => { for (const name of readdirSync(dir)) { const path = join(dir, name); if (statSync(path).isDirectory()) walk(path); else if (/\.(m?js|html|json)$/.test(name)) out.push(readFileSync(path, "utf8")); } };

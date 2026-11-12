@@ -29,7 +29,7 @@ for(const status of [409,429,502,503])test(`actual Resend HTTP ${status}: no suc
 });
 
 test('actual Teacher detail exposes Resend for pending and ACTIVE accounts, disables during sending, and hides for archived Teachers',()=>{
-  const source=adminModule.slice(adminModule.indexOf('function TeacherDetail('),adminModule.indexOf('\nconst NO_SLOTS',adminModule.indexOf('function TeacherDetail(')+1));
+  const source=adminModule.slice(adminModule.indexOf('function TeacherDetail('),adminModule.indexOf('\nfunction ',adminModule.indexOf('function TeacherDetail(')+1));
   const render=component(source,{...primitives(source),useState:v=>[v,()=>{}],formatMalaysiaDateTime:()=>'',teacherStatusLabel:v=>v},'TeacherDetail');
   for(const status of ['PENDING_ACTIVATION','ACTIVE','DISABLED']) {
     const props={teacher:{id:'qa-teacher',english_name:'QA Teacher',status},data:{classes:[],classTeachers:[],teachers:[],history:[]},activationLinkBusy:true};

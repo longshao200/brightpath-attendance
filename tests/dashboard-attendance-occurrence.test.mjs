@@ -9,8 +9,10 @@ const resolverStart = page.indexOf('  async function resolveDashboardAttendanceO
 const dashboardStart = page.indexOf('  async function openDashboardAttendance(');
 const resolver = page.slice(resolverStart, dashboardStart);
 const dashboard = page.slice(dashboardStart, page.indexOf('  async function logout(', dashboardStart));
-const adminStart = page.indexOf('  async function startDashboardLesson(');
-const admin = page.slice(adminStart, page.indexOf('  function clearHistoryFilters(', adminStart));
+// The Main Admin Dashboard handler lives in the Main Admin module (Phase 4 portal separation).
+const adminModule = readFileSync(new URL('../components/admin/main-admin-workspace.tsx', import.meta.url), 'utf8');
+const adminStart = adminModule.indexOf('  async function startDashboardLesson(');
+const admin = adminModule.slice(adminStart, adminModule.indexOf('  async function enterTeacherView(', adminStart));
 
 function harness(entry, rows, { active = false, rejectResolution = false, missingResolution = false } = {}) {
   const calls = [], opened = [], errors = [], busy = [];

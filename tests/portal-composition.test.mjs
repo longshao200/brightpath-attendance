@@ -87,6 +87,23 @@ test("workspace core applies the portal policy before rendering and limits navig
   assert.match(core, /const useAdminWorkspace = adminModule\?\.useWorkspace \?\? useNoAdminWorkspace;/);
 });
 
+test("shared workspace core holds no Main Admin-only screen code (it ships in the Teacher bundle)", () => {
+  const core = read("components/workspace/brightpath-workspace.tsx");
+  const admin = read("components/admin/main-admin-workspace.tsx");
+  // Moved screens, handlers and Main Admin Dashboard pieces live only in the Admin module.
+  for (const name of ["function TeacherDetail(", "function TeacherAddDialog(", "function TeacherEditDialog(", "function PermanentDeleteTeacherDialog(", "function RecoveryCenter(", "function SystemRecovery(", "function WeekPickerDialog(", "async function startDashboardLesson(", "async function enterTeacherView(", "async function returnToMainAdmin(", "async function resetTeacherPassword(", "const dashboardSummary =", "const dashboardLessonGroups =", "const liveSessions ="]) {
+    assert.equal(core.includes(name), false, `core still contains ${name}`);
+    assert.equal(admin.includes(name), true, `Admin module lost ${name}`);
+  }
+  for (const marker of ["Copy / Regenerate Link", "Return to Main Admin", "Enter Teacher View for", "/api/system-recovery", "/api/auth/teacher-view", "Active Students", "Recent Attendance", "All Lessons", "Date in week"]) {
+    assert.equal(core.includes(marker), false, `core still contains ${marker}`);
+    assert.equal(admin.includes(marker), true, `Admin module lost ${marker}`);
+  }
+  // The core only places the Admin module's slots, each behind the effective Main Admin role.
+  assert.match(core, /view === "dashboard" && user\.role === "MAIN_ADMIN" && admin\.dashboardView/);
+  assert.match(admin, /dashboardView: mainAdmin \? \(/);
+});
+
 // ---- Source import graph (what each portal application can bundle) -------------------
 const EXTENSIONS = ["", ".tsx", ".ts", ".mjs", ".js", "/index.ts", "/index.tsx"];
 function resolveImport(from, spec) {
@@ -149,4 +166,13 @@ test("Teacher Portal route tree: own entry, Teacher pages and public QR; no Main
   const entry = read("apps/teacher/app/teacher-portal.tsx");
   assert.match(entry, /<BrightPathWorkspace portal=\{TEACHER_PORTAL\} reportPage=\{reportPage\} \/>/);
   assert.doesNotMatch(entry, /adminModule|components\/admin/);
+});
+
+test("public Student QR check-in and account pages stay standalone in every application", () => {
+  // Students reach /qr signed out; account pages run before sign-in. None of them may pull in the
+  // signed-in workspace or any Main Admin screen, on the legacy website or either portal.
+  for (const app of ["app", "apps/teacher/app", "apps/admin/app"]) for (const page of ["qr", "activate", "reset-teacher", "reset-password", "account-recovery", "qr-download"]) {
+    const graph = importGraph([`${app}/${page}/page.tsx`]);
+    assert.deepEqual(graph.filter((file) => file.startsWith("components/admin/") || file.startsWith("components/workspace/") || file === "app/page.tsx"), [], `${app}/${page}`);
+  }
 });
