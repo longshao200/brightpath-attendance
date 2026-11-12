@@ -104,7 +104,7 @@ test("normal Class save atomically guards and persists exact imported provider i
 });
 
 test("Import has no separate Link endpoint or schedule mutation path", async () => {
-  const [route, page] = await Promise.all([read("app/api/zoom-import/route.ts"), read("app/page.tsx")]);
+  const [route, page] = await Promise.all([read("app/api/zoom-import/route.ts"), read("components/workspace/brightpath-workspace.tsx")]);
   assert.match(route, /export async function POST\(request: Request\)/);
   assert.match(route, /action === "ignore"/);
   assert.doesNotMatch(route, /action === "link"|INSERT INTO class_weekly_slots/);
@@ -113,7 +113,7 @@ test("Import has no separate Link endpoint or schedule mutation path", async () 
 });
 
 test("reviewed imports reuse the normal Class Model V2 editor and add_class save", async () => {
-  const [ui, page, appRoute, prefill] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx"), read("app/api/app/route.ts"), read("lib/zoom-import-prefill.mjs")]);
+  const [ui, page, appRoute, prefill] = await Promise.all([read("components/zoom-import.tsx"), read("components/workspace/brightpath-workspace.tsx"), read("app/api/app/route.ts"), read("lib/zoom-import-prefill.mjs")]);
   assert.match(prefill, /weeklySlots = \(Array\.isArray\(meeting\.weeklySchedules\)/);
   assert.match(ui, /providerAccountKey,/);
   assert.match(page, /<RecordDialog[\s\S]*classPrefill=/);

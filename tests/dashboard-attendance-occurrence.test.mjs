@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile } from './support/route-runtime.mjs';
 
-const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+const page = readFileSync(new URL('../components/workspace/brightpath-workspace.tsx', import.meta.url), 'utf8');
 const classStart = page.slice(page.indexOf('  async function start(row:'), page.indexOf('  async function restoreLesson('));
 const resolverStart = page.indexOf('  async function resolveDashboardAttendanceOccurrence(');
 const dashboardStart = page.indexOf('  async function openDashboardAttendance(');
 const resolver = page.slice(resolverStart, dashboardStart);
-const dashboard = page.slice(dashboardStart, page.indexOf('  async function removeTeacher(', dashboardStart));
+const dashboard = page.slice(dashboardStart, page.indexOf('  async function logout(', dashboardStart));
 const adminStart = page.indexOf('  async function startDashboardLesson(');
 const admin = page.slice(adminStart, page.indexOf('  function clearHistoryFilters(', adminStart));
 

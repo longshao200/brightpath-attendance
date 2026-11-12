@@ -3,7 +3,7 @@ import fs from "node:fs";
 import test from "node:test";
 
 const api = fs.readFileSync("app/api/app/route.ts", "utf8");
-const page = fs.readFileSync("app/page.tsx", "utf8");
+const page = fs.readFileSync("components/workspace/brightpath-workspace.tsx", "utf8");
 const recoveryApi = fs.readFileSync("app/api/recovery/route.ts", "utf8");
 const recovery = fs.readFileSync("lib/recovery.ts", "utf8");
 const calendar = fs.readFileSync("lib/google-calendar-sync.ts", "utf8");

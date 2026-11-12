@@ -20,7 +20,7 @@ test("Zoom Schedule polling cannot supersede an active load and stalled reads ex
 });
 
 test("authoritative app loads discard older overlapping responses", async () => {
-  const source = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const source = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
   assert.match(source, /const sequence = \+\+loadSequence\.current/);
   assert.match(source, /sequence !== loadSequence\.current/);
   assert.match(source, /setSelectedClass\(\(current\)[\s\S]*?result\.classes/);

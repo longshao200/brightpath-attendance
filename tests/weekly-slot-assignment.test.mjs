@@ -18,5 +18,5 @@ test('new slots require one FIXED teacher or an explicit TEAM without a fixed as
 });
 test('Teacher changes retain existing Zoom mapping and legacy account hydration',async()=>{
   assert.match(source,/legacySourceSlots/);assert.match(source,/status=CASE WHEN class_slot_provider_mappings\.provider_account_key=excluded\.provider_account_key/);
-  const ui=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');assert.match(ui,/<SelectItem value="__team">Teaching Team/);assert.match(ui,/persistedClassZoomAccount/);
+  const ui=await readFile(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');assert.match(ui,/<SelectItem value="__team">Teaching Team/);assert.match(ui,/persistedClassZoomAccount/);
 });

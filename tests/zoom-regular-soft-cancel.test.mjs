@@ -74,9 +74,9 @@ test('Soft Cancel/Restore frozen snapshots tolerate Postgres microsecond timesta
  assert.equal(writes(h).length,0);assert.deepEqual(f.meeting,f.initial);
 });
 test('Cancel Lesson dialogs stay simple; Class Detail hides Soft Cancelled rows by default',async()=>{
- for(const path of ['app/page.tsx','components/zoom-schedule.tsx']){const source=await readFile(new URL(`../${path}`,import.meta.url),'utf8');assert.doesNotMatch(source,/Cancelling in BrightPath does not cancel the actual Zoom meeting/);}
- const dialog=(await readFile(new URL('../app/page.tsx',import.meta.url),'utf8')).split('<AlertDialogTitle>Cancel Lesson?</AlertDialogTitle>')[1].split('</AlertDialogFooter>')[0];assert.doesNotMatch(dialog,/Reason|Textarea/);for(const text of ['Class','Date','Time','Cancel','Replacement','Back','Continue'])assert.ok(dialog.includes(text),text);
- const page=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');assert.match(page,/showCancelledLessons \|\| !row.zoom_soft_cancelled/);assert.match(page,/Show cancelled lessons/);
+ for(const path of ['components/workspace/brightpath-workspace.tsx','components/zoom-schedule.tsx']){const source=await readFile(new URL(`../${path}`,import.meta.url),'utf8');assert.doesNotMatch(source,/Cancelling in BrightPath does not cancel the actual Zoom meeting/);}
+ const dialog=(await readFile(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8')).split('<AlertDialogTitle>Cancel Lesson?</AlertDialogTitle>')[1].split('</AlertDialogFooter>')[0];assert.doesNotMatch(dialog,/Reason|Textarea/);for(const text of ['Class','Date','Time','Cancel','Replacement','Back','Continue'])assert.ok(dialog.includes(text),text);
+ const page=await readFile(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');assert.match(page,/showCancelledLessons \|\| !row.zoom_soft_cancelled/);assert.match(page,/Show cancelled lessons/);
 });
 test('concurrent Soft Cancel/Restore converge without provider writes',async t=>{
  const f=await setup(t),{h}=f;

@@ -1,0 +1,152 @@
+// Phase 4/5 portal frontend separation: portal policy, Teacher route tree and the
+// source import boundary of each portal application. Source-level only; the Shared
+// API's audience/role checks (apps/api/tests) remain the authoritative enforcement.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { NAVIGATION_MODULES, NAVIGATION_VIEWS } from "../lib/role-navigation.mjs";
+import { ADMIN_PORTAL, LEGACY_PORTAL, PORTAL_COMPOSITIONS, TEACHER_PORTAL, portalAcceptsUser, portalAllowsView, portalExcludesView, portalRejectionMessage } from "../lib/portal-composition.mjs";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const read = (path) => readFileSync(join(root, path), "utf8");
+
+const teacher = { id: "t", role: "TEACHER", actorRole: "TEACHER", teacherId: "t1", viewingAsTeacher: null, zoomSchedulingEnabled: false };
+const zoomTeacher = { ...teacher, zoomSchedulingEnabled: true };
+const mainAdmin = { id: "a", role: "MAIN_ADMIN", actorRole: "MAIN_ADMIN", teacherId: null, viewingAsTeacher: null, zoomSchedulingEnabled: true };
+const teacherView = { id: "a", role: "TEACHER", actorRole: "MAIN_ADMIN", teacherId: "t1", viewingAsTeacher: { id: "t1", name: "Teacher One" }, zoomSchedulingEnabled: false };
+
+test("portal policies are frozen and keyed by portal id", () => {
+  assert.deepEqual(Object.keys(PORTAL_COMPOSITIONS).sort(), ["admin", "legacy", "teacher"]);
+  for (const [id, portal] of Object.entries(PORTAL_COMPOSITIONS)) {
+    assert.equal(portal.id, id);
+    assert.ok(Object.isFrozen(portal) && Object.isFrozen(portal.actorRoles) && Object.isFrozen(portal.excludedModules), id);
+  }
+});
+
+test("Teacher Portal accepts only a real Teacher actor; Main Admin and Teacher View are refused", () => {
+  assert.equal(portalAcceptsUser(TEACHER_PORTAL, teacher), true);
+  assert.equal(portalAcceptsUser(TEACHER_PORTAL, zoomTeacher), true);
+  assert.equal(portalAcceptsUser(TEACHER_PORTAL, mainAdmin), false);
+  assert.equal(portalAcceptsUser(TEACHER_PORTAL, teacherView), false, "Enter Teacher View stays inside the Admin portal");
+  // Inconsistent/forged projections are never rendered.
+  assert.equal(portalAcceptsUser(TEACHER_PORTAL, { ...teacher, viewingAsTeacher: { id: "t2", name: "Other" } }), false);
+  assert.equal(portalAcceptsUser(TEACHER_PORTAL, { ...teacher, role: "MAIN_ADMIN" }), false);
+  for (const invalid of [null, undefined, {}, { role: "STUDENT" }, { role: "TEACHER", actorRole: "OWNER" }]) assert.equal(portalAcceptsUser(TEACHER_PORTAL, invalid), false);
+  assert.match(portalRejectionMessage(TEACHER_PORTAL), /cannot use the Teacher Portal/);
+});
+
+test("Main Admin Portal accepts only a Main Admin actor, including Enter Teacher View", () => {
+  assert.equal(portalAcceptsUser(ADMIN_PORTAL, mainAdmin), true);
+  assert.equal(portalAcceptsUser(ADMIN_PORTAL, teacherView), true);
+  assert.equal(portalAcceptsUser(ADMIN_PORTAL, teacher), false);
+  assert.equal(portalAcceptsUser(ADMIN_PORTAL, zoomTeacher), false);
+  assert.equal(portalAcceptsUser(ADMIN_PORTAL, { ...teacher, actorRole: undefined }), false);
+  assert.match(portalRejectionMessage(ADMIN_PORTAL), /cannot use the Main Admin Portal/);
+});
+
+test("legacy website keeps its existing behaviour: no additional client portal guard", () => {
+  assert.equal(LEGACY_PORTAL.enforced, false);
+  assert.equal(TEACHER_PORTAL.enforced, true);
+  assert.equal(ADMIN_PORTAL.enforced, true);
+  for (const user of [teacher, zoomTeacher, mainAdmin, teacherView, { role: "TEACHER" }]) assert.equal(portalAcceptsUser(LEGACY_PORTAL, user), true);
+  for (const view of NAVIGATION_VIEWS) assert.equal(portalExcludesView(LEGACY_PORTAL, view), false, view);
+  assert.equal(portalAcceptsUser(LEGACY_PORTAL, null), false);
+});
+
+test("Teacher Portal route tree excludes every Main Admin-owned view; other views follow existing role rules", () => {
+  const adminViews = NAVIGATION_VIEWS.filter((view) => NAVIGATION_MODULES[view] === "admin");
+  assert.deepEqual(adminViews, ["teachers", "recovery"]);
+  for (const view of adminViews) for (const user of [teacher, zoomTeacher, mainAdmin, teacherView]) assert.equal(portalAllowsView(TEACHER_PORTAL, user, view), false, `${view}`);
+  assert.deepEqual(NAVIGATION_VIEWS.filter((view) => portalAllowsView(TEACHER_PORTAL, teacher, view)), ["dashboard", "timetable", "students", "classes", "attendance", "history", "reports", "settings"]);
+  assert.deepEqual(NAVIGATION_VIEWS.filter((view) => portalAllowsView(TEACHER_PORTAL, zoomTeacher, view)), ["dashboard", "timetable", "zoom", "students", "classes", "attendance", "history", "reports", "settings"]);
+  assert.equal(portalAllowsView(TEACHER_PORTAL, teacher, "unknown"), false);
+  assert.deepEqual(NAVIGATION_VIEWS.filter((view) => portalExcludesView(TEACHER_PORTAL, view)), adminViews);
+  assert.deepEqual(NAVIGATION_VIEWS.filter((view) => portalExcludesView(ADMIN_PORTAL, view)), []);
+});
+
+test("Admin and legacy route trees keep all existing Main Admin and Teacher View views", () => {
+  const all = (portal, user) => NAVIGATION_VIEWS.filter((view) => portalAllowsView(portal, user, view));
+  for (const portal of [ADMIN_PORTAL, LEGACY_PORTAL]) {
+    assert.deepEqual(all(portal, mainAdmin), ["dashboard", "timetable", "zoom", "students", "teachers", "classes", "attendance", "history", "reports", "recovery"]);
+    assert.deepEqual(all(portal, teacherView), ["dashboard", "timetable", "students", "classes", "attendance", "history", "reports", "settings"]);
+  }
+  assert.deepEqual(all(ADMIN_PORTAL, teacher), [], "a Teacher session has no Admin route tree");
+});
+
+test("workspace core applies the portal policy before rendering and limits navigation to it", () => {
+  const core = read("components/workspace/brightpath-workspace.tsx");
+  assert.match(core, /const portalRejected = Boolean\(user && data && data\.user && !portalAcceptsUser\(portal, user\)\);/);
+  assert.match(core, /if \(portalRejected\) return pendingAccess;/);
+  assert.match(core, /setSignInError\(portalRejectionMessage\(portal\)\); setUser\(null\); setData\(null\);/);
+  assert.match(core, /const viewBlocked = portalExcludesView\(portal, view\);/);
+  assert.match(core, /navigationItems\(user\)\.filter\(\(item\) => portalAllowsView\(portal, user, item\.id\)\)/);
+  // Portal identity is a compile-time composition prop, never a header, URL parameter or storage value.
+  assert.doesNotMatch(core, /(?:searchParams|URLSearchParams\([^)]*\))\.get\(["']portal["']\)|localStorage\.getItem\(["'][^"']*portal|x-brightpath-portal/i);
+  assert.match(core, /const useAdminWorkspace = adminModule\?\.useWorkspace \?\? useNoAdminWorkspace;/);
+});
+
+// ---- Source import graph (what each portal application can bundle) -------------------
+const EXTENSIONS = ["", ".tsx", ".ts", ".mjs", ".js", "/index.ts", "/index.tsx"];
+function resolveImport(from, spec) {
+  let base;
+  if (spec.startsWith("@/")) base = join(root, spec.slice(2));
+  else if (spec.startsWith(".")) base = join(dirname(from), spec);
+  else return null; // package
+  for (const ext of EXTENSIONS) {
+    const candidate = base + ext;
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+  }
+  assert.fail(`unresolved import ${spec} from ${relative(root, from)}`);
+}
+function importGraph(entries) {
+  const seen = new Set();
+  const queue = entries.map((entry) => join(root, entry));
+  while (queue.length) {
+    const file = queue.pop();
+    if (seen.has(file) || !/\.(tsx?|mjs|js)$/.test(file)) continue;
+    seen.add(file);
+    const source = readFileSync(file, "utf8");
+    for (const match of source.matchAll(/(?:^|\n)\s*(?:import|export)\s[^;]*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|(?:^|\n)\s*import\s*["']([^"']+)["']/g)) {
+      const spec = match[1] ?? match[2] ?? match[3];
+      const target = resolveImport(file, spec.replace(/\?.*$/, ""));
+      if (target) queue.push(target);
+    }
+  }
+  return [...seen].map((file) => relative(root, file)).sort();
+}
+const pageEntries = (app) => {
+  const out = [];
+  const walk = (dir) => { for (const name of readdirSync(join(root, dir))) { const path = `${dir}/${name}`; if (statSync(join(root, path)).isDirectory()) walk(path); else if (/\.(tsx?|mjs)$/.test(name)) out.push(path); } };
+  walk(`apps/${app}/app`); walk(`apps/${app}/worker`);
+  return out;
+};
+
+test("Teacher Portal application imports no Main Admin module, legacy page or Admin application entry", () => {
+  const graph = importGraph(pageEntries("teacher"));
+  assert.ok(graph.includes("components/workspace/brightpath-workspace.tsx"), "Teacher portal composes the shared workspace core");
+  assert.ok(graph.includes("components/teacher-weekly-board.tsx"), "Teacher dashboard is part of the Teacher portal");
+  const forbidden = graph.filter((file) => file.startsWith("components/admin/") || file === "app/page.tsx" || file.startsWith("app/reports/") || file.startsWith("app/recover-admin/") || file.startsWith("apps/admin/"));
+  assert.deepEqual(forbidden, []);
+});
+
+test("legacy website still composes the Main Admin module", () => {
+  const graph = importGraph(["app/page.tsx", "app/reports/page.tsx", "app/reports/results/page.tsx"]);
+  assert.ok(graph.includes("components/admin/main-admin-workspace.tsx"));
+  assert.ok(graph.includes("components/workspace/brightpath-workspace.tsx"));
+});
+
+test("Teacher Portal route tree: own entry, Teacher pages and public QR; no Main Admin recovery page", () => {
+  const pages = pageEntries("teacher").filter((file) => file.endsWith("/page.tsx")).map((file) => file.replace("apps/teacher/app", "").replace(/\/?page\.tsx$/, "") || "/").sort();
+  assert.deepEqual(pages, ["/", "/account-recovery", "/activate", "/qr", "/qr-download", "/reports", "/reports/results", "/reset-password", "/reset-teacher"]);
+  assert.equal(existsSync(join(root, "apps/teacher/app/recover-admin")), false);
+  for (const file of ["apps/teacher/app/page.tsx", "apps/teacher/app/reports/page.tsx", "apps/teacher/app/reports/results/page.tsx"]) {
+    const source = read(file);
+    assert.doesNotMatch(source, /@\/app\/(page|reports)/, file);
+    assert.match(source, /<TeacherPortal\b/, file);
+  }
+  const entry = read("apps/teacher/app/teacher-portal.tsx");
+  assert.match(entry, /<BrightPathWorkspace portal=\{TEACHER_PORTAL\} reportPage=\{reportPage\} \/>/);
+  assert.doesNotMatch(entry, /adminModule|components\/admin/);
+});

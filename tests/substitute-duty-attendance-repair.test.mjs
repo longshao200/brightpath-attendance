@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
 
-const page = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8');
+const page = await readFile(new URL('../components/workspace/brightpath-workspace.tsx', import.meta.url), 'utf8');
 const require = createRequire(import.meta.url);
 function compile(source, dependencies, result) {
   const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;

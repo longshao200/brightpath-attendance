@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 const zoom = await readFile(new URL("../components/zoom-schedule.tsx", import.meta.url), "utf8");
 
 test("scheduling mutations use one authoritative dependency-aware refresh path", () => {
@@ -23,7 +24,12 @@ test("scheduling mutations use one authoritative dependency-aware refresh path",
 test("authoritative loads rebind selected entities by identity and deletion closes stale detail", () => {
   assert.match(page, /setSelectedClass\(\(current\) => current[\s\S]*?find\(\(row(?:: Record<string, unknown>)?\) => String\(row\.id\) === String\(current\.id\)\) \?\? null/);
   assert.match(page, /setSelectedStudent\(\(current\) => current[\s\S]*?result\.students\.find/);
-  assert.match(page, /setSelectedTeacher\(\(current\) => current[\s\S]*?result\.teachers\.find/);
+  // Selected Teacher lives in the Main Admin module and rebinds from every authoritative read;
+  // a Teacher no longer returned (permanent removal) closes its detail/edit dialogs.
+  const adminModule = readFileSync(new URL("../components/admin/main-admin-workspace.tsx", import.meta.url), "utf8");
+  assert.match(adminModule, /const teachers = context\?\.data\.teachers;/);
+  assert.match(adminModule, /setSelectedTeacher\(\(current\) => current \? teachers\.find\(\(row\) => String\(row\.id\) === String\(current\.id\)\) \?\? null : null\)/);
+  assert.match(adminModule, /setEditTeacher\(\(current\) => current && !teachers\.some\(\(row\) => String\(row\.id\) === String\(current\.id\)\) \? null : current\)/);
 });
 
 test("mutations never force a full-page reload", () => {

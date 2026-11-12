@@ -114,7 +114,7 @@ test('recovery UI keeps countdown through another option, form re-entry, refresh
 });
 
 test('ordinary Replacement dialog preserves valid independent choices and exact source; repeated submission sends once',async()=>{
-  const raw=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+  const raw=readFileSync(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');
   const source=raw.slice(raw.indexOf('function ScheduleLessonDialog('),raw.indexOf('function ManageEnrolmentDialog('));
   const state=hooks(),payloads=[];let closed=0,resolve;
   const pending=new Promise(r=>{resolve=r;});

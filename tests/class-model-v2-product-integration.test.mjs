@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("Create and Edit Class expose one academic identity, Teaching Team, and independently editable stable Slots", async () => {
-  const page = await read("app/page.tsx");
+  const page = await read("components/workspace/brightpath-workspace.tsx");
   assert.match(page, /function TeacherPicker/);
   assert.match(page, /function WeeklyScheduleEditor/);
   assert.match(page, /Teaching Team/);

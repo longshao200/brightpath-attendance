@@ -14,7 +14,7 @@ try{
  await h.exec("INSERT INTO class_weekly_slots(id,class_id,weekday,start_date,start_time,end_time,assignment_mode,platform_type)VALUES('qa-foreign-slot','qa-foreign',?,?,'17:00','18:00','FIXED','ZOOM')",[weekday,h.date]);
  await h.exec("INSERT INTO class_slot_provider_mappings(id,slot_id,provider,provider_account_key,external_resource_id,status)VALUES('qa-foreign-map','qa-foreign-slot','ZOOM','ZOOM_ACCOUNT_1','8080','ACTIVE')");
  await h.exec("INSERT INTO zoom_class_mappings(provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state)VALUES('ZOOM_ACCOUNT_1','8080','qa-foreign','qa-foreign-slot','qa-host','Foreign occupancy · Math','LINKED','MATCHED')");
- const entry=`import React,{useState,useEffect}from'react';import{createRoot}from'react-dom/client';import{ClassDetail}from'./app/page.tsx';import{ZoomSchedule}from'./components/zoom-schedule.tsx';
+ const entry=`import React,{useState,useEffect}from'react';import{createRoot}from'react-dom/client';import{ClassDetail}from'./components/workspace/brightpath-workspace.tsx';import{ZoomSchedule}from'./components/zoom-schedule.tsx';
  async function read(){const r=await fetch('/api/app');return r.json();}
  function Harness(){const[data,setData]=useState(null);useEffect(()=>{read().then(setData)},[]);if(!data)return null;
  if(new URLSearchParams(location.search).has('board'))return <ZoomSchedule currentUser={data.user} initialContext={null} clearContext={()=>{}} notify={()=>{}}/>;
@@ -22,7 +22,7 @@ try{
  return <ClassDetail classRow={data.classes.find(c=>c.id==='qa-fixed')} data={data} post={post} refresh={refresh} close={noop} schedule={noop} scheduleReplacement={noop} edit={noop} remove={noop} permanentDelete={noop} manage={noop} viewHistory={noop} viewAllHistory={noop} openLive={noop} editAttendance={noop} viewStudent={noop} editStudent={noop}/>;}
  createRoot(document.getElementById('root')).render(<Harness/>);`;
  const bundle=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'tsx'},bundle:true,format:'esm',platform:'browser',jsx:'automatic',write:false,define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'fixture-components',setup(b){
-  b.onLoad({filter:/\/app\/page\.tsx$/},async a=>({contents:(await readFile(a.path,'utf8')).replace('function ClassDetail(','export function ClassDetail('),loader:'tsx'}));
+  b.onLoad({filter:/\/components\/workspace\/brightpath-workspace\.tsx$/},async a=>({contents:(await readFile(a.path,'utf8')).replace('function ClassDetail(','export function ClassDetail('),loader:'tsx'}));
   b.onResolve({filter:/\?url$/},a=>({path:a.path,namespace:'fixture-url'}));b.onLoad({filter:/.*/,namespace:'fixture-url'},()=>({contents:'export default "/unused.js";',loader:'js'}));
  }}]});
  const server=createServer(async(req,res)=>{try{

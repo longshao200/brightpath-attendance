@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 const board = await readFile(new URL("../components/teacher-weekly-board.tsx", import.meta.url), "utf8");
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const recovery = await readFile(new URL("../lib/recovery-snapshots.ts", import.meta.url), "utf8").catch(() => "");

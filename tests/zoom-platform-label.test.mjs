@@ -25,7 +25,7 @@ test('legacy account is used only for a uniquely linked legacy Class; disabled m
 import {readFileSync} from 'node:fs';
 import {component,primitives,text,elements} from './support/component-runtime.mjs';
 test('actual My Classes cards render the linked accounts and preserve Open Class Detail',()=>{
- const page=readFileSync('app/page.tsx','utf8'),begin=page.indexOf('data.classes.map((c) => {');
+ const page=readFileSync('components/workspace/brightpath-workspace.tsx','utf8'),begin=page.indexOf('data.classes.map((c) => {');
  const source='function ClassCard(c: Record<string,unknown>) '+page.slice(begin+'data.classes.map((c) => '.length,page.indexOf('\n                  })}',begin)+20);
  const opened=[];
  const render=component(source,{...primitives(source),linkedPlatformLabel,data,user:{role:'TEACHER'},openClassDetail:c=>opened.push(c.id)},'ClassCard');

@@ -4,10 +4,12 @@ import test from "node:test";
 import { normalizePlatform, platformLabel } from "../lib/platform.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
-const [api, sync, login, page, migration, settings] = await Promise.all([
+const [api, sync, login, workspacePage, migration, settings] = await Promise.all([
   read("app/api/app/route.ts"), read("lib/google-calendar-sync.ts"), read("app/api/auth/login/route.ts"),
-  read("app/page.tsx"), read("drizzle-postgres/0006_teacher_scheduling_preferences.sql"), read("app/api/google-calendar/route.ts"),
+  read("components/workspace/brightpath-workspace.tsx"), read("drizzle-postgres/0006_teacher_scheduling_preferences.sql"), read("app/api/google-calendar/route.ts"),
 ]);
+// Legacy website UI = shared workspace core + Main Admin module (Phase 4 portal separation).
+const page = workspacePage + "\n" + await read("components/admin/main-admin-workspace.tsx");
 
 test("structured platforms validate, persist normalized labels, and preserve Other", () => {
   assert.deepEqual(normalizePlatform("ZOOM", "ignored"), { platformType: "ZOOM", platformOtherName: null });

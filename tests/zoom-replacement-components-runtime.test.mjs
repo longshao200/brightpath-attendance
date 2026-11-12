@@ -14,7 +14,7 @@ import { zoomAccountAvailability } from '../lib/zoom-account-occupancy.mjs';
 import { ZOOM_PROVIDER_ACCOUNTS } from '../lib/zoom-provider-accounts.mjs';
 import { malaysiaLessonTiming } from '../lib/lesson-time.ts';
 import { lessonIdentity } from '../lib/lesson-identity.mjs';
-const [raw,page] = await Promise.all(['components/zoom-schedule.tsx','app/page.tsx'].map(name=>readFile(new URL(`../${name}`,import.meta.url),'utf8')));
+const [raw,page] = await Promise.all(['components/zoom-schedule.tsx','components/workspace/brightpath-workspace.tsx'].map(name=>readFile(new URL(`../${name}`,import.meta.url),'utf8')));
 const source=raw.replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 
 function ui(h, initialContext, enabled=true) {

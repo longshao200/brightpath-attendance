@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 const board = await readFile(new URL("../components/teacher-weekly-board.tsx", import.meta.url), "utf8");
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 
 test("current Dashboard attendance starts QR for the exact selected occurrence", () => {
   assert.match(page, /const attendanceMode = qrWindow\(row\)\.active \? "QR"/);
   assert.match(page, /action: "start_session", attendanceMode, classId: row\.class_id, lessonDate: row\.lesson_date, occurrenceId/);
-  assert.doesNotMatch(page.slice(page.indexOf("async function openDashboardAttendance"), page.indexOf("async function removeTeacher")), /attendanceMode: "MANUAL"/);
+  assert.doesNotMatch(page.slice(page.indexOf("async function openDashboardAttendance"), page.indexOf("async function logout")), /attendanceMode: "MANUAL"/);
   assert.match(page, /if \(session\?\.id\) \{ setActiveSession\(session\); return true; \}/);
 });
 
@@ -29,7 +29,7 @@ test("future, cancelled, replaced, and covered lessons expose no attendance acti
 });
 
 test("OPEN and CLOSED Dashboard actions never call start_session", () => {
-  const handler = page.slice(page.indexOf("async function openDashboardAttendance"), page.indexOf("async function removeTeacher"));
+  const handler = page.slice(page.indexOf("async function openDashboardAttendance"), page.indexOf("async function logout"));
   assert.match(handler, /state === "OPEN"[\s\S]*setActiveSession\(session\)/);
   assert.match(handler, /state === "CLOSED"[\s\S]*setHistorySession\(finalized\)/);
   assert.ok(handler.indexOf('state === "OPEN"') < handler.indexOf('action: "start_session"'));

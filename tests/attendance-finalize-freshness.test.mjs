@@ -4,7 +4,7 @@ import test from 'node:test';
 import { compile } from './support/route-runtime.mjs';
 import { applyAttendanceFinalization } from '../lib/attendance-occurrence.mjs';
 
-const page=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=await readFile(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');
 const postSource=page.slice(page.indexOf('  async function post('),page.indexOf('  async function openReportLesson('));
 const loadSource=page.slice(page.indexOf('  const load = useCallback(async (version'),page.indexOf('  useEffect(() => {',page.indexOf('  const load = useCallback(async (version')));
 const defer=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};

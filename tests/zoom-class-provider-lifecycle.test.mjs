@@ -70,7 +70,7 @@ test("provider mapping is written after creation and existing identity prevents 
 });
 
 test("provider failures preserve BrightPath writes and expose retry status", async () => {
-  const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
+  const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("components/workspace/brightpath-workspace.tsx")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
   assert.ok(add.indexOf("INSERT INTO classes") < add.indexOf("const zoomSync = importingExistingZoomMeeting"));
   assert.match(route, /case "retry_zoom_class_setup"/);

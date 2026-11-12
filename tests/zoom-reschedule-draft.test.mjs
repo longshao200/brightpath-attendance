@@ -68,7 +68,7 @@ test("draft storage failure prevents cancellation from being invoked", async () 
   );
   assert.equal(cancelCalls, 0);
 
-  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const page = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(page, /booking remains unchanged/);
 });
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { compile } from './support/route-runtime.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=readFileSync(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');
 const start=page.indexOf('  const load = useCallback(async (version');
 const source=page.slice(start,page.indexOf('  useEffect(',start));
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return{promise,resolve,reject};};

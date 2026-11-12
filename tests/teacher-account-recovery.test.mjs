@@ -6,7 +6,7 @@ const page = await readFile(new URL("../app/account-recovery/page.tsx", import.m
 const api = await readFile(new URL("../app/api/auth/account-recovery/route.ts", import.meta.url), "utf8");
 const core = await readFile(new URL("../lib/account-recovery.ts", import.meta.url), "utf8");
 const mailer = await readFile(new URL("../lib/password-reset-email.ts", import.meta.url), "utf8");
-const login = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const login = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 
 test("all three shared recovery choices start with registered email only", () => {
   for (const label of ["Forgot Password", "Forgot Username", "Recover Account"]) assert.match(page, new RegExp(label));

@@ -6,7 +6,7 @@ import { malaysiaLessonTiming, malaysiaLessonWindow } from "../lib/lesson-time.t
 const helper = readFileSync(new URL("../lib/lesson-time.ts", import.meta.url), "utf8");
 const appApi = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const qrApi = readFileSync(new URL("../app/api/qr/route.ts", import.meta.url), "utf8");
-const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = readFileSync(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 
 test("lesson window crosses midnight only when saved end time is earlier", () => {
   assert.match(helper, /timeMinutes\(endTime\) < timeMinutes\(startTime\)/);

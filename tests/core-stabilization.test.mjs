@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
 
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const publicQr = await readFile(new URL("../app/qr/page.tsx", import.meta.url), "utf8");
 const malaysiaFormatting = await readFile(new URL("../lib/malaysia-date-time.ts", import.meta.url), "utf8");
@@ -80,7 +80,7 @@ test("full application payload has no runaway interval and reminders stay outsid
 });
 
 test("fast mutations reconcile local projections before version-guarded background loading", () => {
-  const postFlow = page.match(/async function post[\s\S]*?async function removeTeacher/)?.[0] ?? "";
+  const postFlow = page.match(/async function post[\s\S]*?async function logout/)?.[0] ?? "";
   assert.match(postFlow, /targetedActions = new Set/);
   assert.match(postFlow, /applyAuthoritativeRoster/);
   assert.match(postFlow, /result\.student[\s\S]*result\.class[\s\S]*result\.session/);

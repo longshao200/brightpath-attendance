@@ -4,7 +4,7 @@ import test from "node:test";
 import { performance } from "node:perf_hooks";
 
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 const finalization = await readFile(new URL("../lib/attendance-finalization.ts", import.meta.url), "utf8");
 const materialization = await readFile(new URL("../lib/regular-lesson-materialization.ts", import.meta.url), "utf8");
 

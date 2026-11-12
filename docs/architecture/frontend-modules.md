@@ -32,3 +32,31 @@ Rules:
 - Teacher Settings view (Google Calendar + QR expiry): inline JSX bound to many `Home` state hooks; needs a props/state boundary.
 - Teacher management (`TeacherDetail`, `TeacherAddDialog`, `TeacherEditDialog`, `PermanentDeleteTeacherDialog`) and Main Admin dashboard section.
 - ~110 tests assert on `app/page.tsx` source text or slice it by function name; each extraction must migrate those harnesses to the new file.
+
+# Phase 4 — Teacher Portal application composition
+
+Baseline: `42da5e6ee32b4e5535315ff254e67368b9fc9ea7`. Source-level separation only. No API route, auth, cookie, schema, migration, Zoom, Google Calendar, R2, Cron or deployment change.
+
+## What moved
+
+| Before | After | Notes |
+| --- | --- | --- |
+| `app/page.tsx` (3,928 lines, every screen) | `components/workspace/brightpath-workspace.tsx` | Portal-neutral workspace core, text preserved (git rename). Exports `BrightPathWorkspace` plus shared building blocks (`api`, `ApiError`, `StatusPill`, `EmptyState`, `Field`, `ConfirmationDialog`). **Never imports `components/admin`.** |
+| Teachers screen, `TeacherDetail`, `TeacherAddDialog`, `TeacherEditDialog`, `PermanentDeleteTeacherDialog`, `RecoveryCenter`, `SystemRecovery`, Teacher handlers, Enter/Return Teacher View, Add Teacher action | `components/admin/main-admin-workspace.tsx` (`mainAdminWorkspace`) | Moved verbatim into one hook that renders fixed slots (`banner`, `headerActions`, `teachersView`, `recoveryView`, `dialogs`). |
+| — | `lib/portal-composition.mjs` (+ `.d.mts`) | Portal policy: `LEGACY_PORTAL`, `TEACHER_PORTAL`, `ADMIN_PORTAL`, `portalAcceptsUser`, `portalAllowsView`. |
+| `app/page.tsx` | legacy composition | `BrightPathWorkspace` + `LEGACY_PORTAL` + `mainAdminWorkspace`: unchanged legacy behaviour. |
+| `apps/teacher/app/page.tsx` → `@/app/page` | `apps/teacher/app/teacher-portal.tsx` | `BrightPathWorkspace` + `TEACHER_PORTAL`, **no admin module**. `page.tsx`, `reports/page.tsx`, `reports/results/page.tsx` compose it. |
+| `apps/teacher/app/recover-admin` | removed | Main Admin recovery is not part of the Teacher route tree. |
+
+## Composition rules
+
+- Portal identity is a compile-time composition prop of each application entry; it is never read from a header, URL parameter or browser storage.
+- `TEACHER_PORTAL` renders only a real Teacher actor (`role` and `actorRole` `TEACHER`, no Teacher View). Main Admin-owned views (`teachers`, `recovery`) are outside its route tree; a deep link falls back to Dashboard.
+- A bootstrap identity the portal does not serve is never rendered: the core clears it locally and shows Sign In with a portal message. The Shared API (`TeacherPortalApi` audience + login role check) already refuses such sessions; this is defence in depth only.
+- Server authorization stays authoritative. Hidden screens are not authorization.
+
+## Verification
+
+- `tests/portal-composition.test.mjs`: policy matrix, Teacher route tree, and a static import-graph walk proving the Teacher application never reaches `components/admin`, `app/page.tsx` or `apps/admin`.
+- `apps/api/tests/frontend.test.mjs` (`npm run test:shared-api`): built Teacher bundle contains none of the Main Admin-only markers; the Admin bundle keeps them.
+- Source-contract tests that read the monolith now read the workspace core (path rename) and, for Main Admin features, the Admin module.

@@ -5,7 +5,7 @@ import { component,hooks,elements,primitives } from './support/component-runtime
 import { createLiveNoteDraft } from '../lib/live-note-draft.mjs';
 import { attendanceMethodLabel } from '../lib/attendance-occurrence.mjs';
 const text=tree=>Array.isArray(tree)?tree.map(text).join(''):tree?.props?text(tree.props.children):typeof tree==='string'||typeof tree==='number'?String(tree):'';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=readFileSync(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');
 const source=page.slice(page.indexOf('function LiveSession('),page.indexOf('function HistoryDetail('));
 test('actual Live Attendance totals QR and Teacher Update, correction updates Present immediately while QR provenance stays independent',async()=>{
   const state=hooks();const session={id:'session',lesson_date:'2026-10-10',start_time:'18:00',end_time:'19:00',status:'OPEN',roster:[{id:'qr',english_full_name:'QR Student',status:'PRESENT',method:'QR',check_in_time:'2026-10-10T10:01:00Z'},{id:'manual',english_full_name:'Manual Student',status:'PRESENT',method:'MANUAL'},{id:'pending',english_full_name:'Pending',status:'PENDING'}]};

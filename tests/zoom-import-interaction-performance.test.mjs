@@ -40,7 +40,7 @@ test("recurring detail hydration is bounded and an individual failure falls back
 });
 
 test("Zoom import remains on-demand and unrelated views do not load providers", async () => {
-  const [page, importUi, appRoute] = await Promise.all([read("app/page.tsx"), read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
+  const [page, importUi, appRoute] = await Promise.all([read("components/workspace/brightpath-workspace.tsx"), read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
   assert.match(importUi, /onClick=\{\(\) => \{ setOpen\(true\); void load\(\); \}\}/);
   assert.doesNotMatch(page, /api\/zoom-import/);
   assert.doesNotMatch(appRoute.slice(appRoute.indexOf("export async function GET"), appRoute.indexOf("export async function POST")), /getZoomAccessToken|listZoomUsers|listZoomMeetings|getZoomMeeting/);

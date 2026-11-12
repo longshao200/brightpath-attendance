@@ -3,9 +3,11 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { compile } from './support/route-runtime.mjs';
 import { component, elements, primitives, text } from './support/component-runtime.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=readFileSync(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8');
 const postSource=page.slice(page.indexOf('  async function post(payload:'),page.indexOf('  async function openReportLesson('));
-const handlerSource=page.slice(page.indexOf('  async function resendActivationEmail('),page.indexOf('  async function resetTeacherPassword('));
+// Main Admin-only screens live in the Admin module (Phase 4 portal separation).
+const adminModule=readFileSync(new URL('../components/admin/main-admin-workspace.tsx',import.meta.url),'utf8');
+const handlerSource=adminModule.slice(adminModule.indexOf('  async function resendActivationEmail('),adminModule.indexOf('  async function resetTeacherPassword('));
 const apiSource=page.slice(page.indexOf('class ApiError'),page.indexOf('function StatusPill'));
 
 test('actual Resend handler calls correct API/Teacher once and shows acceptance only after provider-confirmed response',async()=>{
@@ -27,7 +29,7 @@ for(const status of [409,429,502,503])test(`actual Resend HTTP ${status}: no suc
 });
 
 test('actual Teacher detail exposes Resend for pending and ACTIVE accounts, disables during sending, and hides for archived Teachers',()=>{
-  const source=page.slice(page.indexOf('function TeacherDetail('),page.indexOf('\nfunction ',page.indexOf('function TeacherDetail(')+1));
+  const source=adminModule.slice(adminModule.indexOf('function TeacherDetail('),adminModule.indexOf('\nconst NO_SLOTS',adminModule.indexOf('function TeacherDetail(')+1));
   const render=component(source,{...primitives(source),useState:v=>[v,()=>{}],formatMalaysiaDateTime:()=>'',teacherStatusLabel:v=>v},'TeacherDetail');
   for(const status of ['PENDING_ACTIVATION','ACTIVE','DISABLED']) {
     const props={teacher:{id:'qa-teacher',english_name:'QA Teacher',status},data:{classes:[],classTeachers:[],teachers:[],history:[]},activationLinkBusy:true};

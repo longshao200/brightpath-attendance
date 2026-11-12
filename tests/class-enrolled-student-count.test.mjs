@@ -4,7 +4,7 @@ import test from "node:test";
 import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "../lib/class-students-view.mjs";
 
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 
 test("Class counts are normalized from the same active roster returned to the UI", () => {
   assert.match(api, /const classStudentRows = classStudents\.results/);

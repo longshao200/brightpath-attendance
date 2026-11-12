@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const board=await readFile(new URL("../components/teacher-weekly-board.tsx",import.meta.url),"utf8");
-const page=await readFile(new URL("../app/page.tsx",import.meta.url),"utf8");
+const page=await readFile(new URL("../components/workspace/brightpath-workspace.tsx",import.meta.url),"utf8");
 const timetableModel=await readFile(new URL("../lib/timetable.ts",import.meta.url),"utf8");
 
 test("daily workspace is isolated to Teacher Dashboard and Main Admin remains separate",()=>{

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {compile} from './support/route-runtime.mjs';
-const page=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8'),detail=page.slice(page.indexOf('function ClassDetail(')),start=detail.indexOf('  useEffect('),effect=detail.slice(start,detail.indexOf('  const students',start));
+const page=await readFile(new URL('../components/workspace/brightpath-workspace.tsx',import.meta.url),'utf8'),detail=page.slice(page.indexOf('function ClassDetail(')),start=detail.indexOf('  useEffect('),effect=detail.slice(start,detail.indexOf('  const students',start));
 async function run({platform='ZOOM',slots=0,failed=true,removed=false,role='MAIN_ADMIN',reject=false}={}){
  const calls=[],states=[];let dependencies;
  compile(effect,{classRow:{platform_type:platform},slotProviderInfo:Array.from({length:slots}),zoomSyncFailed:failed,removed,data:{user:{role}},useEffect(fn,values){dependencies=values;fn();},api:path=>{calls.push(path);return reject?Promise.reject(new Error('Synthetic provider read failure')):Promise.resolve({hosts:[{id:'qa-host',name:'QA Host'}]});},setRetryZoomHosts:rows=>states.push(rows)});

@@ -5,6 +5,9 @@
 // only through the bound entrypoint.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { HOSTS, IDS, PASSWORD, PERSONAS, postgresAvailable, requester, startPostgres, startTopology } from "./harness.mjs";
 
 describe("portal frontend Workers (built output, local Miniflare)", { skip: postgresAvailable() ? false : "BLOCKED: local PostgreSQL 16 server binaries unavailable" }, () => {
@@ -28,6 +31,14 @@ describe("portal frontend Workers (built output, local Miniflare)", { skip: post
       assert.equal(icon.status, 200, name);
       assert.match(await icon.text(), /<svg/);
     }
+  });
+
+  test("Teacher frontend serves its own Teacher Portal composition and no Main Admin recovery page", async () => {
+    const page = await (await send(HOSTS.teacherFrontend, "/")).text();
+    assert.match(page, /Teacher Portal/, "signed-out Teacher entry renders the Teacher Portal sign-in");
+    assert.doesNotMatch(page, /Main Admin Portal/);
+    assert.equal((await send(HOSTS.teacherFrontend, "/recover-admin")).status, 404, "Main Admin recovery is outside the Teacher route tree");
+    assert.equal((await send(HOSTS.adminFrontend, "/recover-admin")).status, 200, "Admin portal keeps Main Admin recovery");
   });
 
   test("/api/* is forwarded to the Shared API with the portal fixed by the bound entrypoint", async () => {
@@ -74,5 +85,29 @@ describe("portal frontend Workers (built output, local Miniflare)", { skip: post
       assert.deepEqual(Object.keys(bindings).sort(), ["API", "ASSETS"], name);
     }
     assert.deepEqual(topo.outbound.api, []);
+  });
+});
+
+// Phase 4/5 portal separation, BUILT output (no database needed): the Teacher frontend
+// bundle contains no Main Admin-only screen code. Markers are strings that exist only in
+// components/admin/main-admin-workspace.tsx (and the API routes it calls).
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const ADMIN_ONLY_MARKERS = ["Copy / Regenerate Link", "Return to Main Admin", "Enter Teacher View for", "/api/system-recovery", "/api/auth/teacher-view", "preview_permanent_delete_teacher", "reset_teacher_password", "Full System Restore"];
+function builtText(dist) {
+  const out = [];
+  const walk = (dir) => { for (const name of readdirSync(dir)) { const path = join(dir, name); if (statSync(path).isDirectory()) walk(path); else if (/\.(m?js|html|json)$/.test(name)) out.push(readFileSync(path, "utf8")); } };
+  walk(dist);
+  return out.join("\n");
+}
+const builtDist = (app) => join(repoRoot, app, "dist");
+describe("portal frontend bundles (built output)", { skip: ["apps/teacher", "apps/admin"].every((app) => existsSync(builtDist(app))) ? false : "BLOCKED: run npm run build:teacher-frontend and build:admin-frontend first" }, () => {
+  test("Teacher frontend bundle excludes every Main Admin-only screen", () => {
+    const teacher = builtText(builtDist("apps/teacher"));
+    assert.match(teacher, /Sign in to BrightPath/, "Teacher bundle contains the shared workspace");
+    for (const marker of ADMIN_ONLY_MARKERS) assert.equal(teacher.includes(marker), false, `Teacher bundle contains ${marker}`);
+  });
+  test("Admin frontend bundle keeps every Main Admin screen", () => {
+    const admin = builtText(builtDist("apps/admin"));
+    for (const marker of ADMIN_ONLY_MARKERS) assert.equal(admin.includes(marker), true, `Admin bundle is missing ${marker}`);
   });
 });

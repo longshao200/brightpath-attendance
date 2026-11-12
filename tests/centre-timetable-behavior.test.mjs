@@ -96,7 +96,7 @@ test("creating, editing, and removing one slot preserves its sibling platform ma
 
 test("API occurrence projections take platform data from the matching slot", () => {
   const route = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-  const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
   // Lesson-level override first, then the matching slot, then the Class (shared resolver).
   assert.match(route, /\$\{lessonPlatformTypeSql\(\)\} AS platform_type, \$\{lessonPlatformOtherNameSql\(\)\} AS platform_other_name/);
   assert.match(readFileSync(new URL("../lib/lesson-platform.mjs", import.meta.url), "utf8"), /COALESCE\(\$\{li\}\.platform_type,\$\{ws\}\.platform_type,\$\{c\}\.platform_type\)/);

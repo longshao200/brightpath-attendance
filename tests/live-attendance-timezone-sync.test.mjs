@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { formatMalaysiaDateTime, formatMalaysiaTime } from "../lib/malaysia-date-time.ts";
 
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 const qrPage = await readFile(new URL("../app/qr/page.tsx", import.meta.url), "utf8");
 const appApi = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 

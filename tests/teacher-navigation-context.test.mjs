@@ -4,7 +4,7 @@ import test from "node:test";
 import { navigationLabel, navigationTitle } from "../lib/role-navigation.mjs";
 
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await readFile(new URL("../components/workspace/brightpath-workspace.tsx", import.meta.url), "utf8");
 
 test("Teacher Student discovery uses the shared database while enrolment stays Class-scoped", () => {
   const search = api.match(/case "search_students"[\s\S]*?case "schedule_lesson"/)?.[0] ?? "";

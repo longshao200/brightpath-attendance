@@ -6,7 +6,7 @@ import { applyLessonCancellation } from "../lib/lesson-cancellation-state.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const [page, appRoute, schedule, component, permissions, sync, migration] = await Promise.all([
-  read("app/page.tsx"), read("app/api/app/route.ts"), read("app/api/zoom-schedule/route.ts"),
+  read("components/workspace/brightpath-workspace.tsx"), read("app/api/app/route.ts"), read("app/api/zoom-schedule/route.ts"),
   read("components/zoom-schedule.tsx"), read("lib/zoom-schedule-permissions.mjs"),
   read("lib/zoom-class-sync.ts"), read("drizzle-postgres/0017_zoom_slot_provider_ownership.sql"),
 ]);

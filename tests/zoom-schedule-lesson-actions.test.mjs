@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
-const app = fs.readFileSync("app/page.tsx", "utf8");
+const app = fs.readFileSync("components/workspace/brightpath-workspace.tsx", "utf8");
 const api = fs.readFileSync("app/api/app/route.ts", "utf8");
 const zoomApi = fs.readFileSync("app/api/zoom-schedule/route.ts", "utf8");
 const zoom = fs.readFileSync("components/zoom-schedule.tsx", "utf8");

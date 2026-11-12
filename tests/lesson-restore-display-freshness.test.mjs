@@ -9,7 +9,7 @@ import { component, hooks, primitives, elements } from './support/component-runt
 import { v2Fixture } from './support/zoom-restore-v2-runtime.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const page = read('app/page.tsx');
+const page = read('components/workspace/brightpath-workspace.tsx');
 const postSource = page.slice(page.indexOf('  async function post(payload:'), page.indexOf('  async function openReportLesson('));
 const loadStart = page.indexOf('  const load = useCallback(async (version');
 const loadSource = page.slice(loadStart, page.indexOf('  useEffect(', loadStart));

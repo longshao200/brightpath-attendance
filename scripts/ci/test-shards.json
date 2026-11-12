@@ -2,7 +2,7 @@
   "sourceSha": "5aa3fd1fdb9ecb6fe6bbfac1fe3b2be866bb4250",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    673196.1810269996,
+    673346.1810269996,
     673203.3627090002
   ],
   "timingsMs": {
@@ -266,7 +266,8 @@
     "tests/attendance-window-student-edit.test.mjs": 10.391704,
     "tests/regular-zoom-occurrence-actions.test.mjs": 8.942462,
     "tests/rendered-html.test.mjs": 8.336066,
-    "tests/student-bulk-permanent-remove.test.mjs": 7.359967
+    "tests/student-bulk-permanent-remove.test.mjs": 7.359967,
+    "tests/portal-composition.test.mjs": 150.0
   },
   "shards": [
     [
@@ -310,6 +311,7 @@
       "tests/pdf-stabilization.test.mjs",
       "tests/permanent-removal-staging-reconcile.test.mjs",
       "tests/pilot-ux-consolidation.test.mjs",
+      "tests/portal-composition.test.mjs",
       "tests/portal-spike-proxy.test.mjs",
       "tests/post-qa-recovery.test.mjs",
       "tests/postgres-staging-contract.test.mjs",

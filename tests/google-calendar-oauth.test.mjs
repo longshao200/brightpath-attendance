@@ -8,7 +8,7 @@ const [service, connect, callback, status, disconnect, auth, page, migration] = 
   read("../lib/google-calendar-oauth.ts"), read("../app/api/google-calendar/connect/route.ts"),
   read("../app/api/google-calendar/callback/route.ts"), read("../app/api/google-calendar/route.ts"),
   read("../app/api/google-calendar/disconnect/route.ts"), read("../lib/server-auth.ts"),
-  read("../app/page.tsx"), read("../drizzle-postgres/0004_google_calendar_oauth.sql"),
+  read("../components/workspace/brightpath-workspace.tsx"), read("../drizzle-postgres/0004_google_calendar_oauth.sql"),
 ]);
 
 test("Teacher starts an offline Google OAuth flow with narrow scopes and state", () => {

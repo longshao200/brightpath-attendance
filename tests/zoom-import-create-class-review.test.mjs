@@ -47,7 +47,7 @@ test("one multi-day provider series becomes one editable Class prefill with date
 });
 
 test("normal Create Class editor owns imported draft Teachers, slots and final save", async () => {
-  const page = await read("app/page.tsx");
+  const page = await read("components/workspace/brightpath-workspace.tsx");
   assert.match(page, /function RecordDialog/);
   assert.match(page, /classPrefill\?\.weeklySlots/);
   assert.match(page, /TeacherPicker/);
@@ -122,7 +122,7 @@ test("Create BrightPath Class button forwards one multi-slot draft into normal r
 });
 
 test("selected Zoom imports are reviewed in the normal Create Class editor", async () => {
-  const [ui, page] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx")]);
+  const [ui, page] = await Promise.all([read("components/zoom-import.tsx"), read("components/workspace/brightpath-workspace.tsx")]);
   assert.match(ui, /selectedMeetings/);
   assert.match(ui, /function review\(meetings: Row\[\]\)/);
   assert.match(ui, /forwardZoomImportReview\(meetings/);
@@ -142,7 +142,7 @@ test("associated meetings expose exact-id Class navigation without Link or Unlin
 });
 
 test("import-created Classes retain ordinary lifecycle and full V2 recovery architecture", async () => {
-  const [page, recovery] = await Promise.all([read("app/page.tsx"), read("lib/recovery.ts")]);
+  const [page, recovery] = await Promise.all([read("components/workspace/brightpath-workspace.tsx"), read("lib/recovery.ts")]);
   for (const action of ["edit_class", "remove_class", "restore_class", "permanent_delete_class"]) assert.match(page, new RegExp(action));
   for (const graph of ["classTeachers", "weeklySlots", "slotTeachers", "slotProviderMappings"]) assert.match(recovery, new RegExp(graph));
   assert.match(recovery, /RECOVERY_RETENTION_DAYS = 90/);
