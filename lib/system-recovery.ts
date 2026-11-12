@@ -72,11 +72,50 @@ function validateSnapshotRelationships(tables: Record<string,{rows:Record<string
   return errors;
 }
 
+// Cron invocations have a 15-minute wall-time limit. A 30-minute lease leaves
+// headroom, but cannot turn an interrupted invocation into a permanent mutex.
+export const SYSTEM_BACKUP_LEASE_MS = 30 * 60_000;
+function recoveryTime(value: unknown) {
+  const text=String(value);return Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(text)?text:text.replace(" ","T")+"Z");
+}
+
 export async function createSystemRecoveryPoint(db: ApplicationDatabase, bucket: RecoveryBucket, options: { environment: string; applicationVersion: string; trigger?: "SCHEDULED"|"MANUAL"|"PRE_RESTORE" }) {
   const id = crypto.randomUUID(); const jobId = crypto.randomUUID(); const created = new Date(); const trigger = options.trigger ?? "SCHEDULED"; const retention = retentionFor(created, trigger); const storageKey = `${options.environment}/${created.toISOString().slice(0,10)}/${id}.json`;
-  try { await db.prepare("INSERT INTO system_recovery_jobs (id,status) VALUES (?,'RUNNING')").bind(jobId).run(); }
-  catch { return { status: "SKIPPED" as const, reason: "A system backup is already running." }; }
-  await db.prepare(`INSERT INTO system_recovery_points (id,status,schema_version,application_version,source_environment,storage_key,retention_tier,retain_until,trigger_type) VALUES (?,'CREATING',?,?,?,?,?,?,?)`).bind(id,SYSTEM_RECOVERY_SCHEMA_VERSION,options.applicationVersion,options.environment,storageKey,retention.tier,retention.retainUntil,trigger).run();
+  const active=await db.prepare("SELECT id,started_at,recovery_point_id FROM system_recovery_jobs WHERE status='RUNNING'").first<Record<string,unknown>>();
+  const acquisition=[];
+  if(active){
+    if(!Number.isFinite(recoveryTime(active.started_at))||created.getTime()-recoveryTime(active.started_at)<SYSTEM_BACKUP_LEASE_MS)
+      return { status: "SKIPPED" as const, reason: "A system backup is already running." };
+    let pointId=active.recovery_point_id;
+    // Legacy jobs linked the point only on completion. Associate an orphan only
+    // when the exclusive owner's creation window identifies exactly one point.
+    if(!pointId){
+      const candidates=(await db.prepare("SELECT id,created_at FROM system_recovery_points WHERE status='CREATING' AND source_environment=?").bind(options.environment).all<Record<string,unknown>>()).results
+        .filter(p=>recoveryTime(p.created_at)>=recoveryTime(active.started_at)&&recoveryTime(p.created_at)<recoveryTime(active.started_at)+SYSTEM_BACKUP_LEASE_MS);
+      if(candidates.length===1)pointId=candidates[0].id;
+    }
+    const reason="Backup lease expired before completion; invocation was interrupted or exceeded its time budget.";
+    if(pointId)acquisition.push(db.prepare("UPDATE system_recovery_points SET status='FAILED',completed_at=CURRENT_TIMESTAMP,validation_status='FAIL',failure_reason=? WHERE id=? AND status='CREATING' AND EXISTS(SELECT 1 FROM system_recovery_jobs WHERE id=? AND status='RUNNING')").bind(reason,pointId,active.id));
+    acquisition.push(db.prepare("UPDATE system_recovery_jobs SET status='FAILED',completed_at=CURRENT_TIMESTAMP,failure_reason=?,recovery_point_id=COALESCE(recovery_point_id,?) WHERE id=? AND status='RUNNING'").bind(reason,pointId??null,active.id));
+  }
+  // Claim, point creation and their link commit together or all roll back.
+  acquisition.push(
+    db.prepare("INSERT INTO system_recovery_jobs (id,status,started_at) VALUES (?,'RUNNING',?)").bind(jobId,created.toISOString()),
+    db.prepare(`INSERT INTO system_recovery_points (id,status,schema_version,application_version,source_environment,storage_key,retention_tier,retain_until,trigger_type) VALUES (?,'CREATING',?,?,?,?,?,?,?)`).bind(id,SYSTEM_RECOVERY_SCHEMA_VERSION,options.applicationVersion,options.environment,storageKey,retention.tier,retention.retainUntil,trigger),
+    db.prepare("UPDATE system_recovery_jobs SET recovery_point_id=? WHERE id=? AND status='RUNNING'").bind(id,jobId),
+  );
+  try { await db.batch(acquisition); }
+  catch(error) {
+    // Do not disguise connectivity, schema or point-insertion errors as overlap.
+    const message=error&&typeof error==="object"&&"message" in error?String(error.message):"";
+    if(/system_recovery_jobs_single_running_idx|UNIQUE constraint failed: system_recovery_jobs\./.test(message))
+      return { status: "SKIPPED" as const, reason: "A system backup is already running." };
+    throw error;
+  }
+  const ownsLease=async()=>{
+    const row=await db.prepare("SELECT id,started_at FROM system_recovery_jobs WHERE id=? AND status='RUNNING'").bind(jobId).first<Record<string,unknown>>();
+    if(!row||Date.now()-recoveryTime(row.started_at)>=SYSTEM_BACKUP_LEASE_MS)throw new Error("Backup lease is no longer active.");
+  };
   try {
     const tables: Record<string, { columns: string[]; rows: Record<string, unknown>[] }> = {}; const counts: Record<string, number> = {};
     for (const spec of PROTECTED_TABLES) { const result = await db.prepare(`SELECT ${spec.columns.join(",")} FROM ${spec.name}`).all<Record<string,unknown>>(); tables[spec.name] = { columns: spec.columns, rows: result.results }; counts[spec.name] = result.results.length; }
@@ -85,16 +124,26 @@ export async function createSystemRecoveryPoint(db: ApplicationDatabase, bucket:
     const payloadJson = JSON.stringify(payloadCore); const checksum = await sha256(payloadJson);
     const manifest = { backupId: id, createdAt: created.toISOString(), completedAt: new Date().toISOString(), status: "HEALTHY", schemaVersion: SYSTEM_RECOVERY_SCHEMA_VERSION, applicationVersion: options.applicationVersion, sourceEnvironment: options.environment, recordCounts: counts, checksumSha256: checksum, retentionTier: retention.tier, retainUntil: retention.retainUntil, storageKey, validationStatus: "PASS" };
     const object = JSON.stringify({ manifest, payload: payloadCore }); const manifestHash = await sha256(JSON.stringify(manifest));
+    await ownsLease();
     await bucket.put(storageKey, object, { httpMetadata: { contentType: "application/json" }, customMetadata: { backupId: id, checksumSha256: checksum, schemaVersion: SYSTEM_RECOVERY_SCHEMA_VERSION } });
     await loadRecoveryObject(bucket,storageKey);
-    await update(db,"UPDATE system_recovery_points SET status='HEALTHY',completed_at=CURRENT_TIMESTAMP,checksum_sha256=?,manifest_hash_sha256=?,size_bytes=?,record_counts=?,validation_status='PASS' WHERE id=?",[checksum,manifestHash,new TextEncoder().encode(object).byteLength,JSON.stringify(counts),id]);
-    await update(db,"UPDATE system_recovery_jobs SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP,recovery_point_id=? WHERE id=?",[id,jobId]);
-    await applyRetentionClassification(db,created);
+    await ownsLease();
+    const completed=await db.batch([
+      db.prepare("UPDATE system_recovery_points SET status='HEALTHY',completed_at=CURRENT_TIMESTAMP,checksum_sha256=?,manifest_hash_sha256=?,size_bytes=?,record_counts=?,validation_status='PASS' WHERE id=? AND status='CREATING' AND EXISTS(SELECT 1 FROM system_recovery_jobs WHERE id=? AND status='RUNNING')").bind(checksum,manifestHash,new TextEncoder().encode(object).byteLength,JSON.stringify(counts),id,jobId),
+      db.prepare("UPDATE system_recovery_jobs SET status='COMPLETED',completed_at=CURRENT_TIMESTAMP WHERE id=? AND status='RUNNING' AND EXISTS(SELECT 1 FROM system_recovery_points WHERE id=? AND status='HEALTHY' AND validation_status='PASS')").bind(jobId,id),
+    ]);
+    if(completed.some(result=>result.meta.changes!==1))throw new Error("Backup ownership changed before completion.");
+    // Retention failure must not downgrade an already committed, verified backup.
+    try { await applyRetentionClassification(db,created); }
+    catch { console.error("system_backup_retention_failed",{jobId,recoveryPointId:id}); }
     return { status: "HEALTHY" as const, id, manifest };
   } catch (error) {
     const reason = error instanceof Error ? error.message.slice(0,500) : "Backup failed";
-    await update(db,"UPDATE system_recovery_points SET status='FAILED',completed_at=CURRENT_TIMESTAMP,validation_status='FAIL',failure_reason=? WHERE id=?",[reason,id]).catch(()=>undefined);
-    await update(db,"UPDATE system_recovery_jobs SET status='FAILED',completed_at=CURRENT_TIMESTAMP,failure_reason=?,recovery_point_id=? WHERE id=?",[reason,id,jobId]).catch(()=>undefined);
+    try { await db.batch([
+      db.prepare("UPDATE system_recovery_points SET status='FAILED',completed_at=CURRENT_TIMESTAMP,validation_status='FAIL',failure_reason=? WHERE id=? AND status='CREATING'").bind(reason,id),
+      db.prepare("UPDATE system_recovery_jobs SET status='FAILED',completed_at=CURRENT_TIMESTAMP,failure_reason=? WHERE id=? AND status='RUNNING'").bind(reason,jobId),
+    ]); } catch { console.error("system_backup_failure_state_failed",{jobId,recoveryPointId:id}); }
+    console.error("system_backup_failed",{jobId,recoveryPointId:id});
     return { status: "FAILED" as const, id, reason };
   }
 }

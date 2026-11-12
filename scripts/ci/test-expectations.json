@@ -1,5 +1,5 @@
 {
-  "sourceSha": "5aa3fd1fdb9ecb6fe6bbfac1fe3b2be866bb4250",
+  "sourceSha": "67d4bb62a243f7e927651ccfd8542efe60cd05ce",
   "files": {
     "tests/app-refresh-performance-runtime.test.mjs": {
       "tests": 5,
@@ -1244,6 +1244,22 @@
     "tests/substitute-duty-attendance-repair.test.mjs": {
       "tests": 5,
       "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/system-backup-lifecycle.test.mjs": {
+      "tests": 16,
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/system-backup-schema-compatibility.test.mjs": {
+      "tests": 4,
+      "passed": 4,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
