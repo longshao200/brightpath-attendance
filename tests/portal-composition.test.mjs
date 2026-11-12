@@ -176,3 +176,38 @@ test("public Student QR check-in and account pages stay standalone in every appl
     assert.deepEqual(graph.filter((file) => file.startsWith("components/admin/") || file.startsWith("components/workspace/") || file === "app/page.tsx"), [], `${app}/${page}`);
   }
 });
+
+// ---- Phase 5: Main Admin Portal application -------------------------------------------
+test("Admin Portal application composes the Main Admin module and never the Teacher or legacy entries", () => {
+  const graph = importGraph(pageEntries("admin"));
+  for (const file of ["components/workspace/brightpath-workspace.tsx", "components/admin/main-admin-workspace.tsx", "components/teacher-weekly-board.tsx"]) assert.ok(graph.includes(file), `${file} (Teacher View needs the Teacher dashboard projection)`);
+  const forbidden = graph.filter((file) => file.startsWith("apps/teacher/") || file === "app/page.tsx" || file.startsWith("app/reports/"));
+  assert.deepEqual(forbidden, []);
+  // And the reverse boundary: the Teacher application never reaches the Admin application entry.
+  assert.deepEqual(importGraph(pageEntries("teacher")).filter((file) => file.startsWith("apps/admin/")), []);
+});
+
+test("Admin Portal route tree: own entry and pages; Teacher-link pages kept while portal URLs are unset", () => {
+  const pages = pageEntries("admin").filter((file) => file.endsWith("/page.tsx")).map((file) => file.replace("apps/admin/app", "").replace(/\/?page\.tsx$/, "") || "/").sort();
+  // /activate, /reset-teacher, /qr and /qr-download stay: with TEACHER_PORTAL_BASE_URL /
+  // PUBLIC_QR_BASE_URL unset, links the Main Admin generates fall back to this origin.
+  assert.deepEqual(pages, ["/", "/account-recovery", "/activate", "/qr", "/qr-download", "/recover-admin", "/reports", "/reports/results", "/reset-password", "/reset-teacher"]);
+  for (const file of ["apps/admin/app/page.tsx", "apps/admin/app/reports/page.tsx", "apps/admin/app/reports/results/page.tsx"]) {
+    const source = read(file);
+    assert.doesNotMatch(source, /@\/app\/(page|reports)/, file);
+    assert.match(source, /<AdminPortal\b/, file);
+  }
+  const entry = read("apps/admin/app/admin-portal.tsx");
+  assert.match(entry, /<BrightPathWorkspace portal=\{ADMIN_PORTAL\} adminModule=\{mainAdminWorkspace\} reportPage=\{reportPage\} \/>/);
+  assert.doesNotMatch(entry, /TEACHER_PORTAL|LEGACY_PORTAL/);
+});
+
+test("cross-portal: each portal entry uses its own policy and refuses the other portal's actor", () => {
+  assert.match(read("apps/teacher/app/teacher-portal.tsx"), /portal=\{TEACHER_PORTAL\}/);
+  assert.match(read("apps/admin/app/admin-portal.tsx"), /portal=\{ADMIN_PORTAL\}/);
+  for (const user of [mainAdmin, teacherView]) assert.equal(portalAcceptsUser(TEACHER_PORTAL, user), false);
+  for (const user of [teacher, zoomTeacher]) assert.equal(portalAcceptsUser(ADMIN_PORTAL, user), false);
+  // Main Admin keeps every existing Main Admin and Teacher View view on its own portal.
+  assert.ok(["teachers", "recovery"].every((view) => portalAllowsView(ADMIN_PORTAL, mainAdmin, view)));
+  assert.ok(["teachers", "recovery"].every((view) => !portalAllowsView(ADMIN_PORTAL, teacherView, view)), "Teacher View projects the Teacher navigation");
+});

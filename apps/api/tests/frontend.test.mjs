@@ -41,6 +41,13 @@ describe("portal frontend Workers (built output, local Miniflare)", { skip: post
     assert.equal((await send(HOSTS.adminFrontend, "/recover-admin")).status, 200, "Admin portal keeps Main Admin recovery");
   });
 
+  test("Admin frontend serves its own Main Admin Portal composition", async () => {
+    const page = await (await send(HOSTS.adminFrontend, "/")).text();
+    assert.match(page, /Main Admin Portal/, "signed-out Admin entry renders the Main Admin Portal sign-in");
+    assert.doesNotMatch(page, /Teacher Portal/);
+    assert.match(await (await send(HOSTS.adminFrontend, "/reports")).text(), /Main Admin Portal|Checking your session/);
+  });
+
   test("/api/* is forwarded to the Shared API with the portal fixed by the bound entrypoint", async () => {
     const teacherMe = await send(HOSTS.teacherFrontend, "/api/auth/me", { cookies: PERSONAS.teacherOne, headers: { "x-brightpath-portal": "ADMIN", "x-brightpath-role": "MAIN_ADMIN" } });
     assert.equal(teacherMe.status, 200);
