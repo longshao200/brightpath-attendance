@@ -8,7 +8,7 @@ For stronger production isolation, create the production bucket in a dedicated C
 
 ## Schedule and retention
 
-The existing server-side Worker cron runs every five minutes. Only ticks on UTC minute `00` or `30` start a system snapshot, producing the required browser-independent 30-minute cadence. A partial unique index allows only one `RUNNING` backup job.
+The existing server-side Worker cron runs every minute. Only ticks on UTC minute `00` or `30` start a system snapshot, producing the required browser-independent 30-minute cadence. A partial unique index allows only one `RUNNING` backup job.
 
 Retention classification is:
 
