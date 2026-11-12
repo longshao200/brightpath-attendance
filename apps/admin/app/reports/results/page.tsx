@@ -1,1 +1,5 @@
-export { default } from "@/app/reports/results/page";
+import { AdminPortal } from "../../admin-portal";
+
+export default function AdminReportResults() {
+  return <AdminPortal reportPage="results" />;
+}

@@ -650,8 +650,8 @@
       "todo": 0
     },
     "tests/portal-composition.test.mjs": {
-      "tests": 12,
-      "passed": 12,
+      "tests": 15,
+      "passed": 15,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
