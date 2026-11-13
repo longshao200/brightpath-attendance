@@ -6,6 +6,8 @@
  * ENVIRONMENT=staging BRIGHTPATH_DATABASE=postgres \
  * STAGING_SUPABASE_PROJECT_REF=xuudylagbzxigkovxdpd \
  * node scripts/provision-main-admin.mjs --execute
+ * Creates login username admin (normalized ADMIN); recovery email is separately
+ * fixed to onlinetuitionwangke@gmail.com. A conflicting ADMIN identity is rejected.
  * Password and confirmation are collected with terminal echo disabled. Use a unique
  * password-manager generated password (16+ characters), or a 20+ character, four-word passphrase.
  * An exact repeat preserves the existing password and every session. No email is sent.
@@ -18,7 +20,8 @@ import { Client } from "pg";
 import { hashPassword, verifyPassword } from "../lib/password-security.mjs";
 
 export const STAGING_PROJECT = "xuudylagbzxigkovxdpd";
-export const ADMIN_USERNAME = "onlinetuitionwangke@gmail.com";
+export const ADMIN_USERNAME = "admin";
+export const ADMIN_RECOVERY_EMAIL = "onlinetuitionwangke@gmail.com";
 
 export class ProvisioningError extends Error {
   constructor(code) { super(code); this.name = "ProvisioningError"; }
@@ -125,13 +128,14 @@ function matchesAccount(row, username, normalized, recoveryEmail) {
     && Number.isInteger(row.session_version) && row.session_version >= 1;
 }
 
-export async function provisionMainAdmin(client, { environment, password, username = ADMIN_USERNAME, recoveryEmail = ADMIN_USERNAME }) {
+export async function provisionMainAdmin(client, { environment, password, username = ADMIN_USERNAME, recoveryEmail = ADMIN_RECOVERY_EMAIL }) {
   stagingConnectionOptions(environment);
   if (typeof username !== "string" || typeof recoveryEmail !== "string") reject("ACCOUNT_INPUT_REJECTED");
   username = username.trim();
   recoveryEmail = recoveryEmail.trim().toLowerCase();
   const normalized = normalizeProvisioningUsername(username);
-  if (!/^\S+@\S+\.\S+$/.test(username) || username.length > 320 || recoveryEmail !== username.toLowerCase()) reject("ACCOUNT_INPUT_REJECTED");
+  if (!normalized || username.length > 320 || /[\u0000-\u001f\u007f]/.test(username)
+      || !/^\S+@\S+\.\S+$/.test(recoveryEmail) || recoveryEmail.length > 320) reject("ACCOUNT_INPUT_REJECTED");
   await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
   try {
     await client.query("SET LOCAL search_path TO pg_catalog");
@@ -152,7 +156,8 @@ export async function provisionMainAdmin(client, { environment, password, userna
       await client.query("COMMIT");
       return evidence("ALREADY_EXISTS", collisions[0]);
     }
-    if (collisions.length) reject("ACCOUNT_USERNAME_OR_RECOVERY_EMAIL_COLLISION");
+    if (collisions.some(row => row.username_normalized === normalized)) reject("ACCOUNT_USERNAME_COLLISION");
+    if (collisions.length) reject("ACCOUNT_RECOVERY_EMAIL_COLLISION");
     validatePassword(password);
     if (await verifyPassword(password, originals[0].password_salt, originals[0].password_hash)) reject("PASSWORD_MUST_DIFFER_FROM_ORIGINAL_ADMIN");
     const secured = await hashPassword(password);

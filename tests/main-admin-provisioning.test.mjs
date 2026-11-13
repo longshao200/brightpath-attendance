@@ -8,7 +8,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { compile } from "./support/route-runtime.mjs";
 import * as security from "../lib/password-security.mjs";
 import {
-  ADMIN_USERNAME, STAGING_PROJECT, stagingConnectionOptions, normalizeProvisioningUsername,
+  ADMIN_USERNAME, ADMIN_RECOVERY_EMAIL, STAGING_PROJECT, stagingConnectionOptions, normalizeProvisioningUsername,
   provisionMainAdmin, validatePassword, readSecret, readNewPassword, main, safeProvisioningError,
 } from "../scripts/provision-main-admin.mjs";
 
@@ -19,8 +19,8 @@ const environment = {
   ENVIRONMENT: "staging", BRIGHTPATH_DATABASE: "postgres", STAGING_SUPABASE_PROJECT_REF: STAGING_PROJECT,
   STAGING_DATABASE_URL: `postgresql://postgres:synthetic-db-credential@db.${STAGING_PROJECT}.supabase.co/postgres`,
 };
-// Synthetic credentials only. The CLI's fixed real username is never provisioned.
-const username = "Second.Admin@example.test", recoveryEmail = "second.admin@example.test";
+// Synthetic credentials and recovery address only; no real database is contacted.
+const username = "admin", recoveryEmail = "second.admin@example.test";
 const originalPassword = "Synthetic-original!23", password = "Synthetic-second!456";
 const request = (body, cookie = "") => new Request("https://synthetic.invalid/api/auth/login", {
   method: "POST", headers: { cookie }, body: JSON.stringify(body),
@@ -34,7 +34,9 @@ test("Staging connection pin accepts direct/session-pooler URLs with certificate
     STAGING_DATABASE_URL: `postgres://postgres.${STAGING_PROJECT}:synthetic@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full` });
   assert.equal(pooler.user, `postgres.${STAGING_PROJECT}`);
   assert.equal(pooler.port, 5432);
-  assert.equal(ADMIN_USERNAME, "onlinetuitionwangke@gmail.com");
+  assert.equal(ADMIN_USERNAME, "admin");
+  assert.equal(normalizeProvisioningUsername(ADMIN_USERNAME), "ADMIN");
+  assert.equal(ADMIN_RECOVERY_EMAIL, "onlinetuitionwangke@gmail.com");
 });
 
 test("missing/inconsistent environments, foreign projects, insecure TLS and transaction poolers fail closed", () => {
@@ -52,9 +54,9 @@ test("missing/inconsistent environments, foreign projects, insecure TLS and tran
   ]) assert.throws(() => stagingConnectionOptions({ ...environment, ...override }), /REJECTED/);
 });
 
-test("username normalization matches the real authentication function, including email-shaped input", () => {
+test("username normalization matches real authentication for admin and other existing username formats", () => {
   const auth = compile(strip(read("lib/server-auth.ts")), { ...security, ...audience }, "return {normalizeUsername};");
-  for (const value of ["  Second.Admin@example.test ", "  First\t  Last  ", "lowercase", "ONLINETUITIONWANGKE@GMAIL.COM"]) {
+  for (const value of [" admin ", "ADMIN", "AdMiN", "  Second.Admin@example.test ", "  First\t  Last  ", "lowercase"]) {
     assert.equal(normalizeProvisioningUsername(value), auth.normalizeUsername(value));
   }
   assert.equal(normalizeProvisioningUsername("  Second.Admin@example.test "), "SECOND.ADMIN@EXAMPLE.TEST");
@@ -157,12 +159,13 @@ describe("isolated PostgreSQL provisioning and existing authentication", () => {
   });
 
   test("creates a second independent admin with a verifiable password and safe evidence; original data is untouched", async () => {
-    const result = await provisionMainAdmin(client, options({ username: ` ${username} `, recoveryEmail: ` ${recoveryEmail.toUpperCase()} ` }));
+    const result = await provisionMainAdmin(client, options({ username: undefined, recoveryEmail: ` ${recoveryEmail.toUpperCase()} ` }));
     assert.equal(result.outcome, "ACCOUNT_CREATED");
     assert.match(result.accountId, /^[0-9a-f-]{36}$/);
     const created = (await pg.query("SELECT * FROM brightpath.accounts WHERE id=$1", [result.accountId])).rows[0];
     assert.equal(created.username, username);
-    assert.equal(created.username_normalized, "SECOND.ADMIN@EXAMPLE.TEST");
+    assert.equal(created.username_normalized, "ADMIN");
+    assert.notEqual(created.username, created.recovery_email);
     assert.equal(created.role, "MAIN_ADMIN");
     assert.equal(created.status, "ACTIVE");
     assert.equal(created.teacher_id, null);
@@ -177,17 +180,27 @@ describe("isolated PostgreSQL provisioning and existing authentication", () => {
     assert.equal((await pg.query("SELECT count(*)::int AS n FROM brightpath.teachers")).rows[0].n, 1);
     assert.ok(statements.findIndex(sql => sql.startsWith("LOCK TABLE")) < statements.findIndex(sql => sql.includes("WHERE username_normalized=$1")));
     assert.equal(statements.some(sql => /^(UPDATE|DELETE)/.test(sql)), false);
+    const repeated = await provisionMainAdmin(client, options({ username: ` ${username} ` }));
+    assert.equal(repeated.outcome, "ALREADY_EXISTS");
+    assert.equal(repeated.accountId, created.id);
   });
 
-  test("duplicate username rejects even when the conflicting account is disabled", async () => {
-    await pg.query("UPDATE brightpath.accounts SET username_normalized=$1,status='DISABLED' WHERE id='teacher-account'", [username.toUpperCase()]);
-    await assert.rejects(provisionMainAdmin(client, options()), /ACCOUNT_USERNAME_OR_RECOVERY_EMAIL_COLLISION/);
-    assert.equal(statements.at(-1), "ROLLBACK");
+  test("ADMIN collisions abort without overwriting, renaming or promoting any active/disabled account", async () => {
+    for (const role of ["TEACHER", "MAIN_ADMIN"]) for (const status of ["ACTIVE", "DISABLED"]) {
+      await pg.query("UPDATE brightpath.accounts SET username='admin',username_normalized='ADMIN',role=$1,status=$2 WHERE id='teacher-account'", [role, status]);
+      const before = (await pg.query("SELECT * FROM brightpath.accounts ORDER BY id")).rows;
+      const sessionsBefore = (await pg.query("SELECT * FROM brightpath.auth_sessions ORDER BY id")).rows;
+      await assert.rejects(provisionMainAdmin(client, options()), /ACCOUNT_USERNAME_COLLISION/);
+      assert.equal(statements.at(-1), "ROLLBACK");
+      assert.deepEqual((await pg.query("SELECT * FROM brightpath.accounts ORDER BY id")).rows, before);
+      assert.deepEqual((await pg.query("SELECT * FROM brightpath.auth_sessions ORDER BY id")).rows, sessionsBefore);
+      assert.equal(statements.some(sql => /^(INSERT|UPDATE|DELETE)/.test(sql)), false);
+    }
   });
 
   test("recovery email collisions are case/whitespace insensitive and include disabled accounts", async () => {
     await pg.query("UPDATE brightpath.accounts SET recovery_email=$1,status='DISABLED' WHERE id='teacher-account'", [` ${recoveryEmail.toUpperCase()} `]);
-    await assert.rejects(provisionMainAdmin(client, options()), /ACCOUNT_USERNAME_OR_RECOVERY_EMAIL_COLLISION/);
+    await assert.rejects(provisionMainAdmin(client, options()), /ACCOUNT_RECOVERY_EMAIL_COLLISION/);
   });
 
   test("Teacher email collisions include disabled Teachers and prevent otherwise exact repeats", async () => {
