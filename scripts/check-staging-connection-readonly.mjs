@@ -9,9 +9,9 @@
  *    closed as soon as the pooler asks for a password; no password is ever sent by the probe.
  * 2. Hidden prompt (terminal echo off): paste EITHER the Session Pooler connection string OR only the
  *    database password. Nothing is read from arguments, files or shell history.
- * 3. One read-only login (BEGIN TRANSACTION READ ONLY ... ROLLBACK). A second login with the
- *    undecoded URL password is made only when the first is rejected as an authentication failure
- *    AND URL percent-decoding changed the password bytes. Never more than two login attempts.
+ * 3. Exactly ONE password-authenticated login attempt (BEGIN TRANSACTION READ ONLY ... ROLLBACK).
+ *    There is never a retry or second password attempt. Possible URL percent-encoding problems are
+ *    reported from offline analysis only; the operator decides what to correct before any rerun.
  *
  * Output: fixed codes, booleans, SQLSTATEs and non-secret routing facts only. Never passwords,
  * connection strings, digests or raw driver messages. TLS verification cannot be disabled.
@@ -169,7 +169,7 @@ export function analyzeConnectionInput(value, environmentUrl) {
   } else {
     analysis.matchesCodespacesStagingDatabaseUrlPassword = "NO_STAGING_DATABASE_URL_IN_ENVIRONMENT";
   }
-  return { analysis, credential: { password, rawPassword, host } };
+  return { analysis, credential: { password, host } };
 }
 
 export function connectionOptions(host, password) {
@@ -208,12 +208,14 @@ export async function readOnlyLogin(options, clientFactory = (o) => new Client(o
 }
 
 export function verdictFor(report) {
-  const first = report.loginAttempt1?.result, second = report.loginAttempt2?.result;
-  if (first === "AUTHENTICATED_READ_ONLY_OK") return "CREDENTIAL_VALID";
-  if (second === "AUTHENTICATED_READ_ONLY_OK") return "URL_PERCENT_DECODING_DEFECT";
-  if (first === "STAGING_AUTHENTICATION_FAILED") return "PASSWORD_REJECTED_BY_SERVER";
-  if (first === "STAGING_CERTIFICATE_VERIFICATION_FAILED") return "TLS_CERTIFICATE_NOT_TRUSTED";
-  if (!report.loginAttempt1) return "NO_LOGIN_ATTEMPTED";
+  const result = report.loginAttempt?.result;
+  if (!report.loginAttempt) return "NO_LOGIN_ATTEMPTED";
+  if (result === "AUTHENTICATED_READ_ONLY_OK") return "CREDENTIAL_VALID";
+  if (result === "STAGING_AUTHENTICATION_FAILED") {
+    return report.input?.percentDecodingChangesPasswordBytes === true
+      ? "PASSWORD_REJECTED_REVIEW_URL_PERCENT_ENCODING" : "PASSWORD_REJECTED_BY_SERVER";
+  }
+  if (result === "STAGING_CERTIFICATE_VERIFICATION_FAILED") return "TLS_CERTIFICATE_NOT_TRUSTED";
   return "CONNECTION_OR_ROUTING_PROBLEM";
 }
 
@@ -238,10 +240,8 @@ export async function runCheck({ environment = process.env, prompt = readSecret,
   report.loginHost = host ?? "UNDETERMINED";
   if (!host) { credential = null; return { ...report, verdict: "POOLER_HOST_UNDETERMINED_NO_LOGIN_ATTEMPTED" }; }
   try {
-    report.loginAttempt1 = await readOnlyLogin(connectionOptions(host, credential.password), clientFactory);
-    if (report.loginAttempt1.result === "STAGING_AUTHENTICATION_FAILED" && analysis.percentDecodingChangesPasswordBytes === true) {
-      report.loginAttempt2 = await readOnlyLogin(connectionOptions(host, credential.rawPassword), clientFactory);
-    }
+    // Single attempt by design: no retry, no alternative password form.
+    report.loginAttempt = await readOnlyLogin(connectionOptions(host, credential.password), clientFactory);
   } finally {
     credential = null;
   }

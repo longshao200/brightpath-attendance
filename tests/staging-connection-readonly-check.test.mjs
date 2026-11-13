@@ -26,6 +26,7 @@ const errorResponse = (code, message) => backendMessage("E", Buffer.from(`SFATAL
 function fakeClientFactory(outcomes) {
   const calls = [];
   const factory = (options) => {
+    if (calls.length >= outcomes.length) throw new Error("UNEXPECTED_ADDITIONAL_LOGIN_ATTEMPT");
     const outcome = outcomes[calls.length];
     const record = { options, queries: [], ended: false };
     calls.push(record);
@@ -70,7 +71,7 @@ test("percent-decoding analysis distinguishes intact, altered and placeholder pa
   const literalPercent = analyzeConnectionInput(url("Synth%41tic"));
   assert.equal(literalPercent.analysis.percentDecodingChangesPasswordBytes, true);
   assert.equal(literalPercent.credential.password, "SynthAtic");
-  assert.equal(literalPercent.credential.rawPassword, "Synth%41tic");
+  assert.deepEqual(Object.keys(literalPercent.credential).sort(), ["host", "password"], "no alternative password form is retained");
 
   assert.equal(analyzeConnectionInput(url("[Synthetic]")).analysis.passwordLooksLikePlaceholder, true);
   assert.equal(analyzeConnectionInput(url("[YOUR-PASSWORD]")).analysis.passwordLooksLikePlaceholder, true);
@@ -186,21 +187,28 @@ test("runCheck: wrong password yields one attempt and a server-rejection verdict
   assert.doesNotMatch(JSON.stringify(report), /SyntheticCredential9|SyntheticStale1|postgresql:\/\//);
 });
 
-test("runCheck: literal percent sequence triggers exactly one undecoded retry and identifies a decoding defect", async () => {
-  const clients = fakeClientFactory([{ connectError: authError() }, { row: goodRow }]);
-  const report = await runCheck({ environment: env(), prompt: async () => url("Synth%41tic"), probe: recognisedProbe, clientFactory: clients.factory });
-  assert.equal(clients.calls.length, 2);
-  assert.equal(clients.calls[0].options.password, "SynthAtic");
-  assert.equal(clients.calls[1].options.password, "Synth%41tic");
-  assert.equal(report.verdict, "URL_PERCENT_DECODING_DEFECT");
-  assert.doesNotMatch(JSON.stringify(report), /Synth/);
+test("runCheck: percent-decoding concern is reported offline after exactly one rejected attempt, never retried", async () => {
+  for (const input of [url("Synth%41tic"), url(encodeURIComponent("Synth@tic"))]) {
+    const clients = fakeClientFactory([{ connectError: authError() }]);
+    const report = await runCheck({ environment: env(), prompt: async () => input, probe: recognisedProbe, clientFactory: clients.factory });
+    assert.equal(clients.calls.length, 1, "exactly one password-authenticated attempt");
+    assert.equal(report.input.percentDecodingChangesPasswordBytes, true);
+    assert.equal(report.verdict, "PASSWORD_REJECTED_REVIEW_URL_PERCENT_ENCODING");
+    assert.equal(report.loginAttempt.result, "STAGING_AUTHENTICATION_FAILED");
+    assert.equal(report.loginAttempt2, undefined);
+    assert.doesNotMatch(JSON.stringify(report), /Synth/);
+  }
+  const literal = fakeClientFactory([{ connectError: authError() }]);
+  await runCheck({ environment: env(), prompt: async () => url("Synth%41tic"), probe: recognisedProbe, clientFactory: literal.factory });
+  assert.equal(literal.calls[0].options.password, "SynthAtic", "the single attempt uses the decoded password, as provisioning would");
 });
 
 test("runCheck: valid credential, refusal paths and attempt limits", async () => {
   const ok = fakeClientFactory([{ row: goodRow }]);
   const valid = await runCheck({ environment: env(), prompt: async () => url(SECRET), probe: recognisedProbe, clientFactory: ok.factory });
   assert.equal(valid.verdict, "CREDENTIAL_VALID");
-  assert.equal(valid.loginAttempt2, undefined);
+  assert.equal(ok.calls.length, 1);
+  assert.equal(valid.loginAttempt.result, "AUTHENTICATED_READ_ONLY_OK");
 
   const unused = fakeClientFactory([]);
   const tlsOff = await runCheck({ environment: env({ NODE_TLS_REJECT_UNAUTHORIZED: "0" }), prompt: async () => { throw new Error("must not prompt"); }, probe: recognisedProbe, clientFactory: unused.factory });
@@ -213,11 +221,11 @@ test("runCheck: valid credential, refusal paths and attempt limits", async () =>
   assert.equal(badInput.verdict, "INPUT_REJECTED_NO_LOGIN_ATTEMPTED");
   assert.equal(unused.calls.length, 0);
 
-  // An already correctly encoded password that is still rejected: retry happens once, verdict stays a rejection.
-  const twice = fakeClientFactory([{ connectError: authError() }, { connectError: authError() }]);
-  const rejected = await runCheck({ environment: env(), prompt: async () => url(encodeURIComponent("Synth@tic")), probe: recognisedProbe, clientFactory: twice.factory });
-  assert.equal(twice.calls.length, 2);
-  assert.equal(rejected.verdict, "PASSWORD_REJECTED_BY_SERVER");
+  // A non-authentication connection failure is not retried either.
+  const refused = fakeClientFactory([{ connectError: Object.assign(new Error("x"), { code: "ECONNRESET" }) }]);
+  const connection = await runCheck({ environment: env(), prompt: async () => url(SECRET), probe: recognisedProbe, clientFactory: refused.factory });
+  assert.equal(refused.calls.length, 1);
+  assert.equal(connection.verdict, "CONNECTION_OR_ROUTING_PROBLEM");
   assert.equal(verdictFor({}), "NO_LOGIN_ATTEMPTED");
 });
 
@@ -226,6 +234,8 @@ test("script is a guarded manual tool: explicit flag, no argument/file credentia
   assert.match(source, /process\.argv\[2\] !== "--read-only"/);
   assert.doesNotMatch(source, /rejectUnauthorized:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=(?!=)/);
   assert.doesNotMatch(source, /readFileSync|writeFile|console\.log/);
+  assert.equal((source.match(/readOnlyLogin\(/g) ?? []).length, 2, "one definition and exactly one call site");
+  assert.doesNotMatch(source, /loginAttempt2|rawPassword\s*[,}]\s*host|retry\(/);
   for (const entry of ["worker/index.ts", "vite.config.ts", "package.json"]) {
     assert.doesNotMatch(readFileSync(new URL(`../${entry}`, import.meta.url), "utf8"), /check-staging-connection-readonly/);
   }
