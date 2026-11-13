@@ -1,0 +1,207 @@
+#!/usr/bin/env node
+/**
+ * Manual Staging-only provisioning. Never imported by application/build entrypoints.
+ * After review and separate execution approval, load STAGING_DATABASE_URL from the
+ * approved secret store (never put credentials in arguments or shell history), then:
+ * ENVIRONMENT=staging BRIGHTPATH_DATABASE=postgres \
+ * STAGING_SUPABASE_PROJECT_REF=xuudylagbzxigkovxdpd \
+ * node scripts/provision-main-admin.mjs --execute
+ * Password and confirmation are collected with terminal echo disabled. Use a unique
+ * password-manager generated password (16+ characters), or a 20+ character, four-word passphrase.
+ * An exact repeat preserves the existing password and every session. No email is sent.
+ * If commit acknowledgement fails, outcome is UNCONFIRMED: inspect/rerun, never reset.
+ */
+import { randomUUID } from "node:crypto";
+import { emitKeypressEvents } from "node:readline";
+import { pathToFileURL } from "node:url";
+import { Client } from "pg";
+import { hashPassword, verifyPassword } from "../lib/password-security.mjs";
+
+export const STAGING_PROJECT = "xuudylagbzxigkovxdpd";
+export const ADMIN_USERNAME = "onlinetuitionwangke@gmail.com";
+
+export class ProvisioningError extends Error {
+  constructor(code) { super(code); this.name = "ProvisioningError"; }
+}
+const reject = (code) => { throw new ProvisioningError(code); };
+
+// Same rules as lib/server-auth.ts: normalizeUsername. Parity is tested against
+// that real function; importing the Worker module here would load cloudflare:workers.
+export const normalizeProvisioningUsername = (value) => value.trim().replace(/\s+/g, " ").toUpperCase();
+
+export function stagingConnectionOptions(environment) {
+  if (environment.ENVIRONMENT !== "staging" || environment.BRIGHTPATH_DATABASE !== "postgres"
+      || environment.STAGING_SUPABASE_PROJECT_REF !== STAGING_PROJECT
+      || environment.NODE_TLS_REJECT_UNAUTHORIZED === "0") reject("STAGING_CONFIGURATION_REJECTED");
+  let url;
+  try { url = new URL(environment.STAGING_DATABASE_URL); } catch { reject("STAGING_CONNECTION_REJECTED"); }
+  let username, password;
+  try { username = decodeURIComponent(url.username); password = decodeURIComponent(url.password); }
+  catch { reject("STAGING_CONNECTION_REJECTED"); }
+  const direct = url.hostname === `db.${STAGING_PROJECT}.supabase.co` && username === "postgres";
+  const pooler = /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(url.hostname) && username === `postgres.${STAGING_PROJECT}`;
+  if (!["postgres:", "postgresql:"].includes(url.protocol) || (!direct && !pooler)
+      || url.pathname !== "/postgres" || (url.port && url.port !== "5432") || !password || url.hash
+      || [...url.searchParams].some(([key, value]) => key !== "sslmode" || value !== "verify-full")) reject("STAGING_CONNECTION_REJECTED");
+  // Explicit fields prevent PG* environment defaults or URL options weakening TLS.
+  return { host: url.hostname, port: 5432, user: username, password, database: "postgres",
+    ssl: { rejectUnauthorized: true }, connectionTimeoutMillis: 10_000,
+    application_name: "brightpath-manual-main-admin-provisioning" };
+}
+
+export function validatePassword(password) {
+  if (typeof password !== "string") reject("STRONG_INDEPENDENT_PASSWORD_REQUIRED");
+  const categories = [/\p{Ll}/u, /\p{Lu}/u, /\p{N}/u, /[^\p{L}\p{N}]/u].filter(pattern => pattern.test(password)).length;
+  const passphrase = password.length >= 20 && password.split(/\s+/).length >= 4;
+  if (password.length < 16 || password.length > 1024
+      || /^\S+@\S+\.\S+$/.test(password)
+      || /[\u0000-\u001f\u007f]/.test(password) || password.trim().length !== password.length
+      || (categories < 3 && !passphrase)) reject("STRONG_INDEPENDENT_PASSWORD_REQUIRED");
+}
+
+export function readSecret(prompt, input = process.stdin, output = process.stderr) {
+  if (!input.isTTY || typeof input.setRawMode !== "function") reject("INTERACTIVE_TERMINAL_REQUIRED");
+  return new Promise((resolve, rejectInput) => {
+    let value = "";
+    const wasRaw = Boolean(input.isRaw);
+    emitKeypressEvents(input);
+    output.write(prompt);
+    input.setRawMode(true);
+    input.resume();
+    const finish = (error) => {
+      input.off("keypress", keypress);
+      input.off("end", ended);
+      input.off("error", failed);
+      input.setRawMode(wasRaw);
+      input.pause();
+      output.write("\n");
+      if (error) rejectInput(new ProvisioningError("PASSWORD_INPUT_CANCELLED")); else resolve(value);
+      value = "";
+    };
+    const ended = () => finish(true);
+    const failed = () => finish(true);
+    function keypress(character, key) {
+      if (key?.ctrl && ["c", "d"].includes(key.name)) return finish(true);
+      if (key?.name === "return" || key?.name === "enter") return finish(false);
+      if (key?.name === "backspace") value = [...value].slice(0, -1).join("");
+      else if (character && !key?.ctrl && !key?.meta && !/[\u0000-\u001f\u007f]/.test(character)) value += character;
+    }
+    input.on("keypress", keypress);
+    input.once("end", ended);
+    input.once("error", failed);
+  });
+}
+
+export async function readNewPassword(prompt = readSecret) {
+  const password = await prompt("New Main Admin password (hidden): ");
+  const confirmation = await prompt("Confirm password (hidden): ");
+  if (password !== confirmation) reject("PASSWORD_CONFIRMATION_MISMATCH");
+  validatePassword(password);
+  return password;
+}
+
+async function verifyDatabase(client) {
+  const { rows: [identity] } = await client.query(`SELECT current_database() AS database,
+    current_user AS username, pg_is_in_recovery() AS replica,
+    (SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()) AS tls,
+    to_regclass('brightpath.accounts')::text AS accounts,
+    to_regclass('brightpath.teachers')::text AS teachers`);
+  if (identity?.database !== "postgres" || identity.username !== "postgres" || identity.replica !== false
+      || identity.tls !== true || identity.accounts !== "brightpath.accounts" || identity.teachers !== "brightpath.teachers") reject("STAGING_DATABASE_IDENTITY_REJECTED");
+  const { rows: [schema] } = await client.query(`SELECT
+    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='brightpath' AND table_name='accounts'
+      AND column_name IN ('id','username','username_normalized','password_hash','password_salt','role','status','teacher_id','recovery_email','session_version','created_at','updated_at')) AS columns,
+    EXISTS (SELECT 1 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=i.indkey[0]
+      WHERE i.indrelid='brightpath.accounts'::regclass AND i.indisunique AND i.indisvalid AND i.indisready
+      AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indnkeyatts=1 AND a.attname='username_normalized') AS unique_username,
+    EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid='brightpath.accounts'::regclass AND NOT tgisinternal AND tgenabled<>'D') AS custom_triggers`);
+  if (schema?.columns !== 12 || schema.unique_username !== true || schema.custom_triggers !== false) reject("STAGING_ACCOUNT_SCHEMA_REJECTED");
+}
+
+const metadataColumns = "id, username, username_normalized, role, status, teacher_id, recovery_email, session_version";
+function matchesAccount(row, username, normalized, recoveryEmail) {
+  return row?.username === username && row.username_normalized === normalized && row.role === "MAIN_ADMIN"
+    && row.status === "ACTIVE" && row.teacher_id === null && row.recovery_email === recoveryEmail
+    && Number.isInteger(row.session_version) && row.session_version >= 1;
+}
+
+export async function provisionMainAdmin(client, { environment, password, username = ADMIN_USERNAME, recoveryEmail = ADMIN_USERNAME }) {
+  stagingConnectionOptions(environment);
+  if (typeof username !== "string" || typeof recoveryEmail !== "string") reject("ACCOUNT_INPUT_REJECTED");
+  username = username.trim();
+  recoveryEmail = recoveryEmail.trim().toLowerCase();
+  const normalized = normalizeProvisioningUsername(username);
+  if (!/^\S+@\S+\.\S+$/.test(username) || username.length > 320 || recoveryEmail !== username.toLowerCase()) reject("ACCOUNT_INPUT_REJECTED");
+  await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+  try {
+    await client.query("SET LOCAL search_path TO pg_catalog");
+    await client.query("SET LOCAL lock_timeout TO '5s'");
+    await client.query("SET LOCAL statement_timeout TO '15s'");
+    // Unlike an advisory lock, this also fences ordinary Teacher activation/email
+    // edits and first-admin bootstrap. Reads remain available; writers briefly wait. READ COMMITTED
+    // makes the following collision checks see commits made while we waited.
+    await client.query("LOCK TABLE brightpath.accounts, brightpath.teachers IN SHARE ROW EXCLUSIVE MODE");
+    await verifyDatabase(client);
+    const { rows: originals } = await client.query("SELECT id, password_hash, password_salt FROM brightpath.accounts WHERE username_normalized='HO SHAOLONG' AND role='MAIN_ADMIN' AND status='ACTIVE' AND teacher_id IS NULL");
+    if (originals.length !== 1) reject("ORIGINAL_MAIN_ADMIN_NOT_VERIFIED");
+    const { rows: collisions } = await client.query(`SELECT ${metadataColumns} FROM brightpath.accounts
+      WHERE username_normalized=$1 OR LOWER(TRIM(recovery_email))=$2`, [normalized, recoveryEmail]);
+    const { rows: teachers } = await client.query("SELECT id FROM brightpath.teachers WHERE LOWER(TRIM(email))=$1", [recoveryEmail]);
+    if (teachers.length) reject("TEACHER_EMAIL_COLLISION");
+    if (collisions.length === 1 && matchesAccount(collisions[0], username, normalized, recoveryEmail)) {
+      await client.query("COMMIT");
+      return evidence("ALREADY_EXISTS", collisions[0]);
+    }
+    if (collisions.length) reject("ACCOUNT_USERNAME_OR_RECOVERY_EMAIL_COLLISION");
+    validatePassword(password);
+    if (await verifyPassword(password, originals[0].password_salt, originals[0].password_hash)) reject("PASSWORD_MUST_DIFFER_FROM_ORIGINAL_ADMIN");
+    const secured = await hashPassword(password);
+    const accountId = randomUUID();
+    await client.query(`INSERT INTO brightpath.accounts
+      (id, username, username_normalized, password_hash, password_salt, role, status, teacher_id, recovery_email, session_version)
+      VALUES ($1,$2,$3,$4,$5,'MAIN_ADMIN','ACTIVE',NULL,$6,1)`,
+    [accountId, username, normalized, secured.hash, secured.salt, recoveryEmail]);
+    const { rows: [created] } = await client.query(`SELECT ${metadataColumns} FROM brightpath.accounts WHERE id=$1`, [accountId]);
+    if (!matchesAccount(created, username, normalized, recoveryEmail) || created.session_version !== 1 || created.id === originals[0].id) reject("CREATED_IDENTITY_VERIFICATION_FAILED");
+    await client.query("COMMIT");
+    return evidence("ACCOUNT_CREATED", created);
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  }
+}
+
+function evidence(outcome, account) {
+  return { outcome, environment: "staging", project: STAGING_PROJECT, schema: "brightpath",
+    accountId: account.id, username: account.username, role: account.role, status: account.status,
+    teacherId: account.teacher_id, recoveryEmail: account.recovery_email,
+    sessionVersion: account.session_version, recordedAt: new Date().toISOString() };
+}
+
+// Only fixed error codes are printed. Raw driver errors can contain credential
+// values, SQL parameters, connection strings and hashes, so never echo them.
+export function safeProvisioningError(error) {
+  return error instanceof ProvisioningError ? error.message : "PROVISIONING_FAILED_OR_UNCONFIRMED";
+}
+
+export async function main(args = process.argv.slice(2), environment = process.env) {
+  if (args.length !== 1 || args[0] !== "--execute") reject("EXPLICIT_EXECUTE_COMMAND_REQUIRED");
+  const options = stagingConnectionOptions(environment);
+  let password = await readNewPassword();
+  const client = new Client(options);
+  try {
+    await client.connect();
+    const result = await provisionMainAdmin(client, { environment, password });
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+  } finally {
+    password = "";
+    await client.end().catch(() => undefined);
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main().catch(error => {
+    process.stderr.write(`${safeProvisioningError(error)}\n`);
+    process.exitCode = 1;
+  });
+}
