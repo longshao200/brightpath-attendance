@@ -6,10 +6,12 @@
  * ENVIRONMENT=staging BRIGHTPATH_DATABASE=postgres \
  * STAGING_SUPABASE_PROJECT_REF=xuudylagbzxigkovxdpd \
  * node scripts/provision-main-admin.mjs --execute
- * Creates login username admin (normalized ADMIN); recovery email is separately
- * fixed to onlinetuitionwangke@gmail.com. A conflicting ADMIN identity is rejected.
- * Password and confirmation are collected with terminal echo disabled. Use a unique
- * password-manager generated password (16+ characters), or a 20+ character, four-word passphrase.
+ * Optional non-secret STAGING_MAIN_ADMIN_USERNAME selects a unique login username;
+ * unset defaults to admin (normalized ADMIN). Recovery email remains separately
+ * fixed to onlinetuitionwangke@gmail.com. Conflicting identities are rejected.
+ * Password and confirmation are collected with terminal echo disabled. Passwords
+ * require at least 6 characters; common weak passwords and repeated patterns fail.
+ * No uppercase/lowercase/number/symbol combination is required.
  * An exact repeat preserves the existing password and every session. No email is sent.
  * If commit acknowledgement fails, outcome is UNCONFIRMED: inspect/rerun, never reset.
  */
@@ -32,6 +34,13 @@ const reject = (code) => { throw new ProvisioningError(code); };
 // that real function; importing the Worker module here would load cloudflare:workers.
 export const normalizeProvisioningUsername = (value) => value.trim().replace(/\s+/g, " ").toUpperCase();
 
+export function validateProvisioningUsername(value = ADMIN_USERNAME) {
+  if (typeof value !== "string") reject("ACCOUNT_INPUT_REJECTED");
+  const username = value.trim();
+  if (!normalizeProvisioningUsername(username) || username.length > 320 || /[\u0000-\u001f\u007f]/.test(username)) reject("ACCOUNT_INPUT_REJECTED");
+  return username;
+}
+
 export function stagingConnectionOptions(environment) {
   if (environment.ENVIRONMENT !== "staging" || environment.BRIGHTPATH_DATABASE !== "postgres"
       || environment.STAGING_SUPABASE_PROJECT_REF !== STAGING_PROJECT
@@ -52,14 +61,22 @@ export function stagingConnectionOptions(environment) {
     application_name: "brightpath-manual-main-admin-provisioning" };
 }
 
+// A small local denylist, not a breach lookup or a strength guarantee. Normalize
+// case/simple substitutions and punctuation only for this comparison; hash as-is.
+const commonWeakPasswords = new Set([
+  "123456", "1234567", "12345678", "123456789", "1234567890", "654321",
+  "password", "password1", "password12", "password123", "passw0rd", "passw0rd123",
+  "qwerty", "qwerty123", "qwertyuiop", "asdfgh", "zxcvbn", "qazwsx", "1q2w3e4r",
+  "abcdef", "abcdefg", "abcdefgh", "abc123", "admin", "admin1", "admin123",
+  "letmein", "welcome", "welcome1", "welcome123", "changeme", "secret", "iloveyou",
+  "monkey", "dragon", "football", "login", "test123", "default",
+]);
+
 export function validatePassword(password) {
-  if (typeof password !== "string") reject("STRONG_INDEPENDENT_PASSWORD_REQUIRED");
-  const categories = [/\p{Ll}/u, /\p{Lu}/u, /\p{N}/u, /[^\p{L}\p{N}]/u].filter(pattern => pattern.test(password)).length;
-  const passphrase = password.length >= 20 && password.split(/\s+/).length >= 4;
-  if (password.length < 16 || password.length > 1024
-      || /^\S+@\S+\.\S+$/.test(password)
-      || /[\u0000-\u001f\u007f]/.test(password) || password.trim().length !== password.length
-      || (categories < 3 && !passphrase)) reject("STRONG_INDEPENDENT_PASSWORD_REQUIRED");
+  if (typeof password !== "string" || password.length < 6 || password.length > 1024
+      || !password.trim() || /[\u0000-\u001f\u007f]/.test(password)
+      || /^(.{1,3})\1+$/u.test(password)
+      || commonWeakPasswords.has(password.trim().toLowerCase().replace(/@/g, "a").replace(/\$/g, "s").replace(/[^a-z0-9]/g, ""))) reject("PASSWORD_POLICY_REJECTED");
 }
 
 export function readSecret(prompt, input = process.stdin, output = process.stderr) {
@@ -130,12 +147,11 @@ function matchesAccount(row, username, normalized, recoveryEmail) {
 
 export async function provisionMainAdmin(client, { environment, password, username = ADMIN_USERNAME, recoveryEmail = ADMIN_RECOVERY_EMAIL }) {
   stagingConnectionOptions(environment);
-  if (typeof username !== "string" || typeof recoveryEmail !== "string") reject("ACCOUNT_INPUT_REJECTED");
-  username = username.trim();
+  username = validateProvisioningUsername(username);
+  if (typeof recoveryEmail !== "string") reject("ACCOUNT_INPUT_REJECTED");
   recoveryEmail = recoveryEmail.trim().toLowerCase();
   const normalized = normalizeProvisioningUsername(username);
-  if (!normalized || username.length > 320 || /[\u0000-\u001f\u007f]/.test(username)
-      || !/^\S+@\S+\.\S+$/.test(recoveryEmail) || recoveryEmail.length > 320) reject("ACCOUNT_INPUT_REJECTED");
+  if (!/^\S+@\S+\.\S+$/.test(recoveryEmail) || recoveryEmail.length > 320) reject("ACCOUNT_INPUT_REJECTED");
   await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
   try {
     await client.query("SET LOCAL search_path TO pg_catalog");
@@ -192,11 +208,12 @@ export function safeProvisioningError(error) {
 export async function main(args = process.argv.slice(2), environment = process.env) {
   if (args.length !== 1 || args[0] !== "--execute") reject("EXPLICIT_EXECUTE_COMMAND_REQUIRED");
   const options = stagingConnectionOptions(environment);
+  const username = validateProvisioningUsername(environment.STAGING_MAIN_ADMIN_USERNAME);
   let password = await readNewPassword();
   const client = new Client(options);
   try {
     await client.connect();
-    const result = await provisionMainAdmin(client, { environment, password });
+    const result = await provisionMainAdmin(client, { environment, password, username });
     process.stdout.write(`${JSON.stringify(result)}\n`);
   } finally {
     password = "";

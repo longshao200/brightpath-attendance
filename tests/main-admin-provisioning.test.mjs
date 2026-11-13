@@ -8,7 +8,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { compile } from "./support/route-runtime.mjs";
 import * as security from "../lib/password-security.mjs";
 import {
-  ADMIN_USERNAME, ADMIN_RECOVERY_EMAIL, STAGING_PROJECT, stagingConnectionOptions, normalizeProvisioningUsername,
+  ADMIN_USERNAME, ADMIN_RECOVERY_EMAIL, STAGING_PROJECT, stagingConnectionOptions, normalizeProvisioningUsername, validateProvisioningUsername,
   provisionMainAdmin, validatePassword, readSecret, readNewPassword, main, safeProvisioningError,
 } from "../scripts/provision-main-admin.mjs";
 
@@ -35,6 +35,9 @@ test("Staging connection pin accepts direct/session-pooler URLs with certificate
   assert.equal(pooler.user, `postgres.${STAGING_PROJECT}`);
   assert.equal(pooler.port, 5432);
   assert.equal(ADMIN_USERNAME, "admin");
+  assert.equal(validateProvisioningUsername(), "admin");
+  assert.equal(validateProvisioningUsername(" Second Main Admin "), "Second Main Admin");
+  for (const value of ["", " ", null, "a".repeat(321), "invalid\nname"]) assert.throws(() => validateProvisioningUsername(value), /ACCOUNT_INPUT_REJECTED/);
   assert.equal(normalizeProvisioningUsername(ADMIN_USERNAME), "ADMIN");
   assert.equal(ADMIN_RECOVERY_EMAIL, "onlinetuitionwangke@gmail.com");
 });
@@ -62,9 +65,13 @@ test("username normalization matches real authentication for admin and other exi
   assert.equal(normalizeProvisioningUsername("  Second.Admin@example.test "), "SECOND.ADMIN@EXAMPLE.TEST");
 });
 
-test("password policy and hidden confirmation reject weak, malformed and mismatched input", async () => {
-  for (const value of ["short", "abcdefghijklmnop", "a".repeat(30), username, " leading passphrase example ", "a".repeat(1025), "synthetic\npassword-long"]) assert.throws(() => validatePassword(value));
-  validatePassword("four synthetic words together");
+test("six-character passwords need no character combination; empty, common weak and malformed passwords fail", async () => {
+  for (const value of [undefined, "", "short", "      ", "123456", "654321", "Password", "Password123!", "p@ssword", "qwerty", "admin123", "letmein", "welcome", "abcabc", "a".repeat(30), username, "a".repeat(1025), "synthetic\npassword-long"]) assert.throws(() => validatePassword(value), /PASSWORD_POLICY_REJECTED/);
+  for (const value of ["orchid", "ONLYUP", "482719", "@#$%&*", "abcdefghijklmnop", "four synthetic words together", "name@example.test", " space "]) {
+    validatePassword(value);
+    const secured = await security.hashPassword(value);
+    assert.equal(await security.verifyPassword(value, secured.salt, secured.hash), true);
+  }
   let count = 0;
   assert.equal(await readNewPassword(async () => { count++; return password; }), password);
   assert.equal(count, 2);
@@ -95,6 +102,7 @@ test("hidden input does not echo secrets, restores terminal state and handles ca
 test("only explicit CLI execution can connect; imports/build/startup have no provisioning side effects", async () => {
   for (const args of [[], ["--password", "synthetic"], ["--execute", "extra"]]) await assert.rejects(main(args, {}), /EXPLICIT_EXECUTE/);
   await assert.rejects(main(["--execute"], {}), /CONFIGURATION_REJECTED/);
+  await assert.rejects(main(["--execute"], { ...environment, STAGING_MAIN_ADMIN_USERNAME: " " }), /ACCOUNT_INPUT_REJECTED/);
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import pg from 'pg';
     pg.Client.prototype.connect = () => { throw Error('unexpected connection'); };
@@ -196,6 +204,25 @@ describe("isolated PostgreSQL provisioning and existing authentication", () => {
       assert.deepEqual((await pg.query("SELECT * FROM brightpath.auth_sessions ORDER BY id")).rows, sessionsBefore);
       assert.equal(statements.some(sql => /^(INSERT|UPDATE|DELETE)/.test(sql)), false);
     }
+  });
+
+  test("a configured username and six-character password use existing login; normalized collisions and renames abort safely", async () => {
+    const selectedUsername = validateProvisioningUsername(" Second Main Admin ");
+    const selectedPassword = "orchid";
+    const created = await provisionMainAdmin(client, options({ username: selectedUsername, password: selectedPassword }));
+    assert.equal(created.username, "Second Main Admin");
+    assert.equal(created.recoveryEmail, recoveryEmail);
+    await pg.exec("SET search_path TO brightpath, public");
+    const response = await login(request({ username: " second   MAIN admin ", password: selectedPassword }));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).user.id, created.accountId);
+    const before = (await pg.query("SELECT * FROM brightpath.accounts ORDER BY id")).rows;
+    await assert.rejects(provisionMainAdmin(client, options({ username: "second main admin" })), /ACCOUNT_USERNAME_COLLISION/);
+    await assert.rejects(provisionMainAdmin(client, options({ username: "Another Admin" })), /ACCOUNT_RECOVERY_EMAIL_COLLISION/);
+    assert.deepEqual((await pg.query("SELECT * FROM brightpath.accounts ORDER BY id")).rows, before);
+    const repeated = await provisionMainAdmin(client, options({ username: selectedUsername, password: "unused" }));
+    assert.equal(repeated.outcome, "ALREADY_EXISTS");
+    assert.equal(repeated.accountId, created.accountId);
   });
 
   test("recovery email collisions are case/whitespace insensitive and include disabled accounts", async () => {
