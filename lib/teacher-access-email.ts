@@ -1,7 +1,6 @@
 import type { ApplicationDatabase } from "@/lib/database";
 import { randomToken, sha256 } from "@/lib/password-security.mjs";
 import { stagingEmailConfiguration } from "@/lib/email-notifications";
-import { emailLinkBase } from "@/lib/portal-urls";
 
 export class TeacherEmailError extends Error {
   constructor(message: string, public status: number, public code: string) { super(message); }
@@ -54,11 +53,10 @@ export async function sendTeacherAccessEmail(db: ApplicationDatabase, runtime: R
   let accepted = false;
   let requestStarted = false;
   try {
-    const teacherBase = emailLinkBase(configuration, "TEACHER");
-    let url = new URL("/", teacherBase).href;
+    let url = new URL("/", configuration.baseUrl).href;
     if (!account) {
       const token = randomToken(); tokenId = crypto.randomUUID();
-      url = new URL(`/activate?token=${encodeURIComponent(token)}`, teacherBase).href;
+      url = new URL(`/activate?token=${encodeURIComponent(token)}`, configuration.baseUrl).href;
       await db.prepare("INSERT INTO activation_tokens (id, teacher_id, token_hash, expires_at) VALUES (?, ?, ?, ?)")
         .bind(tokenId, teacherId, await sha256(token), new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString()).run();
     }

@@ -1,8 +1,0 @@
-{
-  // Type-check for the Shared API Worker sources. Extends the root config (same "@/"
-  // paths) because the API re-exports the real app modules.
-  "extends": "../../tsconfig.json",
-  "compilerOptions": { "noEmit": true },
-  "include": ["worker/**/*.ts", "app/**/*.ts", "*.d.mts", "../../types/**/*.d.ts", "../../next-env.d.ts"],
-  "exclude": ["dist", ".runtime"]
-}

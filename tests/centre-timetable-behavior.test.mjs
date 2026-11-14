@@ -97,15 +97,12 @@ test("creating, editing, and removing one slot preserves its sibling platform ma
 test("API occurrence projections take platform data from the matching slot", () => {
   const route = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
   const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
-  // Lesson-level override first, then the matching slot, then the Class (shared resolver).
-  assert.match(route, /\$\{lessonPlatformTypeSql\(\)\} AS platform_type, \$\{lessonPlatformOtherNameSql\(\)\} AS platform_other_name/);
-  assert.match(readFileSync(new URL("../lib/lesson-platform.mjs", import.meta.url), "utf8"), /COALESCE\(\$\{li\}\.platform_type,\$\{ws\}\.platform_type,\$\{c\}\.platform_type\)/);
+  assert.match(route, /COALESCE\(ws\.platform_type,c\.platform_type\) AS platform_type/);
   assert.match(route, /platform_type: rule\.platform_type \?\? rule\.platformType \?\? classRow\.platform_type/);
   assert.match(route, /class_weekly_slots ws ON ws\.id=li\.class_slot_id AND ws\.class_id=li\.class_id/);
   assert.match(route, /ON CONFLICT\(id\) DO UPDATE/);
-  assert.match(page, /defaultScheduleLessonPlatform\(\{ type, originalLesson: [^}]*classRow, weeklySlots: data\.weeklySlots \}\)/);
-  // Replacement default = the exact original occurrence's projected (slot-matched) Platform.
-  assert.match(page, /originalLesson: type === "REPLACEMENT" \? selectedOriginal \?\? \(replacementOnly \? originalLesson : null\) : null/);
+  assert.match(page, /activeSlots\.some\(\(slot\) => slot\.platform_type === "ZOOM"\)/);
+  assert.match(page, /lesson\.platform_type \?\? occurrenceSlot\?\.platform_type \?\? selectedClass\.platform_type/);
 });
 
 test("simultaneous centre lessons receive deterministic visible lanes", () => {

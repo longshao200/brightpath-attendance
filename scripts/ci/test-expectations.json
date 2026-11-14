@@ -1,5 +1,5 @@
 {
-  "sourceSha": "5aa3fd1fdb9ecb6fe6bbfac1fe3b2be866bb4250",
+  "sourceSha": "7869ad1ac5f5d00a05e6c71d910dc928a158fa41",
   "files": {
     "tests/app-refresh-performance-runtime.test.mjs": {
       "tests": 5,
@@ -58,8 +58,8 @@
       "todo": 0
     },
     "tests/attendance-history-controls-runtime.test.mjs": {
-      "tests": 8,
-      "passed": 8,
+      "tests": 6,
+      "passed": 6,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -513,14 +513,6 @@
       "cancelled": 0,
       "todo": 0
     },
-    "tests/lesson-platform-override.test.mjs": {
-      "tests": 30,
-      "passed": 30,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
     "tests/lesson-restore-display-freshness.test.mjs": {
       "tests": 34,
       "passed": 34,
@@ -540,14 +532,6 @@
     "tests/live-attendance-timezone-sync.test.mjs": {
       "tests": 3,
       "passed": 3,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/main-admin-provisioning.test.mjs": {
-      "tests": 25,
-      "passed": 25,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -644,30 +628,6 @@
     "tests/pilot-ux-consolidation.test.mjs": {
       "tests": 4,
       "passed": 4,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/portal-audience-auth.test.mjs": {
-      "tests": 5,
-      "passed": 5,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/portal-spike-proxy.test.mjs": {
-      "tests": 6,
-      "passed": 6,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/portal-urls.test.mjs": {
-      "tests": 5,
-      "passed": 5,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -833,14 +793,6 @@
       "cancelled": 0,
       "todo": 0
     },
-    "tests/real-api-proof-contract.test.mjs": {
-      "tests": 5,
-      "passed": 5,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
     "tests/regular-lesson-materialization.test.mjs": {
       "tests": 13,
       "passed": 13,
@@ -961,14 +913,6 @@
       "cancelled": 0,
       "todo": 0
     },
-    "tests/role-navigation.test.mjs": {
-      "tests": 11,
-      "passed": 11,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
     "tests/scheduling-stability-cleanup.test.mjs": {
       "tests": 8,
       "passed": 8,
@@ -988,14 +932,6 @@
     "tests/session-presence-layout.test.mjs": {
       "tests": 3,
       "passed": 3,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/shared-api-worker-contract.test.mjs": {
-      "tests": 7,
-      "passed": 7,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1041,14 +977,6 @@
       "cancelled": 0,
       "todo": 0
     },
-    "tests/split-worker-deploy-config.test.mjs": {
-      "tests": 7,
-      "passed": 7,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
     "tests/staging-admin-bootstrap-workflow.test.mjs": {
       "tests": 3,
       "passed": 3,
@@ -1068,14 +996,6 @@
     "tests/staging-calendar-identity-runtime.test.mjs": {
       "tests": 10,
       "passed": 10,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/staging-connection-readonly-check.test.mjs": {
-      "tests": 17,
-      "passed": 17,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

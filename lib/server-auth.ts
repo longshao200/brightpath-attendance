@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { getDatabase } from "@/lib/database";
 import { hashPassword, randomToken, sha256 } from "@/lib/password-security.mjs";
-import { currentPortalContext, sessionAllowedForPortal } from "@/lib/portal-audience";
 
 export { hashPassword, randomToken, sha256, verifyPassword } from "@/lib/password-security.mjs";
 
@@ -49,18 +48,9 @@ export async function createSession(account: { id: string; session_version: numb
   const token = randomToken();
   const tokenHash = await sha256(token);
   const expires = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
-  const portal = currentPortalContext();
-  if (portal) {
-    // Shared API portal login: the session is bound to the trusted entrypoint's audience.
-    await getDb().prepare(
-      "INSERT INTO auth_sessions (id, account_id, token_hash, session_version, expires_at, portal_audience) VALUES (?, ?, ?, ?, ?, ?)",
-    ).bind(crypto.randomUUID(), account.id, tokenHash, account.session_version, expires.toISOString(), portal.audience).run();
-  } else {
-    // Legacy Worker: unchanged statement; the column default records LEGACY.
-    await getDb().prepare(
-      "INSERT INTO auth_sessions (id, account_id, token_hash, session_version, expires_at) VALUES (?, ?, ?, ?, ?)",
-    ).bind(crypto.randomUUID(), account.id, tokenHash, account.session_version, expires.toISOString()).run();
-  }
+  await getDb().prepare(
+    "INSERT INTO auth_sessions (id, account_id, token_hash, session_version, expires_at) VALUES (?, ?, ?, ?, ?)",
+  ).bind(crypto.randomUUID(), account.id, tokenHash, account.session_version, expires.toISOString()).run();
   return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${14 * 24 * 60 * 60}`;
 }
 
@@ -83,11 +73,8 @@ export async function getUser(request: Request): Promise<AppUser | null> {
   const token = cookieValue(request, SESSION_COOKIE);
   if (!token) return null;
   const tokenHash = await sha256(token);
-  const portal = currentPortalContext();
-  // Legacy Worker (no portal context): the original query, unchanged — it never
-  // reads portal_audience, so it keeps working before and after the migration.
   const row = await getDb().prepare(
-    `SELECT a.id, a.username, a.role, a.teacher_id, a.status, a.session_version, t.status AS teacher_status, t.zoom_scheduling_enabled${portal ? ", s.portal_audience" : ""}
+    `SELECT a.id, a.username, a.role, a.teacher_id, a.status, a.session_version, t.status AS teacher_status, t.zoom_scheduling_enabled
      FROM auth_sessions s JOIN accounts a ON a.id = s.account_id
      LEFT JOIN teachers t ON t.id=a.teacher_id
      WHERE s.token_hash = ? AND s.expires_at > ?
@@ -95,9 +82,6 @@ export async function getUser(request: Request): Promise<AppUser | null> {
   ).bind(tokenHash, new Date().toISOString()).first<Record<string, unknown>>();
   if (!row || row.status !== "ACTIVE") return null;
   if (row.role === "TEACHER" && (!row.teacher_id || row.teacher_status !== "ACTIVE")) return null;
-  // Shared API portal: a session from another audience is treated exactly like no session
-  // (callers then return the existing generic 401 "Please sign in.").
-  if (portal && !sessionAllowedForPortal(portal, row.portal_audience, row.role)) return null;
   const actorRole = row.role as AppUser["role"];
   let zoomSchedulingEnabled = actorRole === "MAIN_ADMIN" || Number(row.zoom_scheduling_enabled) === 1;
   let effectiveTeacher: { id: string; name: string } | null = null;

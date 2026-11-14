@@ -1,8 +1,6 @@
 import { upcomingQrLessons, resolveDownloadQrLessons } from '@/lib/qr-upcoming-lessons';
 import { startDownloadQr } from '@/lib/qr-manual-start';
 import { getDb, requireUser } from "@/lib/server-auth";
-import { env } from "cloudflare:workers";
-import { portalBaseUrl } from "@/lib/portal-urls";
 import { prepareLessonQrIssuance, qrLessonEligible, qrLessonSql, qrWindow } from "@/lib/lesson-qr";
 
 async function classAccess(user: Awaited<ReturnType<typeof requireUser>>, classId: string) {
@@ -49,7 +47,7 @@ export async function POST(request:Request){
     await getDb().batch(await Promise.all(before.results.map(row=>prepareLessonQrIssuance(user,row))));
     const after=await load();rejected=reject(after.results,true);
     if(rejected.length)return Response.json({error:'Some selected lessons could not be exported. No images were downloaded.',rejected},{status:409});
-    const exports=ids.map(id=>{const row=after.results.find(row=>row.id===id)!;return {id:row.id,className:row.class_name,lessonDate:row.lesson_date,startTime:row.start_time,endTime:row.end_time,type:row.type,validityMinutes:Number(row.duration_minutes??row.configured_minutes),url:`${portalBaseUrl('PUBLIC_QR',env as unknown as Record<string,unknown>,new URL(request.url).origin).origin}/qr?token=${encodeURIComponent(String(row.access_code))}`};});
+    const exports=ids.map(id=>{const row=after.results.find(row=>row.id===id)!;return {id:row.id,className:row.class_name,lessonDate:row.lesson_date,startTime:row.start_time,endTime:row.end_time,type:row.type,validityMinutes:Number(row.duration_minutes??row.configured_minutes),url:`${new URL(request.url).origin}/qr?token=${encodeURIComponent(String(row.access_code))}`};});
     return Response.json({exports},{headers:{'cache-control':'no-store'}});
   }catch(error){return error instanceof Response?error:Response.json({error:'Unable to prepare QR downloads.'},{status:500});}
 }

@@ -1,5 +1,0 @@
-# Shared API Worker build output and local test runtime state
-dist/
-.runtime/
-.wrangler/
-.sites-runtime/

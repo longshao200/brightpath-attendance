@@ -121,7 +121,7 @@ test('ordinary Replacement dialog preserves valid independent choices and exact 
   const fields={lessonDate:'2026-10-24',startTime:'23:30',endTime:'00:30',reason:'Chosen reason',calendarSyncEnabled:'false'};
   const View=component(source,{...primitives(source),...state,getMalaysiaDefaults:()=>({date:'2026-10-21'}),initialLessonCalendarSync:()=>true,ApiError:class extends Error{},FormData:class{*[Symbol.iterator](){yield*Object.entries(fields);}}},'ScheduleLessonDialog');
   const data={teachers:[{id:'teacher',status:'ACTIVE',calendar_connected:true}],classTeachers:[{class_id:'class',teacher_id:'teacher'}],upcoming:[{id:'source-a',class_id:'class',type:'REGULAR',status:'ACTIVE',lesson_date:'2026-10-21',start_time:'10:00',end_time:'11:00'},{id:'source-b',class_id:'class',type:'REGULAR',status:'ACTIVE',lesson_date:'2026-10-22',start_time:'12:00',end_time:'13:00'}]};
-  const draw=()=>{state.reset();return View({classRow:{id:'class',start_time:'09:00',end_time:'10:00',platform_type:'GOOGLE_MEET'},data,submit:async p=>{payloads.push(p);await pending;},close:()=>{closed++;}});};
+  const draw=()=>{state.reset();return View({classRow:{id:'class',start_time:'09:00',end_time:'10:00'},data,submit:async p=>{payloads.push(p);await pending;},close:()=>{closed++;}});};
   let tree=draw();
   const select=label=>elements(elements(tree).find(node=>node.type==='label'&&text(node).startsWith(label))).find(node=>node.type==='Select');
   select('Select Teacher').props.onValueChange('teacher');tree=draw();
@@ -134,6 +134,6 @@ test('ordinary Replacement dialog preserves valid independent choices and exact 
   assert.equal(elements(tree).find(node=>node.type==='Input'&&node.props.name==='lessonDate').props.value,fields.lessonDate);
   const submit=elements(tree).find(node=>node.type==='form').props.onSubmit;
   const first=submit({preventDefault(){},currentTarget:{}}),second=submit({preventDefault(){},currentTarget:{}});
-  assert.equal(payloads.length,1);assert.deepEqual(payloads[0],{action:'schedule_lesson',teacherId:'teacher',classId:'class',type:'REPLACEMENT',originalOccurrenceId:'source-b',originalOccurrenceDate:'2026-10-22',...fields,platformType:'GOOGLE_MEET',platformOtherName:undefined});
+  assert.equal(payloads.length,1);assert.deepEqual(payloads[0],{action:'schedule_lesson',teacherId:'teacher',classId:'class',type:'REPLACEMENT',originalOccurrenceId:'source-b',originalOccurrenceDate:'2026-10-22',...fields});
   resolve();await Promise.all([first,second]);assert.equal(closed,1);
 });

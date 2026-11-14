@@ -14,9 +14,7 @@ test("Main Admin creates a short-lived reset link only for an Active Teacher acc
   assert.match(action, /role='TEACHER' AND status='ACTIVE'/);
   assert.match(action, /Date\.now\(\) \+ 24 \* 60 \* 60 \* 1000/);
   assert.match(action, /await sha256\(token\)/);
-  // Phase 3B-2 portal URL model: the Teacher portal base when TEACHER_PORTAL_BASE_URL is
-  // configured, otherwise the request origin exactly as before (url.origin fallback).
-  assert.match(action, /passwordResetUrl: `\$\{portalBaseUrl\("TEACHER", env as unknown as Record<string, unknown>, url\.origin\)\.origin\}\/reset-teacher\?token=\$\{token\}`/);
+  assert.match(action, /passwordResetUrl: `\$\{url\.origin\}\/reset-teacher\?token=\$\{token\}`/);
 });
 
 test("Teacher password reset consumes the token and revokes existing sessions", () => {

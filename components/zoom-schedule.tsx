@@ -31,7 +31,7 @@ import { normalizeZoomRescheduleDraft, zoomRescheduleStorageKey } from "@/lib/zo
 
 type Row = Record<string, unknown>;
 type ZoomScheduleUser = {id?: string; role: "MAIN_ADMIN" | "TEACHER"; teacherId?: string | null; zoomSchedulingEnabled?: boolean};
-export type ZoomBookingContext = { classSlotId?: string; originalProviderAccountKey?: string; originalMeetingId?: string; originalLessonDate?: string; originalStartTime?: string; originalEndTime?: string; classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string; draftId?: string; sourceOccurrenceId?: string; sourceBookingId?: string; lessonDate?: string; startTime?: string; endTime?: string; providerAccountKey?: string; notes?: string; calendarSyncEnabled?: boolean; cancellationStatus?: "CANCELLING" | "CANCELLED" } | null;
+export type ZoomBookingContext = { classSlotId?: string; originalProviderAccountKey?: string; originalMeetingId?: string; originalLessonDate?: string; originalStartTime?: string; originalEndTime?: string; classId?: string; teacherId?: string; type?: "REPLACEMENT" | "EXTRA"; originalLessonId?: string; draftId?: string; sourceOccurrenceId?: string; sourceBookingId?: string; lessonDate?: string; startTime?: string; endTime?: string; providerAccountKey?: string; notes?: string; cancellationStatus?: "CANCELLING" | "CANCELLED" } | null;
 type Context = ZoomBookingContext;
 const HOURS = Array.from({ length: END_HOUR - START_HOUR }, (_, index) => index + START_HOUR);
 const TIME_LABELS = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, index) => index + START_HOUR);
@@ -268,9 +268,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   // not wait for the week-specific schedule response.
   const providerAccounts = (data?.providerAccounts as Row[] | undefined) ?? ZOOM_PROVIDER_ACCOUNTS;
   const visibleItems = items.filter((row) => String(row.provider_account_key) === boardAccount);
-  // Board rows stay Zoom-only; a Zoom Slot Request may also target a non-Zoom Class (new meeting, Class Platform unchanged).
-  const requestClasses = (data?.requestClasses as Row[] | undefined) ?? [];
-  const bookableClasses = [...classes, ...requestClasses].filter((row, index, all) => (!data?.teacherId || Boolean(row.can_request_booking)) && all.findIndex((item) => item.id === row.id) === index);
+  const bookableClasses = classes.filter((row, index) => (!data?.teacherId || Boolean(row.can_request_booking)) && classes.findIndex((item) => item.id === row.id) === index);
   const allReplacementSourceLessons = (data?.replacementSourceLessons as Row[] | undefined) ?? [];
   const replacementSourceLessons = allReplacementSourceLessons.filter((row) => String(row.class_id) === form.classId);
   const selectedReplacementSource = replacementSourceLessons.find((row) => String(row.id) === form.originalLessonId);
@@ -283,13 +281,11 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
         const source = ((data.replacementSourceLessons as Row[] | undefined) ?? []).find((row) => String(row.class_id) === initialContext.classId && String(row.id) === initialContext.originalLessonId);
         if (!source) { notify("The selected Regular lesson is no longer eligible for Replacement.", "error"); clearContext(); return; }
         const context = zoomReplacementContext(source, [], initialContext.notes ?? "");
-        // Schedule Lesson hand-off may carry the Teacher, new date/time and Calendar choice already entered.
-        setForm((current) => ({ ...clearZoomReplacementSource(current), ...context, bookingId: crypto.randomUUID(), teacherId: initialContext.teacherId ?? "", calendarSyncEnabled: Boolean(initialContext.calendarSyncEnabled),
-          lessonDate: initialContext.lessonDate ?? "", startTime: initialContext.startTime ?? context.originalStartTime, endTime: initialContext.endTime ?? context.originalEndTime }));
-        if (context.providerAccountKey) setBoardAccount(context.providerAccountKey);
+        setForm((current) => ({ ...clearZoomReplacementSource(current), ...context, bookingId: crypto.randomUUID(), teacherId: "", calendarSyncEnabled: false,
+          lessonDate: "", startTime: context.originalStartTime, endTime: context.originalEndTime }));
+        setBoardAccount(context.providerAccountKey);
       } else {
-        setForm((current) => ({ ...clearZoomReplacementSource(current), bookingId: crypto.randomUUID(), type: "EXTRA", classId: initialContext.classId ?? "", teacherId: initialContext.teacherId ?? "", calendarSyncEnabled: Boolean(initialContext.calendarSyncEnabled),
-          lessonDate: initialContext.lessonDate ?? "", ...(initialContext.startTime ? { startTime: initialContext.startTime } : {}), ...(initialContext.endTime ? { endTime: initialContext.endTime } : {}), notes: "" }));
+        setForm((current) => ({ ...clearZoomReplacementSource(current), bookingId: crypto.randomUUID(), type: "EXTRA", classId: initialContext.classId ?? "", teacherId: "", calendarSyncEnabled: false, lessonDate: "", notes: "" }));
       }
       releaseModalOrigin(drawerOrigin); setSelected(null); setDrawer(true); clearContext();
     }, 0);

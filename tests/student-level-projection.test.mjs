@@ -5,7 +5,7 @@ import { fixture } from './support/attendance-integrity-runtime.mjs';
 import { compile } from './support/route-runtime.mjs';
 
 const page=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');
-const source=page.slice(page.indexOf('function activeRosterForClass('),page.indexOf('function getMalaysiaDefaults('));
+const source=page.slice(page.indexOf('function activeRosterForClass('),page.indexOf('const labels:'));
 const roster=compile(source,{},'return activeRosterForClass;');
 test('authoritative Level is projected through the actual roster SQL for Class Detail and Enrolment',async(t)=>{
   const h=fixture(t);const rows=(await h.deps.loadActiveClassRoster(h.db,h.teacher('alice'),'qa-class')).results;

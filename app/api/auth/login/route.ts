@@ -1,5 +1,4 @@
 import { createSession, ensureInitialAdmin, getDb, normalizeUsername, verifyPassword } from "@/lib/server-auth";
-import { currentPortalAudience, PORTAL_ACCOUNT_ROLE } from "@/lib/portal-audience";
 
 export async function POST(request: Request) {
   try {
@@ -13,11 +12,6 @@ export async function POST(request: Request) {
     ).bind(normalizeUsername(username)).first<Record<string, unknown>>();
     const valid = account && account.status === "ACTIVE" && await verifyPassword(password, String(account.password_salt), String(account.password_hash));
     if (!valid) return Response.json({ error: "Incorrect username or password." }, { status: 401 });
-    // Shared API portal login (no effect on the legacy Worker): only the account role the
-    // portal serves may sign in there. Checked after password verification and before any
-    // write, so a rejected login creates no session and changes nothing.
-    const portal = currentPortalAudience();
-    if (portal && account.role !== PORTAL_ACCOUNT_ROLE[portal]) return Response.json({ error: "This account cannot sign in to this portal." }, { status: 403 });
     if (account.role === "TEACHER" && (!account.teacher_id || !["ACTIVE", "PENDING_ACTIVATION"].includes(String(account.teacher_status)))) return Response.json({ error: "This Teacher account is unavailable. Contact the Main Admin." }, { status: 403 });
     if (account.role === "TEACHER" && account.teacher_id) {
       await getDb().batch([

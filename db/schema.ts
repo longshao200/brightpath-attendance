@@ -41,12 +41,9 @@ export const authSessions = sqliteTable("auth_sessions", {
   sessionVersion: integer("session_version").notNull(),
   expiresAt: text("expires_at").notNull(),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
-  // Phase 3B-2A: LEGACY (legacy Worker, default) | TEACHER | ADMIN (Shared API portals).
-  portalAudience: text("portal_audience").notNull().default("LEGACY"),
 }, (table) => [
   uniqueIndex("auth_sessions_token_unique").on(table.tokenHash),
   index("auth_sessions_account_idx").on(table.accountId),
-  check("auth_sessions_portal_audience_check", sql`${table.portalAudience} IN ('LEGACY', 'TEACHER', 'ADMIN')`),
 ]);
 
 // Deliberately no Teacher FK: a completed removal keeps only its opaque identity receipt.
@@ -220,9 +217,6 @@ export const lessonInstances = sqliteTable("lesson_instances", {
   replacesLessonId: text("replaces_lesson_id"),
   reason: text("reason"),
   calendarSyncEnabled: integer("calendar_sync_enabled", { mode: "boolean" }).notNull().default(true),
-  // NULL inherits the Weekly Slot / Class Platform; only one-off Replacement / Extra lessons store an override.
-  platformType: text("platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }),
-  platformOtherName: text("platform_other_name"),
   ...timestamps,
 }, (table) => [
   index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),
@@ -266,7 +260,6 @@ export const zoomBookingRequests = sqliteTable("zoom_booking_requests", {
   providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"] }),
   providerMeetingId: text("provider_meeting_id"),
   providerMeetingKind: text("provider_meeting_kind", { enum: ["ONE_OFF", "RECURRING"] }).notNull().default("ONE_OFF"),
-  originalPlatformType: text("original_platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }),
   approvedLessonId: text("approved_lesson_id").references(() => lessonInstances.id),
   reviewedByAccountId: text("reviewed_by_account_id").references(() => accounts.id),
   reviewedAt: text("reviewed_at"),

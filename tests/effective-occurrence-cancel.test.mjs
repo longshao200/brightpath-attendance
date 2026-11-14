@@ -56,10 +56,7 @@ test("cancel and replacement is one guided BrightPath flow", () => {
   assert.match(page, /Replacement Date \*/);
   assert.match(page, /Start Time \*/);
   assert.match(page, /End Time \*/);
-  // Confirmed UI decision: Platform replaces the former Reason field in the Schedule Lesson form.
-  const scheduleDialog = page.match(/function ScheduleLessonDialog[\s\S]*?function ManageEnrolmentDialog/)?.[0] ?? "";
-  assert.match(scheduleDialog, /Platform \*/);
-  assert.doesNotMatch(scheduleDialog, /label="Reason"/);
+  assert.match(page, /Reason/);
   assert.match(page, /Create Replacement/);
   assert.doesNotMatch(page, /window\.(?:confirm|prompt|alert)\s*\(/);
 });

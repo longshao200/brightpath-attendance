@@ -1,7 +1,0 @@
-{
-  // Type-check for the portal frontend Worker sources (extends the root "@/" paths).
-  "extends": "../../tsconfig.json",
-  "compilerOptions": { "noEmit": true },
-  "include": ["worker/**/*.ts", "app/**/*.ts", "app/**/*.tsx", "../portal-frontend/**/*.ts", "../api/*.d.mts", "../../types/**/*.d.ts", "../../next-env.d.ts"],
-  "exclude": ["dist"]
-}
