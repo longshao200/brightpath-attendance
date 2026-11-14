@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     677303.7572979996,
-    673203.3627090002
+    673313.3627090002
   ],
   "timingsMs": {
     "tests/zoom-restore-native-time.test.mjs": 90251.287756,
@@ -267,7 +267,8 @@
     "tests/regular-zoom-occurrence-actions.test.mjs": 8.942462,
     "tests/rendered-html.test.mjs": 8.336066,
     "tests/student-bulk-permanent-remove.test.mjs": 7.359967,
-    "tests/main-admin-provisioning.test.mjs": 4107.576271
+    "tests/main-admin-provisioning.test.mjs": 4107.576271,
+    "tests/staging-connection-readonly-check.test.mjs": 110.0
   },
   "shards": [
     [
@@ -534,7 +535,8 @@
       "tests/zoom-schedule-read-performance.test.mjs",
       "tests/zoom-schedule-read-races-runtime.test.mjs",
       "tests/zoom-two-account-identity.test.mjs",
-      "tests/zoom-ux-cleanup.test.mjs"
+      "tests/zoom-ux-cleanup.test.mjs",
+      "tests/staging-connection-readonly-check.test.mjs"
     ]
   ]
 }
