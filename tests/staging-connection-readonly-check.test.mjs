@@ -255,7 +255,12 @@ test("script is a guarded manual tool: explicit flag, no argument/file credentia
   assert.match(source, /\["--read-only", "--probe-only"\]\.includes\(process\.argv\[2\]\)/);
   assert.doesNotMatch(source, /rejectUnauthorized:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=(?!=)|checkServerIdentity/);
   assert.doesNotMatch(source, /writeFile|appendFile|console\.log|https?:\/\//);
-  assert.equal((source.match(/read\(path, "utf8"\)/g) ?? []).length, 1, "only the CA file is read from disk");
+  assert.doesNotMatch(source, /readFileSync|X509Certificate|function loadStagingCaFile/, "CA handling comes only from the shared helper");
+  assert.match(source, /from "\.\/staging-database-ca\.mjs"/);
+  const shared = readFileSync(new URL("../scripts/staging-database-ca.mjs", import.meta.url), "utf8");
+  assert.equal((shared.match(/read\(path, "utf8"\)/g) ?? []).length, 1, "only the CA file is read from disk");
+  assert.match(readFileSync(new URL("../scripts/provision-main-admin.mjs", import.meta.url), "utf8"), /from "\.\/staging-database-ca\.mjs"/,
+    "provisioning uses the same helper");
   assert.equal(SUPABASE_ROOT_2021_CA_SHA256,
     "80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA");
   assert.equal((source.match(/readOnlyLogin\(/g) ?? []).length, 2, "one definition and exactly one call site");

@@ -6,7 +6,8 @@
  *   STAGING_DATABASE_CA_FILE=<reviewed prod-ca-2021.crt> node scripts/check-staging-connection-readonly.mjs --read-only
  *
  * 0. Trust anchor: STAGING_DATABASE_CA_FILE must contain exactly one currently valid X509 CA
- *    certificate whose SHA-256 fingerprint equals the pinned Supabase Root 2021 CA. It is passed as
+ *    certificate whose SHA-256 fingerprint equals the pinned Supabase Root 2021 CA (validated by the
+ *    shared scripts/staging-database-ca.mjs, also used by Main Admin provisioning). It is passed as
  *    the explicit `ca` for every TLS connection (no system-root, NODE_EXTRA_CA_CERTS or
  *    trust-on-first-use fallback). Missing/invalid/mismatched files stop before any network access.
  * 1. Credential-free probe: for each allowlisted ap-southeast-1 Session Pooler host, verify the TLS
@@ -22,13 +23,16 @@
  * Output: fixed codes, booleans, SQLSTATEs and non-secret routing facts only. Never passwords,
  * connection strings, digests or raw driver messages. TLS verification cannot be disabled.
  */
-import { createHash, timingSafeEqual, X509Certificate } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createHash, timingSafeEqual } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
 import { pathToFileURL } from "node:url";
 import { Client } from "pg";
-import { STAGING_PROJECT, stagingConnectionOptions, classifyProvisioningFailure, readSecret } from "./provision-main-admin.mjs";
+import { STAGING_PROJECT, validateStagingTarget, classifyProvisioningFailure, readSecret } from "./provision-main-admin.mjs";
+import { loadStagingCaFile, StagingCaFileError, STAGING_CA_ERROR_CODES, SUPABASE_ROOT_2021_CA_SHA256 } from "./staging-database-ca.mjs";
+
+// Shared with scripts/provision-main-admin.mjs; re-exported for operator tooling and tests.
+export { loadStagingCaFile, SUPABASE_ROOT_2021_CA_SHA256 };
 
 export const STAGING_POOLER_HOSTS = Object.freeze([
   "aws-0-ap-southeast-1.pooler.supabase.com",
@@ -37,44 +41,6 @@ export const STAGING_POOLER_HOSTS = Object.freeze([
 export const POOLER_USER = `postgres.${STAGING_PROJECT}`;
 const APPLICATION_NAME = "brightpath-readonly-connection-check";
 const PROBE_TIMEOUT_MS = 10_000;
-/**
- * SHA-256 fingerprint of "Supabase Root 2021 CA" (O=Supabase Inc; valid 2021-04-28 to 2031-04-26),
- * the root Supabase documents for verify-full on Postgres and the Session Pooler. Operators must
- * independently confirm it against the certificate downloaded from the Staging project's
- * Database Settings > SSL Configuration. A Supabase CA rotation requires a reviewed change here.
- */
-export const SUPABASE_ROOT_2021_CA_SHA256 =
-  "80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA";
-const MAX_CA_FILE_BYTES = 65_536;
-const singlePemCertificate = /^\s*-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*$/;
-
-class CaFileError extends Error {
-  constructor(code) { super(code); this.name = "CaFileError"; this.code = code; }
-}
-
-/**
- * Loads the operator-reviewed trust anchor. Follows the Test pooler pattern
- * (scripts/bootstrap-test-database.mjs) and additionally pins the expected fingerprint.
- * Errors carry fixed codes only; the path and file contents are never included.
- */
-export function loadStagingCaFile(path, { expectedSha256 = SUPABASE_ROOT_2021_CA_SHA256, now = Date.now(), read = readFileSync } = {}) {
-  if (typeof path !== "string" || !path) throw new CaFileError("STAGING_CA_FILE_REQUIRED");
-  let pem, certificate;
-  try {
-    pem = read(path, "utf8");
-    if (typeof pem !== "string" || Buffer.byteLength(pem) > MAX_CA_FILE_BYTES || !singlePemCertificate.test(pem)) throw new Error();
-    certificate = new X509Certificate(pem);
-  } catch {
-    throw new CaFileError("STAGING_CA_FILE_INVALID");
-  }
-  if (!certificate.ca || !(Date.parse(certificate.validFrom) <= now) || !(Date.parse(certificate.validTo) > now)
-      || !certificate.checkIssued(certificate) || !certificate.verify(certificate.publicKey)) {
-    throw new CaFileError("STAGING_CA_FILE_INVALID");
-  }
-  if (certificate.fingerprint256 !== expectedSha256) throw new CaFileError("STAGING_CA_FINGERPRINT_MISMATCH");
-  return pem;
-}
-
 const sqlStatePattern = /^[0-9A-Z]{5}$/;
 export function sqlState(error) {
   for (let e = error, depth = 0; e && depth < 4; e = e.cause, depth++) {
@@ -84,7 +50,7 @@ export function sqlState(error) {
 }
 
 export function tlsOptionsFor(host, ca) {
-  if (typeof ca !== "string" || !ca) throw new CaFileError("STAGING_CA_FILE_REQUIRED");
+  if (typeof ca !== "string" || !ca) throw new StagingCaFileError("STAGING_CA_FILE_REQUIRED");
   return { servername: host, rejectUnauthorized: true, minVersion: "TLSv1.2", ca };
 }
 
@@ -191,7 +157,7 @@ export function analyzeConnectionInput(value, environmentUrl) {
       percentDecodingChangesPasswordBytes: decoded !== null && decoded !== rawPassword,
     });
     try {
-      stagingConnectionOptions({ ENVIRONMENT: "staging", BRIGHTPATH_DATABASE: "postgres", STAGING_SUPABASE_PROJECT_REF: STAGING_PROJECT, STAGING_DATABASE_URL: input });
+      validateStagingTarget({ ENVIRONMENT: "staging", BRIGHTPATH_DATABASE: "postgres", STAGING_SUPABASE_PROJECT_REF: STAGING_PROJECT, STAGING_DATABASE_URL: input });
       analysis.validation = analysis.hostInStagingRegionAllowlist ? "ACCEPTED" : "POOLER_HOST_NOT_IN_STAGING_REGION_ALLOWLIST";
     } catch (error) {
       analysis.validation = error?.code ?? "STAGING_CONNECTION_REJECTED";
@@ -281,8 +247,7 @@ export async function runCheck({ environment = process.env, prompt = readSecret,
     ca = loadCa(environment.STAGING_DATABASE_CA_FILE);
     report.trustAnchor = "SUPABASE_ROOT_2021_CA_FINGERPRINT_VERIFIED";
   } catch (error) {
-    const code = ["STAGING_CA_FILE_REQUIRED", "STAGING_CA_FILE_INVALID", "STAGING_CA_FINGERPRINT_MISMATCH"].includes(error?.code)
-      ? error.code : "STAGING_CA_FILE_INVALID";
+    const code = STAGING_CA_ERROR_CODES.includes(error?.code) ? error.code : "STAGING_CA_FILE_INVALID";
     return { ...report, trustAnchor: code, verdict: `REFUSED_${code}` };
   }
   report.probe = [];
