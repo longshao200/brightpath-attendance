@@ -31,9 +31,49 @@ export const ADMIN_USERNAME = "admin";
 export const ADMIN_RECOVERY_EMAIL = "onlinetuitionwangke@gmail.com";
 
 export class ProvisioningError extends Error {
-  constructor(code) { super(code); this.name = "ProvisioningError"; }
+  constructor(code) { super(code); this.name = "ProvisioningError"; this.code = code; }
 }
 const reject = (code) => { throw new ProvisioningError(code); };
+const safeProvisioningCodes = new Set([
+  "ACCOUNT_INPUT_REJECTED", "STAGING_CONFIGURATION_REJECTED", "STAGING_CONNECTION_REJECTED",
+  "PASSWORD_POLICY_REJECTED", "INTERACTIVE_TERMINAL_REQUIRED", "PASSWORD_INPUT_CANCELLED",
+  "PASSWORD_CONFIRMATION_MISMATCH", "STAGING_DATABASE_IDENTITY_REJECTED", "STAGING_ACCOUNT_SCHEMA_REJECTED",
+  "ORIGINAL_MAIN_ADMIN_NOT_VERIFIED", "TEACHER_EMAIL_COLLISION", "ACCOUNT_USERNAME_COLLISION",
+  "ACCOUNT_RECOVERY_EMAIL_COLLISION", "PASSWORD_MUST_DIFFER_FROM_ORIGINAL_ADMIN",
+  "CREATED_IDENTITY_VERIFICATION_FAILED", "EXPLICIT_EXECUTE_COMMAND_REQUIRED",
+  "STAGING_CONNECTION_FAILED", "STAGING_CERTIFICATE_VERIFICATION_FAILED",
+  "STAGING_AUTHENTICATION_FAILED", "STAGING_DATABASE_IDENTITY_CHECK_FAILED",
+  "STAGING_ACCOUNT_SCHEMA_CHECK_FAILED", "STAGING_TRANSACTION_FAILED_OR_UNCONFIRMED",
+  ...STAGING_CA_ERROR_CODES,
+]);
+const certificateErrorCodes = new Set([
+  "CERT_HAS_EXPIRED", "CERT_NOT_YET_VALID", "CERT_REVOKED", "CERT_SIGNATURE_FAILURE",
+  "DEPTH_ZERO_SELF_SIGNED_CERT", "ERR_TLS_CERT_ALTNAME_INVALID", "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_GET_ISSUER_CERT", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+]);
+const connectionErrorCodes = new Set([
+  "ECONNABORTED", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH",
+  "ENOTFOUND", "EAI_AGAIN", "EPIPE", "ERR_SOCKET_CLOSED", "ERR_STREAM_PREMATURE_CLOSE", "ETIMEDOUT",
+]);
+
+export function classifyProvisioningFailure(error, phase = "transaction") {
+  const codes = [];
+  let current = error;
+  for (let depth = 0; current && depth < 4; depth++, current = current.cause) {
+    if (typeof current.code === "string") codes.push(current.code.toUpperCase());
+  }
+  if (error instanceof ProvisioningError && safeProvisioningCodes.has(error.code)) return error.code;
+  if (codes.some(code => certificateErrorCodes.has(code) || code.startsWith("ERR_TLS_CERT_"))) return "STAGING_CERTIFICATE_VERIFICATION_FAILED";
+  if (codes.some(code => code.startsWith("28"))) return "STAGING_AUTHENTICATION_FAILED";
+  if (phase === "commit") return "STAGING_TRANSACTION_FAILED_OR_UNCONFIRMED";
+  if (codes.some(code => connectionErrorCodes.has(code) || code.startsWith("08"))) return "STAGING_CONNECTION_FAILED";
+  if (codes.some(code => code.startsWith("42") || code.startsWith("3F"))) return "STAGING_ACCOUNT_SCHEMA_CHECK_FAILED";
+  if (codes.some(code => code === "3D000")) return "STAGING_DATABASE_IDENTITY_CHECK_FAILED";
+  if (phase === "connection") return "STAGING_CONNECTION_FAILED";
+  if (phase === "identity") return "STAGING_DATABASE_IDENTITY_CHECK_FAILED";
+  if (phase === "schema") return "STAGING_ACCOUNT_SCHEMA_CHECK_FAILED";
+  return "STAGING_TRANSACTION_FAILED_OR_UNCONFIRMED";
+}
 
 // Same rules as lib/server-auth.ts: normalizeUsername. Parity is tested against
 // that real function; importing the Worker module here would load cloudflare:workers.
@@ -136,20 +176,32 @@ export async function readNewPassword(prompt = readSecret) {
 }
 
 async function verifyDatabase(client) {
-  const { rows: [identity] } = await client.query(`SELECT current_database() AS database,
-    current_user AS username, pg_is_in_recovery() AS replica,
-    (SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()) AS tls,
-    to_regclass('brightpath.accounts')::text AS accounts,
-    to_regclass('brightpath.teachers')::text AS teachers`);
+  let result;
+  try {
+    result = await client.query(`SELECT current_database() AS database,
+      current_user AS username, pg_is_in_recovery() AS replica,
+      (SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()) AS tls,
+      to_regclass('brightpath.accounts')::text AS accounts,
+      to_regclass('brightpath.teachers')::text AS teachers`);
+  } catch (error) {
+    throw new ProvisioningError(classifyProvisioningFailure(error, "identity"));
+  }
+  const { rows: [identity] } = result;
   if (identity?.database !== "postgres" || identity.username !== "postgres" || identity.replica !== false
-      || identity.tls !== true || identity.accounts !== "brightpath.accounts" || identity.teachers !== "brightpath.teachers") reject("STAGING_DATABASE_IDENTITY_REJECTED");
-  const { rows: [schema] } = await client.query(`SELECT
-    (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='brightpath' AND table_name='accounts'
-      AND column_name IN ('id','username','username_normalized','password_hash','password_salt','role','status','teacher_id','recovery_email','session_version','created_at','updated_at')) AS columns,
-    EXISTS (SELECT 1 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=i.indkey[0]
-      WHERE i.indrelid='brightpath.accounts'::regclass AND i.indisunique AND i.indisvalid AND i.indisready
-      AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indnkeyatts=1 AND a.attname='username_normalized') AS unique_username,
-    EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid='brightpath.accounts'::regclass AND NOT tgisinternal AND tgenabled<>'D') AS custom_triggers`);
+      || identity.tls !== true) reject("STAGING_DATABASE_IDENTITY_REJECTED");
+  if (identity.accounts !== "brightpath.accounts" || identity.teachers !== "brightpath.teachers") reject("STAGING_ACCOUNT_SCHEMA_REJECTED");
+  try {
+    result = await client.query(`SELECT
+      (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='brightpath' AND table_name='accounts'
+        AND column_name IN ('id','username','username_normalized','password_hash','password_salt','role','status','teacher_id','recovery_email','session_version','created_at','updated_at')) AS columns,
+      EXISTS (SELECT 1 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=i.indkey[0]
+        WHERE i.indrelid='brightpath.accounts'::regclass AND i.indisunique AND i.indisvalid AND i.indisready
+        AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indnkeyatts=1 AND a.attname='username_normalized') AS unique_username,
+      EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid='brightpath.accounts'::regclass AND NOT tgisinternal AND tgenabled<>'D') AS custom_triggers`);
+  } catch (error) {
+    throw new ProvisioningError(classifyProvisioningFailure(error, "schema"));
+  }
+  const { rows: [schema] } = result;
   if (schema?.columns !== 12 || schema.unique_username !== true || schema.custom_triggers !== false) reject("STAGING_ACCOUNT_SCHEMA_REJECTED");
 }
 
@@ -167,8 +219,11 @@ export async function provisionMainAdmin(client, { environment, password, userna
   recoveryEmail = recoveryEmail.trim().toLowerCase();
   const normalized = normalizeProvisioningUsername(username);
   if (!/^\S+@\S+\.\S+$/.test(recoveryEmail) || recoveryEmail.length > 320) reject("ACCOUNT_INPUT_REJECTED");
-  await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+  let transactionStarted = false;
+  let phase = "transaction";
   try {
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+    transactionStarted = true;
     await client.query("SET LOCAL search_path TO pg_catalog");
     await client.query("SET LOCAL lock_timeout TO '5s'");
     await client.query("SET LOCAL statement_timeout TO '15s'");
@@ -184,7 +239,9 @@ export async function provisionMainAdmin(client, { environment, password, userna
     const { rows: teachers } = await client.query("SELECT id FROM brightpath.teachers WHERE LOWER(TRIM(email))=$1", [recoveryEmail]);
     if (teachers.length) reject("TEACHER_EMAIL_COLLISION");
     if (collisions.length === 1 && matchesAccount(collisions[0], username, normalized, recoveryEmail)) {
+      phase = "commit";
       await client.query("COMMIT");
+      transactionStarted = false;
       return evidence("ALREADY_EXISTS", collisions[0]);
     }
     if (collisions.some(row => row.username_normalized === normalized)) reject("ACCOUNT_USERNAME_COLLISION");
@@ -199,11 +256,20 @@ export async function provisionMainAdmin(client, { environment, password, userna
     [accountId, username, normalized, secured.hash, secured.salt, recoveryEmail]);
     const { rows: [created] } = await client.query(`SELECT ${metadataColumns} FROM brightpath.accounts WHERE id=$1`, [accountId]);
     if (!matchesAccount(created, username, normalized, recoveryEmail) || created.session_version !== 1 || created.id === originals[0].id) reject("CREATED_IDENTITY_VERIFICATION_FAILED");
+    phase = "commit";
     await client.query("COMMIT");
+    transactionStarted = false;
     return evidence("ACCOUNT_CREATED", created);
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
+    if (transactionStarted) {
+      try {
+        await client.query("ROLLBACK");
+        transactionStarted = false;
+      } catch {
+        throw new ProvisioningError("STAGING_TRANSACTION_FAILED_OR_UNCONFIRMED");
+      }
+    }
+    throw new ProvisioningError(classifyProvisioningFailure(error, phase));
   }
 }
 
@@ -217,7 +283,8 @@ function evidence(outcome, account) {
 // Only fixed error codes are printed. Raw driver errors can contain credential
 // values, SQL parameters, connection strings and hashes, so never echo them.
 export function safeProvisioningError(error) {
-  return error instanceof ProvisioningError ? error.message : "PROVISIONING_FAILED_OR_UNCONFIRMED";
+  return error instanceof ProvisioningError && safeProvisioningCodes.has(error.code)
+    ? error.code : "PROVISIONING_FAILED_OR_UNCONFIRMED";
 }
 
 export async function main(args = process.argv.slice(2), environment = process.env, { loadCa = loadStagingCaFile } = {}) {
@@ -227,7 +294,11 @@ export async function main(args = process.argv.slice(2), environment = process.e
   let password = await readNewPassword();
   const client = new Client(options);
   try {
-    await client.connect();
+    try {
+      await client.connect();
+    } catch (error) {
+      throw new ProvisioningError(classifyProvisioningFailure(error, "connection"));
+    }
     const result = await provisionMainAdmin(client, { environment, password, username });
     process.stdout.write(`${JSON.stringify(result)}\n`);
   } finally {

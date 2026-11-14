@@ -14,7 +14,8 @@ import { compile } from "./support/route-runtime.mjs";
 import * as security from "../lib/password-security.mjs";
 import {
   ADMIN_USERNAME, ADMIN_RECOVERY_EMAIL, STAGING_PROJECT, stagingConnectionOptions, normalizeProvisioningUsername, validateProvisioningUsername,
-  provisionMainAdmin, validatePassword, readSecret, readNewPassword, main, safeProvisioningError, validateStagingTarget,
+  provisionMainAdmin, validatePassword, readSecret, readNewPassword, main, ProvisioningError,
+  classifyProvisioningFailure, safeProvisioningError, validateStagingTarget,
 } from "../scripts/provision-main-admin.mjs";
 import { loadStagingCaFile, SUPABASE_ROOT_2021_CA_SHA256 } from "../scripts/staging-database-ca.mjs";
 
@@ -277,19 +278,25 @@ describe("isolated PostgreSQL provisioning and existing authentication", () => {
       if (sql.includes("FROM brightpath.accounts WHERE id=$1")) throw new Error("synthetic verification failure");
       return client.query(sql, values);
     } };
-    await assert.rejects(provisionMainAdmin(failing, options()), /synthetic verification failure/);
+    await assert.rejects(provisionMainAdmin(failing, options()), error =>
+      safeProvisioningError(error) === "STAGING_TRANSACTION_FAILED_OR_UNCONFIRMED");
     assert.equal((await pg.query("SELECT count(*)::int AS n FROM brightpath.accounts")).rows[0].n, 2);
     assert.equal((await pg.query("SELECT count(*)::int AS n FROM brightpath.auth_sessions")).rows[0].n, 1);
   });
 
   test("database/transport/schema mismatch and missing original administrator abort before insert", async () => {
-    for (const override of [{ database: "wrong" }, { username: "wrong" }, { tls: false }, { replica: true }, { accounts: null }]) {
+    for (const override of [{ database: "wrong" }, { username: "wrong" }, { tls: false }, { replica: true }]) {
       const wrong = { async query(sql, values) {
         const result = await client.query(sql, values);
         return sql.includes("current_database()") ? { rows: [{ ...result.rows[0], ...override }] } : result;
       } };
       await assert.rejects(provisionMainAdmin(wrong, options()), /DATABASE_IDENTITY_REJECTED/);
     }
+    const missingAccountTable = { async query(sql, values) {
+      const result = await client.query(sql, values);
+      return sql.includes("current_database()") ? { rows: [{ ...result.rows[0], accounts: null }] } : result;
+    } };
+    await assert.rejects(provisionMainAdmin(missingAccountTable, options()), /ACCOUNT_SCHEMA_REJECTED/);
     await pg.exec("ALTER TABLE brightpath.accounts RENAME COLUMN recovery_email TO unavailable_email");
     await assert.rejects(provisionMainAdmin(client, options()), /SCHEMA_REJECTED/);
     await pg.exec("ALTER TABLE brightpath.accounts RENAME COLUMN unavailable_email TO recovery_email; UPDATE brightpath.accounts SET status='DISABLED' WHERE id='original'");
@@ -397,9 +404,34 @@ describe("isolated PostgreSQL provisioning and existing authentication", () => {
   });
 });
 
-test("raw database failures and connection details never enter operator error output", () => {
+test("driver failures receive fixed diagnostic classes without exposing sensitive error fields", () => {
   const sensitive = "synthetic-password hash salt connection-string SQL-parameters";
+  const driverError = (code, cause) => {
+    const error = new Error(sensitive, { cause });
+    error.code = code;
+    error.password = sensitive;
+    error.parameters = [sensitive];
+    return error;
+  };
+  const cases = [
+    [driverError("ECONNREFUSED"), "connection", "STAGING_CONNECTION_FAILED"],
+    [driverError("ERR_TLS_CERT_ALTNAME_INVALID"), "connection", "STAGING_CERTIFICATE_VERIFICATION_FAILED"],
+    [driverError("28P01"), "connection", "STAGING_AUTHENTICATION_FAILED"],
+    [driverError("3D000"), "identity", "STAGING_DATABASE_IDENTITY_CHECK_FAILED"],
+    [driverError("42P01"), "transaction", "STAGING_ACCOUNT_SCHEMA_CHECK_FAILED"],
+    [driverError("08006"), "transaction", "STAGING_CONNECTION_FAILED"],
+    [driverError("ECONNRESET"), "commit", "STAGING_TRANSACTION_FAILED_OR_UNCONFIRMED"],
+    [driverError("40001"), "transaction", "STAGING_TRANSACTION_FAILED_OR_UNCONFIRMED"],
+    [driverError("ETIMEDOUT", driverError("CERT_HAS_EXPIRED")), "transaction", "STAGING_CERTIFICATE_VERIFICATION_FAILED"],
+  ];
+  for (const [error, phase, expected] of cases) {
+    const classification = classifyProvisioningFailure(error, phase);
+    assert.equal(classification, expected);
+    assert.equal(safeProvisioningError(new ProvisioningError(classification)), expected);
+    assert.equal(classification.includes(sensitive), false);
+  }
   assert.equal(safeProvisioningError(new Error(sensitive)), "PROVISIONING_FAILED_OR_UNCONFIRMED");
+  assert.equal(safeProvisioningError(new ProvisioningError(sensitive)), "PROVISIONING_FAILED_OR_UNCONFIRMED");
 });
 
 describe("verified Supabase CA trust anchor", () => {
