@@ -1074,8 +1074,8 @@
       "todo": 0
     },
     "tests/staging-connection-readonly-check.test.mjs": {
-      "tests": 13,
-      "passed": 13,
+      "tests": 17,
+      "passed": 17,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
