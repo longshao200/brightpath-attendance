@@ -17,7 +17,6 @@ import * as projection from '../../lib/zoom-schedule-projection.mjs';
 import { ZoomTokenCache } from '../../lib/zoom-token-cache.mjs';
 import { shouldReconcileZoomSlot } from '../../lib/zoom-slot-reconciliation.mjs';
 import { mapWithConcurrency } from '../../lib/bounded-concurrency.mjs';
-import { LEGACY_PORTAL_DEPS } from './legacy-portal-context.mjs';
 const read = name => readFile(new URL(`../../${name}`, import.meta.url), 'utf8');
 const [authSource, zoomSource, syncSource, oneOffSource, appSource, scheduleSource, importSource] = await Promise.all([
   'lib/server-auth.ts', 'lib/zoom-api.ts', 'lib/zoom-class-sync.ts', 'lib/zoom-one-off-booking.ts', 'app/api/app/route.ts', 'app/api/zoom-schedule/route.ts', 'app/api/zoom-import/route.ts',
@@ -25,7 +24,7 @@ const [authSource, zoomSource, syncSource, oneOffSource, appSource, scheduleSour
 
 export async function zoomRepairFixture(t, postgres = false, v3 = false, notifications = {}) {
   const h = await crossAccountFixture(t, postgres);
-  const auth = compile(strip(authSource), { env: {}, getDatabase: () => h.db, ...security, ...LEGACY_PORTAL_DEPS }, 'return {getUser,requireUser,createTeacherViewCookie};');
+  const auth = compile(strip(authSource), { env: {}, getDatabase: () => h.db, ...security }, 'return {getUser,requireUser,createTeacherViewCookie};');
   await h.exec("UPDATE teachers SET zoom_scheduling_enabled=1 WHERE id IN ('qa-junwei','qa-ngck','qa-outsider')");
   await h.exec("UPDATE classes SET platform_type='ZOOM',name='QA Zoom',subject='Math' WHERE id='qa-fixed'");
   await h.exec("UPDATE class_weekly_slots SET platform_type='ZOOM',start_time='09:00',end_time='10:00' WHERE id='qa-fixed-slot'");

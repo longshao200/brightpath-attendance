@@ -3,11 +3,9 @@ import {DatabaseSync} from 'node:sqlite';
 import {PGlite} from '@electric-sql/pglite';
 import ts from 'typescript';
 import {randomToken,sha256} from '../../lib/password-security.mjs';
-import * as lessonPlatform from '../../lib/lesson-platform.mjs';
-import { PORTAL_URL_HELPERS } from './route-runtime.mjs';
 export const read=path=>readFile(new URL(`../../${path}`,import.meta.url),'utf8');
 export const strip=source=>source.replace(/^import .*;\r?\n/gm,'').replace(/^export \{.*from.*\r?\n/gm,'').replace(/^export /gm,'');
-export function compile(source,deps={},result=''){for(const [name,value] of Object.entries(lessonPlatform))if(!(name in deps)&&source.includes(name))deps={...deps,[name]:value};for(const [name,value] of Object.entries(PORTAL_URL_HELPERS))if(!(name in deps)&&source.includes(name))deps={...deps,[name]:value};if(!('env' in deps)&&/portalBaseUrl\(|emailLinkBase\(/.test(source))deps={...deps,env:{}};const js=ts.transpileModule(strip(source),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText;return new Function(...Object.keys(deps),js+'\n'+result)(...Object.values(deps));}
+export function compile(source,deps={},result=''){const js=ts.transpileModule(strip(source),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText;return new Function(...Object.keys(deps),js+'\n'+result)(...Object.values(deps));}
 const time=compile(await read('lib/lesson-time.ts'),{},'return {malaysiaLessonWindow,malaysiaLessonTiming};');
 const adapter=await read('lib/postgres-d1-adapter.ts');
 const helpers=compile(adapter.slice(adapter.indexOf('function replaceQuestionParameters'),adapter.indexOf('function asDatabaseResult')),{},'return {translateSqlForPostgres,normalizePostgresRow};');

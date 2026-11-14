@@ -1,6 +1,5 @@
 import { getPasswordResetEnvironment, RecoveryEmailProviderError, sendRecoveryEmail } from "@/lib/password-reset-email";
 import { getDb, randomToken, sha256 } from "@/lib/server-auth";
-import { emailLinkBase, portalForAccountRole } from "@/lib/portal-urls";
 
 export const RECOVERY_PURPOSES = ["PASSWORD_RESET", "USERNAME_RECOVERY", "ACCOUNT_RECOVERY"] as const;
 export type RecoveryPurpose = (typeof RECOVERY_PURPOSES)[number];
@@ -56,7 +55,7 @@ export async function requestAccountRecovery(emailValue: unknown, purpose: Recov
     db.prepare("INSERT INTO password_reset_tokens (id, account_id, token_hash, expires_at) VALUES (?, ?, ?, ?)")
       .bind(crypto.randomUUID(), account.id, await sha256(token), expiresAt),
   ]);
-  const recoveryUrl = new URL("/account-recovery", emailLinkBase(configuration, portalForAccountRole(account.role)));
+  const recoveryUrl = new URL("/account-recovery", configuration.baseUrl);
   recoveryUrl.searchParams.set("purpose", purpose);
   recoveryUrl.searchParams.set("token", token);
   const recipient = String(account.email);

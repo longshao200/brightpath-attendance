@@ -1,9 +1,7 @@
-import * as lessonPlatform from '../../lib/lesson-platform.mjs';
 import ts from 'typescript';
 import { createRequire } from 'node:module';
 const require=createRequire(import.meta.url);
 export function component(source,deps,exported) {
- for(const [name,value] of Object.entries(lessonPlatform))if(!(name in deps)&&source.includes(name))deps={...deps,[name]:value};
  const javascript=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
  return new Function('require',...Object.keys(deps),`const exports={};\n${javascript}\nreturn ${exported};`)(require,...Object.values(deps));
 }

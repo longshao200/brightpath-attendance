@@ -8,7 +8,7 @@ import { TEST_ACCOUNT } from '../scripts/test-release-preflight.mjs';
 const environment=()=>({ENVIRONMENT:'test',CLOUDFLARE_ACCOUNT_ID:TEST_ACCOUNT,CLOUDFLARE_API_TOKEN:'synthetic-token',
   TEST_BOOTSTRAP_PASSWORD:'synthetic-operator',TEST_INITIAL_ADMIN_PASSWORD:'abcdefgh'});
 const material=()=>({username:'postgres',database:'postgres',project_ref:TEST_RESOURCES.project,
-  plan_sha256:'9da7a257319197ba3e9fb682036e7fd937a0186a4f065ac4c463b81084269918',tls:true,signing_key:'a'.repeat(64),runtime_password:'b'.repeat(64)});
+  plan_sha256:'41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3',tls:true,signing_key:'a'.repeat(64),runtime_password:'b'.repeat(64)});
 test('secure operator flow installs existing key and delegates account creation to restricted initializer without exposing secrets',async()=>{
   const calls=[];
   const createClient=async options=>{

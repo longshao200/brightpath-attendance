@@ -67,13 +67,10 @@ export const authSessions = brightpath.table("auth_sessions", {
   sessionVersion: integer("session_version").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
-  // Phase 3B-2A: LEGACY (legacy Worker, default) | TEACHER | ADMIN (Shared API portals).
-  portalAudience: text("portal_audience").notNull().default("LEGACY"),
 }, (table) => [
   uniqueIndex("auth_sessions_token_unique").on(table.tokenHash),
   index("auth_sessions_account_idx").on(table.accountId),
   check("auth_sessions_version_check", sql`${table.sessionVersion} >= 1`),
-  check("auth_sessions_portal_audience_check", sql`${table.portalAudience} IN ('LEGACY', 'TEACHER', 'ADMIN')`),
 ]);
 
 // Deliberately no Teacher FK: a completed removal keeps only its opaque identity receipt.
@@ -268,9 +265,6 @@ export const lessonInstances = brightpath.table("lesson_instances", {
   replacesLessonId: text("replaces_lesson_id"),
   reason: text("reason"),
   calendarSyncEnabled: integer("calendar_sync_enabled").notNull().default(1),
-  // NULL inherits the Weekly Slot / Class Platform; only one-off Replacement / Extra lessons store an override.
-  platformType: text("platform_type"),
-  platformOtherName: text("platform_other_name"),
   ...timestamps,
 }, (table) => [
   index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),
@@ -280,7 +274,6 @@ export const lessonInstances = brightpath.table("lesson_instances", {
   index("lesson_instances_substitute_teacher_idx").on(table.substituteTeacherId),
   check("lesson_instances_type_check", sql`${table.type} in ('REGULAR', 'REPLACEMENT', 'EXTRA')`),
   check("lesson_instances_status_check", sql`${table.status} in ('ACTIVE', 'REPLACED', 'COMPLETED', 'CANCELLED')`),
-  check("lesson_instances_platform_check", sql`(${table.platformType} is null and ${table.platformOtherName} is null) or (${table.platformType} is not null and ${table.platformType} in ('ZOOM', 'GOOGLE_MEET', 'MICROSOFT_TEAMS') and ${table.platformOtherName} is null) or (${table.platformType} is not null and ${table.platformType} = 'OTHER' and ${table.platformOtherName} is not null and length(trim(${table.platformOtherName})) > 0)`),
 ]);
 
 export const zoomClassMappings = brightpath.table("zoom_class_mappings", {
@@ -320,7 +313,6 @@ export const zoomBookingRequests = brightpath.table("zoom_booking_requests", {
   providerAccountKey: text("provider_account_key"),
   providerMeetingId: text("provider_meeting_id"),
   providerMeetingKind: text("provider_meeting_kind").notNull().default("ONE_OFF"),
-  originalPlatformType: text("original_platform_type"),
   approvedLessonId: text("approved_lesson_id").references(() => lessonInstances.id),
   reviewedByAccountId: text("reviewed_by_account_id").references(() => accounts.id),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "string" }),

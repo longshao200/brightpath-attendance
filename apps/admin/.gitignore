@@ -1,4 +1,0 @@
-# Portal frontend build output and local tool state
-dist/
-.wrangler/
-.sites-runtime/

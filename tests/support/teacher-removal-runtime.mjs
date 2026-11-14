@@ -8,7 +8,6 @@ import { addIsoDays as addDays, malaysiaLessonTiming, malaysiaLessonWindow } fro
 import { attendanceSessionForOccurrence } from '../../lib/attendance-occurrence.mjs';
 import { deterministicRegularLessonId } from '../../lib/regular-lesson-dates.mjs';
 import { ZOOM_PROVIDER_ACCOUNTS } from '../../lib/zoom-provider-accounts.mjs';
-import { LEGACY_PORTAL_DEPS } from './legacy-portal-context.mjs';
 const read = name => readFile(new URL(`../../${name}`, import.meta.url), 'utf8');
 const strip = source => source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 const loginSource = await read('app/api/auth/login/route.ts');
@@ -53,7 +52,7 @@ export async function removalFixture(t, postgres=false) {
     getDb:()=>db,requireUser:async()=>actor,env:{BRIGHTPATH_DATABASE:postgres?'postgres':'d1'},sha256,randomToken,
     sendTeacherAccessEmail:async()=>({ok:true,emailAccepted:true,activationEmailSent:true}),addDays,lessonCalendarState,classCalendarStatus,malaysiaLessonTiming,malaysiaLessonWindow,attendanceSessionForOccurrence,deterministicRegularLessonId,ZOOM_PROVIDER_ACCOUNTS};
   const api=compile(strip(route),deps,'return {POST,GET};');
-  const login=compile(strip(loginSource),{...LEGACY_PORTAL_DEPS,getDb:()=>db,ensureInitialAdmin:async()=>{},normalizeUsername:v=>v.toUpperCase(),verifyPassword:async()=>true,createSession:async()=>{throw new Error('Old login must never create a session');}},'return POST;');
+  const login=compile(strip(loginSource),{getDb:()=>db,ensureInitialAdmin:async()=>{},normalizeUsername:v=>v.toUpperCase(),verifyPassword:async()=>true,createSession:async()=>{throw new Error('Old login must never create a session');}},'return POST;');
   const call=async(body)=>{const response=await api.POST(new Request('https://fake.test/api/app',{method:'POST',body:JSON.stringify(body)}));return{status:response.status,body:await response.json()};};
   const get=async()=>{const r=await api.GET(new Request('https://fake.test/api/app?weekStart=2026-10-12'));return{status:r.status,body:await r.json()};};
   return {db,sqlDb,exec,queries,call,get,postgres,login:async()=>{const r=await login(new Request('https://fake.test/api/auth/login',{method:'POST',body:JSON.stringify({username:'alice-account',password:'qa-password'})}));return{status:r.status,body:await r.json()};},actor:value=>{actor=value;},beforeMutation:fn=>{beforeMutation=fn;},failAt:value=>{failAt=value;},

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { navigationLabel, navigationTitle } from "../lib/role-navigation.mjs";
 
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
@@ -46,10 +45,6 @@ test("Teacher action icons and mobile dialogs remain consistent", () => {
   assert.match(page, /<BookPlus \/> Add Class/);
   assert.match(page, /max-h-\[92vh\] overflow-y-auto rounded-2xl sm:max-w-2xl/);
   assert.match(page, /label: "Students"/);
-  // Teacher navigation labels moved to lib/role-navigation.mjs (Frontend Modularization Phase 1).
-  const teacher = { role: "TEACHER" };
-  assert.equal(navigationLabel("classes", teacher), "My Classes");
-  assert.equal(navigationLabel("attendance", teacher), "My Attendance");
-  assert.equal(navigationTitle("classes", teacher), "My Classes");
-  assert.equal(navigationTitle("attendance", teacher), "My Attendance");
+  assert.match(page, /My Classes/);
+  assert.match(page, /My Attendance/);
 });

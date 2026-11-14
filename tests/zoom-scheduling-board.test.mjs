@@ -200,14 +200,11 @@ test("initial Zoom Schedule render succeeds and leaves the teacher API load reac
   assert.match(ui, /loadSchedule\(`\/api\/zoom-schedule\?weekStart=\$\{weekStart\}`, signal\)/);
 });
 
-test("Class Detail opens the Schedule Lesson form; Zoom is routed from it to the existing Zoom Slot Request", async () => {
+test("Class Detail routes Zoom scheduling while preserving the legacy non-Zoom dialog", async () => {
   const page = await read("app/page.tsx");
-  // Both entry points use the same form for every Class; choosing Zoom hands off to Zoom Schedule.
-  assert.match(page, /setScheduleLessonTarget\(\{ classRow: selectedClass, originalLesson: lesson, replacementOnly: true \}\)/);
-  assert.match(page, /requestZoomSlot=\{\(handoff\) => \{/);
-  assert.match(page, /zoomReplacementContext\(handoff\.originalLesson, data\.slotProviderMappings, ""\)/);
-  assert.match(page, /\{ classId, type: "EXTRA", \.\.\.timing \}/);
-  assert.match(page, /canRequestZoom=\{user\.role === "MAIN_ADMIN" \|\| Boolean\(user\.zoomSchedulingEnabled\)\}/);
+  assert.match(page, /selectedClass\.platform_type === "ZOOM"/);
+  assert.match(page, /setZoomContext\(\{ classId:/);
+  assert.match(page, /setZoomContext\(zoomReplacementContext\(lesson, data.slotProviderMappings, reason\)\)/);
   assert.match(page, /setScheduleLessonTarget\(\{ classRow: selectedClass \}\)/);
   assert.match(page, /<ScheduleLessonDialog/);
   assert.match(page, /<ZoomSchedule/);

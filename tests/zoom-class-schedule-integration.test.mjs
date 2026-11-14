@@ -19,8 +19,7 @@ test("Class Schedule consumes finalized Zoom lessons from the authoritative effe
   assert.doesNotMatch(appGet, /FROM zoom_booking_requests[^\n]+UNION|items\.push/);
 
   assert.match(approval, /'EXTRA','ACTIVE'/);
-  assert.match(approval, /newMeetingReplacementStatements\(\{ lessonId, classId: String\(booking\.class_id\)/);
-  assert.match(zoomRoute, /function newMeetingReplacementStatements[\s\S]*'REPLACEMENT','ACTIVE'/);
+  assert.match(approval, /'REPLACEMENT','ACTIVE'/);
   assert.match(approval, /approved_lesson_id=\?/);
   assert.match(approval, /status='BOOKED'/);
 });
