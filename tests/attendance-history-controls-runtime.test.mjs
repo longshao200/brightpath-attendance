@@ -23,16 +23,19 @@ const defaults=compile(initial,{useState:value=>[value,()=>{}],getMalaysiaDefaul
 const historySource=readFileSync(new URL('../components/attendance-history-controls.tsx',import.meta.url),'utf8');
 const filterSource=readFileSync(new URL('../components/report-date-filter.tsx',import.meta.url),'utf8');
 function control(source,state,modules){const output=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;const exports={};new Function('require','exports',output)(name=>name==='react'?{useState:state.useState}:modules[name]??require(name),exports);return exports;}
-function harness(start=defaults.historyStartDate,end=defaults.historyEndDate){
+function harness(start=defaults.historyStartDate,end=defaults.historyEndDate,extraRows=[]){
  const historyState=hooks(),filterState=hooks();
  const primitives={Button:'button',Input:'input',Select:'select',SelectTrigger:'trigger',SelectValue:'value',SelectContent:'content',SelectItem:'option',Calendar:'calendar',Popover:'popover',PopoverTrigger:'trigger',PopoverContent:'content'};
  const uiModules=Object.fromEntries(['button','input','select','popover','calendar'].map(name=>[`@/components/ui/${name}`,primitives]));
  const {ReportDateFilter}=control(filterSource,filterState,uiModules);
  const {AttendanceHistoryControls}=control(historySource,historyState,{...uiModules,'@/components/report-date-filter':{ReportDateFilter},'@/lib/report-month.mjs':{reportMonthWindow},'@/lib/malaysia-date-time':dateModel});
+ const data={classes:[{id:'math',name:'Math',status:'ACTIVE'}],removedClasses:[{id:'archived',name:'Archived Class',status:'ARCHIVED'},{id:'removed',name:'Removed Class',status:'REMOVED'}]};
+ const classSource=page.slice(page.indexOf('  const allClassesForHistory ='),page.indexOf('  const dashboardWeek ='));
+ const classes=compile(classSource,{data},'allClassesForHistory');
  const values={search:'',classId:null,month:defaults.historyMonth,start,end};
- function render(){historyState.reset();return AttendanceHistoryControls({...values,classes:[{id:'math',name:'Math'},{id:'archived',name:'Archived Class'}],today:'2026-10-09',week:helpers.weekForDate('2026-10-09'),formatRange:helpers.formatWeekRange,onSearchChange:value=>{values.search=value;},onClassChange:value=>{values.classId=value;},onMonthChange:value=>{values.month=value;},onRangeChange:(start,end)=>{values.start=start;values.end=end;}});}
+ function render(){historyState.reset();return AttendanceHistoryControls({...values,classes,today:'2026-10-09',week:helpers.weekForDate('2026-10-09'),formatRange:helpers.formatWeekRange,onSearchChange:value=>{values.search=value;},onClassChange:value=>{values.classId=value;},onMonthChange:value=>{values.month=value;},onRangeChange:(start,end)=>{values.start=start;values.end=end;}});}
  function dates(){filterState.reset();return ReportDateFilter(find(render(),node=>node.type===ReportDateFilter).props);}
- const rows=[['old','math','2026-09-30','REGULAR','Algebra'],['first','math','2026-10-01','EXTRA','Algebra'],['last','archived','2026-10-31','REPLACEMENT','Geometry'],['future','math','2026-11-01','REGULAR','Algebra']].map(([id,class_id,lesson_date,type,lesson_note])=>({id,class_id,lesson_date,type,lesson_note,class_name:class_id==='math'?'Math':'Archived Class',teacher_id:'alice'}));
+ const rows=[...extraRows,['old','math','2026-09-30','REGULAR','Algebra'],['first','math','2026-10-01','EXTRA','Algebra'],['last','archived','2026-10-31','REPLACEMENT','Geometry'],['future','math','2026-11-01','REGULAR','Algebra']].map(([id,class_id,lesson_date,type,lesson_note])=>({id,class_id,lesson_date,type,lesson_note,class_name:class_id==='math'?'Math':class_id==='removed'?'Removed Class':'Archived Class',teacher_id:'alice'}));
  const projection=page.slice(page.indexOf('  const visibleHistory ='),page.indexOf('  const allClassesForHistory ='));
  function visible(){return compile(projection,{effectiveAttendanceLesson,data:{history:rows},historyClassFilter:values.classId,historySearch:values.search,historyStartDate:values.start,historyEndDate:values.end,historyTeacherFilter:'all'},'visibleHistory').map(row=>row.id);}
  return {values,render,dates,visible,click(name){button(dates(),name).props.onClick();},changeDate(index,value){elements(dates()).filter(node=>node.type==='input'&&node.props.type==='date')[index].props.onChange({target:{value}});},month(value){find(dates(),node=>node.type==='input'&&node.props.type==='month').props.onChange({target:{value}});}};
@@ -57,8 +60,8 @@ test('History custom and unbounded ranges retain existing date/query behavior, i
  const fromReport=harness('2026-10-01','2026-10-01');assert.deepEqual(fromReport.visible(),['first']);
  assert.match(page,/setHistoryStartDate\(""\)/);assert.match(page,/setHistoryEndDate\(""\)/);assert.match(page,/if\(filters.startDate\)setHistoryStartDate\(filters.startDate\)/);
 });
-test('History Search/Class still combine with date bounds and include archived Classes and every lesson type',()=>{
- const h=harness();find(h.render(),node=>node.type==='select').props.onValueChange('archived');assert.deepEqual(h.visible(),['last']);
+test('History Search and active Class filtering still combine with date bounds',()=>{
+ const h=harness();find(h.render(),node=>node.type==='select').props.onValueChange('math');assert.deepEqual(h.visible(),['first']);
  find(h.render(),node=>node.type==='select').props.onValueChange('all');find(h.render(),node=>node.type==='input').props.onChange({target:{value:'ALGEBRA'}});assert.deepEqual(h.visible(),['first']);
  h.click('All Dates');assert.deepEqual(h.visible(),['old','first','future']);
 });
@@ -71,4 +74,20 @@ test('History inline week navigation/picker keep week mode and inclusive bounds;
  const h=harness();h.click('Week');h.click('Previous history week');assert.equal(h.values.start,'2026-09-28');assert.equal(h.values.end,'2026-10-04');assert.equal(button(h.dates(),'Week').props['aria-pressed'],true);
  h.click('Next history week');assert.equal(h.values.start,'2026-10-05');find(h.dates(),node=>node.type==='input'&&node.props['aria-label']==='Choose history week').props.onChange({target:{value:'2026-12-31'}});assert.equal(h.values.start,'2026-12-28');assert.equal(h.values.end,'2027-01-03');assert.equal(button(h.dates(),'Week').props['aria-pressed'],true);
  h.click('Today');h.click('Previous history period');assert.equal(h.values.start,'2026-10-08');assert.equal(h.values.end,'2026-10-08');h.click('All Dates');assert.equal(button(h.dates(),'Previous history period').props.disabled,true);assert.equal(button(h.dates(),'Next history period').props.disabled,true);
+});
+
+test('History Class options show active Classes and exclude archived and removed Classes',()=>{
+ const h=harness();
+ const options=elements(h.render()).filter(node=>node.type==='option');
+ assert.deepEqual(options.map(node=>[node.props.value,text(node)]),[['all','All Classes'],['math','Math']]);
+ assert.ok(page.includes('classes={allClassesForHistory}'));
+});
+
+test('All Classes retains archived and removed history after selecting an active Class',()=>{
+ const h=harness(undefined,undefined,[['removed-history','removed','2026-10-15','REGULAR','Past lesson']]);
+ assert.deepEqual(h.visible(),['removed-history','first','last']);
+ find(h.render(),node=>node.type==='select').props.onValueChange('math');
+ assert.deepEqual(h.visible(),['first']);
+ find(h.render(),node=>node.type==='select').props.onValueChange('all');
+ assert.deepEqual(h.visible(),['removed-history','first','last']);
 });
