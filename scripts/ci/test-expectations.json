@@ -58,8 +58,8 @@
       "todo": 0
     },
     "tests/attendance-history-controls-runtime.test.mjs": {
-      "tests": 6,
-      "passed": 6,
+      "tests": 8,
+      "passed": 8,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
