@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { X509Certificate } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { EventEmitter } from "node:events";
@@ -9,15 +14,22 @@ import { compile } from "./support/route-runtime.mjs";
 import * as security from "../lib/password-security.mjs";
 import {
   ADMIN_USERNAME, ADMIN_RECOVERY_EMAIL, STAGING_PROJECT, stagingConnectionOptions, normalizeProvisioningUsername, validateProvisioningUsername,
-  provisionMainAdmin, validatePassword, readSecret, readNewPassword, main, safeProvisioningError,
+  provisionMainAdmin, validatePassword, readSecret, readNewPassword, main, safeProvisioningError, validateStagingTarget,
 } from "../scripts/provision-main-admin.mjs";
+import { loadStagingCaFile, SUPABASE_ROOT_2021_CA_SHA256 } from "../scripts/staging-database-ca.mjs";
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const strip = source => source.replace(/^import .*;\n/gm, "").replace(/^export \{[^\n]*\} from [^\n]*\n/gm, "").replace(/^export /gm, "");
 const audience = compile(strip(read("lib/portal-audience.ts")), { AsyncLocalStorage }, "return {runWithPortalContext,currentPortalContext,currentPortalAudience,sessionAllowedForPortal,PORTAL_ACCOUNT_ROLE};");
+// Synthetic loopback-only CA fixture shared with the Test pooler tests; never Supabase material.
+const caFixture = name => new URL(`./fixtures/test-pooler-tls/${name}`, import.meta.url);
+const SYNTHETIC_CA_PATH = fileURLToPath(caFixture("ca.pem"));
+const SYNTHETIC_CA = readFileSync(SYNTHETIC_CA_PATH, "utf8");
+const loadSyntheticCa = path => loadStagingCaFile(path, { expectedSha256: new X509Certificate(SYNTHETIC_CA).fingerprint256 });
 const environment = {
   ENVIRONMENT: "staging", BRIGHTPATH_DATABASE: "postgres", STAGING_SUPABASE_PROJECT_REF: STAGING_PROJECT,
   STAGING_DATABASE_URL: `postgresql://postgres:synthetic-db-credential@db.${STAGING_PROJECT}.supabase.co/postgres`,
+  STAGING_DATABASE_CA_FILE: SYNTHETIC_CA_PATH,
 };
 // Synthetic credentials and recovery address only; no real database is contacted.
 const username = "admin", recoveryEmail = "second.admin@example.test";
@@ -27,11 +39,13 @@ const request = (body, cookie = "") => new Request("https://synthetic.invalid/ap
 });
 
 test("Staging connection pin accepts direct/session-pooler URLs with certificate verification", () => {
-  const direct = stagingConnectionOptions(environment);
+  const direct = stagingConnectionOptions(environment, { loadCa: loadSyntheticCa });
   assert.equal(direct.database, "postgres");
-  assert.equal(direct.ssl.rejectUnauthorized, true);
+  assert.deepEqual(direct.ssl, { rejectUnauthorized: true, servername: `db.${STAGING_PROJECT}.supabase.co`, minVersion: "TLSv1.2", ca: SYNTHETIC_CA });
   const pooler = stagingConnectionOptions({ ...environment,
-    STAGING_DATABASE_URL: `postgres://postgres.${STAGING_PROJECT}:synthetic@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full` });
+    STAGING_DATABASE_URL: `postgres://postgres.${STAGING_PROJECT}:synthetic@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full` }, { loadCa: loadSyntheticCa });
+  assert.deepEqual(pooler.ssl, { rejectUnauthorized: true, servername: "aws-1-ap-southeast-1.pooler.supabase.com", minVersion: "TLSv1.2", ca: SYNTHETIC_CA });
+  assert.equal(pooler.connectionString, undefined);
   assert.equal(pooler.user, `postgres.${STAGING_PROJECT}`);
   assert.equal(pooler.port, 5432);
   assert.equal(ADMIN_USERNAME, "admin");
@@ -102,7 +116,7 @@ test("hidden input does not echo secrets, restores terminal state and handles ca
 test("only explicit CLI execution can connect; imports/build/startup have no provisioning side effects", async () => {
   for (const args of [[], ["--password", "synthetic"], ["--execute", "extra"]]) await assert.rejects(main(args, {}), /EXPLICIT_EXECUTE/);
   await assert.rejects(main(["--execute"], {}), /CONFIGURATION_REJECTED/);
-  await assert.rejects(main(["--execute"], { ...environment, STAGING_MAIN_ADMIN_USERNAME: " " }), /ACCOUNT_INPUT_REJECTED/);
+  await assert.rejects(main(["--execute"], { ...environment, STAGING_MAIN_ADMIN_USERNAME: " " }, { loadCa: loadSyntheticCa }), /ACCOUNT_INPUT_REJECTED/);
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import pg from 'pg';
     pg.Client.prototype.connect = () => { throw Error('unexpected connection'); };
@@ -386,4 +400,65 @@ describe("isolated PostgreSQL provisioning and existing authentication", () => {
 test("raw database failures and connection details never enter operator error output", () => {
   const sensitive = "synthetic-password hash salt connection-string SQL-parameters";
   assert.equal(safeProvisioningError(new Error(sensitive)), "PROVISIONING_FAILED_OR_UNCONFIRMED");
+});
+
+describe("verified Supabase CA trust anchor", () => {
+  test("valid CA: the pinned default is the approved Supabase Root 2021 CA and the reviewed file is the only trust anchor", () => {
+    assert.equal(SUPABASE_ROOT_2021_CA_SHA256,
+      "80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA");
+    const seen = [];
+    const options = stagingConnectionOptions(environment, { loadCa: path => { seen.push(path); return loadSyntheticCa(path); } });
+    assert.deepEqual(seen, [SYNTHETIC_CA_PATH]);
+    assert.equal(options.ssl.ca, SYNTHETIC_CA);
+    assert.equal(options.ssl.rejectUnauthorized, true);
+    assert.equal(options.ssl.servername, options.host);
+    const source = read("scripts/provision-main-admin.mjs") + read("scripts/staging-database-ca.mjs");
+    assert.doesNotMatch(source, /rejectUnauthorized:\s*false|checkServerIdentity|NODE_TLS_REJECT_UNAUTHORIZED\s*=(?!=)/);
+  });
+
+  test("missing CA fails closed with a fixed code before the password prompt or any connection", async () => {
+    for (const value of [undefined, ""]) {
+      assert.throws(() => stagingConnectionOptions({ ...environment, STAGING_DATABASE_CA_FILE: value }), /^ProvisioningError: STAGING_CA_FILE_REQUIRED$/m);
+      // The real readSecret would reject a non-TTY with INTERACTIVE_TERMINAL_REQUIRED; the CA error comes first.
+      const error = await main(["--execute"], { ...environment, STAGING_DATABASE_CA_FILE: value }).catch(e => e);
+      assert.equal(safeProvisioningError(error), "STAGING_CA_FILE_REQUIRED");
+    }
+  });
+
+  test("invalid or mismatched CA files fail closed with redacted fixed codes", async () => {
+    // The real loader pins the Supabase root, so the synthetic CA is a fingerprint mismatch.
+    assert.equal(safeProvisioningError(await main(["--execute"], environment).catch(e => e)), "STAGING_CA_FINGERPRINT_MISMATCH");
+    const dir = await mkdtemp(join(tmpdir(), "brightpath-provisioning-ca-"));
+    try {
+      const candidates = {
+        text: "not a certificate",
+        leaf: readFileSync(caFixture("server.pem"), "utf8"),
+        privateKey: readFileSync(caFixture("server-key.pem"), "utf8"),
+        bundle: SYNTHETIC_CA + SYNTHETIC_CA,
+      };
+      for (const [name, content] of Object.entries(candidates)) {
+        const path = join(dir, `synthetic-${name}.pem`);
+        await writeFile(path, content);
+        const error = await main(["--execute"], { ...environment, STAGING_DATABASE_CA_FILE: path }, { loadCa: loadSyntheticCa }).catch(e => e);
+        assert.equal(safeProvisioningError(error), "STAGING_CA_FILE_INVALID", name);
+        assert.doesNotMatch(`${error.message}`, /synthetic-|BEGIN|brightpath-provisioning-ca-/);
+      }
+      const missing = await main(["--execute"], { ...environment, STAGING_DATABASE_CA_FILE: join(dir, "absent.pem") }, { loadCa: loadSyntheticCa }).catch(e => e);
+      assert.equal(safeProvisioningError(missing), "STAGING_CA_FILE_INVALID");
+      const unexpected = await main(["--execute"], environment, { loadCa: () => { throw new Error(`leak ${dir}`); } }).catch(e => e);
+      assert.equal(safeProvisioningError(unexpected), "STAGING_CA_FILE_INVALID");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("target guard is evaluated before the CA file and provisioning re-checks the target without reading it", async () => {
+    let reads = 0;
+    const counting = path => { reads++; return loadSyntheticCa(path); };
+    assert.throws(() => stagingConnectionOptions({ ...environment, STAGING_SUPABASE_PROJECT_REF: "another-project" }, { loadCa: counting }), /STAGING_CONFIGURATION_REJECTED/);
+    assert.throws(() => stagingConnectionOptions({ ...environment, NODE_TLS_REJECT_UNAUTHORIZED: "0" }, { loadCa: counting }), /STAGING_CONFIGURATION_REJECTED/);
+    assert.equal(reads, 0);
+    assert.deepEqual(validateStagingTarget({ ...environment, STAGING_DATABASE_CA_FILE: undefined }),
+      { host: `db.${STAGING_PROJECT}.supabase.co`, user: "postgres", password: "synthetic-db-credential" });
+  });
 });

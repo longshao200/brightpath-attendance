@@ -546,8 +546,8 @@
       "todo": 0
     },
     "tests/main-admin-provisioning.test.mjs": {
-      "tests": 21,
-      "passed": 21,
+      "tests": 25,
+      "passed": 25,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

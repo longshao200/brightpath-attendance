@@ -5,7 +5,11 @@
  * approved secret store (never put credentials in arguments or shell history), then:
  * ENVIRONMENT=staging BRIGHTPATH_DATABASE=postgres \
  * STAGING_SUPABASE_PROJECT_REF=xuudylagbzxigkovxdpd \
+ * STAGING_DATABASE_CA_FILE="$HOME/supabase-ca/prod-ca-2021.crt" \
  * node scripts/provision-main-admin.mjs --execute
+ * STAGING_DATABASE_CA_FILE must be the independently verified Supabase Root 2021 CA
+ * (exact pinned SHA-256 fingerprint, see scripts/staging-database-ca.mjs). It is the only
+ * trust anchor; a missing, invalid or mismatched file fails before the password prompt.
  * Optional non-secret STAGING_MAIN_ADMIN_USERNAME selects a unique login username;
  * unset defaults to admin (normalized ADMIN). Recovery email remains separately
  * fixed to onlinetuitionwangke@gmail.com. Conflicting identities are rejected.
@@ -20,6 +24,7 @@ import { emitKeypressEvents } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { Client } from "pg";
 import { hashPassword, verifyPassword } from "../lib/password-security.mjs";
+import { loadStagingCaFile, STAGING_CA_ERROR_CODES } from "./staging-database-ca.mjs";
 
 export const STAGING_PROJECT = "xuudylagbzxigkovxdpd";
 export const ADMIN_USERNAME = "admin";
@@ -41,7 +46,8 @@ export function validateProvisioningUsername(value = ADMIN_USERNAME) {
   return username;
 }
 
-export function stagingConnectionOptions(environment) {
+// Staging target guard (environment, project, URL shape). Performs no file or network access.
+export function validateStagingTarget(environment) {
   if (environment.ENVIRONMENT !== "staging" || environment.BRIGHTPATH_DATABASE !== "postgres"
       || environment.STAGING_SUPABASE_PROJECT_REF !== STAGING_PROJECT
       || environment.NODE_TLS_REJECT_UNAUTHORIZED === "0") reject("STAGING_CONFIGURATION_REJECTED");
@@ -55,9 +61,18 @@ export function stagingConnectionOptions(environment) {
   if (!["postgres:", "postgresql:"].includes(url.protocol) || (!direct && !pooler)
       || url.pathname !== "/postgres" || (url.port && url.port !== "5432") || !password || url.hash
       || [...url.searchParams].some(([key, value]) => key !== "sslmode" || value !== "verify-full")) reject("STAGING_CONNECTION_REJECTED");
-  // Explicit fields prevent PG* environment defaults or URL options weakening TLS.
-  return { host: url.hostname, port: 5432, user: username, password, database: "postgres",
-    ssl: { rejectUnauthorized: true }, connectionTimeoutMillis: 10_000,
+  return { host: url.hostname, user: username, password };
+}
+
+export function stagingConnectionOptions(environment, { loadCa = loadStagingCaFile } = {}) {
+  const { host, user, password } = validateStagingTarget(environment);
+  let ca;
+  try { ca = loadCa(environment.STAGING_DATABASE_CA_FILE); }
+  catch (error) { reject(STAGING_CA_ERROR_CODES.includes(error?.code) ? error.code : "STAGING_CA_FILE_INVALID"); }
+  // Explicit fields prevent PG* environment defaults or URL options weakening TLS. The verified
+  // Supabase root is the only trust anchor; certificate and hostname verification stay enforced.
+  return { host, port: 5432, user, password, database: "postgres",
+    ssl: { rejectUnauthorized: true, servername: host, minVersion: "TLSv1.2", ca }, connectionTimeoutMillis: 10_000,
     application_name: "brightpath-manual-main-admin-provisioning" };
 }
 
@@ -146,7 +161,7 @@ function matchesAccount(row, username, normalized, recoveryEmail) {
 }
 
 export async function provisionMainAdmin(client, { environment, password, username = ADMIN_USERNAME, recoveryEmail = ADMIN_RECOVERY_EMAIL }) {
-  stagingConnectionOptions(environment);
+  validateStagingTarget(environment);
   username = validateProvisioningUsername(username);
   if (typeof recoveryEmail !== "string") reject("ACCOUNT_INPUT_REJECTED");
   recoveryEmail = recoveryEmail.trim().toLowerCase();
@@ -205,9 +220,9 @@ export function safeProvisioningError(error) {
   return error instanceof ProvisioningError ? error.message : "PROVISIONING_FAILED_OR_UNCONFIRMED";
 }
 
-export async function main(args = process.argv.slice(2), environment = process.env) {
+export async function main(args = process.argv.slice(2), environment = process.env, { loadCa = loadStagingCaFile } = {}) {
   if (args.length !== 1 || args[0] !== "--execute") reject("EXPLICIT_EXECUTE_COMMAND_REQUIRED");
-  const options = stagingConnectionOptions(environment);
+  const options = stagingConnectionOptions(environment, { loadCa });
   const username = validateProvisioningUsername(environment.STAGING_MAIN_ADMIN_USERNAME);
   let password = await readNewPassword();
   const client = new Client(options);
