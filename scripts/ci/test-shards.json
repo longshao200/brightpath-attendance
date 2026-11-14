@@ -2,7 +2,7 @@
   "sourceSha": "5aa3fd1fdb9ecb6fe6bbfac1fe3b2be866bb4250",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    673196.1810269996,
+    677303.7572979996,
     673203.3627090002
   ],
   "timingsMs": {
@@ -266,7 +266,8 @@
     "tests/attendance-window-student-edit.test.mjs": 10.391704,
     "tests/regular-zoom-occurrence-actions.test.mjs": 8.942462,
     "tests/rendered-html.test.mjs": 8.336066,
-    "tests/student-bulk-permanent-remove.test.mjs": 7.359967
+    "tests/student-bulk-permanent-remove.test.mjs": 7.359967,
+    "tests/main-admin-provisioning.test.mjs": 4107.576271
   },
   "shards": [
     [
@@ -399,7 +400,8 @@
       "tests/zoom-schedule-lesson-actions.test.mjs",
       "tests/zoom-scheduling-board.test.mjs",
       "tests/zoom-slot-reconciliation.test.mjs",
-      "tests/zoom-two-account-phase2-phase3.test.mjs"
+      "tests/zoom-two-account-phase2-phase3.test.mjs",
+      "tests/main-admin-provisioning.test.mjs"
     ],
     [
       "tests/attendance-health.test.mjs",
