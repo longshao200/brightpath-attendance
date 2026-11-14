@@ -3271,7 +3271,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     && (!historyStartDate || String(row.lesson_date) >= historyStartDate)
     && (!historyEndDate || String(row.lesson_date) <= historyEndDate)
     && (!historySearch || `${String(row.class_name)} ${String(row.lesson_note ?? "")}`.toLowerCase().includes(historySearch.toLowerCase())));
-  const allClassesForHistory = [...data.classes, ...data.removedClasses];
+  const allClassesForHistory = data.classes;
   const dashboardWeek = { start: dashboardWeekStart, end: addIsoDays(dashboardWeekStart, 6) };
   const dashboardOccurrenceMap = new Map<string, Record<string, unknown>>();
   data.upcoming.forEach((row) => {
