@@ -393,3 +393,29 @@ export const lessonQrCredentials = sqliteTable("lesson_qr_credentials", {
   check("lesson_qr_credentials_lock_version_check", sql`${table.lockVersion} >= 0`),
   uniqueIndex("lesson_qr_effective_lesson_unique").on(sql`COALESCE(${table.activeLessonInstanceId},${table.lessonInstanceId})`),
 ]);
+
+export const accountActivity = sqliteTable('account_activity', {
+  accountId: text('account_id').primaryKey().references(() => accounts.id, { onDelete: 'cascade' }),
+  lastAccessAt: text('last_access_at').notNull(),
+});
+
+export const accountPreferences = sqliteTable("account_preferences", {
+  accountId: text("account_id").primaryKey().references(() => accounts.id, { onDelete: "cascade" }),
+  theme: text("theme").notNull().default("light"),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [check("account_preferences_theme_check", sql`${table.theme} in ('light', 'dark')`)]);
+
+// Shared by pending-request and confirmed-approval email events.
+export const zoomNotificationDeliveries = sqliteTable("zoom_notification_deliveries", {
+ deliveryKey: text("delivery_key").primaryKey(),
+ eventType: text("event_type").notNull(),
+ requestId: text("request_id").notNull(),
+ accountId: text("account_id").notNull(),
+ recipient: text("recipient").notNull(),
+ messagePayload: text("message_payload").notNull(),
+ status: text("status").notNull(),
+ attempts: integer("attempts").notNull().default(1),
+ providerId: text("provider_id"),
+ createdAt: text("created_at").notNull(),
+ updatedAt: text("updated_at").notNull(),
+});

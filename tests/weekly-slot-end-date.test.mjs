@@ -319,8 +319,8 @@ test('one nullable end_date column is added in both dialects with no backfill', 
   }
   assert.match(schema, /endDate: text\("end_date"\),/);
   assert.match(schemaPg, /endDate: date\("end_date", \{ mode: "string" \}\),/);
-  assert.equal(JSON.parse(journal).entries.at(-1).tag, '0030_weekly_slot_end_date');
-  assert.equal(JSON.parse(journalPg).entries.at(-1).tag, '0035_weekly_slot_end_date');
+  assert.ok(JSON.parse(journal).entries.some(({ tag }) => tag === '0030_weekly_slot_end_date'));
+  assert.ok(JSON.parse(journalPg).entries.some(({ tag }) => tag === '0035_weekly_slot_end_date'));
   const adapter = await read('lib/postgres-d1-adapter.ts');
   assert.match(adapter, /dateOnlyColumns = new Set\(\["start_date", "end_date",/);
 });

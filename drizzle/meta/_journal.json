@@ -169,6 +169,27 @@
       "when": 1793000000000,
       "tag": "0030_weekly_slot_end_date",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1794700800000,
+      "tag": "0027_account_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1794704400000,
+      "tag": "0028_account_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1794758400000,
+      "tag": "0029_zoom_notification_deliveries",
+      "breakpoints": true
     }
   ]
 }

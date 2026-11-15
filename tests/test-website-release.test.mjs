@@ -109,7 +109,7 @@ test('secret installer requires strict Test operator identity and rejects modifi
 test('operator secret install transfers only the existing synthetic key, no rotation or account writes', async () => {
   const environment={CLOUDFLARE_ACCOUNT_ID:TEST_ACCOUNT,CLOUDFLARE_API_TOKEN:'synthetic-test-token',TEST_SIGNING_KEY_INSTALL_DATABASE_URL:`postgres://postgres:synthetic@${TEST_RESOURCES.host}:5432/postgres`};
   let installed=false;const queries=[];
-  const result=await installExistingTestSigningKey(environment,async()=>({connect:async()=>{},end:async()=>{},query:async sql=>{queries.push(sql);return {rows:[{username:'postgres',database:'postgres',project_ref:TEST_RESOURCES.project,plan_sha256:'32da64c69baf7c8268d80c70b2c8a916a59b2ee70d4bed4d7a87b7f9f0dcca6e',tls:true,signing_key:'d'.repeat(64)}]};}}),async(url,init)=>{
+  const result=await installExistingTestSigningKey(environment,async()=>({connect:async()=>{},end:async()=>{},query:async sql=>{queries.push(sql);return {rows:[{username:'postgres',database:'postgres',project_ref:TEST_RESOURCES.project,plan_sha256:TEST_RESOURCES.bootstrapPlanSha256,tls:true,signing_key:'d'.repeat(64)}]};}}),async(url,init)=>{
     assert.equal(init.redirect,'error');
     if(url.endsWith('/subdomain'))return Response.json({success:true,result:{enabled:false,previews_enabled:false}});
     if(url.endsWith('/secrets')){

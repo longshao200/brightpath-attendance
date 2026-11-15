@@ -1,3 +1,4 @@
+import { notifyApprovedZoomBooking } from '@/lib/zoom-approval-email';
 import { withDatabaseTimings, withoutDatabaseTimings } from '@/lib/database-operation-timing';
 import { notifyPendingZoomBooking } from "@/lib/zoom-booking-email";
 import { zoomLifecycleStatus } from "@/lib/zoom-lifecycle-v3";
@@ -233,6 +234,13 @@ async function approvalOriginalLesson(booking: Row) {
   return originals.results.length === 1 ? eligibleOriginalLesson(String(booking.class_id), String(originals.results[0].id), String(booking.id)) : null;
 }
 
+function deferApprovalEmail(db: ReturnType<typeof getDb>, bookingId: string, confirmedJoinUrl: unknown = null) {
+  try { waitUntil(notifyApprovedZoomBooking(db,env,bookingId,confirmedJoinUrl).catch(() => {
+    console.error('brightpath_zoom_approval_notification',{requestId:bookingId,outcome:'delivery_failed'});
+  })); }
+  catch { console.error('brightpath_zoom_approval_notification',{requestId:bookingId,outcome:'registration_failed'}); }
+}
+
 async function finishReplacementBooking(booking: Row,user: User,status=200) {
   try{
     const result=await bookZoomReplacement(booking,user.id,()=>approvalOriginalLesson(booking),()=>selectedBookingTeacherAuthorized(String(booking.class_id),String(booking.teacher_id)));
@@ -241,6 +249,7 @@ async function finishReplacementBooking(booking: Row,user: User,status=200) {
       try{await syncLessonToGoogle(String(result.lessonId),{operation:'zoom_booking_approved'});}
       finally{console.info('brightpath_zoom_approval_calendar_timing',{duration_ms:Math.round(performance.now()-started),deferred:true});}
     }));
+    if(result.status==='BOOKED')deferApprovalEmail(getDb(),String(booking.id));
     return Response.json(result,{status});
   }catch(error){
     if(((error instanceof Error&&'code' in error&&error.code==='ZOOM_V3_BLOCKED')||await getDb().prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3:booking-${String(booking.id)}`).first()))return Response.json({ok:false,error:error instanceof Error?error.message:'Occurrence move is unverified; retry the same booking.',code:'ZOOM_V3_BLOCKED',id:booking.id,status:'PENDING',bookingSaved:true},{status:409});
@@ -507,6 +516,20 @@ async function handlePost(request: Request) {
           AND (b.original_lesson_id IS NULL OR li.replaces_lesson_id=b.original_lesson_id)`).bind(clean(body.bookingId)).first<Row>();
       return Response.json(booking?{ok:true,id:booking.id,status:'BOOKED',lessonId:booking.approved_lesson_id,providerStatus:booking.provider_status,providerAccountKey:booking.provider_account_key,providerMeetingId:booking.provider_meeting_id,retried:true}:{ok:false,status:'UNCONFIRMED'},{headers:{'Cache-Control':'private, no-store'}});
     }
+    if (body.action === 'approved_email_retry' || body.action === 'approved_email_status') {
+      if(user.role!=='MAIN_ADMIN')return Response.json({error:'Main Admin only.'},{status:403});
+      const id=clean(body.bookingId);
+      if(body.action==='approved_email_retry') await notifyApprovedZoomBooking(db,env,id);
+      const result=await db.prepare("SELECT account_id,status,attempts,updated_at FROM zoom_notification_deliveries WHERE request_id=? AND event_type=? ORDER BY account_id").bind(id,'approved').all();
+      return Response.json({ok:true,deliveries:result.results},{headers:{'Cache-Control':'private, no-store'}});
+    }
+    if (body.action === 'pending_email_retry' || body.action === 'pending_email_status') {
+      if(user.role!=='MAIN_ADMIN')return Response.json({error:'Main Admin only.'},{status:403});
+      const id=clean(body.bookingId);
+      if(body.action==='pending_email_retry') await notifyPendingZoomBooking(db,env,id);
+      const result=await db.prepare("SELECT account_id,status,attempts,updated_at FROM zoom_notification_deliveries WHERE request_id=? AND event_type=? ORDER BY account_id").bind(id,'pending').all();
+      return Response.json({ok:true,deliveries:result.results},{headers:{'Cache-Control':'private, no-store'}});
+    }
     if (body.action === "approve") {
       const approvalStarted=requestStarted;
       if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can approve Zoom bookings." }, { status: 403 });
@@ -549,7 +572,8 @@ async function handlePost(request: Request) {
       if (claimed.meta.changes !== 1) return Response.json({ error: "This booking is already being reviewed. Refresh before retrying." }, { status: 409 });
       const providerBooking = { ...booking, provider_account_key: providerAccountKey };
       const providerStarted=performance.now();
-      try { await createOrVerifyZoomBookingMeeting(providerBooking); }
+      let confirmedJoinUrl: string | null = null;
+      try { const confirmed=await createOrVerifyZoomBookingMeeting(providerBooking); confirmedJoinUrl=zoomMeetingJoinUrl(confirmed.meeting.join_url); }
       catch (error) {
         await db.prepare("UPDATE zoom_booking_requests SET provider_status=CASE WHEN provider_status='PROVIDER_MISSING' THEN provider_status ELSE 'FAILED' END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(bookingId).run().catch(() => undefined);
         return Response.json(safeProviderError(error), { status: 502 });
@@ -577,6 +601,7 @@ async function handlePost(request: Request) {
       }
       waitUntil(syncLessonToGoogle(lessonId,{operation:"zoom_booking_approved"}).then(()=>undefined));
       const completed = await db.prepare("SELECT provider_meeting_id FROM zoom_booking_requests WHERE id=? AND status='BOOKED' LIMIT 1").bind(bookingId).first<Row>();
+      if(completed?.provider_meeting_id)deferApprovalEmail(db,bookingId,confirmedJoinUrl);
       timings.publish=performance.now()-publishStarted;
       return finish(Response.json({ ok: true, status: "BOOKED", lessonId, providerStatus: "BOOKED", providerAccountKey, providerMeetingId: completed?.provider_meeting_id }));
     }
