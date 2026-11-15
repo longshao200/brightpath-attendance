@@ -1,0 +1,63 @@
+{
+  "recorded_at": "2026-11-15T17:24:21.126600+08:00",
+  "baseline_main": "03ef5312f805c0b250f3b3944c828cea87912a54",
+  "branch": "feature/zoom-local-class-lifecycle",
+  "environment": "local synthetic SQLite and PGlite, mocked Zoom transport",
+  "focused": {
+    "status": "PASS",
+    "summary": {
+      "tests": 41,
+      "pass": 41,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    }
+  },
+  "full": {
+    "command": "PATH=/tmp/zoom-sqlite/usr/bin:$PATH npm test",
+    "status": "PASS",
+    "summary": {
+      "tests": 2550,
+      "pass": 2549,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 1
+    },
+    "skip_reason": "Existing Windows-only masked helper test"
+  },
+  "standalone_build": {
+    "command": "npm run build",
+    "status": "PASS"
+  },
+  "lint": {
+    "command": "npm run lint",
+    "status": "PASS",
+    "errors": 0,
+    "existing_warnings": 2
+  },
+  "diff_check": {
+    "commands": [
+      "git diff --check",
+      "git diff --cached --check"
+    ],
+    "status": "PASS"
+  },
+  "conflict_marker_scan": {
+    "status": "PASS",
+    "pattern": "^(<<<<<<< |=======|>>>>>>> )"
+  },
+  "supplemental_typecheck": {
+    "command": "npx tsc --noEmit --incremental false",
+    "status": "BASELINE_FAILURE",
+    "baseline_diagnostics": 41,
+    "branch_diagnostics": 41,
+    "new_diagnostic_headlines": 0
+  },
+  "migrations": "NONE",
+  "real_provider_calls": "NONE",
+  "staging_qa": "NOT RUN",
+  "deployment": "NOT RUN",
+  "production_changes": "NONE",
+  "merge": "NOT RUN",
+  "next_gate": "Draft PR review and CI; separately authorized staging deployment and real provider/role QA before release"
+}

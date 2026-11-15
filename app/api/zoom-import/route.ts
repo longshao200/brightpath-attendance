@@ -214,7 +214,7 @@ export async function GET(request: Request) {
       const mapping = mappingByMeeting.get(`${normalized.providerAccountKey}:${normalized.meetingId}`);
       // A released meeting may retain its original deterministic Class as history.
       // Only that collision needs a fresh review ID; retries retain the saved draft.
-      const importMutationId = !mapping && occupied.has(zoomImportMutationId(normalized.providerAccountKey, normalized.meetingId)) ? crypto.randomUUID() : undefined;
+      const importMutationId = zoomImportDisposition(mapping) === "UNLINKED" && occupied.has(zoomImportMutationId(normalized.providerAccountKey, normalized.meetingId)) ? crypto.randomUUID() : undefined;
       const disposition = zoomImportDisposition(mapping);
       const verified = disposition === "LINKED";
       const linkedClass = verified && mapping?.class_id ? classes.results.find((row) => row.id === mapping.class_id) : null;

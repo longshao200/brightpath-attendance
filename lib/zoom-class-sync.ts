@@ -6,7 +6,6 @@ import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZ
 import { validateZoomWeeklyMeeting, zoomSlotSeriesExpiry, zoomWeeklyRecurrence } from "@/lib/zoom-recurrence.mjs";
 import { isZoomResourceAbsent, removeExactZoomOccurrence, removeOwnedZoomMappings, removeFutureZoomOccurrences, zoomCleanupErrorCode, selectOccurrenceMapping } from "@/lib/zoom-class-lifecycle.mjs";
 import { shouldReconcileZoomSlot } from "@/lib/zoom-slot-reconciliation.mjs";
-import { currentMalaysiaDate, futureRegularDates } from "@/lib/regular-lesson-dates.mjs";
 
 type Row = Record<string, unknown>;
 const MALAYSIA_TIMEZONE = "Asia/Kuala_Lumpur";
@@ -359,162 +358,119 @@ async function verifiedMeeting(providerAccountKey: ZoomProviderAccountKey, token
   return verification;
 }
 
-async function excludedRestoreDates(classId:string,slotId:unknown){
-  const result=await getDb().prepare("SELECT li.lesson_date FROM lesson_instances li WHERE li.class_id=? AND (li.class_slot_id=? OR (li.class_slot_id IS NULL AND ? IS NULL)) AND li.type='REGULAR' AND (li.status IN ('CANCELLED','REPLACED','COMPLETED') OR EXISTS(SELECT 1 FROM audit_logs a WHERE a.action='ZOOM_RESTORE_PROVIDER' AND a.entity_type='LESSON_INSTANCE' AND a.entity_id=li.id))").bind(classId,slotId??null,slotId??null).all<Row>();
-  return new Set(result.results.map(row=>String(row.lesson_date)));
-}
-
-/** Replace an unusable archived series with a newly-created identity. Old
- * mappings remain retained as IGNORED; historical Lesson identities are unchanged. */
-async function renewArchivedZoomSeries(classRow:Row,rule:Row,existing:Row,actorId:string,cycle:Row){
-  const db=getDb(),classId=String(classRow.id),slotId=rule.class_slot_id?String(rule.class_slot_id):null;
-  const today=currentMalaysiaDate();
-  const excluded=await excludedRestoreDates(classId,slotId);
-  const dates=futureRegularDates(rule,today,8).filter(date=>!excluded.has(date)).filter(date=>Date.parse(`${date}T${String(rule.start_time).slice(0,5)}:00+08:00`)>=Date.now());
-  if(!dates.length)throw new Error('No eligible future Zoom schedule is available for Restore.');
-  const key=`zoom-restored-series:${classId}:${slotId??'legacy'}:cycle:${String(cycle.generation)}`;
-  const restoreTarget={classId,slotId,name:classRow.name,subject:classRow.subject,teacherId:classRow.teacher_id??null,startDate:rule.start_date,startTime:rule.start_time,endTime:rule.end_time,weekday:rule.weekly_day,account:existing.provider_account_key,oldMeetingId:String(existing.zoom_meeting_id),hostId:existing.zoom_host_id};
-  let prior=await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(key).first<Row>();
-  const currentInput=providerInput({...classRow,...rule,start_date:dates[0]});
-  if(!prior){
-    // Upgrade safely: an unpublished pre-cycle POST may already have created a
-    // resource. Adopt its marker/phase instead of creating a second meeting.
-    const oldReceipt=await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(`zoom-restored-series:${classId}:${slotId??'legacy'}`).first<Row>();
-    const legacy=oldReceipt?JSON.parse(String(oldReceipt.metadata)):null;
-    if(legacy&&['READY','CREATING','CREATED','VERIFIED'].includes(legacy.phase)&&String(legacy.meetingId??'')!==String(existing.zoom_meeting_id)){
-      const receipts=await db.prepare("SELECT id,metadata FROM audit_logs WHERE action='ZOOM_RESTORE_PROVIDER' AND entity_type='CLASS' AND entity_id=?").bind(classId).all<Row>();
-      const commits=await db.prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_CLASS_RESTORE_COMMIT' AND entity_type='CLASS' AND entity_id=?").bind(classId).all<Row>();
-      const publishedCycles=new Set(commits.results.map(row=>String(JSON.parse(String(row.metadata)).generation)));
-      const alreadyPublished=receipts.results.some(row=>{const saved=JSON.parse(String(row.metadata));return saved.phase==='VERIFIED'&&saved.classId===classId&&saved.operationId===legacy.operationId&&saved.providerAccountKey===existing.provider_account_key&&(String(saved.meetingId)===String(existing.zoom_meeting_id)||publishedCycles.has(String(row.id).split(':cycle:').at(-1)??''));});
-      if(!alreadyPublished){
-        if(legacy.classId!==classId||legacy.providerAccountKey!==existing.provider_account_key||String(legacy.oldMeetingId)!==String(existing.zoom_meeting_id)||typeof legacy.operationId!=='string'||['topic','duration','timezone','recurrence'].some(field=>JSON.stringify(legacy.input?.[field])!==JSON.stringify((currentInput as unknown as Row)[field]))||String(legacy.input?.startTime).slice(10)!==currentInput.startTime.slice(10))throw Object.assign(new Error('The recorded Class creation target changed; reconciliation is required before a new meeting can be created.'),{restoreConflict:true});
-        await db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_RESTORE_PROVIDER','CLASS',?,?) ON CONFLICT(id) DO NOTHING").bind(key,actorId,classId,JSON.stringify({...legacy,restoreTarget})).run();
-        prior=await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(key).first<Row>();
+/** Class Restore only verifies saved identities. Lesson-level Restore remains independent. */
+export async function verifyZoomClassRestore(classId: string, actorId: string) {
+  const db = getDb();
+  const classRow = await activeClass(classId);
+  if (!classRow || !actorId) throw new Error('zoom_restore_class_missing');
+  if (classRow.status === 'ACTIVE') return {status:'MATCHED' as const, failures:[]};
+  const slots = await db.prepare(`SELECT ws.id AS class_slot_id,ws.weekday AS weekly_day,
+    COALESCE(ws.start_date,?) AS start_date,ws.end_date,ws.start_time,ws.end_time,
+    pm.provider_account_key AS expected_account,pm.external_resource_id AS expected_meeting,pm.status AS mapping_status
+    FROM class_weekly_slots ws LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
+    WHERE ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' ORDER BY ws.id`).bind(classRow.start_date,classId).all<Row>();
+  const rules = slots.results.length ? slots.results : classRow.platform_type === 'ZOOM' ? [{...classRow,class_slot_id:null}] : [];
+  const owned = (await mappings(classId)).results;
+  const failures: Row[] = [];
+  const resources = new Map<string, Awaited<ReturnType<typeof getZoomMeeting>>['data']>();
+  const items: {rule:Row; existing:Row}[] = [];
+  const today = new Date(Date.now()+8*3600_000).toISOString().slice(0,10);
+  const endedRules = rules.filter(rule=>rule.class_slot_id && rule.end_date && String(rule.end_date).slice(0,10)<today);
+  for (const rule of rules) {
+    // End Date is local: ended Regular slots need no provider verification.
+    if (endedRules.includes(rule)) continue;
+    const candidates = owned.filter(row => rule.class_slot_id
+      ? row.provider_account_key === rule.expected_account && slotReferencesMeeting(rule.expected_meeting,row.zoom_meeting_id,rule.class_slot_id)
+      : row.class_slot_id == null);
+    const existing = candidates.length === 1 ? candidates[0] : null;
+    const identity = {classSlotId:String(rule.class_slot_id ?? 'legacy'),providerAccountKey:String(existing?.provider_account_key ?? rule.expected_account ?? 'UNKNOWN')};
+    let reason = !existing ? 'ORIGINAL_MAPPING_MISSING_OR_AMBIGUOUS' : '';
+    if (existing && (!['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'].includes(identity.providerAccountKey) || !/^\d+$/.test(String(existing.zoom_meeting_id)) || !Number.isSafeInteger(Number(existing.zoom_meeting_id)) || Number(existing.zoom_meeting_id)<=0 || !existing.zoom_host_id)) reason='ORIGINAL_MAPPING_INVALID';
+    if (reason || !existing) { failures.push({...identity,reason,status:'BLOCKED'}); continue; }
+    try {
+      const account = identity.providerAccountKey as ZoomProviderAccountKey;
+      const key = `${account}:${String(existing.zoom_meeting_id)}`;
+      if (!resources.has(key)) {
+        const token = await getZoomAccessToken(account);
+        resources.set(key,(await getZoomMeeting(account,token,Number(existing.zoom_meeting_id))).data);
       }
+      const meeting = resources.get(key)!;
+      if (String(meeting.id)!==String(existing.zoom_meeting_id) || meeting.host_id!==existing.zoom_host_id) reason='ORIGINAL_PROVIDER_IDENTITY_MISMATCH';
+      else if (['deleted','cancelled'].includes(String(meeting.status).toLowerCase())) reason='ORIGINAL_MEETING_MISSING';
+      else {
+        const normalized = normalizeZoomMeeting(meeting as unknown as Row,'',account);
+        if (!normalized.supported || !normalized.weeklyDays.includes(Number(rule.weekly_day)) || normalized.startTime!==String(rule.start_time).slice(0,5) || normalized.endTime!==String(rule.end_time).slice(0,5)
+          || !meeting.occurrences?.some(row=>row.status!=='deleted' && Date.parse(String(row.start_time))>=Date.now())) reason='FUTURE_OCCURRENCES_NOT_RECOVERED';
+      }
+      if (reason) failures.push({...identity,reason,status:'BLOCKED'});
+      else items.push({rule,existing});
+    } catch (error) {
+      // A generic HTTP 404/auth/transport failure is not proof of provider absence.
+      const reason = error instanceof ZoomApiError && error.zoomCode===3001 ? 'ORIGINAL_MEETING_MISSING'
+        : error instanceof ZoomApiError && error.status===404 ? 'RESTORE_VERIFICATION_FAILED' : zoomRestoreFailureReason(error);
+      failures.push({...identity,reason,status:'FAILED'});
     }
   }
-  const input=prior?JSON.parse(String(prior.metadata)).input:currentInput;
-  const identity=await createFreshZoomRestoreMeeting({key,requireSavedHost:true,restoreTarget,entityType:'CLASS',entityId:classId,classId,actorId,providerAccountKey:String(existing.provider_account_key),oldMeetingId:String(existing.zoom_meeting_id),oldHostId:String(existing.zoom_host_id),input,
-    guard:async()=>{
-      const currentClass=await activeClass(classId);
-      if(!currentClass||!['ARCHIVED','REMOVED'].includes(String(currentClass.status))||['name','subject','teacher_id'].some(field=>currentClass[field]!==classRow[field]))return false;
-      const currentCycle=await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_RESTORE_CYCLE'").bind(`zoom-class-cycle:${classId}`).first<Row>();
-      if(!currentCycle||String(currentCycle.metadata)!==String(cycle.metadata))return false;
-      const currentRule=slotId?await db.prepare("SELECT ws.*,pm.provider_account_key AS expected_account,pm.external_resource_id AS expected_meeting FROM class_weekly_slots ws LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'").bind(slotId,classId).first<Row>():currentClass;
-      return Boolean(currentRule&&['start_date','start_time','end_time'].every(field=>(field==='start_date'?(currentRule.start_date??currentClass.start_date):currentRule[field])===rule[field])&&Number(currentRule[slotId?'weekday':'weekly_day'])===Number(rule.weekly_day)&&(!slotId||(currentRule.expected_account===existing.provider_account_key&&(!currentRule.expected_meeting||slotReferencesMeeting(currentRule.expected_meeting,existing.zoom_meeting_id,slotId)))));
-    }});
-  const token=await getZoomAccessToken(identity.providerAccountKey as ZoomProviderAccountKey);
-  const meeting=(await getZoomMeeting(identity.providerAccountKey as ZoomProviderAccountKey,token,Number(identity.zoomMeetingId))).data;
-  const removedDates=new Set<string>();
-  for(const row of meeting.occurrences??[]){const date=new Intl.DateTimeFormat('en-CA',{timeZone:MALAYSIA_TIMEZONE}).format(new Date(String(row.start_time)));if(excluded.has(date)&&row.status!=='deleted'&&row.occurrence_id){await deleteZoomMeetingOccurrence(identity.providerAccountKey as ZoomProviderAccountKey,token,Number(identity.zoomMeetingId),row.occurrence_id);removedDates.add(date);}}
-  const confirmed=removedDates.size?(await getZoomMeeting(identity.providerAccountKey as ZoomProviderAccountKey,token,Number(identity.zoomMeetingId))).data:meeting;
-  if((confirmed.occurrences??[]).some(row=>row.status!=='deleted'&&excluded.has(new Intl.DateTimeFormat('en-CA',{timeZone:MALAYSIA_TIMEZONE}).format(new Date(String(row.start_time))))))throw new Error('A protected cancelled or one-off lesson remained in the new recurring series.');
-  const verification=validateZoomWeeklyMeeting(confirmed,{startDate:dates[0],weeklyDays:String(Number(rule.weekly_day)+1),currentDate:today},dates.length);
-  if(!verification.valid||!dates.every(date=>(confirmed.occurrences??[]).some(row=>row.status!=='deleted'&&Number(row.duration)===Number(input.duration)&&Date.parse(String(row.start_time))===Date.parse(`${date}T${String(rule.start_time).slice(0,5)}:00+08:00`))))throw new Error('The new Zoom series future occurrences could not be verified.');
-  const conflict=await db.prepare("SELECT class_id,class_slot_id FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=?").bind(identity.providerAccountKey,identity.zoomMeetingId).first<Row>();
-  if(conflict&&(conflict.class_id!==classId||(conflict.class_slot_id??null)!==slotId))throw new Error('The new Zoom identity belongs to another Class or Weekly Slot.');
-  return {identity,existing,rule,topic:input.topic};
-}
-
-async function classRestoreCycle(classId:string,actorId:string){
-  const db=getDb(),key=`zoom-class-cycle:${classId}`;
-  const fresh=()=>({generation:crypto.randomUUID(),phase:'ARCHIVED'});
-  let row=await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_RESTORE_CYCLE'").bind(key).first<Row>();
-  if(!row){
-    await db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'ZOOM_CLASS_RESTORE_CYCLE','CLASS',?,? WHERE EXISTS(SELECT 1 FROM classes WHERE id=? AND status IN ('ARCHIVED','REMOVED')) ON CONFLICT(id) DO NOTHING").bind(key,actorId,classId,JSON.stringify(fresh()),classId).run();
-    row=await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_RESTORE_CYCLE'").bind(key).first<Row>();
-  }
-  if(!row)throw new Error('The archived Class restore cycle is unavailable.');
-  if(JSON.parse(String(row.metadata)).phase==='RESTORED'){
-    await db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND action='ZOOM_CLASS_RESTORE_CYCLE' AND metadata=? AND EXISTS(SELECT 1 FROM classes WHERE id=? AND status IN ('ARCHIVED','REMOVED'))").bind(JSON.stringify(fresh()),key,row.metadata,classId).run();
-    row=await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_RESTORE_CYCLE'").bind(key).first<Row>();
-  }
-  const state=JSON.parse(String(row!.metadata));
-  if(state.phase!=='ARCHIVED')throw new Error('The Class restore cycle changed.');
-  return {...state,metadata:row!.metadata};
-}
-
-/** Every archived Zoom Class creates new resources. Provider receipts are durable;
- * mappings and Class activation are deferred until every slot/override succeeds. */
-export async function verifyZoomClassRestore(classId:string,actedByAccountId:string){
-  const db=getDb(),classRow=await activeClass(classId);
-  if(!classRow)throw new Error('zoom_restore_class_missing');
-  if(classRow.status==='ACTIVE')return {status:'MATCHED' as const,failures:[]};
-  const slots=await db.prepare("SELECT ws.id AS class_slot_id,ws.weekday AS weekly_day,COALESCE(ws.start_date,?) AS start_date,ws.end_date,ws.start_time,ws.end_time,pm.provider_account_key AS expected_account,pm.external_resource_id AS expected_meeting FROM class_weekly_slots ws LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' WHERE ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' ORDER BY ws.id").bind(classRow.start_date,classId).all<Row>();
-  const desired=slots.results.length?slots.results:classRow.platform_type==='ZOOM'?[{...classRow,class_slot_id:null}]:[];
-  if(!desired.length)return {status:'SKIPPED' as const,failures:[]};
-  const owned=(await mappings(classId)).results,cycle=await classRestoreCycle(classId,actedByAccountId);
-  const prepared:Awaited<ReturnType<typeof renewArchivedZoomSeries>>[]=[],failures:Row[]=[];
-  // A Weekly Slot whose inclusive End Date has passed has no future Regular
-  // lessons: Restore performs no provider work for it and keeps its mapping as-is.
-  const today=currentMalaysiaDate();
-  const endedSlotIds=desired.filter(rule=>rule.class_slot_id&&rule.end_date&&String(rule.end_date).slice(0,10)<today).map(rule=>String(rule.class_slot_id));
-  // Bounded provider work; partial progress lives only in operation receipts.
-  for(const rule of desired){
-    if(rule.class_slot_id&&endedSlotIds.includes(String(rule.class_slot_id)))continue;
-    const candidates=owned.filter(row=>(row.class_slot_id??null)===(rule.class_slot_id??null));
-    const shared=candidates.length===0&&rule.expected_account&&rule.expected_meeting?owned.filter(row=>row.provider_account_key===rule.expected_account&&slotReferencesMeeting(rule.expected_meeting,row.zoom_meeting_id,rule.class_slot_id)):[];
-    const existing=candidates.length===1?candidates[0]:shared.length===1?shared[0]:null;
-    const identity={classSlotId:String(rule.class_slot_id??'legacy'),providerAccountKey:String(existing?.provider_account_key??rule.expected_account??'UNKNOWN')};
-    let reason='';
-    if(!existing)reason='ORIGINAL_MAPPING_MISSING_OR_AMBIGUOUS';
-    else if(!['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'].includes(identity.providerAccountKey)||!/^\d+$/.test(String(existing.zoom_meeting_id))||!Number.isSafeInteger(Number(existing.zoom_meeting_id))||Number(existing.zoom_meeting_id)<=0||!existing.zoom_host_id)reason='ORIGINAL_MAPPING_INVALID';
-    else if((rule.class_slot_id&&!rule.expected_account)||(rule.expected_account&&rule.expected_account!==existing.provider_account_key)||(rule.expected_meeting&&!slotReferencesMeeting(rule.expected_meeting,existing.zoom_meeting_id,rule.class_slot_id)))reason='ORIGINAL_MAPPING_CHANGED';
-    if(reason){failures.push({...identity,status:'BLOCKED',reason});continue;}
-    try{prepared.push(await renewArchivedZoomSeries(classRow,rule,existing!,actedByAccountId,cycle));}
-    catch(error){safeLog('create_restore_series',classId,error);failures.push({...identity,status:'FAILED',phase:error&&typeof error==='object'&&'restorePhase' in error?String(error.restorePhase):'VERIFY_NEW_SERIES',operationId:String(cycle.generation),guardConflict:Boolean(error&&typeof error==='object'&&'restoreConflict' in error),...(error&&typeof error==='object'&&'restoreCode' in error?{restoreCode:String(error.restoreCode)}:{}),reason:error&&typeof error==='object'&&'restoreCode' in error&&error.restoreCode==='SAVED_HOST_UNAVAILABLE'?'SAVED_HOST_UNAVAILABLE':error instanceof ZoomApiError&&error.zoomCode!==3001&&error.status!==404?zoomRestoreFailureReason(error):'RESTORE_CREATION_FAILED',...(error instanceof ZoomApiError?{providerStatus:error.status,providerCode:error.zoomCode}:{})});}
-  }
-  if(failures.length)return {status:failures.some(row=>row.status==='BLOCKED')?'BLOCKED' as const:'FAILED' as const,failures};
-  return {status:'MATCHED' as const,failures:[],prepared:{classRow,cycle,items:prepared,endedSlotCount:endedSlotIds.length}};
-}
-
-/** Atomic local publication. A NOT NULL audit guard rolls back every mapping
- * update if any frozen Class/slot/account/identity/cycle changed under the locks. */
-export async function commitZoomClassRestore(classId:string,actorId:string,prepared:NonNullable<Awaited<ReturnType<typeof verifyZoomClassRestore>>['prepared']>){
-  const db=getDb(),{classRow,cycle,items}=prepared,endedSlotCount=Number(prepared.endedSlotCount??0);
-  const guardParts=["EXISTS(SELECT 1 FROM classes WHERE id=? AND status IN ('ARCHIVED','REMOVED') AND name=? AND subject=? AND COALESCE(teacher_id,'')=?)","EXISTS(SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_RESTORE_CYCLE' AND metadata=?)","(SELECT COUNT(*) FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' AND platform_type='ZOOM')=?"];
-  const values:unknown[]=[classId,classRow.name,classRow.subject,classRow.teacher_id??'',`zoom-class-cycle:${classId}`,cycle.metadata,classId,items.filter(item=>item.rule.class_slot_id).length+endedSlotCount];
-  const groups=[{parts:guardParts,values}];
-  const statements=[db.prepare('UPDATE classes SET id=id WHERE id=?').bind(classId)];
-  for(const {rule,existing,identity} of items){
-    const parts:string[]=[],bindings:unknown[]=[];
-    if(rule.class_slot_id){
-      statements.push(db.prepare('UPDATE class_weekly_slots SET id=id WHERE id=? AND class_id=?').bind(rule.class_slot_id,classId),db.prepare("UPDATE class_slot_provider_mappings SET id=id WHERE slot_id=? AND provider='ZOOM'").bind(rule.class_slot_id));
-      parts.push("EXISTS(SELECT 1 FROM class_weekly_slots ws JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' AND COALESCE(ws.start_date,(SELECT start_date FROM classes WHERE id=ws.class_id))=? AND ws.start_time=? AND ws.end_time=? AND ws.weekday=? AND pm.provider_account_key=? AND (pm.external_resource_id IS NULL OR pm.external_resource_id=?))");
-      bindings.push(rule.class_slot_id,classId,rule.start_date,rule.start_time,rule.end_time,rule.weekly_day,existing.provider_account_key,rule.expected_meeting ?? existing.zoom_meeting_id);
-    }else{
-      parts.push('EXISTS(SELECT 1 FROM classes WHERE id=? AND platform_type=\'ZOOM\' AND start_date=? AND start_time=? AND end_time=? AND weekly_day=?)');bindings.push(classId,rule.start_date,rule.start_time,rule.end_time,rule.weekly_day);
+  // Previously restored occurrence-owned meetings are reused as well. A missing
+  // override is reported, never recreated by restoring its parent Class.
+  const receipts = await db.prepare(`SELECT a.id,a.metadata FROM audit_logs a JOIN lesson_instances li ON li.id=a.entity_id
+    WHERE a.action='ZOOM_RESTORE_PROVIDER' AND a.entity_type='LESSON_INSTANCE' AND li.class_id=? AND li.status='ACTIVE'
+      AND li.lesson_date>=?`).bind(classId,new Date(Date.now()+8*3600_000).toISOString().slice(0,10)).all<Row>();
+  for (const receipt of receipts.results) {
+    const state = typeof receipt.metadata==='string' ? JSON.parse(receipt.metadata) as Row : receipt.metadata as Row;
+    const account=String(state.providerAccountKey) as ZoomProviderAccountKey;
+    const identity={providerAccountKey:account,meetingId:state.meetingId};
+    if(state.phase!=='VERIFIED' || !['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'].includes(account) || !/^\d+$/.test(String(state.meetingId)) || !Number.isSafeInteger(Number(state.meetingId)) || Number(state.meetingId)<=0 || !state.hostId) {
+      failures.push({...identity,status:'BLOCKED',reason:'ORIGINAL_MAPPING_INVALID'}); continue;
     }
-    parts.push('NOT EXISTS(SELECT 1 FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=?)');bindings.push(identity.providerAccountKey,identity.zoomMeetingId);
-    statements.push(db.prepare("UPDATE zoom_class_mappings SET class_id=class_id WHERE class_id=? AND (class_slot_id=? OR (class_slot_id IS NULL AND ? IS NULL)) AND provider_account_key=? AND zoom_meeting_id=? AND disposition='LINKED'").bind(classId,existing.class_slot_id??null,existing.class_slot_id??null,existing.provider_account_key,existing.zoom_meeting_id));
-    parts.push("EXISTS(SELECT 1 FROM zoom_class_mappings WHERE class_id=? AND (class_slot_id=? OR (class_slot_id IS NULL AND ? IS NULL)) AND provider_account_key=? AND zoom_meeting_id=? AND zoom_host_id=? AND disposition='LINKED')");bindings.push(classId,existing.class_slot_id??null,existing.class_slot_id??null,existing.provider_account_key,existing.zoom_meeting_id,existing.zoom_host_id);
-    groups.push({parts,values:bindings});
+    try {
+      const key=`${account}:${String(state.meetingId)}`;
+      if(!resources.has(key))resources.set(key,(await getZoomMeeting(account,await getZoomAccessToken(account),Number(state.meetingId))).data);
+      const meeting=resources.get(key)!;
+      if(String(meeting.id)!==String(state.meetingId)||meeting.host_id!==state.hostId)failures.push({...identity,status:'BLOCKED',reason:'ORIGINAL_PROVIDER_IDENTITY_MISMATCH'});
+      else if(['deleted','cancelled'].includes(String(meeting.status).toLowerCase()))failures.push({...identity,status:'BLOCKED',reason:'ORIGINAL_MEETING_MISSING'});
+    } catch(error) {
+      failures.push({...identity,status:'FAILED',reason:error instanceof ZoomApiError&&error.zoomCode===3001?'ORIGINAL_MEETING_MISSING':error instanceof ZoomApiError&&error.status===404?'RESTORE_VERIFICATION_FAILED':zoomRestoreFailureReason(error)});
+    }
   }
-  for(const group of groups)statements.push(db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,CASE WHEN ${group.parts.join(' AND ')} THEN 'ZOOM_CLASS_RESTORE_COMMIT' ELSE NULL END,'CLASS',?,?) ON CONFLICT(id) DO UPDATE SET action=excluded.action`).bind(`zoom-class-restore-commit:${classId}:${String(cycle.generation)}`,actorId,...group.values,classId,JSON.stringify({generation:cycle.generation})));
-  for(const {rule,existing,identity,topic} of items){
-    statements.push(db.prepare("UPDATE zoom_class_mappings SET disposition='IGNORED',updated_at=CURRENT_TIMESTAMP WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND disposition='LINKED'").bind(classId,existing.provider_account_key,existing.zoom_meeting_id),db.prepare("INSERT INTO zoom_class_mappings(provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,?,?,'LINKED','MATCHED',?)").bind(identity.providerAccountKey,identity.zoomMeetingId,classId,rule.class_slot_id??null,identity.zoomHostId,topic,actorId));
-    if(rule.class_slot_id)statements.push(db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?").bind(identity.zoomMeetingId,rule.class_slot_id,identity.providerAccountKey));
+  if (failures.length) return {status:failures.some(row=>row.status==='BLOCKED')?'BLOCKED' as const:'FAILED' as const,failures};
+  return {status:'MATCHED' as const,failures:[],prepared:{classRow,items,endedRules,mappingCount:owned.length,receipts:receipts.results}};
+}
+
+/** Guard local activation without changing any provider mapping or restore receipt. */
+export async function commitZoomClassRestore(classId:string,actorId:string,prepared:NonNullable<Awaited<ReturnType<typeof verifyZoomClassRestore>>['prepared']>) {
+  const db=getDb(),{classRow,items,endedRules,mappingCount}=prepared;
+  const operationId=crypto.randomUUID();
+  const groups:{sql:string;values:unknown[]}[]=[{
+    sql:`EXISTS (SELECT 1 FROM classes c WHERE c.id=? AND c.status IN ('ARCHIVED','REMOVED') AND c.name=? AND c.subject=? AND COALESCE(c.teacher_id,'')=?
+      AND NOT EXISTS (SELECT 1 FROM recovery_snapshots r WHERE r.entity_type='CLASS' AND r.entity_id=c.id AND r.snapshot_version=3 AND r.restore_status IN ('AVAILABLE','RESTORING')))
+      AND (SELECT COUNT(*) FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED')=?
+      AND (SELECT COUNT(*) FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' AND platform_type='ZOOM')=?`,
+    values:[classId,classRow.name,classRow.subject,classRow.teacher_id??'',classId,mappingCount,classId,items.filter(item=>item.rule.class_slot_id).length+endedRules.length],
+  }];
+  for (const {rule,existing} of items) {
+    groups.push({sql:`EXISTS (SELECT 1 FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND zoom_host_id=? AND disposition='LINKED' AND (class_slot_id=? OR (class_slot_id IS NULL AND ? IS NULL)))`,
+      values:[classId,existing.provider_account_key,existing.zoom_meeting_id,existing.zoom_host_id,existing.class_slot_id??null,existing.class_slot_id??null]});
+    groups.push(rule.class_slot_id ? {
+      sql:`EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
+        WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' AND ws.weekday=? AND COALESCE(ws.start_date,?)=? AND COALESCE(CAST(ws.end_date AS TEXT),'')=? AND ws.start_time=? AND ws.end_time=?
+          AND pm.provider_account_key=? AND pm.external_resource_id=? AND pm.status=?)`,
+      values:[rule.class_slot_id,classId,rule.weekly_day,classRow.start_date,rule.start_date,String(rule.end_date??'').slice(0,10),rule.start_time,rule.end_time,rule.expected_account,rule.expected_meeting,rule.mapping_status],
+    } : {sql:"EXISTS (SELECT 1 FROM classes WHERE id=? AND start_date=? AND weekly_day=? AND start_time=? AND end_time=? AND platform_type='ZOOM')",
+      values:[classId,classRow.start_date,classRow.weekly_day,classRow.start_time,classRow.end_time]});
   }
-  statements.push(db.prepare("UPDATE classes SET status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ARCHIVED','REMOVED')").bind(classId),db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND action='ZOOM_CLASS_RESTORE_CYCLE' AND metadata=?").bind(JSON.stringify({generation:cycle.generation,phase:'RESTORED'}),`zoom-class-cycle:${classId}`,cycle.metadata));
-  try{await db.batch(statements);}
-  catch(error){
-    // A lost COMMIT response or concurrent identical publication must reconcile
-    // the whole authoritative local frame, never start another provider POST.
-    try{
-      const current=await activeClass(classId),saved=await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_RESTORE_CYCLE'").bind(`zoom-class-cycle:${classId}`).first<Row>();
-      const state=saved?JSON.parse(String(saved.metadata)):null;
-      if(current?.status==='ACTIVE'&&state?.generation===cycle.generation&&state?.phase==='RESTORED'){
-        let matches=true;
-        for(const {rule,identity} of items){
-          const mapping=await db.prepare("SELECT 1 FROM zoom_class_mappings WHERE class_id=? AND (class_slot_id=? OR (class_slot_id IS NULL AND ? IS NULL)) AND provider_account_key=? AND zoom_meeting_id=? AND zoom_host_id=? AND disposition='LINKED' AND reconciliation_state='MATCHED'").bind(classId,rule.class_slot_id??null,rule.class_slot_id??null,identity.providerAccountKey,identity.zoomMeetingId,identity.zoomHostId).first();
-          const slot=rule.class_slot_id?await db.prepare("SELECT 1 FROM class_slot_provider_mappings WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=? AND external_resource_id=? AND status='ACTIVE'").bind(rule.class_slot_id,identity.providerAccountKey,identity.zoomMeetingId).first():true;
-          if(!mapping||!slot)matches=false;
-        }
-        if(matches)return;
-      }
-    }catch{/* retain uncertainty if authority is unavailable */}
-    throw error;
+  for(const rule of endedRules) groups.push({sql:"EXISTS (SELECT 1 FROM class_weekly_slots WHERE id=? AND class_id=? AND status='ACTIVE' AND platform_type='ZOOM' AND CAST(end_date AS TEXT)=?)",values:[rule.class_slot_id,classId,String(rule.end_date).slice(0,10)]});
+  for(const receipt of prepared.receipts) groups.push({sql:"EXISTS (SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER' AND metadata=?)",values:[receipt.id,typeof receipt.metadata==='string'?receipt.metadata:JSON.stringify(receipt.metadata)]});
+  // Lock parent/ownership rows before the guards; NOT NULL audit guards roll back
+  // the entire batch if the verified local frame changed while Zoom was read.
+  const statements=[db.prepare('UPDATE classes SET id=id WHERE id=?').bind(classId),...endedRules.map(rule=>db.prepare('UPDATE class_weekly_slots SET id=id WHERE id=?').bind(rule.class_slot_id))];
+  for(const {rule,existing} of items) {
+    statements.push(db.prepare('UPDATE zoom_class_mappings SET class_id=class_id WHERE provider_account_key=? AND zoom_meeting_id=?').bind(existing.provider_account_key,existing.zoom_meeting_id));
+    if(rule.class_slot_id) statements.push(db.prepare('UPDATE class_weekly_slots SET id=id WHERE id=?').bind(rule.class_slot_id),db.prepare("UPDATE class_slot_provider_mappings SET id=id WHERE slot_id=? AND provider='ZOOM'").bind(rule.class_slot_id));
   }
+  for(const [index,group] of groups.entries()) statements.push(db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,CASE WHEN ${group.sql} THEN 'ZOOM_CLASS_RESTORE_VERIFIED' ELSE NULL END,'CLASS',?,?)`).bind(`${operationId}:${index}`,actorId,...group.values,classId,JSON.stringify({operationId,providerWrites:false})));
+  statements.push(db.prepare("UPDATE classes SET status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ARCHIVED','REMOVED')").bind(classId));
+  await db.batch(statements);
 }
 
 /** Explicit provider read. This is intentionally never called by schedule/page rendering. */

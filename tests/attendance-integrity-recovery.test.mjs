@@ -12,7 +12,7 @@ test('permanent Class removal and recovery preserve original completed graph, ac
   const response = await h.remove(h.teacher('alice'), {classId:'qa-class'});
   assert.equal(response.status,200); const saved = await response.json();
   assert.deepEqual(graph(h), original, 'Permanent removal must not delete or mutate Attendance and identity parents');
-  assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS count FROM class_slot_provider_mappings').get().count,0);
+  assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS count FROM class_slot_provider_mappings').get().count,1);
   await assert.rejects(h.deps.ensureClassAccess(h.teacher('alice'),'qa-class'),e => e instanceof Response && e.status===403);
   await assert.rejects(h.deps.ensureClassLifecycleAccess(h.admin,'qa-class'),e => e instanceof Response && e.status===403);
   const removedQuery = between(route, "`SELECT c.*, CASE WHEN c.status", 'loadActiveClassRoster(db, user),');
@@ -22,7 +22,7 @@ test('permanent Class removal and recovery preserve original completed graph, ac
   const restored = await h.recovery.restoreSnapshot(saved.recoverySnapshotId,'admin'); assert.equal(restored.status,200);
   assert.deepEqual(graph(h),original); assert.equal((await h.deps.ensureClassAccess(h.teacher('alice'),'qa-class')).id,'qa-class');
   const mapping=h.sqlite.prepare('SELECT id,status,external_resource_id FROM class_slot_provider_mappings').get();
-  assert.deepEqual({...mapping},{id:'qa-provider-mapping',status:'DISABLED',external_resource_id:'slot:qa-slot'},'Retained Slots must follow the existing provider reconciliation rules');
+  assert.deepEqual({...mapping},{id:'qa-provider-mapping',status:'ACTIVE',external_resource_id:'qa-old-provider-id'},'Recovery preserves original Zoom ownership');
   // Execute the actual History query and Teacher scope, after restore.
   const query = between(route,'`SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.closed_at, s.lesson_note, li.id AS occurrence_id, li.status AS lesson_status, li.type','`,' ).slice(1);
   const scope = `(c.teacher_id=? OR s.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct_access WHERE ct_access.class_id=c.id AND ct_access.teacher_id=?) OR EXISTS(SELECT 1 FROM class_weekly_slots ws_access JOIN class_slot_teachers st_access ON st_access.slot_id=ws_access.id WHERE ws_access.class_id=c.id AND st_access.teacher_id=?))`;

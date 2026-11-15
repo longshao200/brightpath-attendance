@@ -16,21 +16,11 @@ test("one Cancel Lesson action drives provider-aware Extra, Replacement and Regu
 assert.match(cancel, /await ensureClassAccess\(user,classId\)/);
 });
 
-test("Permanent Delete removes every exact one-off provider identity before local descendants", () => {
-  assert.match(permanentDelete, /FROM zoom_booking_requests WHERE class_id=\? AND status='BOOKED' AND provider_meeting_id IS NOT NULL/);
-  assert.match(permanentDelete, /Promise\.allSettled\(derivedZoomBookings\.results\.map\(\(booking\) => removeZoomBookingMeeting\(booking\)\)\)/);
-  assert.match(permanentDelete, /ZOOM_DERIVED_CLEANUP_FAILED/);
-  assert.ok(permanentDelete.indexOf("removeZoomBookingMeeting") < permanentDelete.indexOf("DELETE FROM zoom_booking_requests WHERE class_id=?"));
-  assert.ok(permanentDelete.indexOf("DELETE FROM zoom_booking_requests WHERE class_id=?") < permanentDelete.indexOf("UPDATE classes SET status='ARCHIVED'"));
-  assert.match(permanentDelete, /DELETE FROM lesson_calendar_links WHERE lesson_instance_id IN \(SELECT id FROM lesson_instances WHERE class_id=\?\)/);
+test("Permanent Remove preserves Zoom identity and retains its local destructive semantics", () => {
+  assert.doesNotMatch(permanentDelete, /removeZoomBookingMeeting|removeZoomClassMeeting|archiveRestoredZoomClassOccurrences/);
+  assert.doesNotMatch(permanentDelete, /DELETE FROM (zoom_booking_requests|zoom_class_mappings|class_slot_provider_mappings)/);
+  assert.match(permanentDelete, /DELETE FROM enrolments WHERE class_id=\?/);
+  assert.match(permanentDelete, /DELETE FROM lesson_calendar_links/);
   assert.match(permanentDelete, /UPDATE classes SET status='ARCHIVED'.*WHERE id=\?/);
   assert.doesNotMatch(permanentDelete, /DELETE FROM (classes|lesson_instances|attendance_sessions|attendance_records)\b/);
-});
-
-test("Permanent Delete remains class-scoped and pending requests become non-actionable", () => {
-  assert.match(permanentDelete, /zoom_booking_requests WHERE class_id=\?/);
-  assert.match(permanentDelete, /DELETE FROM zoom_booking_requests WHERE class_id=\?/);
-  assert.match(permanentDelete, /UPDATE classes SET status='ARCHIVED'.*WHERE id=\?/);
-  assert.doesNotMatch(permanentDelete, /DELETE FROM lesson_instances\b/);
-  assert.doesNotMatch(permanentDelete, /DELETE FROM zoom_booking_requests(?! WHERE class_id)/);
 });

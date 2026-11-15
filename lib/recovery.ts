@@ -15,7 +15,7 @@ export async function createClassRecoverySnapshot(classId: string, actor: Actor)
   const db = getDb();
   const classRow = await db.prepare("SELECT * FROM classes WHERE id=? LIMIT 1").bind(classId).first<Record<string, unknown>>();
   if (!classRow) throw new Error("Class not found.");
-  const [enrolments, lessons, calendarLinks, attendanceReferences, classTeachers, weeklySlots, slotTeachers, slotProviderMappings] = await Promise.all([
+  const [enrolments, lessons, calendarLinks, attendanceReferences, classTeachers, weeklySlots, slotTeachers, slotProviderMappings, zoomMappings, zoomBookings, zoomRestoreReceipts] = await Promise.all([
     db.prepare("SELECT * FROM enrolments WHERE class_id=?").bind(classId).all<Record<string, unknown>>(),
     db.prepare(`SELECT * FROM lesson_instances WHERE class_id=? AND lesson_date>=CURRENT_DATE AND status NOT IN ('COMPLETED','CANCELLED')`).bind(classId).all<Record<string, unknown>>(),
     db.prepare(`SELECT l.id, l.lesson_instance_id, l.teacher_id, l.provider, l.google_calendar_id, l.google_event_id, l.sync_status, l.last_error_code, li.type, li.lesson_date, li.status AS lesson_status
@@ -26,8 +26,11 @@ export async function createClassRecoverySnapshot(classId: string, actor: Actor)
     db.prepare("SELECT * FROM class_weekly_slots WHERE class_id=? ORDER BY created_at,id").bind(classId).all<Record<string, unknown>>(),
     db.prepare("SELECT st.* FROM class_slot_teachers st JOIN class_weekly_slots ws ON ws.id=st.slot_id WHERE ws.class_id=? ORDER BY st.created_at,st.teacher_id").bind(classId).all<Record<string, unknown>>(),
     db.prepare("SELECT pm.* FROM class_slot_provider_mappings pm JOIN class_weekly_slots ws ON ws.id=pm.slot_id WHERE ws.class_id=? ORDER BY pm.slot_id,pm.provider").bind(classId).all<Record<string, unknown>>(),
+    db.prepare("SELECT * FROM zoom_class_mappings WHERE class_id=?").bind(classId).all<Record<string, unknown>>(),
+    db.prepare("SELECT * FROM zoom_booking_requests WHERE class_id=?").bind(classId).all<Record<string, unknown>>(),
+    db.prepare("SELECT * FROM audit_logs WHERE action='ZOOM_RESTORE_PROVIDER' AND ((entity_type='CLASS' AND entity_id=?) OR (entity_type='LESSON_INSTANCE' AND entity_id IN (SELECT id FROM lesson_instances WHERE class_id=?)))").bind(classId,classId).all<Record<string, unknown>>(),
   ]);
-  const snapshot = { entity: classRow, enrolments: enrolments.results, futureLessons: lessons.results, calendarMappings: calendarLinks.results, historicalAttendanceReferences: attendanceReferences.results, classTeachers: classTeachers.results, weeklySlots: weeklySlots.results, slotTeachers: slotTeachers.results, slotProviderMappings: slotProviderMappings.results };
+  const snapshot = { entity: classRow, enrolments: enrolments.results, futureLessons: lessons.results, calendarMappings: calendarLinks.results, historicalAttendanceReferences: attendanceReferences.results, classTeachers: classTeachers.results, weeklySlots: weeklySlots.results, slotTeachers: slotTeachers.results, slotProviderMappings: slotProviderMappings.results, zoomMappings: zoomMappings.results, zoomBookings: zoomBookings.results, zoomRestoreReceipts: zoomRestoreReceipts.results };
   // V3 retains the original attendance graph in place, including its FK parents.
   // The recovery row marks the archived Class as permanently removed until restore.
   // Retain even an initially empty graph: Attendance can start/finalize while
@@ -82,9 +85,21 @@ export async function restoreSnapshot(snapshotId: string, accountId: string) {
   if (existing && !retainedClass) {
     return { status: 409, body: { error: `The original ${String(row.entity_type).toLowerCase()} ID is already in use. Nothing was overwritten.` } };
   }
-  const claimed = await db.prepare("UPDATE recovery_snapshots SET restore_status='RESTORING' WHERE id=? AND restore_status='AVAILABLE'").bind(snapshotId).run();
-  if (claimed.meta.changes !== 1) return { status: 409, body: { error: "Restore is already in progress." } };
   const snapshot = parseSnapshot(row.snapshot_json);
+  if (retainedClass) {
+    // Import and Recovery serialize on the same provider identity. A transferred
+    // meeting must never be reclaimed by restoring its former BrightPath Class.
+    const identities = (snapshot.zoomMappings as Record<string, unknown>[] | undefined) ?? [];
+    const statements = identities.map(mapping => db.prepare("UPDATE zoom_class_mappings SET class_id=class_id WHERE provider_account_key=? AND zoom_meeting_id=?").bind(mapping.provider_account_key,mapping.zoom_meeting_id));
+    const guards = identities.map(() => "EXISTS (SELECT 1 FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?)");
+    const bindings = identities.flatMap(mapping => [mapping.provider_account_key,mapping.zoom_meeting_id,row.entity_id]);
+    statements.push(db.prepare(`UPDATE recovery_snapshots SET restore_status='RESTORING' WHERE id=? AND restore_status='AVAILABLE'${guards.length ? ' AND '+guards.join(' AND ') : ''}`).bind(snapshotId,...bindings));
+    const result = await db.batch(statements);
+    if (result[result.length-1].meta.changes !== 1) return {status:409,body:{error:"Recovery is unavailable because a Zoom association changed or this snapshot is already being restored. The meeting was not reclaimed."}};
+  } else {
+    const claimed = await db.prepare("UPDATE recovery_snapshots SET restore_status='RESTORING' WHERE id=? AND restore_status='AVAILABLE'").bind(snapshotId).run();
+    if (claimed.meta.changes !== 1) return { status: 409, body: { error: "Restore is already in progress." } };
+  }
   try {
     const result = row.entity_type === "CLASS" ? await restoreClass(snapshot, retainedClass) : await restoreStudent(snapshot);
     await db.prepare("UPDATE recovery_snapshots SET restore_status='RESTORED',restored_at=CURRENT_TIMESTAMP,restored_by_account_id=? WHERE id=? AND restore_status='RESTORING'").bind(accountId, snapshotId).run();
@@ -134,11 +149,13 @@ async function restoreClass(snapshot: Snapshot, retained = false) {
     if (!availableTeachers.has(String(relation.teacher_id))) continue;
     await db.prepare("INSERT INTO class_slot_teachers (slot_id,teacher_id,created_at) VALUES (?,?,?) ON CONFLICT(slot_id,teacher_id) DO NOTHING").bind(relation.slot_id, relation.teacher_id, relation.created_at).run();
   }
+  let providerReconciliationRequired = false;
   for (const mapping of (snapshot.slotProviderMappings as Record<string, unknown>[] | undefined) ?? []) {
-    await db.prepare(`INSERT INTO class_slot_provider_mappings (id,slot_id,provider,provider_account_key,external_resource_id,status,created_at,updated_at)
+    const inserted = await db.prepare(`INSERT INTO class_slot_provider_mappings (id,slot_id,provider,provider_account_key,external_resource_id,status,created_at,updated_at)
       VALUES (?,?,?,?,?,'DISABLED',?,?) ON CONFLICT(slot_id,provider) DO NOTHING`).bind(mapping.id, mapping.slot_id, mapping.provider, mapping.provider_account_key, `slot:${String(mapping.slot_id)}`, mapping.created_at, mapping.updated_at).run();
+    if (inserted.meta.changes) providerReconciliationRequired = true;
   }
-  if (((snapshot.slotProviderMappings as unknown[] | undefined) ?? []).length) warnings.push("Zoom schedule ownership was restored; provider reconciliation is required before the Class is provider-ready.");
+  if (providerReconciliationRequired) warnings.push("Zoom schedule ownership was restored; provider reconciliation is required before the Class is provider-ready.");
   let skippedStudents = 0;
   for (const enrolment of (snapshot.enrolments as Record<string, unknown>[] | undefined) ?? []) {
     if (!(await db.prepare("SELECT id FROM students WHERE id=? LIMIT 1").bind(enrolment.student_id).first())) { skippedStudents += 1; continue; }

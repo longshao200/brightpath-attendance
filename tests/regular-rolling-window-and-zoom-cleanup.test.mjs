@@ -66,15 +66,11 @@ test("provider deletion is truthful, retryable, and mapping-safe", () => {
   assert.match(zoomSync, /provider_account_key=\? AND zoom_meeting_id=\? AND class_id=\?/);
 });
 
-test("Permanent Delete always checks slot and legacy mappings while Archive remains distinct", () => {
+test("local removal preserves slot and legacy mappings; explicit provider helpers remain available", () => {
   const archive = appRoute.slice(appRoute.indexOf('case "remove_class"'), appRoute.indexOf('case "restore_class"'));
   const permanent = appRoute.slice(appRoute.indexOf('case "permanent_delete_class"'), appRoute.indexOf('case "enrol_student"'));
-  assert.match(archive, /removeZoomClassMeeting\(classId, "archive"\)/);
-  assert.match(permanent, /removeZoomClassMeeting\(classId, "permanent_delete"\)/);
-  assert.match(permanent, /if \(zoomCleanup\.status === "FAILED"\)/);
-  assert.ok(permanent.indexOf("removeZoomClassMeeting") < permanent.indexOf("DELETE FROM zoom_class_mappings"));
-  assert.match(lifecycle, /operation === "archive" \? markMissing\(resource\) : deleteMapping\(resource\)/);
-  assert.match(zoomSync, /markMissing: async \(existing\)[\s\S]*ZOOM_ARCHIVE_CLEANED/);
-  assert.match(zoomSync, /operation === "archive"[\s\S]*removeFutureZoomOccurrences/);
-  assert.match(zoomSync, /reconciliation_state='PROVIDER_MISSING'/);
+  assert.doesNotMatch(archive + permanent, /removeZoomClassMeeting|removeFutureZoomClassBookings|archiveRestoredZoomClassOccurrences|DELETE FROM zoom_class_mappings/);
+  assert.match(permanent, /createClassRecoverySnapshot/);
+  assert.match(lifecycle, /deleteMapping/);
+  assert.match(zoomSync, /removeFutureZoomOccurrences/);
 });

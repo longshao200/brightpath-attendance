@@ -88,16 +88,16 @@ test("edit updates one mapped meeting and failure does not revert the Class", as
   assert.match(edit, /zoomSync: zoomSync\.status/);
 });
 
-test("archive cleans provider occurrences, restore verifies original series, and permanent delete refuses unsafe cleanup", async () => {
+test("archive and permanent remove preserve providers while restore verifies original series", async () => {
   const route = await read("app/api/app/route.ts");
   const archive = route.slice(route.indexOf('case "remove_class"'), route.indexOf('case "restore_class"'));
   const restore = route.slice(route.indexOf('case "restore_class"'), route.indexOf('case "permanent_delete_class"'));
   const remove = route.slice(route.indexOf('case "permanent_delete_class"'), route.indexOf('case "enrol_student"'));
-  assert.match(archive, /removeZoomClassMeeting\(classId, "archive"\)/);
+  assert.doesNotMatch(archive, /removeZoomClassMeeting|removeFutureZoomClassBookings/);
   assert.match(restore, /verifyZoomClassRestore\(classId, user\.id\)/);
   assert.doesNotMatch(restore, /safeReconcileZoomClassMeeting|reconcileZoomClassSlots/);
-  assert.match(remove, /removeZoomClassMeeting\(classId, "permanent_delete"\)/);
-  assert.match(remove, /Zoom meeting cleanup failed\. The Class was not permanently removed/);
+  assert.doesNotMatch(remove, /removeZoomClassMeeting|removeZoomBookingMeeting/);
+  assert.doesNotMatch(remove, /DELETE FROM zoom_class_mappings/);
 });
 
 test("Zoom Schedule uses database subject for regular, extra, replacement and pending cards without provider reads", async () => {

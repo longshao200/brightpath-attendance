@@ -5,7 +5,7 @@ import { issueLessonQr, qrWindow } from "@/lib/lesson-qr";
 import { zoomV3LessonAction, zoomRegularSoftAction } from '@/lib/zoom-lifecycle-v3';
 import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
 import {confirmZoomReplacementCancellation} from "@/lib/zoom-replacement-cancellation";
-import {cancelRestoredZoomProvider,archiveRestoredZoomClassOccurrences,restoreArchivedZoomClassOverrides,restoredZoomLessonProjection} from "@/lib/zoom-restore-provider";
+import {cancelRestoredZoomProvider,restoredZoomLessonProjection} from "@/lib/zoom-restore-provider";
 import { studentBulkOperation } from "@/lib/student-bulk-operations";
 import { classRestoreFailureMessage } from "@/lib/class-lifecycle-feedback.mjs";
 import { sharedSessionProjection } from "@/lib/shared-session-projection";
@@ -22,9 +22,8 @@ import { normalizePlatform } from "@/lib/platform.mjs";
 import { deterministicRegularLessonId } from "@/lib/regular-lesson-dates.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
-import { prepareZoomClassImport, syncZoomClassMeetingNames, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
+import { prepareZoomClassImport, syncZoomClassMeetingNames, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
-import { removeFutureZoomClassBookings } from "@/lib/zoom-booking-archive";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
@@ -1114,10 +1113,12 @@ export async function POST(request: Request) {
           const collision = await db.prepare("SELECT class_id FROM class_weekly_slots WHERE id=? LIMIT 1").bind(slot.id).first<Record<string, unknown>>();
           if (collision) throw new Error("A Weekly Slot ID is already in use.");
         }
+        let reimportingRemovedZoomMeeting = false;
         if (importingExistingZoomMeeting && importedSlot) {
           const used = await db.prepare(`${zoomImportOwnershipSelect} WHERE m.provider_account_key=? AND m.zoom_meeting_id=? LIMIT 1`).bind(importedProviderAccountKey, importedMeetingId).first<Record<string, unknown>>();
+          reimportingRemovedZoomMeeting = Boolean(used && zoomImportDisposition(used) === "UNLINKED");
           if (used && zoomImportDisposition(used) === "REVIEW_REQUIRED") return Response.json({ error: "This Zoom meeting mapping needs review before importing. No ownership was changed.", code: "ZOOM_IMPORT_MAPPING_REVIEW_REQUIRED" }, { status: 409 });
-          if (used) return Response.json({ error: "This Zoom meeting is already used by BrightPath.", code: "ZOOM_MEETING_ALREADY_USED", ...(user.role === "MAIN_ADMIN" ? { classId: used.class_id ?? null } : {}) }, { status: 409 });
+          if (used && zoomImportDisposition(used) !== "UNLINKED") return Response.json({ error: "This Zoom meeting is already used by BrightPath.", code: "ZOOM_MEETING_ALREADY_USED", ...(user.role === "MAIN_ADMIN" ? { classId: used.class_id ?? null } : {}) }, { status: 409 });
         }
         let calendarSyncEnabled = body.calendarSyncEnabled === true || body.calendarSyncEnabled === "true" || body.calendarSyncEnabled === "on";
         if (body.calendarSyncEnabled === undefined && assignedTeacherId) {
@@ -1135,12 +1136,19 @@ export async function POST(request: Request) {
         const importPlan = importingExistingZoomMeeting && importSource
           ? await prepareZoomClassImport(importSource, slots ?? []) : null;
         const importWrites = importingExistingZoomMeeting && importPlan ? [
-          db.prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,?,?,'LINKED','MATCHED',?)")
+          db.prepare(`INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,?,?,'LINKED','MATCHED',?)
+            ON CONFLICT(provider_account_key,zoom_meeting_id) DO UPDATE SET
+              class_id=excluded.class_id,class_slot_id=excluded.class_slot_id,zoom_host_id=excluded.zoom_host_id,
+              zoom_topic_snapshot=excluded.zoom_topic_snapshot,disposition='LINKED',reconciliation_state='MATCHED',
+              acted_by_account_id=excluded.acted_by_account_id,updated_at=CURRENT_TIMESTAMP
+            WHERE EXISTS (SELECT 1 FROM classes old_class JOIN recovery_snapshots r ON r.entity_id=old_class.id
+              WHERE old_class.id=zoom_class_mappings.class_id AND old_class.status='ARCHIVED'
+                AND r.entity_type='CLASS' AND r.snapshot_version=3 AND r.restore_status='AVAILABLE')`)
             .bind(importPlan.account, importPlan.meetingId, classId, importPlan.slots[0].id, importPlan.meeting.host_id, importPlan.meeting.topic, user.id),
           ...importPlan.slots.map((slot, index) => db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?")
-            .bind(index === 0 ? importPlan.meetingId : `zoom-series:${importPlan.meetingId}:slot:${String(slot.id)}`, slot.id, importPlan.account)),
-          db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_CLASS_IMPORT','CLASS',?,?)")
-            .bind(`zoom-class-import:${classId}`, user.id, classId, JSON.stringify({providerAccountKey: importPlan.account, meetingId: importPlan.meetingId, slotIds: importPlan.slots.map(slot => slot.id)})),
+            .bind(index === 0 && !reimportingRemovedZoomMeeting ? importPlan.meetingId : `zoom-series:${importPlan.meetingId}:slot:${String(slot.id)}`, slot.id, importPlan.account)),
+          db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,CASE WHEN EXISTS (SELECT 1 FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=? AND class_slot_id=? AND disposition='LINKED') THEN 'ZOOM_CLASS_IMPORT' ELSE NULL END,'CLASS',?,?)")
+            .bind(`zoom-class-import:${classId}`, user.id, importPlan.account, importPlan.meetingId, classId, importPlan.slots[0].id, classId, JSON.stringify({providerAccountKey: importPlan.account, meetingId: importPlan.meetingId, slotIds: importPlan.slots.map(slot => slot.id)})),
         ] : [];
         await db.batch([insertClass, ...relationshipWrites, ...importWrites]);
         const dbCompletedAt = performance.now();
@@ -1351,41 +1359,19 @@ export async function POST(request: Request) {
       case "remove_class": {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
-        const zoomCleanup = await removeZoomClassMeeting(classId, "archive");
-        if (zoomCleanup.status === "FAILED") {
-          const failedAccounts = [...new Set(zoomCleanup.failures.map((failure) => failure.providerAccountKey === "ZOOM_ACCOUNT_1" ? "Zoom Account 1" : failure.providerAccountKey === "ZOOM_ACCOUNT_2" ? "Zoom Account 2" : "a Zoom account"))].join(" and ");
-          return Response.json({ error: `Could not archive this Class because ${failedAccounts} did not finish removing ${zoomCleanup.failed === 1 ? "its meeting" : "their meetings"}. Zoom cleanup is incomplete; please retry Archive.`, code: "ZOOM_ARCHIVE_INCOMPLETE", zoomCleanup }, { status: 502 });
-        }
-        const existingBookingCleanup=await removeFutureZoomClassBookings(classId);
-        const restoredBookingCleanup=await archiveRestoredZoomClassOccurrences(classId);
-        const zoomBookingCleanup={status:existingBookingCleanup.status==='FAILED'||restoredBookingCleanup.status==='FAILED'?'FAILED':existingBookingCleanup.removed+restoredBookingCleanup.removed>0?'CLEANED':'SKIPPED',removed:existingBookingCleanup.removed+restoredBookingCleanup.removed,failed:existingBookingCleanup.failed+restoredBookingCleanup.failed,failures:[...existingBookingCleanup.failures,...restoredBookingCleanup.failures]};
-        if (zoomBookingCleanup.status === "FAILED") {
-          return Response.json({ error: `Could not archive this Class because ${zoomBookingCleanup.failed} future Zoom booking${zoomBookingCleanup.failed === 1 ? "" : "s"} could not be removed. Zoom cleanup is incomplete; please retry Archive.`,
-            code: "ZOOM_ARCHIVE_INCOMPLETE", zoomCleanup: zoomCleanup.status, zoomBookingCleanup }, { status: 502 });
-        }
+        // Class lifecycle is local. Provider mappings and receipts remain truthful.
         const newlyRemoved = classRow.status === "ACTIVE";
-        if (newlyRemoved && (classRow.platform_type==='ZOOM'||zoomCleanup.status==='CLEANED'||zoomBookingCleanup.removed>0)) {
-          const generation=crypto.randomUUID();
-          const previousCycle=zoomCleanup.archiveCycleBefore??null;
-          const guards=["((? IS NULL AND NOT EXISTS(SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_RESTORE_CYCLE')) OR EXISTS(SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_RESTORE_CYCLE' AND metadata=?))"];
-          const parameters:unknown[]=[previousCycle,`zoom-class-cycle:${classId}`,`zoom-class-cycle:${classId}`,previousCycle];
-          if(zoomCleanup.archiveMappings){guards.push("(SELECT COUNT(*) FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED')=?");parameters.push(classId,zoomCleanup.archiveMappings.length);}
-          const resourceGuards=(zoomCleanup.archiveMappings??[]).map(resource=>db.prepare("UPDATE audit_logs SET action=CASE WHEN EXISTS(SELECT 1 FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND (class_slot_id=? OR (class_slot_id IS NULL AND ? IS NULL)) AND disposition='LINKED') THEN action ELSE NULL END WHERE id=? AND metadata=?").bind(classId,resource.provider_account_key,resource.zoom_meeting_id,resource.class_slot_id??null,resource.class_slot_id??null,`zoom-class-cycle:${classId}`,JSON.stringify({generation,phase:'ARCHIVED'})));
-          try{await db.batch([
-            db.prepare("UPDATE classes SET id=id WHERE id=? AND status='ACTIVE'").bind(classId),
-            db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,CASE WHEN ${guards.join(' AND ')} THEN 'ZOOM_CLASS_RESTORE_CYCLE' ELSE NULL END,'CLASS',?,? WHERE EXISTS(SELECT 1 FROM classes WHERE id=? AND status='ACTIVE') ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata,account_id=excluded.account_id,action=excluded.action`).bind(`zoom-class-cycle:${classId}`,user.id,...parameters,classId,JSON.stringify({generation,phase:'ARCHIVED'}),classId),
-            ...resourceGuards,
-            db.prepare("UPDATE classes SET status='ARCHIVED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId),
-          ]);}catch(error){const changed=error instanceof Error&&/NOT NULL|not-null/i.test(error.message);return Response.json({error:changed?'The Class or Zoom cycle changed during Archive. Refresh before retrying.':'The Archive publication could not be confirmed. Check the current Class state before another change.',code:changed?'ZOOM_ARCHIVE_STATE_CHANGED':'ZOOM_ARCHIVE_COMMIT_UNCONFIRMED',...(changed?{classMutationCommitted:false}:{})},{status:changed?409:503});}
-        } else if(newlyRemoved) await db.prepare("UPDATE classes SET status='ARCHIVED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId).run();
+        if (newlyRemoved) {
+          try { await db.prepare("UPDATE classes SET status='ARCHIVED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId).run(); }
+          catch { return Response.json({error:"The local Archive could not be confirmed. Check the Class state before retrying; Zoom was not changed.",code:"CLASS_ARCHIVE_COMMIT_UNCONFIRMED"},{status:503}); }
+        }
         const mappedLessons = await db.prepare(`SELECT li.id FROM lesson_instances li
           JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id AND l.provider='GOOGLE'
           WHERE li.class_id=? AND li.lesson_date>=? AND li.status!='COMPLETED' AND l.google_event_id IS NOT NULL`)
           .bind(classId, malaysiaNow().date).all<Record<string, unknown>>();
         const cleanup = await runBoundedCalendarCleanup(mappedLessons.results.map((row) => String(row.id)),
           (lessonId) => deleteOwnedFutureGoogleEvent(lessonId, malaysiaNow().date));
-        return Response.json({ ok: true, removed: true, ...(newlyRemoved ? {} : { unchanged: true }), calendarCleanupStatus: cleanup.status, zoomCleanup: zoomCleanup.status, zoomBookingCleanup,
-          ...(zoomCleanup.status === "FAILED" ? { zoomCleanupWarning: "Class archived, but its Zoom meeting could not be removed. Retry Archive or contact the Main Admin." } : {}),
+        return Response.json({ ok: true, removed: true, ...(newlyRemoved ? {} : { unchanged: true }), calendarCleanupStatus: cleanup.status, zoomCleanup: "PRESERVED",
           ...(cleanup.failed ? { calendarCleanupWarning: "Class archived. Some future Google Calendar events could not be removed." } : {}) });
       }
       case "restore_class": {
@@ -1399,17 +1385,14 @@ export async function POST(request: Request) {
           return Response.json({ error: classRestoreFailureMessage(zoomSync.failures.slice(0,1), state), classMutationCommitted: false,
             code: zoomSync.status === "BLOCKED" ? "ZOOM_RESTORE_BLOCKED" : "ZOOM_RESTORE_INCOMPLETE", zoomSync: zoomSync.status, zoomFailures: zoomSync.failures }, { status: zoomSync.status === "BLOCKED" ? 409 : 502 });
         }
-        const overrideSync=alreadyActive?{status:'MATCHED' as const,failures:[]}:await restoreArchivedZoomClassOverrides(classId,user.id);
-        if(overrideSync.status==='FAILED')return Response.json({classMutationCommitted:false,error:classRestoreFailureMessage(overrideSync.failures,alreadyActive?'active':'archived'),code:'ZOOM_RESTORE_INCOMPLETE',zoomFailures:overrideSync.failures},{status:502});
         await ensureClassLifecycleAccess(user,classId);
-        if(!alreadyActive && 'prepared' in zoomSync && zoomSync.prepared){
-          try {await commitZoomClassRestore(classId,user.id,zoomSync.prepared);}
-          catch(error){
-            const databaseCode=error&&typeof error==='object'&&'code' in error?String(error.code):'';
-            const sqliteCode=error&&typeof error==='object'&&'errcode' in error?Number(error.errcode):0;
-            const rolledBack=/^(23|40)/.test(databaseCode)||databaseCode==='P0001'||(sqliteCode&255)===19||(error instanceof Error&&/^(UNIQUE|FOREIGN KEY) constraint failed:/i.test(error.message));
-            console.error('zoom_class_restore_save_failed',{operationId:String(zoomSync.prepared.cycle.generation),errorName:error instanceof Error?error.name:typeof error,rolledBack});
-            return Response.json({error:rolledBack?'The Class remains archived because local publication failed. The new Zoom meetings are recorded; retry Restore safely without creating duplicates.':'The new Zoom meetings are recorded, but local Class publication could not be confirmed. Check the current Class state before another change.',code:rolledBack?'ZOOM_RESTORE_SAVE_FAILED':'ZOOM_RESTORE_SAVE_UNCONFIRMED',...(rolledBack?{classMutationCommitted:false}:{}),operationId:String(zoomSync.prepared.cycle.generation)},{status:503});
+        if (!alreadyActive && 'prepared' in zoomSync && zoomSync.prepared) {
+          try { await commitZoomClassRestore(classId,user.id,zoomSync.prepared); }
+          catch (error) {
+            const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+            const sqliteCode = error && typeof error==='object' && 'errcode' in error ? Number(error.errcode) : 0;
+            const rolledBack = /^(23|40)/.test(code) || code === 'P0001' || (sqliteCode & 255) === 19 || (error instanceof Error && /constraint/i.test(error.message));
+            return Response.json({error:"The local Restore could not be confirmed. No Zoom resource was changed. Check the Class state before retrying.",code:rolledBack?'ZOOM_RESTORE_SAVE_FAILED':'ZOOM_RESTORE_SAVE_UNCONFIRMED',...(rolledBack?{classMutationCommitted:false}:{})},{status:503});
           }
         } else if (!alreadyActive) await db.prepare("UPDATE classes SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('REMOVED','ARCHIVED')").bind(classId).run();
         try {
@@ -1473,24 +1456,9 @@ export async function POST(request: Request) {
         let recovery: Awaited<ReturnType<typeof createClassRecoverySnapshot>>;
         try { recovery = await createClassRecoverySnapshot(classId, { id: user.id, role: user.role }); }
         catch { return Response.json({ error: "Recovery snapshot creation failed. The Class was not deleted.", classMutationCommitted: false }, { status: 503 }); }
-        // New occurrence-owned meetings participate in existing Class cleanup.
-        // An uncertain provider identity must block deletion, never be guessed.
-        const restoredProviderCleanup=await archiveRestoredZoomClassOccurrences(classId,Date.now(),true);
-        if(restoredProviderCleanup.status==='FAILED')return Response.json({error:'Restored Zoom meeting cleanup is unconfirmed. The Class was not permanently removed; retry safely.',code:'ZOOM_DERIVED_CLEANUP_FAILED',classMutationCommitted:false},{status:503});
-        const derivedZoomBookings = await db.prepare(`SELECT id,class_id,provider_account_key,provider_meeting_id,provider_status
-          FROM zoom_booking_requests WHERE class_id=? AND status='BOOKED' AND provider_meeting_id IS NOT NULL
-          ORDER BY id`).bind(classId).all<Record<string, unknown>>();
-        const derivedCleanup = await Promise.allSettled(derivedZoomBookings.results.map((booking) => removeZoomBookingMeeting(booking)));
-        const failedDerivedCleanup = derivedCleanup.filter((result) => result.status === "rejected").length;
-        if (failedDerivedCleanup) return Response.json({ error: `Permanent Delete stopped because ${failedDerivedCleanup} derived Zoom meeting${failedDerivedCleanup === 1 ? "" : "s"} could not be removed. The Class and its provider identities remain available for a safe retry.`, code: "ZOOM_DERIVED_CLEANUP_FAILED", classMutationCommitted: false, failed: failedDerivedCleanup }, { status: 503 });
-        const zoomCleanup = await removeZoomClassMeeting(classId, "permanent_delete");
-        if (zoomCleanup.status === "FAILED") return Response.json({ error: "Zoom meeting cleanup failed. The Class was not permanently removed; retry safely.", classMutationCommitted: false }, { status: 503 });
+        // No Zoom provider operation: retain series, slot, booking and restore identities.
         const ownedMappings = recovery.calendarMappings.filter((row) => row.google_event_id);
         try { await db.batch([
-          db.prepare("DELETE FROM zoom_booking_requests WHERE class_id=?").bind(classId),
-          db.prepare("DELETE FROM zoom_class_mappings WHERE class_id=?").bind(classId),
-          // Match the old Class cascade for provider metadata while retaining Slots.
-          db.prepare("DELETE FROM class_slot_provider_mappings WHERE slot_id IN (SELECT id FROM class_weekly_slots WHERE class_id=?)").bind(classId),
           db.prepare("DELETE FROM lesson_calendar_links WHERE lesson_instance_id IN (SELECT id FROM lesson_instances WHERE class_id=?)").bind(classId),
           // Attendance stays attached to its original Class/slot/occurrence/session.
           // Retain the FK parents as an inaccessible archived recovery anchor.
@@ -2430,9 +2398,9 @@ export async function POST(request: Request) {
     const message = error instanceof Error ? error.message : "Unable to complete the action.";
     const safeMessage = /constraint|bind message|prepared statement|postgres|foreign key|syntax error/i.test(message)
       ? operation === "remove_class"
-        ? "Zoom cleanup is incomplete, so this Class was not archived. Please retry Archive."
+        ? "The local Archive could not be confirmed. Check the Class state before retrying; Zoom was not changed."
         : operation === "restore_class"
-          ? "Provider reconciliation is incomplete, so this Class remains archived. Please retry Restore."
+          ? "The local Restore could not be confirmed. Check the Class state before retrying; Zoom was not changed."
           : "Unable to save this change. Please check the details and try again."
       : message;
     return Response.json(
