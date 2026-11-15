@@ -20,7 +20,7 @@ export async function verifyTestSetupDatabaseReadOnly(environment,createClient){
       brightpath_test_runtime_security.identity() AS identity
       FROM brightpath_test_bootstrap.receipt r WHERE r.singleton`);
     const checks={receiptPresent:Boolean(row),setupRole:row?.username==='postgres',database:row?.database==='postgres',project:row?.project_ref===TEST_RESOURCES.project,
-      plan:row?.plan_sha256==='41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3',backendTls:row?.tls===true,
+      plan:row?.plan_sha256==='32da64c69baf7c8268d80c70b2c8a916a59b2ee70d4bed4d7a87b7f9f0dcca6e',backendTls:row?.tls===true,
       runtimeLogin:row?.runtime_login===true,setupRead:row?.setup_read===true,executorSecure:row?.identity?.executorSecure===true,
       allRls:row?.identity?.allRls===true,policyCount:row?.identity?.policies===115};
     if(!Object.values(checks).every(Boolean))throw new SafeTestSetupError('DB_IDENTITY_REJECTED',stage,{checks,backendTls:row??{}});

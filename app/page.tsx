@@ -111,7 +111,7 @@ type Data = {
   substituteDuties: Record<string, unknown>[];
 };
 
-type WeeklySlotDraft = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode?: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
+type WeeklySlotDraft = { id: string; weekday: number; startDate: string; endDate?: string; zoomExpiryDate?: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode?: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
 type ImportClassDraft = { mutationId: string; name: string; subject: string; teacherIds: string[]; weeklySlots: WeeklySlotDraft[]; importSource: { providerAccountKey: string; meetingId: string; hostId: string; topic: string } };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["MICROSOFT_TEAMS", "Microsoft Teams"], ["GOOGLE_MEET", "Google Meet"], ["OTHER", "Other"]] as const;
@@ -130,14 +130,28 @@ function TeacherPicker({ label, selected, teachers, onChange, lockedTeacherId }:
   </section>;
 }
 
-function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeacherId }: { slots: WeeklySlotDraft[]; setSlots: (slots: WeeklySlotDraft[]) => void; teachers: Record<string, unknown>[]; team: string[]; preferredTeacherId?: string | null }) {
+type ZoomSlotExpiry = { status: string; expiryDate: string | null; providerAccountKey?: string | null };
+
+/** Read-only advice beside the Zoom Account. BrightPath never changes Zoom or the End Date here. */
+function ZoomExpiryNotice({ expiry, endDate }: { expiry?: ZoomSlotExpiry; endDate?: string }) {
+  if (!expiry) return null;
+  if (expiry.status === "MEETING_MISSING") return <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">The linked Zoom meeting ID was not found on its Zoom account. This is a missing meeting, not an expired recurrence.</p>;
+  if (expiry.status === "UNKNOWN") return <p className="mt-2 text-xs text-slate-500">Zoom recurrence end could not be determined reliably.</p>;
+  if (expiry.status === "UNAVAILABLE") return <p className="mt-2 text-xs text-slate-500">Zoom recurrence end could not be checked right now.</p>;
+  if (expiry.status !== "RELIABLE" || !expiry.expiryDate) return null;
+  if (endDate && expiry.expiryDate >= endDate) return <p className="mt-2 text-xs text-slate-500">Zoom recurring meeting continues to {expiry.expiryDate}.</p>;
+  return <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Zoom recurring meeting ends on {expiry.expiryDate}, before this schedule&apos;s End Date ({endDate || "no End Date"}). BrightPath will not create or change any Zoom meeting. Keep this End Date, or change it manually.</p>;
+}
+
+function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeacherId, zoomExpiry = {} }: { slots: WeeklySlotDraft[]; setSlots: (slots: WeeklySlotDraft[]) => void; teachers: Record<string, unknown>[]; team: string[]; preferredTeacherId?: string | null; zoomExpiry?: Record<string, ZoomSlotExpiry> }) {
   const update = (index: number, values: Partial<WeeklySlotDraft>) => setSlots(slots.map((slot, position) => position === index ? { ...slot, ...values } : slot));
   return <section className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5">
     <div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">3</span><h3 className="font-semibold text-slate-900">Weekly Schedule</h3></div>
     <div className="space-y-2">{slots.map((slot, index) => <article key={slot.id} className={`rounded-xl border border-slate-200 bg-slate-50/60 p-3 ${slot.status === "DISABLED" ? "opacity-60" : ""}`}>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.05fr_1.2fr_.85fr_.85fr_1.2fr_1fr_auto] lg:items-end">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.05fr_1.2fr_1.2fr_.85fr_.85fr_1.2fr_1fr_auto] lg:items-end">
         <label className="text-sm font-medium text-slate-700">Day<Input aria-label={`Weekly Schedule ${index + 1} Day`} readOnly value={WEEKDAYS[slot.weekday]} className="mt-2 h-11 bg-slate-100 text-slate-700" /></label>
         <label className="text-sm font-medium text-slate-700">Start Date *<Input type="date" required value={slot.startDate} onChange={(event) => update(index, { startDate: event.target.value, weekday: event.target.value ? weekdayFromCalendarDate(event.target.value) : slot.weekday })} className="mt-2 h-11 bg-white" /></label>
+        <label className="text-sm font-medium text-slate-700">End Date<Input type="date" aria-label={`Weekly Schedule ${index + 1} End Date`} min={slot.startDate || undefined} value={slot.endDate ?? ""} onChange={(event) => update(index, { endDate: event.target.value })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">Start Time *<Input type="time" required value={slot.startTime} onChange={(event) => update(index, { startTime: event.target.value })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">End Time *<Input type="time" required value={slot.endTime} onChange={(event) => update(index, { endTime: event.target.value })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">Teacher<Select value={slot.assignmentMode === "TEAM" ? "__team" : slot.teacherIds[0] ?? ""} onValueChange={(teacherId) => update(index, { assignmentMode: teacherId === "__team" ? "TEAM" : "FIXED", teacherIds: teacherId === "__team" ? [] : [teacherId] })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent><SelectItem value="__team">Teaching Team</SelectItem>{teachers.filter((teacher) => team.includes(String(teacher.id))).map((teacher) => <SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
@@ -145,6 +159,7 @@ function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeache
         <Button type="button" size="icon" variant="ghost" disabled={slots.length === 1} aria-label="Delete weekly time" className="text-rose-700" onClick={() => setSlots(slots.filter((_, position) => position !== index))}><Trash2 /><span className="sr-only"> Remove</span></Button>
       </div>
       {slot.platformType === "ZOOM" && <label className="mt-3 block text-sm font-medium text-slate-700">Zoom Account *<Select value={slot.providerAccountKey} onValueChange={(providerAccountKey) => update(index, { providerAccountKey })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Select Zoom account" /></SelectTrigger><SelectContent>{ZOOM_PROVIDER_ACCOUNTS.map((account) => <SelectItem key={account.key} value={account.key}>{account.label}</SelectItem>)}</SelectContent></Select></label>}
+      {slot.platformType === "ZOOM" && <ZoomExpiryNotice expiry={(zoomExpiry[slot.id] && (!zoomExpiry[slot.id].providerAccountKey || zoomExpiry[slot.id].providerAccountKey === slot.providerAccountKey) ? zoomExpiry[slot.id] : undefined) ?? (slot.zoomExpiryDate ? { status: "RELIABLE", expiryDate: slot.zoomExpiryDate } : undefined)} endDate={slot.endDate} />}
       {slot.platformType === "OTHER" && <label className="mt-3 block text-sm font-medium text-slate-700">Platform name<Input required value={slot.platformOtherName} onChange={(event) => update(index, { platformOtherName: event.target.value })} className="mt-2 h-11 bg-white" /></label>}
     </article>)}</div>
     <Button type="button" variant="outline" className="border-dashed" onClick={() => { const startDate = getMalaysiaDefaults().date; const teacherId = preferredTeacherId && team.includes(preferredTeacherId) ? preferredTeacherId : team[0]; setSlots([...slots, { id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: "09:00", endTime: "10:00", platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", assignmentMode: teacherId ? "FIXED" : "TEAM", teacherIds: teacherId ? [teacherId] : [] }]); }}><Plus /> Add another weekly time</Button>
@@ -537,6 +552,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
     try {
       if (kind === "class") {
         if (classSlots.some((slot) => slot.endTime <= slot.startTime)) throw new Error("Every Weekly Slot must end after it starts.");
+        if (classSlots.some((slot) => slot.endDate && slot.endDate < slot.startDate)) throw new Error("A Weekly Schedule End Date cannot be earlier than its Start Date.");
         const signatures = classSlots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
         if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
         const keepsImportedMeeting = classPrefill && classSlots.some((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === classPrefill.importSource.providerAccountKey);
@@ -1390,16 +1406,28 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
   const [teacherIds, setTeacherIds] = useState<string[]>(initialTeam.length ? initialTeam : legacyTeacher ? [legacyTeacher] : []);
   const hasWeeklySlots = data.weeklySlots.some((row) => String(row.class_id) === classId);
   const legacyAccountKey = persistedClassZoomAccount({ classId, slotId: "legacy", platformType: String(classRow.platform_type ?? "OTHER"), hasWeeklySlots, mappings: data.slotProviderMappings, legacyMappings: data.legacyZoomMappings, allowLegacyFallback: true });
-  const initialSlots = data.weeklySlots.filter((row) => String(row.class_id) === classId && row.status === "ACTIVE").map((row): WeeklySlotDraft => { const startDate = String(row.start_date ?? classRow.start_date); return { id: String(row.id), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: String(row.start_time), endTime: String(row.end_time), platformType: String(row.platform_type), platformOtherName: String(row.platform_other_name ?? ""), providerAccountKey: persistedClassZoomAccount({ classId, slotId: row.id, platformType: String(row.platform_type), hasWeeklySlots, mappings: data.slotProviderMappings, legacyMappings: data.legacyZoomMappings }), status: "ACTIVE", assignmentMode: row.assignment_mode === "TEAM" ? "TEAM" : "FIXED", teacherIds: data.slotTeachers.filter((teacher) => String(teacher.slot_id) === String(row.id)).map((teacher) => String(teacher.teacher_id)).concat(row.assignment_mode === "LEGACY" && !data.slotTeachers.some((teacher) => String(teacher.slot_id) === String(row.id)) && legacyTeacher ? [legacyTeacher] : []) }; });
+  const initialSlots = data.weeklySlots.filter((row) => String(row.class_id) === classId && row.status === "ACTIVE").map((row): WeeklySlotDraft => { const startDate = String(row.start_date ?? classRow.start_date); return { id: String(row.id), weekday: weekdayFromCalendarDate(startDate), startDate, endDate: row.end_date ? String(row.end_date).slice(0, 10) : "", startTime: String(row.start_time), endTime: String(row.end_time), platformType: String(row.platform_type), platformOtherName: String(row.platform_other_name ?? ""), providerAccountKey: persistedClassZoomAccount({ classId, slotId: row.id, platformType: String(row.platform_type), hasWeeklySlots, mappings: data.slotProviderMappings, legacyMappings: data.legacyZoomMappings }), status: "ACTIVE", assignmentMode: row.assignment_mode === "TEAM" ? "TEAM" : "FIXED", teacherIds: data.slotTeachers.filter((teacher) => String(teacher.slot_id) === String(row.id)).map((teacher) => String(teacher.teacher_id)).concat(row.assignment_mode === "LEGACY" && !data.slotTeachers.some((teacher) => String(teacher.slot_id) === String(row.id)) && legacyTeacher ? [legacyTeacher] : []) }; });
   const [slots, setSlots] = useState<WeeklySlotDraft[]>(initialSlots.length ? initialSlots : [{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(String(classRow.start_date)), startDate: String(classRow.start_date), startTime: String(classRow.start_time), endTime: String(classRow.end_time), platformType: String(classRow.platform_type ?? "OTHER"), platformOtherName: String(classRow.platform_other_name ?? ""), providerAccountKey: legacyAccountKey, legacyMappingSource: Boolean(legacyAccountKey), status: "ACTIVE", assignmentMode: legacyTeacher ? "FIXED" : "TEAM", teacherIds: legacyTeacher ? [legacyTeacher] : [] }]);
   const [busy, setBusy] = useState(false);
   const [saveStage, setSaveStage] = useState("");
   const [error, setError] = useState("");
   const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(Boolean(classRow.calendar_sync_enabled));
+  const [zoomExpiry, setZoomExpiry] = useState<Record<string, ZoomSlotExpiry>>({});
+  const inspectsZoomExpiry = data.user.role === "MAIN_ADMIN" && initialSlots.some((slot) => slot.platformType === "ZOOM");
+  useEffect(() => {
+    // Main Admin only, read-only provider inspection. A failure never blocks editing or saving.
+    if (!inspectsZoomExpiry) return;
+    let active = true;
+    api("/api/app", { method: "POST", body: JSON.stringify({ action: "inspect_zoom_slot_expiry", classId }) })
+      .then((result: Record<string, unknown>) => { if (active) setZoomExpiry(Object.fromEntries(((result.slots as Record<string, unknown>[] | undefined) ?? []).map((row) => [String(row.classSlotId), { status: String(row.status), expiryDate: row.expiryDate ? String(row.expiryDate) : null, providerAccountKey: row.providerAccountKey ? String(row.providerAccountKey) : null }]))); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [classId, inspectsZoomExpiry]);
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError("");
     try {
       if (!slots.length) throw new Error("Add at least one Weekly Slot.");
+      if (slots.some((slot) => slot.endDate && slot.endDate < slot.startDate)) throw new Error("A Weekly Schedule End Date cannot be earlier than its Start Date.");
       if (slots.some((slot) => slot.endTime <= slot.startTime)) throw new Error("Every Weekly Slot must end after it starts.");
       const signatures = slots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
       if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
@@ -1412,7 +1440,7 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       {busy && <p role="status" className="text-sm text-slate-600 sm:col-span-2">{saveStage || "Saving Class and schedules…"}</p>}
       <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">1</span><h3 className="font-semibold text-slate-900">Basic Information</h3></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required defaultValue={String(classRow.name)} /><Field label="Subject *" name="subject" required defaultValue={String(classRow.subject)} /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" defaultValue={String(classRow.notes ?? "")} className="mt-2 min-h-16" /></label></div></section>
       <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><h3 className="font-semibold text-slate-900">Teachers</h3></div><TeacherPicker label="Teaching Team" selected={teacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(ids) => { setTeacherIds(ids); setSlots(slots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => ids.includes(id)) }))); }} /></section>
-      <WeeklyScheduleEditor slots={slots} setSlots={setSlots} teachers={data.teachers} team={teacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} />
+      <WeeklyScheduleEditor slots={slots} setSlots={setSlots} teachers={data.teachers} team={teacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} zoomExpiry={zoomExpiry} />
       <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value) => setCalendarSyncEnabled(value === true)} /> Sync future lessons to Google Calendar</label>
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 sm:col-span-2">{error}</p>}
       <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" onClick={() => close(false)}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>

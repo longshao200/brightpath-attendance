@@ -33,7 +33,7 @@ export function testRuntimeProvisioningSql() {
   return `
 DO $guard$ BEGIN
  IF current_database()<>'postgres' OR current_user<>'postgres' OR
-   NOT EXISTS(SELECT 1 FROM brightpath_test_bootstrap.receipt WHERE project_ref='${TEST_RESOURCES.project}' AND plan_sha256='41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3')
+   NOT EXISTS(SELECT 1 FROM brightpath_test_bootstrap.receipt WHERE project_ref='${TEST_RESOURCES.project}' AND plan_sha256='32da64c69baf7c8268d80c70b2c8a916a59b2ee70d4bed4d7a87b7f9f0dcca6e')
  THEN RAISE EXCEPTION 'TEST_RUNTIME_TARGET_REJECTED'; END IF;
  IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN ('${TEST_RESOURCES.role}','${EXECUTOR_ROLE}')) OR
    EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='${schema}')

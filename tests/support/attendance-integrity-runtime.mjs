@@ -38,7 +38,7 @@ export function fixture(context) {
       status TEXT DEFAULT 'ACTIVE',enrolled_at TEXT DEFAULT CURRENT_TIMESTAMP,ended_at TEXT,UNIQUE(class_id,student_id));
     CREATE TABLE class_teachers(class_id TEXT REFERENCES classes(id) ON DELETE CASCADE,teacher_id TEXT REFERENCES teachers(id),created_at TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(class_id,teacher_id));
     CREATE TABLE class_weekly_slots(id TEXT PRIMARY KEY,class_id TEXT REFERENCES classes(id) ON DELETE CASCADE,weekday INTEGER,start_date TEXT,
-      start_time TEXT,end_time TEXT,assignment_mode TEXT,platform_type TEXT,platform_other_name TEXT,status TEXT DEFAULT 'ACTIVE',created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+      start_time TEXT,end_time TEXT,assignment_mode TEXT,platform_type TEXT,platform_other_name TEXT,status TEXT DEFAULT 'ACTIVE',created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,end_date TEXT);
     CREATE TABLE class_slot_teachers(slot_id TEXT REFERENCES class_weekly_slots(id) ON DELETE CASCADE,teacher_id TEXT REFERENCES teachers(id),created_at TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(slot_id,teacher_id));
     CREATE TABLE class_slot_provider_mappings(id TEXT PRIMARY KEY,slot_id TEXT REFERENCES class_weekly_slots(id) ON DELETE CASCADE,provider TEXT,
       provider_account_key TEXT,external_resource_id TEXT,status TEXT,created_at TEXT,updated_at TEXT,UNIQUE(slot_id,provider));

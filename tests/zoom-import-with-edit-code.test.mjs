@@ -24,8 +24,8 @@ test("Zoom import models one multi-day series as one Class with dated Weekly Sch
   assert.equal(meeting.supported, true);
   assert.equal(meeting.meetingId, "78123");
   assert.deepEqual(meeting.weeklySchedules, [
-    { weekday: 4, startDate: "2026-10-08", startTime: "20:30", endTime: "22:30" },
-    { weekday: 6, startDate: "2026-10-10", startTime: "20:30", endTime: "22:30" },
+    { weekday: 4, startDate: "2026-10-08", startTime: "20:30", endTime: "22:30", endDate: null, endDateReliable: false },
+    { weekday: 6, startDate: "2026-10-10", startTime: "20:30", endTime: "22:30", endDate: null, endDateReliable: false },
   ]);
 });
 
