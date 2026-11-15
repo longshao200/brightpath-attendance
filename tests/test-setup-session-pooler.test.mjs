@@ -51,7 +51,7 @@ test('Management API checks are exact-Test metadata GETs and never presented as 
   const unsafe=await inspectTestSupabaseConfiguration({SUPABASE_ACCESS_TOKEN:secret,NODE_TLS_REJECT_UNAUTHORIZED:'0'},()=>assert.fail('No unverified HTTPS allowed'));
   assert.equal(unsafe.managementApi.code,'TLS_VERIFICATION_REQUIRED');
 });
-const row=()=>({username:'postgres',database:'postgres',project_ref:project,plan_sha256:'41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3',tls:true,runtime_login:true,setup_read:true,identity:{executorSecure:true,allRls:true,policies:115}});
+const row=()=>({username:'postgres',database:'postgres',project_ref:project,plan_sha256:TEST_RESOURCES.bootstrapPlanSha256,tls:true,runtime_login:true,setup_read:true,identity:{executorSecure:true,allRls:true,policies:TEST_RESOURCES.runtimePolicyCount}});
 test('read-only SQL verifies real tenant/roles/profile without reading secret values or mutating data',async()=>{
   const queries=[];const result=await verifyTestSetupDatabaseReadOnly(environment(),async options=>{
     assert.equal(options.user,`postgres.${project}`);return {connect:async()=>{},end:async()=>{},query:async sql=>{queries.push(sql);return {rows:[row()]};}};
@@ -69,8 +69,8 @@ test('live setup is blocked before installation if read-only preflight fails',as
 test('identity rejection names only failed fixed checks and never leaks returned SQL values',async()=>{
   const cases=[['username','private-role','setupRole'],['database','private-db','database'],['project_ref','private-project','project'],
     ['plan_sha256','private-plan','plan'],['tls',false,'backendTls'],['runtime_login',false,'runtimeLogin'],['setup_read',false,'setupRead'],
-    ['identity',{executorSecure:false,allRls:true,policies:115},'executorSecure'],
-    ['identity',{executorSecure:true,allRls:false,policies:115},'allRls'],['identity',{executorSecure:true,allRls:true,policies:114},'policyCount']];
+    ['identity',{executorSecure:false,allRls:true,policies:TEST_RESOURCES.runtimePolicyCount},'executorSecure'],
+    ['identity',{executorSecure:true,allRls:false,policies:TEST_RESOURCES.runtimePolicyCount},'allRls'],['identity',{executorSecure:true,allRls:true,policies:TEST_RESOURCES.runtimePolicyCount-1},'policyCount']];
   for(const [field,value,failed] of cases){
     await assert.rejects(verifyTestSetupDatabaseReadOnly(environment(),async()=>({connect:async()=>{},end:async()=>{},query:async()=>({rows:[{...row(),[field]:value}]})})),error=>{
       const diagnostic=error.diagnostic();assert.equal(diagnostic.code,'DB_IDENTITY_REJECTED');
