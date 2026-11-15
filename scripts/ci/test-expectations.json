@@ -1,5 +1,5 @@
 {
-  "sourceSha": "46b897924a052bb0fd4a5797fa121dfbfe2cd414",
+  "sourceSha": "38165f439db47decfa05233a688f973ce8d96c26",
   "files": {
     "tests/app-refresh-performance-runtime.test.mjs": {
       "tests": 5,
@@ -1564,6 +1564,14 @@
     "tests/zoom-api-connectivity.test.mjs": {
       "tests": 4,
       "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-approval-email.test.mjs": {
+      "tests": 2,
+      "passed": 2,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
