@@ -10,7 +10,7 @@ const {translateSqlForPostgres,normalizePostgresRow}=compile(adapter,{types:{set
 async function fixture(t){
  const pg=new PGlite();t.after(()=>pg.close());await pg.exec(`CREATE SCHEMA brightpath;SET search_path TO brightpath,public;
  CREATE TABLE classes(id text PRIMARY KEY,name text,subject text,teacher_id text,status text,platform_type text,start_date date,start_time text,end_time text,weekly_day integer,updated_at timestamptz);
- CREATE TABLE class_weekly_slots(id text PRIMARY KEY,class_id text,status text,platform_type text,start_date date,start_time text,end_time text,weekday integer);
+ CREATE TABLE class_weekly_slots(id text PRIMARY KEY,class_id text,status text,platform_type text,start_date date,start_time text,end_time text,weekday integer,end_date date);
  CREATE TABLE class_slot_provider_mappings(id text PRIMARY KEY,slot_id text,provider text,provider_account_key text,external_resource_id text,status text,updated_at timestamptz);
  CREATE TABLE zoom_class_mappings(provider_account_key text,zoom_meeting_id text,class_id text,class_slot_id text,zoom_host_id text,zoom_topic_snapshot text,disposition text,reconciliation_state text,acted_by_account_id text,updated_at timestamptz,PRIMARY KEY(provider_account_key,zoom_meeting_id));
  CREATE UNIQUE INDEX linked_slot ON zoom_class_mappings(class_slot_id) WHERE disposition='LINKED';

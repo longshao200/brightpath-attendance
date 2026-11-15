@@ -51,7 +51,7 @@ test('Management API checks are exact-Test metadata GETs and never presented as 
   const unsafe=await inspectTestSupabaseConfiguration({SUPABASE_ACCESS_TOKEN:secret,NODE_TLS_REJECT_UNAUTHORIZED:'0'},()=>assert.fail('No unverified HTTPS allowed'));
   assert.equal(unsafe.managementApi.code,'TLS_VERIFICATION_REQUIRED');
 });
-const row=()=>({username:'postgres',database:'postgres',project_ref:project,plan_sha256:'41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3',tls:true,runtime_login:true,setup_read:true,identity:{executorSecure:true,allRls:true,policies:115}});
+const row=()=>({username:'postgres',database:'postgres',project_ref:project,plan_sha256:'32da64c69baf7c8268d80c70b2c8a916a59b2ee70d4bed4d7a87b7f9f0dcca6e',tls:true,runtime_login:true,setup_read:true,identity:{executorSecure:true,allRls:true,policies:115}});
 test('read-only SQL verifies real tenant/roles/profile without reading secret values or mutating data',async()=>{
   const queries=[];const result=await verifyTestSetupDatabaseReadOnly(environment(),async options=>{
     assert.equal(options.user,`postgres.${project}`);return {connect:async()=>{},end:async()=>{},query:async sql=>{queries.push(sql);return {rows:[row()]};}};
