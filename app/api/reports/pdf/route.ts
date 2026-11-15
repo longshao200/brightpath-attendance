@@ -56,12 +56,13 @@ export async function GET(request:Request) {
       const subject=id==="all"?"All Teachers":groups[0]?.name??"Teacher"; const pdf=makeReportPdf("Teacher Attendance Report",[`Teacher: ${subject}`,`Period: ${start} - ${end}`],sections.length?sections:[{heading:"No lessons",headers:["Class","Lessons","Completed","Not Completed"],rows:[],widths:[270,80,85,76]}]);
       return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="brightpath-teacher-${reportSlug(subject)}-${start.slice(0,7)}.pdf"`,"Cache-Control":"private, no-store"}});
     }
-    if(type==="class" && id!=="all" && user.role!=="MAIN_ADMIN") {
-      const allowed=await db.prepare("SELECT c.id FROM classes c WHERE c.id=? AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))").bind(id,user.teacherId,user.teacherId).first();
+    if(type==="class" && id!=="all") {
+      const allowed=await db.prepare("SELECT c.id FROM classes c WHERE c.id=? AND c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))").bind(id,user.role,user.teacherId,user.teacherId).first();
       if(!allowed)return Response.json({error:"Class not found or access denied."},{status:403});
     }
     const today=malaysiaNow().date;
     const conditions=["s.status='CLOSED'","li.lesson_date>=?","li.lesson_date<=?","li.lesson_date<=?","li.status NOT IN ('CANCELLED','REPLACED')","li.type IN ('REGULAR','EXTRA','REPLACEMENT')"],values:unknown[]=[start,end,today];
+    if(type==="class")conditions.push("c.status='ACTIVE'");
     // Class ownership is the authority for both a Teacher account and Main Admin's
     // effective Teacher View. Do not rely on the historical session snapshot.
     if(user.role==="TEACHER"){conditions.push("(c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers report_team WHERE report_team.class_id=c.id AND report_team.teacher_id=?))");values.push(String(user.teacherId),String(user.teacherId))}
@@ -83,6 +84,7 @@ export async function GET(request:Request) {
         const access=user.role==="MAIN_ADMIN"?"":" AND (c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))";
         const values=user.role==="MAIN_ADMIN"?[]:[user.teacherId,user.teacherId];
         const conditions=["s.status='CLOSED'","li.status NOT IN ('CANCELLED','REPLACED')","li.lesson_date>=?","li.lesson_date<=?","li.lesson_date<=?"],lessonValues:unknown[]=[start,end,today];
+        conditions.push("c.status='ACTIVE'");
         if(user.role==="TEACHER"){conditions.push("(c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))");lessonValues.push(user.teacherId,user.teacherId);}
         if(id!=="all"){conditions.push("c.id=?");lessonValues.push(id);}
         // Authorization and range checks above are complete. These two scoped

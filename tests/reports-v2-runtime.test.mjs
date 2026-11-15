@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {crossAccountFixture} from './support/cross-account-runtime.mjs';
+import {readFileSync} from 'node:fs';
+import {component,hooks,elements,text,primitives} from './support/component-runtime.mjs';
 import {model,reportHandlers} from './support/reports-v2-runtime.mjs';
 const config=(type,extra={})=>({type,month:'2026-10',classId:'all',studentId:'all',teacherId:'all',q:'',...extra});
 const options={user:{id:'admin',role:'MAIN_ADMIN'},classes:[{id:'a',name:'数学 Mathematics'},{id:'b',name:'English'},{id:'empty',name:'Empty'}],students:[{id:'one',name:'Alex 陈'},{id:'two',name:'Alex 陈'}],teachers:[{id:'t',name:'Teacher 陈'},{id:'zero',name:'Zero'}]};
@@ -61,4 +63,73 @@ test('Class calendar keeps same-day P/A in deterministic order, actual replaceme
 for(const [month,count] of [['2024-02',29],['2025-02',28],['2026-04',30],['2026-10',31]])test(`Class calendar includes only valid dates in ${month}`,()=>{
  const r=model.buildReportsV2(options,config('class',{month}),[],[],rosters,now);
  for(const g of r.groups){assert.equal(g.matrix.days.length,count);assert.equal(g.matrix.dates.at(-1),`${month}-${count}`);assert.ok(g.matrix.rows.every(r=>r.cells.length===count&&r.cells.every(c=>c.value==='')));}
+});
+
+// Synthetic local databases only: report reads must preserve every historical row.
+for(const postgres of [false,true])test(`Class Attendance active scope, stale IDs, PDFs and preserved history (${postgres?'Postgres':'SQLite'})`,async t=>{
+ const h=await crossAccountFixture(t,postgres),{data,pdf}=reportHandlers(h);
+ for(const [id,status] of [['archived','ARCHIVED'],['removed','REMOVED']])await h.exec("INSERT INTO classes(id,name,subject,teacher_id,weekly_day,start_date,start_time,end_time,platform_type,status,calendar_sync_enabled)VALUES(?,?,'QA','qa-junwei',2,'2020-01-01','09:00','10:00','OTHER',?,0)",[id,`QA ${id} Class`,status]);
+ for(const id of ['qa-fixed','archived','removed']){
+  await h.exec("INSERT INTO lesson_instances(id,class_id,teacher_id,type,status,lesson_date,start_time,end_time,calendar_sync_enabled)VALUES(?,?,'qa-junwei','EXTRA','COMPLETED','2020-02-04','09:00','10:00',0)",[`active-scope-lesson-${id}`,id]);
+  await h.exec("INSERT INTO attendance_sessions(id,lesson_instance_id,class_id,teacher_id,status,qr_token_hash,qr_access_code,expires_at,closed_at,lesson_note)VALUES(?,?,?,'qa-junwei','CLOSED',?,?,'2020-02-04T02:00:00Z','2020-02-04T02:00:00Z',?)",[`active-scope-session-${id}`,`active-scope-lesson-${id}`,id,`token-${id}`,`code-${id}`,`Keep ${id} note`]);
+  await h.exec("INSERT INTO attendance_records(id,attendance_session_id,student_id,class_id,student_name_snapshot,status,method)VALUES(?,?,'qa-student-1',?,'QA Student 1','PRESENT','MANUAL_CORRECTION')",[`active-scope-record-${id}`,`active-scope-session-${id}`,id]);
+ }
+ const call=(actor,query,handler=data)=>handler(h.request(actor,`/api/reports?month=2020-02&${query}`));
+ const before={};for(const table of ['attendance_records','attendance_sessions','lesson_instances','class_weekly_slots'])before[table]=await h.exec(`SELECT * FROM ${table} ORDER BY id`);
+ const historyBefore=(await h.get('qa-admin')).body.history.filter(s=>String(s.id).startsWith('active-scope-'));
+ assert.equal(historyBefore.length,3);
+ for(const actor of ['qa-admin','junwei','ngck']){
+  const r=await call(actor,'type=class');assert.equal(r.status,200);const report=await r.json();assert.deepEqual(report.groups.map(g=>g.id).sort(),['qa-fixed','qa-team']);
+  assert.equal((await call(actor,'type=class&classId=qa-fixed')).status,200);
+ }
+ for(const actor of ['qa-admin','junwei'])for(const id of ['archived','removed']){
+  assert.equal((await call(actor,`type=class&classId=${id}`)).status,403);
+  assert.equal((await call(actor,`type=class&classId=${id}&v=2`,pdf)).status,403);
+  assert.equal((await call(actor,`type=class&id=${id}&start=2020-02-01&end=2020-02-29`,pdf)).status,403);
+  assert.equal((await call(actor,`type=class&v=2&groupId=${id}`,pdf)).status,403);
+ }
+ for(const handler of [data,pdf]){
+  assert.equal((await call('qa-outsider',`type=class&classId=qa-fixed${handler===pdf?'&v=2':''}`,handler)).status,403);
+  assert.equal((await call('unauthenticated',`type=class${handler===pdf?'&v=2':''}`,handler)).status,401);
+ }
+ const options=await(await call('junwei','options=1')).json();assert.ok(options.classes.some(c=>c.id==='archived'));assert.ok(options.classes.some(c=>c.id==='removed'),'shared options retain other reports historical scope');
+ const student=await(await call('junwei','type=student&studentId=qa-student-1')).json();assert.deepEqual(student.groups[0].matrix.rows.map(r=>r.id).sort(),['archived','qa-fixed','qa-team','removed']);
+ const teacher=await(await call('qa-admin','type=teacher')).json();assert.equal(teacher.groups.find(g=>g.id==='qa-junwei').summary.completed,3);
+ const health=await(await call('junwei','type=health')).json();assert.ok(health.health);
+ const roster=await(await call('junwei','type=class_students')).json();assert.deepEqual(roster.groups.map(g=>g.id).sort(),['qa-fixed','qa-team']);
+ const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+ for(const query of ['type=class&v=2','type=class&v=2&classId=qa-fixed','type=class&start=2020-02-01&end=2020-02-29','type=class&layout=monthly&start=2020-02-01&end=2020-02-29','type=class&layout=weekly&start=2020-02-03&end=2020-02-09']){
+  const response=await call('junwei',query,pdf);assert.equal(response.status,200,query);
+  const task=getDocument({data:new Uint8Array(await response.arrayBuffer()),useSystemFonts:true});const doc=await task.promise;let text='';
+  try{for(let n=1;n<=doc.numPages;n++)text+=(await(await doc.getPage(n)).getTextContent()).items.map(i=>i.str??'').join(' ');}finally{await task.destroy();}
+  assert.match(text,/QA FIXED shared/,query);assert.doesNotMatch(text,/QA archived Class|QA removed Class/,query);
+ }
+ // No active authorized Classes is an empty report, never an inactive fallback.
+ await h.exec("UPDATE classes SET status='ARCHIVED' WHERE id IN ('qa-fixed','qa-team')");
+ const empty=await(await call('junwei','type=class')).json();assert.deepEqual(empty.groups,[]);
+ for(const table of ['attendance_records','attendance_sessions','class_weekly_slots'])assert.deepEqual(await h.exec(`SELECT * FROM ${table} ORDER BY id`),before[table],table);
+ // Bootstrap History may materialize future rows; existing historical lessons are immutable.
+ const originalLessons=(await h.exec('SELECT * FROM lesson_instances ORDER BY id')).results.filter(r=>before.lesson_instances.results.some(old=>old.id===r.id));assert.deepEqual(originalLessons,before.lesson_instances.results);
+ const historyAfter=(await h.get('qa-admin')).body.history.filter(s=>String(s.id).startsWith('active-scope-'));assert.deepEqual(historyAfter,historyBefore);
+ assert.equal(h.providerCalls(),0);
+});
+
+test('Class Attendance dropdown and saved selections use active scope without changing other report options',async()=>{
+ const source=readFileSync(new URL('../components/reports-v2.tsx',import.meta.url),'utf8').replace(/^import .*;\n/gm,'');
+ const titles={class_students:'Student List',student:'Student Attendance',class:'Class Attendance',teacher:'Teacher Attendance',health:'Attendance Health'};
+ for(const role of ['MAIN_ADMIN','TEACHER']){
+  const state=hooks();let effect,started=false,url;
+  const options={user:{id:'qa-ui',role,teacherId:role==='TEACHER'?'teacher':null},classes:[{id:'active',name:'Active Class',status:'ACTIVE'},{id:'archived',name:'Archived Class',status:'ARCHIVED'},{id:'removed',name:'Removed Class',status:'REMOVED'}],students:[],teachers:[]};
+  const saved={class:{...config('class'),classId:'archived'},health:{...config('health'),classId:'archived'}};
+  const render=component(source,{...primitives(source),...model,REPORT_TITLES:titles,useState:state.useState,useEffect:fn=>{if(!started){started=true;effect=fn;}},fetch:async()=>({ok:true,json:async()=>options}),window:{location:{search:'',assign:value=>{url=value;}}},sessionStorage:{getItem:()=>JSON.stringify(saved),setItem(){}},HeartPulse:'HeartPulse',BookOpen:'BookOpen',Users:'Users',UserRound:'UserRound',CalendarCheck:'CalendarCheck'},'ReportsV2');
+  const tree=()=>{state.reset();return render({});};tree();effect();await new Promise(resolve=>setImmediate(resolve));
+  const card=name=>{const node=elements(tree()).find(n=>n.type==='button'&&text(n).startsWith(name));assert.ok(node,name);node.props.onClick();};
+  card('Class Attendance');
+  let nodes=elements(tree()),select=nodes.find(n=>n.type==='select'&&n.props['aria-label']==='Class');
+  assert.equal(select.props.value,'all','inactive persisted selection is invalidated before Run');
+  assert.deepEqual(elements(select).filter(n=>n.type==='option').map(n=>[n.props.value,text(n)]),[['all',role==='TEACHER'?'All My Classes':'All Classes'],['active','Active Class']]);
+  nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});assert.equal(new URL(url,'http://qa.local').searchParams.get('classId'),'all');
+  card('Attendance Health');select=elements(tree()).find(n=>n.type==='select'&&n.props['aria-label']==='Class');
+  assert.equal(select.props.value,'archived');assert.deepEqual(elements(select).filter(n=>n.type==='option').map(n=>n.props.value),['all','active','archived','removed']);
+ }
 });

@@ -16,11 +16,12 @@ export async function reportOptions(db:Db,user:AppUser):Promise<ReportOptions>{
 export async function reportSnapshot(db:Db,user:AppUser,config:ReportConfig){
  if(config.type==='teacher'&&user.role!=='MAIN_ADMIN')throw Response.json({error:'Teacher reports are available to Main Admin only.'},{status:403});
  const options=await reportOptions(db,user);
+ if(config.type==='class')options.classes=options.classes.filter(c=>c.status==='ACTIVE');
  for(const [id,entities] of [[config.classId,options.classes],[config.studentId,options.students],[config.teacherId,options.teachers]] as const)if(id!=='all'&&!entities.some(e=>e.id===id))throw Response.json({error:'Report selection not found or access denied.'},{status:403});
  const rosters=await classRosterReport(db,user,'all',config.type==='class_students');
  if(config.type==='class_students'&&config.classId!=='all'&&!rosters.some(c=>c.id===config.classId))throw Response.json({error:'Active class not found or access denied.'},{status:403});
  if(config.type==='class_students')return buildReportsV2({...options,classes:options.classes.filter(c=>rosters.some(r=>r.id===c.id))},config,[],[],rosters);
- const {sql,values}=scope(user),window=reportMonthWindow(config.month)!;
+ const access=scope(user),sql=access.sql+(config.type==='class'?" AND c.status='ACTIVE'":''),values=access.values,window=reportMonthWindow(config.month)!;
  const [lessons,records,schedules]=await Promise.all([
   db.prepare(`SELECT li.*,c.name class_name,s.id session_id,s.status session_status,s.lesson_note,COALESCE(s.teacher_id,li.teacher_id) actual_teacher_id,original.id regular_reference,original.lesson_date regular_date,
    EXISTS(SELECT 1 FROM lesson_instances replacement JOIN attendance_sessions completed ON completed.lesson_instance_id=replacement.id AND completed.status='CLOSED' WHERE replacement.replaces_lesson_id=li.id AND replacement.class_id=li.class_id AND replacement.type='REPLACEMENT' AND replacement.status NOT IN ('CANCELLED','REPLACED') AND li.type='REGULAR' AND replacement.lesson_date<=?) superseded_by_completed

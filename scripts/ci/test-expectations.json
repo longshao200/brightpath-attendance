@@ -1,5 +1,5 @@
 {
-  "sourceSha": "7869ad1ac5f5d00a05e6c71d910dc928a158fa41",
+  "sourceSha": "46b897924a052bb0fd4a5797fa121dfbfe2cd414",
   "files": {
     "tests/app-refresh-performance-runtime.test.mjs": {
       "tests": 5,
@@ -898,8 +898,8 @@
       "todo": 0
     },
     "tests/reports-v2-runtime.test.mjs": {
-      "tests": 16,
-      "passed": 16,
+      "tests": 19,
+      "passed": 19,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
