@@ -473,3 +473,9 @@ export const lessonQrCredentials = brightpath.table("lesson_qr_credentials", {
   qrExpiresAt: timestamp("qr_expires_at", {withTimezone:true, mode:"string"}),
   lockVersion: integer("lock_version").notNull().default(0),
 }, (table) => [check("lesson_qr_credentials_lock_version_check", sql`${table.lockVersion} >= 0`)]);
+
+export const accountPreferences = brightpath.table("account_preferences", {
+  accountId: text("account_id").primaryKey().references(() => accounts.id, { onDelete: "cascade" }),
+  theme: text("theme").notNull().default("light"),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, (table) => [check("account_preferences_theme_check", sql`${table.theme} in ('light', 'dark')`)]);

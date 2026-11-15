@@ -4,6 +4,7 @@ import {ReportsV2} from '@/components/reports-v2';
 import { zoomBookingReviewTarget } from "@/lib/zoom-booking-review.mjs";
 
 import { reconcileLessonRequest } from "@/lib/lesson-request-reconciliation.mjs";
+import { AccountThemeSession, AppearanceSettings } from "@/components/account-theme";
 import { QrExpirySettings } from "@/components/qr-expiry-settings";
 import { qrWindow } from "@/lib/lesson-qr-window";
 import { classDetailAttendanceState, useClassDetailAttendanceClock } from "@/lib/class-detail-attendance";
@@ -3195,7 +3196,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     await api("/api/auth/teacher-view", { method: "DELETE", body: "{}" });
     setView("dashboard"); setData(null); setUser(null); setLoading(true); await load(++dataVersion.current);
   }
-  const pendingAccess = <div className="min-h-screen bg-[#f4f7fa]"><ApplicationSidebar items={[]} active="" mobileNav={mobileNav} onNavigate={()=>{}} onLogout={()=>{}}/><main className="md:pl-64"><header className="flex min-h-18 items-center gap-3 border-b bg-white px-5 py-3"><Button size="icon" variant="ghost" className="md:hidden" aria-label="Open navigation" onClick={()=>setMobileNav(!mobileNav)}><Menu/></Button><h1 className="font-semibold">{reportPage?'Reports':'BrightPath'}</h1></header><div role="status" className="flex items-center gap-2 p-5 text-sm text-slate-500"><LoaderCircle className="size-4 animate-spin"/>Checking your session…</div></main></div>;
+  const pendingAccess = <div className="min-h-screen bg-background"><ApplicationSidebar items={[]} active="" mobileNav={mobileNav} onNavigate={()=>{}} onLogout={()=>{}}/><main className="md:pl-64"><header className="flex min-h-18 items-center gap-3 border-b bg-white px-5 py-3"><Button size="icon" variant="ghost" className="md:hidden" aria-label="Open navigation" onClick={()=>setMobileNav(!mobileNav)}><Menu/></Button><h1 className="font-semibold">{reportPage?'Reports':'BrightPath'}</h1></header><div role="status" className="flex items-center gap-2 p-5 text-sm text-slate-500"><LoaderCircle className="size-4 animate-spin"/>Checking your session…</div></main></div>;
   if (loading && (!user || !data)) return pendingAccess;
   if (bootstrapUnavailable && !data)
     return (
@@ -3238,7 +3239,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     { id: "recovery", icon: RotateCcw, admin: true },
     { id: "settings", icon: Settings },
   ];
-  const visible = nav.filter((item) => (!item.admin || user.role === "MAIN_ADMIN") && (item.id !== "settings" || user.role === "TEACHER") && (item.id !== "zoom" || user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled));
+  const visible = nav.filter((item) => (!item.admin || user.role === "MAIN_ADMIN") && (item.id !== "zoom" || user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled));
   // Permanent Delete remains available through setDeleteStudentTarget(s) semantics on each eligible row.
   const activeStudents = data.students.filter((s) => s.status !== "ARCHIVED");
   const archivedStudents = data.students.filter((s) => s.status === "ARCHIVED");
@@ -3335,7 +3336,8 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     setHistoryEndDate("");
   }
   return (
-    <div className="min-h-screen bg-[#f4f7fa]">
+    <div className="min-h-screen bg-background">
+      <AccountThemeSession accountId={user.id} />
       <ApplicationSidebar items={visible.map(({id,icon})=>({id,icon,label:user.role === 'TEACHER' && id === 'classes'?'My Classes':user.role === 'TEACHER' && id === 'attendance'?'My Attendance':labels[id]}))} active={view} mobileNav={mobileNav} user={user} onLogout={()=>void logout()} onNavigate={target=>{
         const id=target as View;
         if(reportPage||view==='reports'){setReportResults(false);window.history.replaceState({},'',id==='reports'?'/reports':'/');}
@@ -3372,8 +3374,9 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
           )}
           {view === "settings" && (
             <div className="grid items-stretch gap-6 lg:grid-cols-2">
+              <AppearanceSettings />
               {user.teacherId && <QrExpirySettings key={user.teacherId}/>}
-              <section aria-labelledby="google-calendar-heading" className="flex h-full min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              {user.role === "TEACHER" && <section aria-labelledby="google-calendar-heading" className="flex h-full min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <header className="flex items-center justify-between gap-3"><h2 id="google-calendar-heading" className="text-lg font-semibold text-slate-900">Google Calendar</h2>{user.actorRole !== "MAIN_ADMIN" && calendarConnection?.connected && <StatusPill value="CONNECTED" />}</header>
                 {user.actorRole === "MAIN_ADMIN" ? (
                   <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
@@ -3399,7 +3402,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                     <Button asChild><a href="/api/google-calendar/connect">Connect Google Calendar</a></Button></footer>
                   </div>
                 )}
-              </section>
+              </section>}
             </div>
           )}
           {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
