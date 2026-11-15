@@ -172,7 +172,7 @@ jobs:
       - name: Aggregate validation
         run: node scripts/ci/benchmark.mjs aggregate /tmp/brightpath-benchmark-0/result.json /tmp/brightpath-benchmark-1/result.json 2>&1 | tee regeneration-evidence/aggregate.log
       - name: Focused account appearance regression tests
-        run: node --test tests/account-theme-runtime.test.mjs tests/staging-migration-runner.test.mjs tests/test-database-bootstrap.test.mjs 2>&1 | tee regeneration-evidence/focused.log
+        run: node --test tests/account-theme-runtime.test.mjs tests/staging-migration-runner.test.mjs tests/test-database-bootstrap.test.mjs tests/test-runtime-capability.test.mjs tests/test-admin-operator-setup.test.mjs tests/test-setup-session-pooler.test.mjs tests/test-website-release.test.mjs tests/test-runtime-role-readiness.test.mjs tests/test-admin-setup-diagnostics.test.mjs tests/test-empty-postgres-readiness.test.mjs tests/postgres-staging-contract.test.mjs tests/postgres-transaction-roundtrips.test.mjs 2>&1 | tee regeneration-evidence/focused.log
       - name: Lint
         run: npm run lint 2>&1 | tee regeneration-evidence/lint.log
       - name: Diff and conflict marker checks
