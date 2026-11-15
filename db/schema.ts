@@ -394,6 +394,11 @@ export const lessonQrCredentials = sqliteTable("lesson_qr_credentials", {
   uniqueIndex("lesson_qr_effective_lesson_unique").on(sql`COALESCE(${table.activeLessonInstanceId},${table.lessonInstanceId})`),
 ]);
 
+export const accountActivity = sqliteTable('account_activity', {
+  accountId: text('account_id').primaryKey().references(() => accounts.id, { onDelete: 'cascade' }),
+  lastAccessAt: text('last_access_at').notNull(),
+});
+
 export const accountPreferences = sqliteTable("account_preferences", {
   accountId: text("account_id").primaryKey().references(() => accounts.id, { onDelete: "cascade" }),
   theme: text("theme").notNull().default("light"),

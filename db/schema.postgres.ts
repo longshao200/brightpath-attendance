@@ -475,6 +475,11 @@ export const lessonQrCredentials = brightpath.table("lesson_qr_credentials", {
   lockVersion: integer("lock_version").notNull().default(0),
 }, (table) => [check("lesson_qr_credentials_lock_version_check", sql`${table.lockVersion} >= 0`)]);
 
+export const accountActivity = brightpath.table('account_activity', {
+  accountId: text('account_id').primaryKey().references(() => accounts.id, { onDelete: 'cascade' }),
+  lastAccessAt: timestamp('last_access_at', { withTimezone: true, mode: 'string' }).notNull(),
+});
+
 export const accountPreferences = brightpath.table("account_preferences", {
   accountId: text("account_id").primaryKey().references(() => accounts.id, { onDelete: "cascade" }),
   theme: text("theme").notNull().default("light"),

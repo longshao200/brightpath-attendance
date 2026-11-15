@@ -1,4 +1,5 @@
 "use client";
+import {ForegroundActivityTracker, TeacherLastAccess} from '@/components/account-activity';
 import {ApplicationSidebar} from '@/components/application-sidebar';
 import {ReportsV2} from '@/components/reports-v2';
 import { zoomBookingReviewTarget } from "@/lib/zoom-booking-review.mjs";
@@ -3366,6 +3367,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   return (
     <div className="min-h-screen bg-background">
       <AccountThemeSession accountId={user.id} />
+      <ForegroundActivityTracker enabled={user.actorRole === "TEACHER" && user.role === "TEACHER"}/>
       <ApplicationSidebar items={visible.map(({id,icon})=>({id,icon,label:user.role === 'TEACHER' && id === 'classes'?'My Classes':user.role === 'TEACHER' && id === 'attendance'?'My Attendance':labels[id]}))} active={view} mobileNav={mobileNav} user={user} onLogout={()=>void logout()} onNavigate={target=>{
         const id=target as View;
         if(reportPage||view==='reports'){setReportResults(false);window.history.replaceState({},'',id==='reports'?'/reports':'/');}
@@ -3521,6 +3523,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                         <TableHead>Classes</TableHead>
                         <TableHead>Status</TableHead>
                         <TableHead>Last Login</TableHead>
+                        <TableHead>Last Access (MYT)</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -3541,6 +3544,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                               <StatusPill value={t.status} />
                             </TableCell>
                             <TableCell>{formatLastLogin(t.last_login_at)}</TableCell>
+                            <TableCell><TeacherLastAccess teacherId={t.id} accountId={user.id}/></TableCell>
                             <TableCell>
                               <div className="flex justify-end gap-1">
                                 <Button size="sm" variant="ghost" onClick={() => setSelectedTeacher(t)}>

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "project_ref": "gglcsbjuctkumorhlqsw",
-  "schema_sha256": "b065a8288c1d8597c7efd12c54b48143208e561c982aee70b33ac6fe2a174e42",
+  "schema_sha256": "9c129c734931e2b8644dd2b1f4b00683430f25acf204fff86873ff132927d644",
   "migrations": [
     {
       "tag": "0000_true_the_phantom",
@@ -169,6 +169,11 @@
       "sha256": "2f6955e4499104645ef9284c43ff4d065849abb765816b518bc7c0d29eefa6bb"
     },
     {
+      "tag": "0033_account_activity",
+      "kind": "journal",
+      "sha256": "545513064f24e48affe6f9ed4206e1428c9618a18aee344e111fe850e7f17696"
+    },
+    {
       "tag": "0035_weekly_slot_end_date",
       "kind": "journal",
       "sha256": "be18aed4f81b5cdc9faa084f9c698ec940c0d7223729fec21b7174980c5c7e5e"
@@ -319,6 +324,11 @@
       "idx": 28,
       "tag": "0032_account_preferences",
       "when": 1794700800000
+    },
+    {
+      "idx": 29,
+      "tag": "0033_account_activity",
+      "when": 1794704400000
     }
   ],
   "corrections": [
