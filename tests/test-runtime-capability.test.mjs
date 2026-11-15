@@ -23,7 +23,10 @@ test('restricted gateway: signed bound CRUD, triggers, replay/forgery denial, tr
   const db=new PGlite({extensions:{pgcrypto}});
   try{
     await db.exec('CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role BYPASSRLS;CREATE SCHEMA extensions;CREATE EXTENSION pgcrypto WITH SCHEMA extensions;');
-    await initializeTestSchema(pgliteSession(db),await loadTestBootstrapPlan());
+    const reviewedPlan = await loadTestBootstrapPlan();
+    assert.equal(boundaries.TEST_RESOURCES.bootstrapPlanSha256, reviewedPlan.digest);
+    assert.equal(Object.values(TEST_RUNTIME_PERMISSIONS).reduce((count, commands) => count + commands.length, 0), boundaries.TEST_RESOURCES.runtimePolicyCount);
+    await initializeTestSchema(pgliteSession(db),reviewedPlan);
     await db.exec(preparedRuntimeSql('trial'));
     assert.equal((await db.query("SELECT count(*)::int AS count FROM pg_roles WHERE rolname='brightpath_test_runtime'")).rows[0].count,0);
     await db.exec(testRuntimeProvisioningSql());
@@ -119,6 +122,27 @@ test('restricted gateway: signed bound CRUD, triggers, replay/forgery denial, tr
     const cookie=await auth.createSession({id:'auth-account',session_version:1});
     const request=new Request('https://test.example.invalid/',{headers:{cookie:cookie.split(';')[0]}});
     assert.equal((await auth.requireUser(request)).teacherId,'auth-teacher');
+    // Each independent feature probes its reviewed table; integration runs every present definition.
+    const probes = [
+      {table:'account_activity', key:'account_id', id:'auth-account', column:'last_access_at', initial:'2026-11-15T01:00:00.000Z', updated:'2026-11-15T01:05:00.000Z',
+        insert:'INSERT INTO account_activity(account_id,last_access_at) VALUES(?,?)', values:['auth-account','2026-11-15T01:00:00.000Z']},
+      {table:'account_preferences', key:'account_id', id:'auth-account', column:'theme', initial:'light', updated:'dark',
+        insert:'INSERT INTO account_preferences(account_id,theme) VALUES(?,?)', values:['auth-account','light']},
+      {table:'zoom_notification_deliveries', key:'delivery_key', id:'synthetic-runtime-probe', column:'status', initial:'SENDING', updated:'SENT',
+        insert:'INSERT INTO zoom_notification_deliveries(delivery_key,event_type,request_id,account_id,recipient,message_payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+        values:['synthetic-runtime-probe','pending','synthetic-request','auth-account','synthetic@example.invalid','{}','SENDING','2026-11-15T01:00:00.000Z','2026-11-15T01:00:00.000Z']},
+    ];
+    for (const probe of probes.filter(item => TEST_RUNTIME_PERMISSIONS[item.table])) {
+      assert.equal(TEST_RUNTIME_PERMISSIONS[probe.table], 'SIU');
+      assert.equal((await adapter.prepare(probe.insert).bind(...probe.values).run()).meta.changes, 1);
+      const select = 'SELECT '+probe.column+' AS value FROM '+probe.table+' WHERE '+probe.key+'=?';
+      const readValue = async () => { const value = (await adapter.prepare(select).bind(probe.id).first()).value; return probe.column.endsWith('_at') ? new Date(value).toISOString() : value; };
+      assert.equal(await readValue(), probe.initial);
+      assert.equal((await adapter.prepare('UPDATE '+probe.table+' SET '+probe.column+'=? WHERE '+probe.key+'=?').bind(probe.updated,probe.id).run()).meta.changes, 1);
+      assert.equal(await readValue(), probe.updated);
+      await assert.rejects(adapter.prepare('DELETE FROM '+probe.table+' WHERE '+probe.key+'=?').bind(probe.id).run());
+      assert.equal(await readValue(), probe.updated);
+    }
     await assert.rejects(auth.requireUser(request,'MAIN_ADMIN'),error=>error.status===403);
     await assert.rejects(adapter.batch([
       adapter.prepare("UPDATE teachers SET english_name='must-rollback' WHERE id='auth-teacher'"),
