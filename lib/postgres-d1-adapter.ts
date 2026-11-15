@@ -74,7 +74,7 @@ export function translateSqlForPostgres(source: string) {
 }
 
 export function normalizePostgresRow<T extends QueryResultRow>(row: T) {
-  const dateOnlyColumns = new Set(["start_date", "lesson_date", "original_occurrence_date"]);
+  const dateOnlyColumns = new Set(["start_date", "end_date", "lesson_date", "original_occurrence_date"]);
   return Object.fromEntries(
     Object.entries(row).map(([key, value]) => {
       if (dateOnlyColumns.has(key)) {

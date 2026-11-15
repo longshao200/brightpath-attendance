@@ -95,7 +95,14 @@ for(const postgres of [false,true])test(`Class Attendance active scope, stale ID
  const options=await(await call('junwei','options=1')).json();assert.ok(options.classes.some(c=>c.id==='archived'));assert.ok(options.classes.some(c=>c.id==='removed'),'shared options retain other reports historical scope');
  const student=await(await call('junwei','type=student&studentId=qa-student-1')).json();assert.deepEqual(student.groups[0].matrix.rows.map(r=>r.id).sort(),['archived','qa-fixed','qa-team','removed']);
  const teacher=await(await call('qa-admin','type=teacher')).json();assert.equal(teacher.groups.find(g=>g.id==='qa-junwei').summary.completed,3);
- const health=await(await call('junwei','type=health')).json();assert.ok(health.health);
+ for(const actor of ['qa-admin','junwei','ngck']){
+  const response=await call(actor,'type=health');assert.equal(response.status,200);const health=await response.json();
+  assert.ok(health.health.students.every(row=>['qa-fixed','qa-team'].includes(row.classId)));
+  assert.equal(health.health.students.find(row=>row.classId==='qa-fixed'&&row.studentId==='qa-student-1').total,1);
+  const selected=await(await call(actor,'type=health&classId=qa-fixed')).json();assert.ok(selected.health.students.length>0);assert.ok(selected.health.students.every(row=>row.classId==='qa-fixed'));
+ }
+ for(const actor of ['qa-admin','junwei'])for(const id of ['archived','removed'])assert.equal((await call(actor,'type=health&classId='+id)).status,403);
+ assert.equal((await call('qa-outsider','type=health&classId=qa-fixed')).status,403);
  const roster=await(await call('junwei','type=class_students')).json();assert.deepEqual(roster.groups.map(g=>g.id).sort(),['qa-fixed','qa-team']);
  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
  for(const query of ['type=class&v=2','type=class&v=2&classId=qa-fixed','type=class&start=2020-02-01&end=2020-02-29','type=class&layout=monthly&start=2020-02-01&end=2020-02-29','type=class&layout=weekly&start=2020-02-03&end=2020-02-09']){
@@ -107,6 +114,7 @@ for(const postgres of [false,true])test(`Class Attendance active scope, stale ID
  // No active authorized Classes is an empty report, never an inactive fallback.
  await h.exec("UPDATE classes SET status='ARCHIVED' WHERE id IN ('qa-fixed','qa-team')");
  const empty=await(await call('junwei','type=class')).json();assert.deepEqual(empty.groups,[]);
+ const emptyHealth=await(await call('junwei','type=health')).json();assert.deepEqual(emptyHealth.health.students,[]);assert.ok(emptyHealth.health.distribution.every(row=>row.count===0));
  for(const table of ['attendance_records','attendance_sessions','class_weekly_slots'])assert.deepEqual(await h.exec(`SELECT * FROM ${table} ORDER BY id`),before[table],table);
  // Bootstrap History may materialize future rows; existing historical lessons are immutable.
  const originalLessons=(await h.exec('SELECT * FROM lesson_instances ORDER BY id')).results.filter(r=>before.lesson_instances.results.some(old=>old.id===r.id));assert.deepEqual(originalLessons,before.lesson_instances.results);
@@ -130,6 +138,6 @@ test('Class Attendance dropdown and saved selections use active scope without ch
   assert.deepEqual(elements(select).filter(n=>n.type==='option').map(n=>[n.props.value,text(n)]),[['all',role==='TEACHER'?'All My Classes':'All Classes'],['active','Active Class']]);
   nodes.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});assert.equal(new URL(url,'http://qa.local').searchParams.get('classId'),'all');
   card('Attendance Health');select=elements(tree()).find(n=>n.type==='select'&&n.props['aria-label']==='Class');
-  assert.equal(select.props.value,'archived');assert.deepEqual(elements(select).filter(n=>n.type==='option').map(n=>n.props.value),['all','active','archived','removed']);
+  assert.equal(select.props.value,'all');assert.deepEqual(elements(select).filter(n=>n.type==='option').map(n=>n.props.value),['all','active']);
  }
 });
