@@ -6,7 +6,7 @@
 
 /* Reports presentation only; shared controls and exported documents keep their styles. */
 .reports-panel {
-  --report-border: var(--report-border, #dce7f3);
+  --report-border: var(--account-report-border, #dce7f3);
   --report-blue: #0866ff;
   color: var(--report-foreground, #142235);
   border-radius: 20px;
@@ -228,7 +228,7 @@ button, input, textarea { touch-action: manipulation; }
 html { color-scheme: light; }
 html.dark {
  color-scheme: dark;
- --report-border: var(--border); --report-foreground: var(--foreground); --report-muted-foreground: var(--muted-foreground); --report-card: var(--card); --report-muted: var(--muted); --report-accent: var(--accent); --report-surface: var(--background);
+ --account-report-border: var(--border); --report-foreground: var(--foreground); --report-muted-foreground: var(--muted-foreground); --report-card: var(--card); --report-muted: var(--muted); --report-accent: var(--accent); --report-surface: var(--background);
  --background: #101722; --foreground: #e7edf5;
  --card: #182230; --card-foreground: #e7edf5;
  --popover: #182230; --popover-foreground: #e7edf5;
