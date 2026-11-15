@@ -71,3 +71,42 @@ test('foreground tracker ignores background and synthetic events and never polls
   cleanup(); assert.equal(listeners.size, 0);
   enabled = false;
 });
+
+// Teacher Management table: Last Access (MYT) is the only access-time column.
+const teacherManagementPage = read('app/page.tsx');
+const TEACHER_HEADER_ANCHOR = '\n                        <TableHead>Teacher</TableHead>\n';
+
+function teacherManagementTable() {
+  const start = teacherManagementPage.indexOf(TEACHER_HEADER_ANCHOR);
+  assert.ok(start > 0, 'Teacher Management table header is present');
+  assert.equal(teacherManagementPage.indexOf(TEACHER_HEADER_ANCHOR, start + 1), -1, 'Teacher Management header anchor is unique');
+  const end = teacherManagementPage.indexOf('</TableBody>', start);
+  assert.ok(end > start, 'Teacher Management table body is present');
+  const block = teacherManagementPage.slice(start, end);
+  const headerEnd = block.indexOf('</TableHeader>');
+  const headers = [...block.slice(0, headerEnd).matchAll(/<TableHead(?:\s[^>]*)?>([^<]*)<\/TableHead>/g)].map(m => m[1].trim());
+  const rowStart = block.indexOf('<TableRow key={String(t.id)}>');
+  assert.ok(rowStart > 0, 'Teacher row is present');
+  const row = block.slice(rowStart, block.indexOf('</TableRow>', rowStart));
+  const cells = row.split(/\n\s*<TableCell[\s>]/).length - 1;
+  return { headers, row, cells };
+}
+
+test('Teacher Management shows Last Access (MYT) as the only access-time column', () => {
+  const { headers, row, cells } = teacherManagementTable();
+  assert.deepEqual(headers, ['Teacher', 'Email', 'Phone', 'Classes', 'Status', 'Last Access (MYT)', 'Actions']);
+  assert.equal(cells, headers.length, 'each header has exactly one matching row cell');
+  assert.doesNotMatch(row, /last_login_at|formatLastLogin/);
+  assert.equal(row.match(/<TeacherLastAccess teacherId=\{t\.id\} accountId=\{user\.id\}\/>/g)?.length, 1);
+  assert.doesNotMatch(teacherManagementPage, /Last Login|formatLastLogin/);
+});
+
+test('Removing the Last Login column preserves last_login_at, login writes, and five-minute activity tracking', () => {
+  assert.match(read('app/api/auth/login/route.ts'), /last_login_at=CURRENT_TIMESTAMP/);
+  assert.match(read('app/api/app/route.ts'), /t\.last_login_at/);
+  const component = read('components/account-activity.tsx');
+  assert.match(component, /export function TeacherLastAccess\(/);
+  assert.match(component, /export function ForegroundActivityTracker\(/);
+  assert.match(component, /< 300000/);
+  assert.match(read('lib/account-activity.ts'), /now\.getTime\(\) - 300000/);
+});

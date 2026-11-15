@@ -40,7 +40,9 @@ test("only successful real Teacher login updates last login", () => {
   assert.match(login, /last_login_at=CURRENT_TIMESTAMP/);
   assert.doesNotMatch(api, /last_login_at=CURRENT_TIMESTAMP/);
   assert.match(page, /Asia\/Kuala_Lumpur/);
-  assert.match(page, /return "Never"/);
+  // Last Login is still recorded but no longer displayed in Teacher Management; Last Access (MYT) is the only access-time column.
+  assert.doesNotMatch(page, /Last Login|formatLastLogin/);
+  assert.match(page, /<TableHead>Last Access \(MYT\)<\/TableHead>/);
 });
 
 test("attendance distinguishes QR count from total Present", () => {
