@@ -106,15 +106,15 @@ export async function notifyPendingZoomBooking(db: ApplicationDatabase, runtime:
     const instruction = "Sign in to BrightPath as Main Admin to review this request and Approve or Reject. This email is notification only.";
     const submitted = new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuala_Lumpur'}).format(new Date(row.created_at instanceof Date ? row.created_at : String(row.created_at).replace(' ','T')+(String(row.created_at).includes('Z')?'':'Z')));
     details.push(['Submitted (Malaysia time)',submitted]);
-    for (const admin of recipients.results) {
+    await Promise.all(recipients.results.map(async (admin) => {
       const recipient = usableNotificationEmail(admin.recovery_email);
-      if (!recipient) continue;
+      if (!recipient) return;
       await deliverZoomNotification(db,runtime,'pending',bookingId,String(admin.id),recipient,{
       subject:"BrightPath — New Zoom Booking request",
       text:`A new Zoom Booking request is pending approval.\n\n${details.map(([label,value])=>`${label}: ${value}`).join('\n')}\n\n${instruction}\n\nReview request: ${url.href}`,
       html:zoomBookingEmailHtml(details,url.href),
       });
-    }
+    }));
   } catch {
     // Do not leak recipients/provider responses or reject the saved booking.
     // No automatic re-send: a timeout may already have delivered the email.
