@@ -63,4 +63,3 @@ export function AppearanceSettings() {
     {appearance.error && <div role="alert" className="mt-3 text-sm text-destructive">{appearance.error}<Button variant="link" onClick={appearance.retry}>Retry</Button></div>}
   </section>;
 }
-
