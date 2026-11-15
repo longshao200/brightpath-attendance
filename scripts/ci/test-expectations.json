@@ -1,5 +1,5 @@
 {
-  "sourceSha": "91adda8292432642840ddcf4bcaacc77d9548c46",
+  "sourceSha": "acbd607c06204bb175109a50ee3db1969a43059e",
   "files": {
     "tests/account-theme-runtime.test.mjs": {
       "tests": 11,
@@ -1588,6 +1588,14 @@
     "tests/zoom-api-connectivity.test.mjs": {
       "tests": 4,
       "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-approval-email.test.mjs": {
+      "tests": 2,
+      "passed": 2,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
