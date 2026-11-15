@@ -1,12 +1,12 @@
 # Local Class lifecycle with preserved Zoom resources
 
-Approved implementation contract, 2026-11-15 (Malaysia time). Base: `03ef5312f805c0b250f3b3944c828cea87912a54`. Branch: `feature/zoom-local-class-lifecycle`.
+Approved implementation contract, 2026-11-15 (Malaysia time). Base: `cb68d5df661302163501c83f287173092c4ceecc`. Branch: `feature/zoom-local-class-lifecycle`.
 
 ## Behavior
 
 - Archive updates local Class visibility and retains ordinary Restore. It does not contact Zoom or change recurring schedules, bookings, provider receipts or mappings.
 - Permanent Remove keeps the existing V3 inaccessible Class/history anchor, removes enrolments and retains Main Admin Recovery eligibility. It preserves Zoom series mappings, Weekly Slot mappings, booking identities and restored-resource receipts. Google Calendar cleanup remains in place.
-- Class Restore reads the original Account + Meeting ID, checks identity and recurring slot schedules, verifies saved occurrence-owned resources where applicable, then guards local activation against concurrent identity/schedule changes. It never creates, renames, patches, cancels or deletes a Zoom resource. Missing resources, permission failures and transport failures leave the Class archived with verification feedback. Generic HTTP 404 is not treated as confirmed provider absence.
+- Class Restore preserves the upstream Weekly Slot End Date behavior: ended Regular slots restore locally without contacting Zoom. For eligible active slots it reads the original Account + Meeting ID, checks identity and recurring slot schedules, verifies saved occurrence-owned resources where applicable, then guards local activation against concurrent identity/schedule changes. It never creates, renames, patches, cancels or deletes a Zoom resource. Missing required resources, permission failures and transport failures leave the Class archived with verification feedback. Generic HTTP 404 is not treated as confirmed provider absence.
 - Archived Classes continue to reserve provider identity. A permanently removed Class does not prevent re-import: its retained mapping is presented as available and atomically transferred only when the new Class import commits. Original slot identities and references remain on the old history anchor; its complete former association is also retained in the Recovery snapshot.
 - The first slot of a re-import uses the existing slot-scoped `zoom-series:{meetingId}:slot:{slotId}` reference format to avoid colliding with retained slot references. Ordinary imports keep their prior reference format.
 - The mapping transfer uses the existing Account + Meeting ID unique constraint and a conditional upsert. A local transaction guard rolls back a losing import; it cannot publish an unassociated duplicate Class. Recovery claims the same identities before changing its snapshot state, and cannot reclaim a transferred meeting. Re-import is blocked during Recovery.
@@ -28,14 +28,17 @@ Protected invariants: Class Model V2, stable Weekly Slot IDs and assignments, or
 
 Validation is entirely local, using synthetic records, mocked Zoom calls and disposable SQLite/PGlite databases. It is not deployed or real provider QA.
 
-Results: focused **41/41 PASS**; full **2,549 PASS, zero failures, one existing Windows-only skip**; standalone build PASS; lint zero errors/two existing warnings; diff checks and conflict scan PASS. Supplemental TypeScript checking reports the same 41 diagnostic headlines as the exact baseline, with none added. See `validation.json`. Focused coverage includes:
+Results on the reconciled main base: focused **68/68 PASS**; full **2,576 PASS, zero failures, one existing Windows-only skip**; standalone build PASS; lint zero errors/two existing warnings; diff checks and conflict scan PASS. Supplemental TypeScript checking reports the same 41 diagnostic headlines as the exact baseline, with none added. CI inventory verifies all **256 files** exactly once; CI guard tests **16/16 PASS**. A complete measured control reproduced the full-suite result before regenerating `scripts/ci/test-shards.json` and `scripts/ci/test-expectations.json`; the exact approved skip is unchanged and count changes are confined to intentionally revised/new tests. See `validation.json`. Focused coverage includes:
 
 - Zoom-created/imported Archive and Permanent Remove, multiple slots and both accounts (including identical numeric Meeting IDs).
 - Preserved recurring schedules, derived booking identities, restore receipts, enrolments/history rules and zero Zoom calls during removal.
 - Original-meeting Class Restore, shared-series reads, missing resources/overrides, changed host/recurrence/schedule, authentication/timeout failures and local rollback/retry.
 - Archive duplicate protection versus Permanent Remove re-import, new Class identity, idempotent retries, real unique constraints, preserved old slots, Recovery before re-import, Recovery refusal after transfer, and an import losing to a Recovery claim.
 - Existing Google cleanup failure/status feedback and historical Attendance graph recovery.
+- Upstream End Date preservation, provider-free Restore of ended slots, End Date changes during verification, and the existing read-only Zoom series-expiry inspection.
 - Unrelated lesson/provider workflow regression coverage in the full suite.
+
+Main advanced during this task with PR #333 (Weekly Slot End Date and recurrence-expiry inspection). The feature branch was reconciled with that implementation; no upstream schema, migration, provider API or lesson-lifecycle changes were removed. The current PR adds no migrations.
 
 The environment initially lacked the SQLite CLI required by a repository migration test. A Debian SQLite 3.46.1 CLI was extracted under `/tmp/zoom-sqlite`; validation adds its `usr/bin` to PATH without changing repository dependencies or system packages.
 
@@ -47,7 +50,7 @@ After separately authorized staging deployment, record deployed SHA, MYT timesta
 
 1. Archive Zoom-created and imported Classes on each account, including shared recurring series and several slots. Confirm local disappearance and untouched provider meetings/recurrences.
 2. Restore the same Class. Confirm the original Account + Meeting ID, no new meetings and unchanged attendance/history.
-3. Exercise a safely prepared missing-provider fixture. Confirm a truthful error and no recreation; distinguish authorization/outage from resource absence.
+3. Verify ended-slot Restore makes no provider request and retains End Date. Exercise a safely prepared active-slot missing-provider fixture. Confirm a truthful error and no recreation; distinguish authorization/outage from resource absence.
 4. Permanently Remove active and archived Classes. Confirm ordinary Restore is blocked, history retained, old booking actions unavailable and Zoom untouched.
 5. Re-import the same account/meeting as a new Class with new slots. Confirm no duplicate provider meeting, correct slot ownership, independent account identity, retry safety and original history intact.
 6. Check Main Admin Recovery before and after identity transfer. It must never steal the re-imported association.
