@@ -65,19 +65,6 @@ import { applyAttendanceFinalization, attendanceMethodLabel } from "@/lib/attend
 import type { ZoomClassPrefill } from "@/components/zoom-import";
 import { queueZoomClassReview } from "@/lib/zoom-import-prefill.mjs";
 
-function formatLastLogin(value: unknown, now = new Date()) {
-  if (!value) return "Never";
-  const date = new Date(String(value));
-  const parts = (candidate: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit" }).format(candidate);
-  const time = new Intl.DateTimeFormat("en-MY", { timeZone: "Asia/Kuala_Lumpur", hour: "numeric", minute: "2-digit", hour12: true }).format(date);
-  const today = parts(now);
-  const yesterday = parts(new Date(now.getTime() - 86400000));
-  const day = parts(date);
-  if (day === today) return `Today, ${time}`;
-  if (day === yesterday) return `Yesterday, ${time}`;
-  return new Intl.DateTimeFormat("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true }).format(date);
-}
-
 type User = {
   id: string;
   username: string;
@@ -3522,7 +3509,6 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                         <TableHead>Phone</TableHead>
                         <TableHead>Classes</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead>Last Login</TableHead>
                         <TableHead>Last Access (MYT)</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
@@ -3543,7 +3529,6 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                             <TableCell>
                               <StatusPill value={t.status} />
                             </TableCell>
-                            <TableCell>{formatLastLogin(t.last_login_at)}</TableCell>
                             <TableCell><TeacherLastAccess teacherId={t.id} accountId={user.id}/></TableCell>
                             <TableCell>
                               <div className="flex justify-end gap-1">
