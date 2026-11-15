@@ -22,7 +22,7 @@ export async function materializeFutureRegularLessons(
   const classRule = await db.prepare(`SELECT id, teacher_id, weekly_day, start_date, start_time, end_time
     FROM classes WHERE id=? AND status='ACTIVE' LIMIT 1`).bind(classId).first<Record<string, unknown>>();
   if (!classRule) return { lessonIds: [], createdIds: [], changedIds: [], removedIds: [], removalFailures: 0 };
-  const slotRows = await db.prepare(`SELECT s.id, s.assignment_mode, s.weekday AS weekly_day, COALESCE(s.start_date,c.start_date) AS start_date, s.start_time, s.end_time,
+  const slotRows = await db.prepare(`SELECT s.id, s.assignment_mode, s.weekday AS weekly_day, COALESCE(s.start_date,c.start_date) AS start_date, s.end_date, s.start_time, s.end_time,
     CASE WHEN s.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1), CASE WHEN s.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id
     FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id
     WHERE s.class_id=? AND s.status='ACTIVE' ORDER BY s.created_at,s.id`).bind(classId).all<Record<string, unknown>>();
@@ -56,7 +56,9 @@ export async function materializeFutureRegularLessons(
   for (const row of existing.results) {
     if(protectedIds.has(String(row.id)))continue;
     const issuedRule = rules.find(rule=>String(rule.id??'')===String(row.class_slot_id??''));
+    // An issued QR keeps a lesson only inside its slot's inclusive Start/End Date window.
     if(row.has_issued_qr && issuedRule && String(row.lesson_date)>=String(issuedRule.start_date)
+      && (!issuedRule.end_date || String(row.lesson_date)<=String(issuedRule.end_date).slice(0,10))
       && new Date(`${row.lesson_date}T00:00:00Z`).getUTCDay()===Number(issuedRule.weekly_day)
       && String(row.start_time).slice(0,5)===String(issuedRule.start_time).slice(0,5)
       && String(row.end_time).slice(0,5)===String(issuedRule.end_time).slice(0,5)

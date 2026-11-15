@@ -194,6 +194,13 @@
     {
       "idx": 27,
       "version": "7",
+      "when": 1793000000000,
+      "tag": "0035_weekly_slot_end_date",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
       "when": 1794758400000,
       "tag": "0034_zoom_notification_deliveries",
       "breakpoints": true

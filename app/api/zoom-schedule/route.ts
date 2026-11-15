@@ -52,7 +52,7 @@ async function scheduleRows(start: string, end: string, user: User, calendarMeta
   const v3=typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled();
   const [classes, lessons, bookings, teachers, classTeachers] = await Promise.all([
     db.prepare(`SELECT c.id,c.name,c.subject,c.calendar_sync_enabled,ws.assignment_mode,CASE WHEN ws.assignment_mode='TEAM' THEN NULL ELSE COALESCE(st.teacher_id,CASE WHEN ws.id IS NULL OR ws.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id,
-      COALESCE(ws.weekday,c.weekly_day) AS weekly_day,COALESCE(ws.start_date,c.start_date) AS start_date,
+      COALESCE(ws.weekday,c.weekly_day) AS weekly_day,COALESCE(ws.start_date,c.start_date) AS start_date,ws.end_date,
       COALESCE(ws.start_time,c.start_time) AS start_time,COALESCE(ws.end_time,c.end_time) AS end_time,
       CASE WHEN ws.assignment_mode='TEAM' THEN 'Teaching Team' ELSE COALESCE(wt.english_name,CASE WHEN ws.id IS NULL OR ws.assignment_mode='LEGACY' THEN t.english_name END) END AS teacher_name,ws.id AS class_slot_id,
       COALESCE(pm.provider_account_key,m.provider_account_key) AS provider_account_key,m.zoom_meeting_id,
@@ -109,7 +109,7 @@ async function scheduleRows(start: string, end: string, user: User, calendarMeta
   const items: Row[] = [];
   for (const classRow of classes.results) {
     for (let date = start; date <= end; date = addDays(date, 1)) {
-      if (date < String(classRow.start_date) || new Date(`${date}T00:00:00Z`).getUTCDay() !== Number(classRow.weekly_day)) continue;
+      if (date < String(classRow.start_date) || (classRow.end_date && date > String(classRow.end_date).slice(0, 10)) || new Date(`${date}T00:00:00Z`).getUTCDay() !== Number(classRow.weekly_day)) continue;
       const regular = lessonRows.find((row) => row.class_id === classRow.id && row.type === "REGULAR" && String(row.lesson_date) === date && String(row.class_slot_id ?? "") === String(classRow.class_slot_id ?? ""));
       if(v3&&!regular&&lessonRows.some(row=>row.type==='REGULAR'&&row.class_id===classRow.id&&String(row.class_slot_id??'')===String(classRow.class_slot_id??'')&&row.original_occurrence_date===date))continue;
       items.push({
