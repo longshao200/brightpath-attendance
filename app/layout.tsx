@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { SessionPresenceProvider } from "@/lib/session-presence";
+import { AccountThemeProvider } from "@/components/account-theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -24,7 +25,7 @@ export default async function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="antialiased">
-        <SessionPresenceProvider present={hasSessionCookie}>{children}</SessionPresenceProvider>
+        <AccountThemeProvider><SessionPresenceProvider present={hasSessionCookie}>{children}</SessionPresenceProvider></AccountThemeProvider>
       </body>
     </html>
   );
