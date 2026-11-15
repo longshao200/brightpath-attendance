@@ -1537,6 +1537,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/weekly-slot-end-date.test.mjs": {
+      "tests": 16,
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/wrangler-r2-strict-normalization.test.mjs": {
       "tests": 5,
       "passed": 5,
@@ -1996,6 +2004,14 @@
     "tests/zoom-slot-reconciliation.test.mjs": {
       "tests": 4,
       "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-slot-series-expiry.test.mjs": {
+      "tests": 9,
+      "passed": 9,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

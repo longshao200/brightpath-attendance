@@ -1,7 +1,7 @@
 {
   "version": 1,
   "project_ref": "gglcsbjuctkumorhlqsw",
-  "schema_sha256": "e749386e3d1d89df5abcd3fec1f86b633f083a333861bb1ab7367e5487461dbf",
+  "schema_sha256": "595ee5c8cfb2e5d9ce9d702b99eca12141e0fe7bf70b6c2d5b247638a2a362c5",
   "migrations": [
     {
       "tag": "0000_true_the_phantom",
@@ -167,6 +167,11 @@
       "tag": "0034_zoom_notification_deliveries",
       "kind": "journal",
       "sha256": "a2e08f466398d78fbdc589816fb85f50e7ed8cb36e0a46dda14950ae7ffc3a05"
+    },
+    {
+      "tag": "0035_weekly_slot_end_date",
+      "kind": "journal",
+      "sha256": "be18aed4f81b5cdc9faa084f9c698ec940c0d7223729fec21b7174980c5c7e5e"
     }
   ],
   "journal": [
@@ -307,6 +312,11 @@
     },
     {
       "idx": 27,
+      "tag": "0035_weekly_slot_end_date",
+      "when": 1793000000000
+    },
+    {
+      "idx": 28,
       "tag": "0034_zoom_notification_deliveries",
       "when": 1794758400000
     }

@@ -157,6 +157,7 @@ export const classWeeklySlots = sqliteTable("class_weekly_slots", {
   classId: text("class_id").notNull().references(() => classes.id, { onDelete: "cascade" }),
   weekday: integer("weekday").notNull(),
   startDate: text("start_date"),
+  endDate: text("end_date"),
   startTime: text("start_time").notNull(),
   endTime: text("end_time").notNull(),
   assignmentMode: text("assignment_mode", { enum: ["LEGACY", "FIXED", "TEAM"] }).notNull().default("LEGACY"),
