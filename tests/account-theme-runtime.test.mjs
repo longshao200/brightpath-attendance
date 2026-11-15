@@ -18,6 +18,11 @@ function fixture() {
 }
 function route(db,user){return compile('../app/api/account/theme/route.ts',{...helpers,getDb:()=>db,requireUser:async()=>{if(user instanceof Response)throw user;return user;}},'GET,PUT');}
 const put=body=>new Request('https://local.test/api/account/theme',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+function settingsProjection(user){
+ const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');const start=page.indexOf('{view === "settings" && (');const end=page.indexOf('{view === "timetable"',start);assert.ok(start>0&&end>start);
+ const projection=component('function SettingsProjection({user}) { return <>'+page.slice(start,end)+'</>; }',{view:'settings',AppearanceSettings:'AppearanceSettings',QrExpirySettings:'QrExpirySettings',Button:'Button',Checkbox:'Checkbox',StatusPill:'StatusPill',calendarConnection:null,calendarBusy:false},'SettingsProjection');return elements(projection({user}));
+}
+
 
 test('existing accounts default Light; preference survives a new reader and is isolated by account',async()=>{
  const {db,sqlite}=fixture();try {assert.equal(await helpers.readAccountTheme(db,'admin'),'light');await helpers.saveAccountTheme(db,'admin','dark');assert.equal(await helpers.readAccountTheme(db,'admin'),'dark');assert.equal(await helpers.readAccountTheme(db,'teacher'),'light');await helpers.saveAccountTheme(db,'admin','light');assert.equal(await helpers.readAccountTheme(db,'admin'),'light');}finally{sqlite.close();}
@@ -26,7 +31,7 @@ test('Main Admin and Teacher can save and restore only their authenticated accou
  const {db,sqlite}=fixture();try {for(const [id,role] of [['admin','MAIN_ADMIN'],['teacher','TEACHER']]){const api=route(db,{id,role});assert.equal((await api.PUT(put({theme:'dark',accountId:'other'}))).status,200);const response=await api.GET(new Request('https://local.test'));assert.equal(response.headers.get('Cache-Control'),'no-store');assert.equal((await response.json()).theme,'dark');}assert.equal(sqlite.prepare('SELECT count(*) AS n FROM account_preferences').get().n,2);}finally{sqlite.close();}
 });
 test('Main Admin Teacher View saves the actor account, never the viewed Teacher',async()=>{
- const {db,sqlite}=fixture();try {const api=route(db,{id:'admin',role:'TEACHER',actorRole:'MAIN_ADMIN',teacherId:'viewed-teacher'});await api.PUT(put({theme:'dark'}));assert.equal(await helpers.readAccountTheme(db,'admin'),'dark');assert.equal(await helpers.readAccountTheme(db,'teacher'),'light');}finally{sqlite.close();}
+ const {db,sqlite}=fixture();try {const api=route(db,{id:'admin',role:'TEACHER',actorRole:'MAIN_ADMIN',teacherId:'viewed-teacher'});await api.PUT(put({theme:'dark'}));assert.equal(await helpers.readAccountTheme(db,'admin'),'dark');assert.equal(await helpers.readAccountTheme(db,'teacher'),'light');for(const [role,actorRole,qrVisible] of [['MAIN_ADMIN','MAIN_ADMIN',false],['TEACHER','TEACHER',true],['TEACHER','MAIN_ADMIN',true]]){const nodes=settingsProjection({role,actorRole,teacherId:'linked-teacher'});assert.equal(nodes.some(node=>node.type==='AppearanceSettings'),true);assert.equal(nodes.some(node=>node.type==='QrExpirySettings'),qrVisible);assert.equal(nodes.some(node=>node.props['aria-labelledby']==='google-calendar-heading'),qrVisible);}}finally{sqlite.close();}
 });
 test('anonymous requests are rejected without preference reads or writes',async()=>{
  for(const status of [401,403]){const denied=new Response('Denied',{status});const api=route({prepare(){throw Error('must not touch database');}},denied);assert.equal(await api.GET(new Request('https://local.test')),denied);assert.equal(await api.PUT(put({theme:'dark'})),denied);}

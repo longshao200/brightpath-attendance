@@ -11,7 +11,6 @@ permissions:
 
 jobs:
   migration-install:
-    if: github.event_name != 'workflow_dispatch'
     name: Validate migration dependency install (Node 22)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -29,7 +28,6 @@ jobs:
         run: npm ci
 
   test-shards:
-    if: github.event_name != 'workflow_dispatch'
     name: Automated tests (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -81,7 +79,7 @@ jobs:
   validate:
     # Preserve the existing required check name; it now aggregates all gates.
     name: Lint, build and test BrightPath
-    if: always() && github.event_name != 'workflow_dispatch'
+    if: always()
     needs: [migration-install, test-shards]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -109,83 +107,3 @@ jobs:
         with:
           name: validation-summary
           path: validation-summary.json
-
-  inventory-regeneration:
-    name: Manual Linux inventory regeneration
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/account-dark-mode'
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: feature/account-dark-mode
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - name: Prepare Linux control
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y sqlite3
-          npm ci
-          mkdir -p regeneration-evidence
-          git rev-parse HEAD > regeneration-evidence/source-sha.txt
-          node --version > regeneration-evidence/node-version.txt
-          sqlite3 --version > regeneration-evidence/sqlite-version.txt
-          cp scripts/ci/test-expectations.json regeneration-evidence/original-test-expectations.json
-          cp scripts/ci/test-shards.json regeneration-evidence/original-test-shards.json
-      - name: Production build
-        run: npm run build 2>&1 | tee regeneration-evidence/build.log
-      - name: Complete baseline control
-        run: node scripts/ci/benchmark.mjs baseline 2>&1 | tee regeneration-evidence/baseline.log
-      - name: Regenerate and review measured inventory
-        run: |
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import fs from 'node:fs';
-          const b=JSON.parse(fs.readFileSync('/tmp/brightpath-benchmark-baseline/result.json'));
-          const old=JSON.parse(fs.readFileSync('scripts/ci/test-expectations.json'));
-          assert.equal(b.exitCode,0);
-          assert.equal(b.counts.failed,0);
-          assert.equal(b.counts.cancelled,0);
-          assert.equal(b.counts.todo,0);
-          assert.deepEqual(b.skips,old.skips);
-          const file=b.perFile.find(f=>f.file==='tests/account-theme-runtime.test.mjs');
-          assert.equal(file.counts.tests,11);assert.equal(file.counts.passed,11);
-          console.log(JSON.stringify({counts:b.counts,skips:b.skips,history:file},null,2));
-          JS
-          node scripts/ci/balance-shards.mjs /tmp/brightpath-benchmark-baseline/result.json
-          git diff -- scripts/ci/test-expectations.json scripts/ci/test-shards.json > regeneration-evidence/generated.diff
-          cp scripts/ci/test-expectations.json regeneration-evidence/test-expectations.json
-          cp scripts/ci/test-shards.json regeneration-evidence/test-shards.json
-      - name: Verify exact inventory
-        run: node scripts/ci/benchmark.mjs verify 2>&1 | tee regeneration-evidence/inventory.log
-      - name: CI validation contract tests
-        run: node --test scripts/ci/validation-contract.test.mjs 2>&1 | tee regeneration-evidence/contract.log
-      - name: Shard 0
-        run: node scripts/ci/benchmark.mjs 0 2>&1 | tee regeneration-evidence/shard-0.log
-      - name: Shard 1
-        run: node scripts/ci/benchmark.mjs 1 2>&1 | tee regeneration-evidence/shard-1.log
-      - name: Aggregate validation
-        run: node scripts/ci/benchmark.mjs aggregate /tmp/brightpath-benchmark-0/result.json /tmp/brightpath-benchmark-1/result.json 2>&1 | tee regeneration-evidence/aggregate.log
-      - name: Focused account appearance regression tests
-        run: node --test tests/account-theme-runtime.test.mjs tests/session-presence-layout.test.mjs tests/staging-migration-runner.test.mjs tests/test-database-bootstrap.test.mjs tests/test-runtime-capability.test.mjs tests/test-admin-operator-setup.test.mjs tests/test-setup-session-pooler.test.mjs tests/test-website-release.test.mjs tests/test-runtime-role-readiness.test.mjs tests/test-admin-setup-diagnostics.test.mjs tests/test-empty-postgres-readiness.test.mjs tests/postgres-staging-contract.test.mjs tests/postgres-transaction-roundtrips.test.mjs 2>&1 | tee regeneration-evidence/focused.log
-      - name: Lint
-        run: npm run lint 2>&1 | tee regeneration-evidence/lint.log
-      - name: Diff and conflict marker checks
-        run: |
-          git diff --check
-          if git grep -n -E '^(<<<<<<< |=======|>>>>>>> )' -- app components lib db drizzle drizzle-postgres tests docs scripts .github; then exit 1; fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: account-theme-inventory-regeneration
-          path: |
-            regeneration-evidence/
-            /tmp/brightpath-benchmark-baseline/
-            /tmp/brightpath-benchmark-0/
-            /tmp/brightpath-benchmark-1/
-          if-no-files-found: error

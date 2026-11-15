@@ -3375,7 +3375,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
           {view === "settings" && (
             <div className="grid items-stretch gap-6 lg:grid-cols-2">
               <AppearanceSettings />
-              {user.teacherId && <QrExpirySettings key={user.teacherId}/>}
+              {user.role === "TEACHER" && user.teacherId && <QrExpirySettings key={user.teacherId}/>}
               {user.role === "TEACHER" && <section aria-labelledby="google-calendar-heading" className="flex h-full min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <header className="flex items-center justify-between gap-3"><h2 id="google-calendar-heading" className="text-lg font-semibold text-slate-900">Google Calendar</h2>{user.actorRole !== "MAIN_ADMIN" && calendarConnection?.connected && <StatusPill value="CONNECTED" />}</header>
                 {user.actorRole === "MAIN_ADMIN" ? (
