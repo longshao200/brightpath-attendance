@@ -3,3 +3,6 @@ CREATE TABLE "brightpath".account_preferences (
   theme text NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark')),
   updated_at timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE "brightpath".account_preferences ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON "brightpath".account_preferences FROM PUBLIC, anon, authenticated;
