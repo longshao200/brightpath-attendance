@@ -1,3 +1,4 @@
+import { TEST_RESOURCES } from '../lib/test-resource-boundaries.mjs';
 // Operator tooling only. Never logs API bodies, credentials or raw errors.
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
@@ -107,7 +108,7 @@ export async function runPrivateProof(env,{sourceRoot,dependencyRoot,send=fetch,
         const {rows:[r]}=await client.query(`SELECT current_user AS role,current_database() AS database,r.project_ref,r.plan_sha256,
           (SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()) AS tls,encode(c.signing_key,'hex') AS key
           FROM brightpath_test_bootstrap.receipt r CROSS JOIN brightpath_test_runtime_security.configuration c WHERE r.singleton AND c.singleton AND c.version=1`);
-        if(r?.role!=='postgres'||r.database!=='postgres'||r.project_ref!==PROJECT||r.plan_sha256!=='41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3'||r.tls!==true)throw Error('DB_IDENTITY');
+        if(r?.role!=='postgres'||r.database!=='postgres'||r.project_ref!==PROJECT||r.plan_sha256!==TEST_RESOURCES.bootstrapPlanSha256||r.tls!==true)throw Error('DB_IDENTITY');
         key=r.key;r.key=undefined;await client.query('ROLLBACK');
       }finally{await client.query('ROLLBACK').catch(()=>{});await client.end().catch(()=>{});}
     }

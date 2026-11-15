@@ -41,3 +41,11 @@ Offline replay records 34 artifacts / 28 journal entries / 33 empty application
 tables and safely repeats without initialization. No real Test initialization
 was executed. Combined feature integration must regenerate this catalog pin
 from the combined schema rather than selecting one feature's manifest.
+
+Future Test runtime setup retains its exact reviewed plan identity, signing and
+role/quarantine guards. Existing plan/policy consumers share central constants;
+this branch adds only signed SELECT/INSERT/UPDATE for the ledger (118 policies
+total), with signed DELETE denied. The reviewed plan digest is
+27cd705b74f601a9987881718e7bc1418e21617909fd22562bb84fc90e2c8e0e.
+Integration must recompute both the combined plan pin and exact policy count.
+No runtime role, signing key or real Test account was provisioned.
