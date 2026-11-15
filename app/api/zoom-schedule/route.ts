@@ -235,7 +235,9 @@ async function approvalOriginalLesson(booking: Row) {
 }
 
 function deferApprovalEmail(db: ReturnType<typeof getDb>, bookingId: string, confirmedJoinUrl: unknown = null) {
-  try { waitUntil(notifyApprovedZoomBooking(db,env,bookingId,confirmedJoinUrl)); }
+  try { waitUntil(notifyApprovedZoomBooking(db,env,bookingId,confirmedJoinUrl).catch(() => {
+    console.error('brightpath_zoom_approval_notification',{requestId:bookingId,outcome:'delivery_failed'});
+  })); }
   catch { console.error('brightpath_zoom_approval_notification',{requestId:bookingId,outcome:'registration_failed'}); }
 }
 
@@ -592,7 +594,7 @@ async function handlePost(request: Request) {
       }
       waitUntil(syncLessonToGoogle(lessonId,{operation:"zoom_booking_approved"}).then(()=>undefined));
       const completed = await db.prepare("SELECT provider_meeting_id FROM zoom_booking_requests WHERE id=? AND status='BOOKED' LIMIT 1").bind(bookingId).first<Row>();
-      if(completed?.provider_meeting_id)waitUntil(notifyApprovedZoomBooking(db,env,bookingId,confirmedJoinUrl));
+      if(completed?.provider_meeting_id)deferApprovalEmail(db,bookingId,confirmedJoinUrl);
       timings.publish=performance.now()-publishStarted;
       return finish(Response.json({ ok: true, status: "BOOKED", lessonId, providerStatus: "BOOKED", providerAccountKey, providerMeetingId: completed?.provider_meeting_id }));
     }

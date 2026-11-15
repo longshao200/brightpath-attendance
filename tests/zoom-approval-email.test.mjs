@@ -45,4 +45,11 @@ for(const pg of [false,true])test(`confirmed approval sends once; failures prese
  // A reassigned account cannot inherit the original requester's notification.
  await h.exec("UPDATE accounts SET teacher_id=NULL WHERE id='qa-ngck'");await service(h.db,runtime,replacement.bookingId);assert.equal(deliveries.length,3);
 
+ for(const failure of ['registration','async']) {
+ const registration=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:()=>{if(failure==='registration')throw Error('synthetic notification registration failure');return Promise.reject(Error('synthetic asynchronous delivery failure'));}});
+ const another=body();assert.equal((await registration.call('ngck','zoom-schedule',another)).status,201);
+ const retained=await registration.call('qa-admin','zoom-schedule',{action:'approve',bookingId:another.bookingId});assert.equal(retained.status,200,JSON.stringify(retained));
+ const durable=(await registration.exec('SELECT status,provider_status FROM zoom_booking_requests WHERE id=?',[another.bookingId])).results[0];assert.deepEqual([durable.status,durable.provider_status],['BOOKED','BOOKED']);await registration.drain();
+ const calls=registration.calls.length;await service(registration.db,runtime,another.bookingId);assert.equal(registration.calls.length,calls,'notification retry never rebooks');
+ }
 });

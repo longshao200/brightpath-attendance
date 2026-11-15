@@ -83,7 +83,7 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
   const sync=compile(awaitSyncSource,{...h.deps,...zoom,...lifecycle},'return {removeZoomClassOccurrence};');
   const api = compile(apiSource, {
     ...h.deps, ...calendarDeps, ...zoom, ...provider, ...sync, ...scheduling, ...permissions, ...replacement, ...occupancy,
-    ZOOM_PROVIDER_ACCOUNTS, attendanceSessionForOccurrence, zoomAttendanceState, env: {}, requireUser: async () => auth, Date: FixtureDate,
+    ZOOM_PROVIDER_ACCOUNTS, attendanceSessionForOccurrence, zoomAttendanceState, notifyApprovedZoomBooking:async()=>{}, env: {}, requireUser: async () => auth, Date: FixtureDate,
   }, 'return {POST,GET};');
   async function post(body) { return api.POST(new Request('https://local.test/api/zoom-schedule', { method: 'POST', body: JSON.stringify(body) })); }
   return {

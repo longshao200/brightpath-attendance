@@ -172,7 +172,7 @@ jobs:
       - name: Aggregate validation
         run: node scripts/ci/benchmark.mjs aggregate /tmp/brightpath-benchmark-0/result.json /tmp/brightpath-benchmark-1/result.json 2>&1 | tee regeneration-evidence/aggregate.log
       - name: Focused Zoom notification regression tests
-        run: node --test tests/zoom-approval-email.test.mjs tests/zoom-booking-email.test.mjs tests/zoom-booking-email-presentation.test.mjs 2>&1 | tee regeneration-evidence/focused.log
+        run: node --test tests/zoom-approval-email.test.mjs tests/zoom-booking-email.test.mjs tests/zoom-booking-email-presentation.test.mjs tests/zoom-evening-booking-runtime.test.mjs tests/test-runtime-capability.test.mjs 2>&1 | tee regeneration-evidence/focused.log
       - name: Lint
         run: npm run lint 2>&1 | tee regeneration-evidence/lint.log
       - name: Diff and conflict marker checks
