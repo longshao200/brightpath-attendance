@@ -104,7 +104,9 @@ export async function notifyPendingZoomBooking(db: ApplicationDatabase, runtime:
       ["Zoom Account",zoomProviderAccountLabel(row.provider_account_key)],
     ];
     const instruction = "Sign in to BrightPath as Main Admin to review this request and Approve or Reject. This email is notification only.";
-    const submitted = new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuala_Lumpur'}).format(new Date(row.created_at instanceof Date ? row.created_at : String(row.created_at).replace(' ','T')+(String(row.created_at).includes('Z')?'':'Z')));
+    const submittedValue = row.created_at instanceof Date ? row.created_at : String(row.created_at).replace(' ','T');
+    const submittedDate = submittedValue instanceof Date ? submittedValue : new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(submittedValue) ? submittedValue : submittedValue+'Z');
+    const submitted = new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuala_Lumpur'}).format(submittedDate);
     details.push(['Submitted (Malaysia time)',submitted]);
     await Promise.all(recipients.results.map(async (admin) => {
       const recipient = usableNotificationEmail(admin.recovery_email);

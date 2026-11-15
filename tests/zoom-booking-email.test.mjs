@@ -75,6 +75,17 @@ test('missing recipient or configuration is contained after the booking save',as
  const ledger=(await h.exec("SELECT status FROM zoom_notification_deliveries WHERE request_id=?",[req.bookingId])).results;assert.ok(ledger.every(x=>x.status==='SENT'));
  assert.equal((await h.call('ngck','zoom-schedule',{action:'pending_email_status',bookingId:req.bookingId})).status,403);
  const status=await h.call('qa-admin','zoom-schedule',{action:'pending_email_status',bookingId:req.bookingId});assert.equal(status.status,200);assert.equal(status.body.deliveries.length,2);assert.ok(!JSON.stringify(status.body).includes('@'));
+ const originalPrepare=h.db.prepare.bind(h.db),initialText=deliveries[0].body.text;
+ const expectedSubmitted=new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuala_Lumpur'}).format(new Date('2026-11-15T08:00:00Z'));
+ for(const created of [new Date('2026-11-15T08:00:00Z'),'2026-11-15T08:00:00Z','2026-11-15T08:00:00+00:00','2026-11-15T16:00:00+08:00','2026-11-15 08:00:00']) {
+   await h.exec('DELETE FROM zoom_notification_deliveries WHERE request_id=?',[req.bookingId]);
+   h.db.prepare=sql=>{const statement=originalPrepare(sql);if(sql.startsWith('SELECT c.name AS class_name')){const first=statement.first.bind(statement);statement.first=async()=>({...await first(),created_at:created});}return statement;};
+   const before=deliveries.length;await service(h.db,runtime,req.bookingId);assert.equal(deliveries.length,before+2,String(created));
+   assert.deepEqual(deliveries.slice(-2).map(x=>x.body.to[0]).sort(),['first@example.test','second@example.test']);
+   for(const delivery of deliveries.slice(-2)) {assert.equal(delivery.body.text,initialText.replace(/Submitted \(Malaysia time\): [^\n]+/,`Submitted (Malaysia time): ${expectedSubmitted}`));assert.ok(delivery.body.html.includes(`Submitted (Malaysia time): ${expectedSubmitted}`));}
+ }
+ h.db.prepare=originalPrepare;
+
 
 
 });
