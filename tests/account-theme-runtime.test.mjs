@@ -16,7 +16,7 @@ function fixture() {
  const db={prepare(sql){let args=[];return {bind(...values){args=values;return this;},async first(){return sqlite.prepare(sql).get(...args)||null;},async run(){return sqlite.prepare(sql).run(...args);}};}};
  return {sqlite,db};
 }
-function route(db,user){return compile('../app/api/account/theme/route.ts',{...helpers,getDb:()=>db,requireUser:async()=>user},'GET,PUT');}
+function route(db,user){return compile('../app/api/account/theme/route.ts',{...helpers,getDb:()=>db,requireUser:async()=>{if(user instanceof Response)throw user;return user;}},'GET,PUT');}
 const put=body=>new Request('https://local.test/api/account/theme',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 
 test('existing accounts default Light; preference survives a new reader and is isolated by account',async()=>{
@@ -29,7 +29,7 @@ test('Main Admin Teacher View saves the actor account, never the viewed Teacher'
  const {db,sqlite}=fixture();try {const api=route(db,{id:'admin',role:'TEACHER',actorRole:'MAIN_ADMIN',teacherId:'viewed-teacher'});await api.PUT(put({theme:'dark'}));assert.equal(await helpers.readAccountTheme(db,'admin'),'dark');assert.equal(await helpers.readAccountTheme(db,'teacher'),'light');}finally{sqlite.close();}
 });
 test('anonymous requests are rejected without preference reads or writes',async()=>{
- const denied=new Response('Unauthorized',{status:401});const api=route({prepare(){throw Error('must not touch database');}},denied);assert.equal(await api.GET(new Request('https://local.test')),denied);assert.equal(await api.PUT(put({theme:'dark'})),denied);
+ for(const status of [401,403]){const denied=new Response('Denied',{status});const api=route({prepare(){throw Error('must not touch database');}},denied);assert.equal(await api.GET(new Request('https://local.test')),denied);assert.equal(await api.PUT(put({theme:'dark'})),denied);}
 });
 test('invalid theme and malformed JSON cannot change the saved preference',async()=>{
  const {db,sqlite}=fixture();try {const api=route(db,{id:'teacher'});for(const theme of ['system','DARK',null,{},''])assert.equal((await api.PUT(put({theme}))).status,400);assert.equal((await api.PUT(new Request('https://local.test',{method:'PUT',body:'{'}))).status,400);assert.equal(await helpers.readAccountTheme(db,'teacher'),'light');}finally{sqlite.close();}
