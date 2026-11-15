@@ -200,7 +200,6 @@ export const classWeeklySlots = brightpath.table("class_weekly_slots", {
   classId: text("class_id").notNull().references(() => classes.id, { onDelete: "cascade" }),
   weekday: integer("weekday").notNull(),
   startDate: date("start_date", { mode: "string" }),
-  endDate: date("end_date", { mode: "string" }),
   startTime: time("start_time", { withTimezone: false }).notNull(),
   endTime: time("end_time", { withTimezone: false }).notNull(),
   assignmentMode: text("assignment_mode").notNull().default("LEGACY"),

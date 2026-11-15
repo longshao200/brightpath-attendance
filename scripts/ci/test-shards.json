@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     380218.5331770001,
-    384542.1187580002
+    380211.6653540002
   ],
   "timingsMs": {
     "tests/zoom-lifecycle-v3.test.mjs": 49878.738701,
@@ -258,9 +258,7 @@
     "tests/student-bulk-permanent-remove.test.mjs": 7.69398,
     "tests/attendance-window-student-edit.test.mjs": 7.372355,
     "tests/postgres-staging-contract.test.mjs": 7.333575,
-    "tests/staging-deployment-workflow.test.mjs": 6.960979,
-    "tests/weekly-slot-end-date.test.mjs": 3075.647796,
-    "tests/zoom-slot-series-expiry.test.mjs": 1254.805608
+    "tests/staging-deployment-workflow.test.mjs": 6.960979
   },
   "shards": [
     [
@@ -489,7 +487,6 @@
       "tests/unified-lesson-timeline.test.mjs",
       "tests/weekly-slot-assignment-migration.test.mjs",
       "tests/weekly-slot-assignment.test.mjs",
-      "tests/weekly-slot-end-date.test.mjs",
       "tests/wrangler-r2-strict-normalization.test.mjs",
       "tests/zoom-access-name-replacement-runtime.test.mjs",
       "tests/zoom-account2-fixed-lanes-regression.test.mjs",
@@ -519,7 +516,6 @@
       "tests/zoom-schedule-performance-regression.test.mjs",
       "tests/zoom-schedule-read-races-runtime.test.mjs",
       "tests/zoom-scheduling-board.test.mjs",
-      "tests/zoom-slot-series-expiry.test.mjs",
       "tests/zoom-ux-cleanup.test.mjs"
     ]
   ]

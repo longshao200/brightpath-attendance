@@ -40,7 +40,7 @@ export async function v2Fixture(t,{source='imported',account='ZOOM_ACCOUNT_1',nu
 export async function attachNativePostgres(t,h){
  const pg=new PGlite();t.after(()=>pg.close());
  for(const table of h.sqlite.prepare("SELECT name,sql FROM sqlite_master WHERE type='table'").all()){
-  await pg.exec(table.sql.replace(/\b(start_date|end_date|lesson_date|original_occurrence_date) TEXT/g,'$1 DATE').replace(/\b(start_time|end_time) TEXT/g,'$1 TIME'));
+  await pg.exec(table.sql.replace(/\b(start_date|lesson_date|original_occurrence_date) TEXT/g,'$1 DATE').replace(/\b(start_time|end_time) TEXT/g,'$1 TIME'));
   for(const row of h.sqlite.prepare(`SELECT * FROM ${table.name}`).all()){
    const keys=Object.keys(row);await pg.query(`INSERT INTO ${table.name}(${keys.join(',')})VALUES(${keys.map((_,i)=>`$${i+1}`).join(',')})`,Object.values(row));
   }

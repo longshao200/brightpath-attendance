@@ -158,10 +158,10 @@ async function recoveryTimeBusy(state: Receipt) {
       LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
       LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND (m.class_slot_id=ws.id OR (m.class_slot_id IS NULL AND ws.id IS NULL)) AND m.disposition='LINKED'
       WHERE c.status='ACTIVE' AND (ws.id IS NOT NULL OR (c.platform_type='ZOOM' AND NOT EXISTS(SELECT 1 FROM class_weekly_slots any_ws WHERE any_ws.class_id=c.id AND any_ws.status='ACTIVE')))
-        AND COALESCE(pm.provider_account_key,m.provider_account_key)=? AND COALESCE(ws.start_date,c.start_date)<=? AND (ws.end_date IS NULL OR ws.end_date>=?) AND COALESCE(ws.weekday,c.weekly_day)=?
+        AND COALESCE(pm.provider_account_key,m.provider_account_key)=? AND COALESCE(ws.start_date,c.start_date)<=? AND COALESCE(ws.weekday,c.weekly_day)=?
         AND SUBSTR(CAST(COALESCE(ws.start_time,c.start_time) AS TEXT),1,5)<? AND SUBSTR(CAST(COALESCE(ws.end_time,c.end_time) AS TEXT),1,5)>?
         AND NOT EXISTS(SELECT 1 FROM lesson_instances li WHERE li.class_id=c.id AND COALESCE(li.class_slot_id,'')=COALESCE(ws.id,'') AND li.type='REGULAR' AND (li.lesson_date=? OR li.original_occurrence_date=?)))`)
-    .bind(...excluded,date,account,end,start,...excluded,account,date,end,start,account,date,date,new Date(`${date}T00:00:00Z`).getUTCDay(),end,start,date,date).first());
+    .bind(...excluded,date,account,end,start,...excluded,account,date,end,start,account,date,new Date(`${date}T00:00:00Z`).getUTCDay(),end,start,date,date).first());
 }
 async function guard(state: Receipt, authorized: ()=>Promise<boolean>) {
   if(!await authorized())return false;

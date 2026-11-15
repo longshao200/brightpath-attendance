@@ -12,7 +12,7 @@ export async function upcomingQrLessons(user: AppUser, classId: string) {
   const rows=(await db.prepare(`${qrLessonSql} WHERE li.class_id=? ORDER BY li.lesson_date,li.start_time,li.id`).bind(classId).all<Record<string,unknown>>()).results;
   const eligible=rows.filter(row=>(membership||row.substitute_teacher_id===user.teacherId)&&qrLessonEligible(row)&&qrWindow(row).downloadable);
   if(membership){
-    const slots=(await db.prepare(`SELECT s.id,s.assignment_mode,s.weekday AS weekly_day,COALESCE(s.start_date,c.start_date) AS start_date,s.end_date,s.start_time,s.end_time,
+    const slots=(await db.prepare(`SELECT s.id,s.assignment_mode,s.weekday AS weekly_day,COALESCE(s.start_date,c.start_date) AS start_date,s.start_time,s.end_time,
       CASE WHEN s.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),CASE WHEN s.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id
       FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id WHERE s.class_id=? AND s.status='ACTIVE' ORDER BY s.id`).bind(classId).all<Record<string,unknown>>()).results;
     const rules:Record<string,unknown>[]=slots.length?slots:[{...classRow,id:null}];
@@ -44,13 +44,13 @@ export async function resolveDownloadQrLessons(user:AppUser,classId:string,ids:s
         AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM class_weekly_slots s WHERE s.class_id=c.id AND s.status='ACTIVE')
           AND c.start_date<=? AND c.weekly_day=? AND c.start_time=? AND c.end_time=? AND COALESCE(c.teacher_id,'')=?)
           OR EXISTS(SELECT 1 FROM class_weekly_slots s WHERE s.id=? AND s.class_id=c.id AND s.status='ACTIVE'
-            AND COALESCE(s.start_date,c.start_date)<=? AND (s.end_date IS NULL OR s.end_date>=?) AND s.weekday=? AND s.start_time=? AND s.end_time=?
+            AND COALESCE(s.start_date,c.start_date)<=? AND s.weekday=? AND s.start_time=? AND s.end_time=?
             AND COALESCE(CASE WHEN s.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),CASE WHEN s.assignment_mode='LEGACY' THEN c.teacher_id END) END,'')=?))
         AND NOT EXISTS(SELECT 1 FROM lesson_instances li WHERE li.class_id=c.id AND li.type='REGULAR'
           AND COALESCE(li.class_slot_id,'')=COALESCE(?,'') AND (li.lesson_date=? OR li.original_occurrence_date=?))
         ON CONFLICT(id) DO NOTHING`).bind(id,slotId,row.teacher_id,row.lesson_date,row.start_time,row.end_time,classId,user.role,user.teacherId,user.teacherId,
           slotId,row.lesson_date,new Date(`${row.lesson_date}T00:00:00Z`).getUTCDay(),row.start_time,row.end_time,row.teacher_id??'',
-          slotId,row.lesson_date,row.lesson_date,new Date(`${row.lesson_date}T00:00:00Z`).getUTCDay(),row.start_time,row.end_time,row.teacher_id??'',slotId,row.lesson_date,row.lesson_date),
+          slotId,row.lesson_date,new Date(`${row.lesson_date}T00:00:00Z`).getUTCDay(),row.start_time,row.end_time,row.teacher_id??'',slotId,row.lesson_date,row.lesson_date),
     ]);
   }
 }
