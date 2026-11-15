@@ -201,6 +201,13 @@
     {
       "idx": 28,
       "version": "7",
+      "when": 1794700800000,
+      "tag": "0032_account_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
       "when": 1794704400000,
       "tag": "0033_account_activity",
       "breakpoints": true
