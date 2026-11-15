@@ -393,3 +393,9 @@ export const lessonQrCredentials = sqliteTable("lesson_qr_credentials", {
   check("lesson_qr_credentials_lock_version_check", sql`${table.lockVersion} >= 0`),
   uniqueIndex("lesson_qr_effective_lesson_unique").on(sql`COALESCE(${table.activeLessonInstanceId},${table.lessonInstanceId})`),
 ]);
+
+export const accountPreferences = sqliteTable("account_preferences", {
+  accountId: text("account_id").primaryKey().references(() => accounts.id, { onDelete: "cascade" }),
+  theme: text("theme").notNull().default("light"),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (table) => [check("account_preferences_theme_check", sql`${table.theme} in ('light', 'dark')`)]);

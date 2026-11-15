@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { build } from 'esbuild';
@@ -12,6 +12,12 @@ import {
 } from '../scripts/bootstrap-test-database.mjs';
 
 const plan = await loadTestBootstrapPlan();
+const source = await readFile(new URL('../db/schema.postgres.ts', import.meta.url), 'utf8');
+const bundle = await build({ stdin: { contents: source + '\nexport {getTableConfig} from "drizzle-orm/pg-core"; export {isTable} from "drizzle-orm";',
+  resolveDir: fileURLToPath(new URL('..', import.meta.url)), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
+const schemaModule = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+const applicationTables = Object.values(schemaModule).filter(schemaModule.isTable).map(schemaModule.getTableConfig);
+const expectedJournalCount = plan.manifest.journal.length;
 const environment = () => ({ ENVIRONMENT: 'test', TEST_SUPABASE_PROJECT_REF: TEST_PROJECT_REF,
   TEST_BOOTSTRAP_CONFIRM: BOOTSTRAP_CONFIRMATION, TEST_BOOTSTRAP_PLAN_SHA256: plan.digest,
   TEST_DATABASE_URL: `postgresql://postgres:synthetic%40password@${TEST_DATABASE_HOST}:5432/postgres` });
@@ -92,7 +98,7 @@ test('errors never echo raw credentials, URLs, SQL, assertion values or pg detai
 test('default command runs only offline even when ambient real connection variables are hostile', async () => {
   const result = await runTestBootstrapCommand([], { TEST_DATABASE_URL: 'do-not-parse', STAGING_DATABASE_URL: 'do-not-use', PGHOST: 'do-not-use' }, () => { throw new Error('CLIENT_CONSTRUCTED'); });
   assert.equal(result.mode, 'offline');
-  assert.deepEqual(result.first, { initialized: true, artifacts: 34, tables: 32 });
+  assert.deepEqual(result.first, { initialized: true, artifacts: plan.artifacts.length, tables: applicationTables.length });
   assert.equal(result.repeat.initialized, false);
 });
 test('validated future apply constructs a client only after guards, then rejects a wrong session before DDL', async () => {
@@ -112,13 +118,16 @@ test('validated future apply constructs a client only after guards, then rejects
 });
 
 test('complete replay records every legacy prerequisite and journal hash, and normal journal runner is a no-op', async () => fixture(async (db, client) => {
-  assert.equal(plan.migrations.length, 33);
+  const sqlFiles = (await readdir(new URL('../drizzle-postgres/', import.meta.url))).filter(name => /^\d{4}_.+\.sql$/.test(name)).sort();
+  assert.deepEqual(plan.migrations.map(({ tag }) => `${tag}.sql`), sqlFiles);
   assert.equal(plan.migrations.filter(item => item.kind === 'legacy').length, 5);
   const artifacts = (await db.query('SELECT * FROM brightpath_test_bootstrap.applied_artifacts ORDER BY ordinal')).rows;
-  assert.equal(artifacts.length, 34);
-  assert.equal((await db.query('SELECT * FROM drizzle.__drizzle_migrations')).rows.length, 28);
+  assert.equal(artifacts.length, plan.artifacts.length);
+  assert.deepEqual(artifacts.map(({ ordinal, tag, kind, sha256 }) => ({ ordinal, tag, kind, sha256 })),
+    plan.artifacts.map(({ tag, kind, sha256 }, ordinal) => ({ ordinal, tag, kind, sha256 })));
+  assert.equal((await db.query('SELECT * FROM drizzle.__drizzle_migrations')).rows.length, expectedJournalCount);
   const result = await runMigrationPlan(client, await loadMigrationPlan(), { log() {} });
-  assert.deepEqual(result, { expected: 28, alreadyApplied: 28, applied: 0, remaining: 0 });
+  assert.deepEqual(result, { expected: expectedJournalCount, alreadyApplied: expectedJournalCount, applied: 0, remaining: 0 });
   for (const table of (await snapshotTestSchema(client)).tables.filter(item => item.schema === 'brightpath')) {
     assert.equal((await db.query(`SELECT COUNT(*)::int AS n FROM brightpath."${table.name}"`)).rows[0].n, 0, table.name);
   }
@@ -126,14 +135,8 @@ test('complete replay records every legacy prerequisite and journal hash, and no
 }));
 
 test('all application-declared tables and columns exist with matching types and nullability', async () => fixture(async (db) => {
-  const source = await readFile(new URL('../db/schema.postgres.ts', import.meta.url), 'utf8');
-  const bundle = await build({ stdin: { contents: source + '\nexport {getTableConfig} from "drizzle-orm/pg-core"; export {isTable} from "drizzle-orm";',
-    resolveDir: fileURLToPath(new URL('..', import.meta.url)), loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
-  const schemaModule = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
   const columns = (await db.query("SELECT table_name,column_name,data_type,is_nullable,column_default FROM information_schema.columns WHERE table_schema='brightpath'")).rows;
-  let tables = 0;
-  for (const value of Object.values(schemaModule).filter(schemaModule.isTable)) {
-    const config = schemaModule.getTableConfig(value); tables++;
+  for (const config of applicationTables) {
     for (const column of config.columns) {
       const actual = columns.find(item => item.table_name === config.name && item.column_name === column.name);
       assert.ok(actual, config.name + '.' + column.name);
@@ -147,7 +150,8 @@ test('all application-declared tables and columns exist with matching types and 
       }
     }
   }
-  assert.equal(tables, 32);
+  const actualTables = (await db.query("SELECT table_name FROM information_schema.tables WHERE table_schema='brightpath' AND table_type='BASE TABLE'")).rows.map(row => row.table_name).sort();
+  assert.deepEqual(actualTables, applicationTables.map(table => table.name).sort());
 }));
 
 test('synthetic data survives repeats, with actual foreign-key, unique, check and trigger enforcement', async () => fixture(async (db, client) => {

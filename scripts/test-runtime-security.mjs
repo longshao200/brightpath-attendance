@@ -6,6 +6,7 @@ export const EXECUTOR_ROLE = 'brightpath_test_executor';
 // Teacher removal token cleanup; exact no-op lifecycle locks. No DDL/sequence/
 // REFERENCES/TRIGGER/default privilege or migration-schema grants.
 export const TEST_RUNTIME_PERMISSIONS = Object.freeze({
+  account_preferences:'SIU',
   teachers:'SIUD', accounts:'SIUD', auth_sessions:'SID', students:'SIUD', classes:'SIUD',
   enrolments:'SIUD', lesson_instances:'SIUD', attendance_sessions:'SIUD', attendance_records:'SIUD',
   teacher_calendar_connections:'SIUD', teacher_permanent_removals:'SI', teacher_access_email_attempts:'SIUD',
@@ -33,7 +34,7 @@ export function testRuntimeProvisioningSql() {
   return `
 DO $guard$ BEGIN
  IF current_database()<>'postgres' OR current_user<>'postgres' OR
-   NOT EXISTS(SELECT 1 FROM brightpath_test_bootstrap.receipt WHERE project_ref='${TEST_RESOURCES.project}' AND plan_sha256='32da64c69baf7c8268d80c70b2c8a916a59b2ee70d4bed4d7a87b7f9f0dcca6e')
+   NOT EXISTS(SELECT 1 FROM brightpath_test_bootstrap.receipt WHERE project_ref='${TEST_RESOURCES.project}' AND plan_sha256='${TEST_RESOURCES.bootstrapPlanSha256}')
  THEN RAISE EXCEPTION 'TEST_RUNTIME_TARGET_REJECTED'; END IF;
  IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN ('${TEST_RESOURCES.role}','${EXECUTOR_ROLE}')) OR
    EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='${schema}')

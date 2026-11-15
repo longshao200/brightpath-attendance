@@ -47,7 +47,7 @@ export async function installExistingTestSigningKey(environment,createClient,sen
       FROM brightpath_test_bootstrap.receipt r CROSS JOIN brightpath_test_runtime_security.configuration c
       WHERE r.singleton AND c.singleton AND c.version=1`);
     if(row?.username!=='postgres'||row.database!=='postgres'||row.project_ref!==TEST_RESOURCES.project||row.tls!==true
-      ||row.plan_sha256!=='32da64c69baf7c8268d80c70b2c8a916a59b2ee70d4bed4d7a87b7f9f0dcca6e'||!/^[a-f0-9]{64}$/.test(row.signing_key??''))throw new SafeTestSetupError('DB_IDENTITY_REJECTED',stage);
+      ||row.plan_sha256!==TEST_RESOURCES.bootstrapPlanSha256||!/^[a-f0-9]{64}$/.test(row.signing_key??''))throw new SafeTestSetupError('DB_IDENTITY_REJECTED',stage);
     stage='cf_secret_write';secretWriteAttempted=true;
     await api('/secrets',{name:'TEST_RUNTIME_SQL_SIGNING_KEY',type:'secret_text',text:row.signing_key});
     secretInstalled=true;
