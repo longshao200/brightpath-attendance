@@ -27,7 +27,7 @@ test("half-open boundaries are shared by Extra, Replacement and approval capacit
   assert.match(zoomRoute, /accountConflicts\(\[\.\.\.schedule\.items,\.\.\.schedule\.providerReservations\]/);
 });
 
-test("Archive processes every mapping concurrently, preserves evidence and reports partial failure", () => {
+test("explicit provider cleanup remains available but is disconnected from Class Archive", () => {
   assert.match(sync, /removeOwnedZoomMappings\(\{/);
   assert.match(lifecycle, /mappings\.filter\(\(row\) => row\.disposition === "LINKED"/);
   assert.match(lifecycle, /Promise\.all\(Array\.from/);
@@ -35,8 +35,7 @@ test("Archive processes every mapping concurrently, preserves evidence and repor
   const cleanup = sync.slice(sync.indexOf("export async function removeZoomClassMeeting"), sync.indexOf("async function occurrenceMapping"));
   assert.doesNotMatch(sync.slice(sync.indexOf("async function mappings"), sync.indexOf("async function activeClass")), /LIMIT 1/);
   assert.match(cleanup, /removeFutureZoomOccurrences/);
-  assert.ok(archive.indexOf("removeZoomClassMeeting") < archive.indexOf("UPDATE classes SET status='ARCHIVED'"));
-  assert.match(archive, /ZOOM_ARCHIVE_INCOMPLETE/);
+  assert.doesNotMatch(archive, /removeZoomClassMeeting|ZOOM_ARCHIVE_INCOMPLETE/);
 });
 
 test("Restore verifies all V2 slots and preserves per-slot provider identity", () => {

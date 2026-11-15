@@ -6,7 +6,7 @@ import { zoomImportOwnershipSelect, zoomImportDisposition, zoomImportMutationId 
 const source = await readFile(new URL('../app/api/zoom-import/route.ts',import.meta.url),'utf8');
 function harness(user) {
   const {sqlite,db} = database();
-  sqlite.exec("ALTER TABLE teachers ADD COLUMN zoom_scheduling_enabled INTEGER DEFAULT 1; INSERT INTO classes VALUES('other','Private Class','outsider','ACTIVE',4,'2026-10-01','20:00','21:00','ZOOM'); CREATE TABLE zoom_class_mappings(provider_account_key TEXT,zoom_meeting_id TEXT,class_id TEXT,disposition TEXT,reconciliation_state TEXT,class_slot_id TEXT); INSERT INTO zoom_class_mappings VALUES('ZOOM_ACCOUNT_1','123','other','LINKED','MATCHED',NULL); CREATE TABLE class_slot_provider_mappings(slot_id TEXT,provider TEXT,provider_account_key TEXT,external_resource_id TEXT)");
+  sqlite.exec("CREATE TABLE recovery_snapshots(entity_type TEXT,entity_id TEXT,snapshot_version INTEGER,restore_status TEXT); ALTER TABLE teachers ADD COLUMN zoom_scheduling_enabled INTEGER DEFAULT 1; INSERT INTO classes VALUES('other','Private Class','outsider','ACTIVE',4,'2026-10-01','20:00','21:00','ZOOM'); CREATE TABLE zoom_class_mappings(provider_account_key TEXT,zoom_meeting_id TEXT,class_id TEXT,disposition TEXT,reconciliation_state TEXT,class_slot_id TEXT); INSERT INTO zoom_class_mappings VALUES('ZOOM_ACCOUNT_1','123','other','LINKED','MATCHED',NULL); CREATE TABLE class_slot_provider_mappings(slot_id TEXT,provider TEXT,provider_account_key TEXT,external_resource_id TEXT)");
   let providerReads=0;
   const auth = source.slice(source.indexOf('async function importUser'),source.indexOf('async function loadProviderAccount'));
   const get = source.slice(source.indexOf('export async function GET')).replaceAll('export ','');

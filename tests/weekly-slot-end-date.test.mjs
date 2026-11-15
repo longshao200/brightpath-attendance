@@ -297,10 +297,10 @@ test('Class Zoom Restore performs no provider work for an ended slot and counts 
   const sync = await read('lib/zoom-class-sync.ts');
   const verify = between(sync, 'export async function verifyZoomClassRestore', 'export async function commitZoomClassRestore');
   assert.match(verify, /ws\.end_date/);
-  assert.match(verify, /endedSlotIds\.includes\(String\(rule\.class_slot_id\)\)\)continue;/);
-  assert.match(verify, /endedSlotCount:endedSlotIds\.length/);
+  assert.match(verify, /endedRules\.includes\(rule\)\) continue/);
+  assert.match(verify, /prepared:\{classRow,items,endedRules/);
   const commit = between(sync, 'export async function commitZoomClassRestore', 'try{await db.batch(statements);}');
-  assert.match(commit, /items\.filter\(item=>item\.rule\.class_slot_id\)\.length\+endedSlotCount/);
+  assert.match(commit, /items\.filter\(item=>item\.rule\.class_slot_id\)\.length\+endedRules\.length/);
 });
 
 // ---------------------------------------------------------------------------

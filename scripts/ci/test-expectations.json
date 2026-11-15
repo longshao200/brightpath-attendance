@@ -1,5 +1,5 @@
 {
-  "sourceSha": "acbd607c06204bb175109a50ee3db1969a43059e",
+  "sourceSha": "33cd20c1bd60c412edc51b1f1f9dcda371549922",
   "files": {
     "tests/account-theme-runtime.test.mjs": {
       "tests": 11,
@@ -498,8 +498,8 @@
       "todo": 0
     },
     "tests/lesson-action-destructive-cleanup-stabilization.test.mjs": {
-      "tests": 3,
-      "passed": 3,
+      "tests": 2,
+      "passed": 2,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1602,16 +1602,16 @@
       "todo": 0
     },
     "tests/zoom-archive-account-cleanup-runtime.test.mjs": {
-      "tests": 11,
-      "passed": 11,
+      "tests": 6,
+      "passed": 6,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
       "todo": 0
     },
     "tests/zoom-archive-one-off-runtime.test.mjs": {
-      "tests": 7,
-      "passed": 7,
+      "tests": 2,
+      "passed": 2,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1801,6 +1801,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-local-removal-reimport-runtime.test.mjs": {
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-new-restore-runtime.test.mjs": {
       "tests": 14,
       "passed": 14,
@@ -1834,8 +1842,8 @@
       "todo": 0
     },
     "tests/zoom-preserved-series-restore-runtime.test.mjs": {
-      "tests": 22,
-      "passed": 22,
+      "tests": 15,
+      "passed": 15,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

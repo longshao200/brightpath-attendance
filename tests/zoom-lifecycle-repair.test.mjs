@@ -131,21 +131,12 @@ test('Cancel failure and ambiguous 404 cannot cancel a target still present; ini
   assert.equal(reads, 2);
 });
 
-test('Archive partial success persists Account 1 receipt, blocks Class archive and retries Account 2 alone', async t => {
-  const h = qa(t);h.sqlite.exec("UPDATE class_slot_provider_mappings SET external_resource_id='202' WHERE slot_id='qa-slot'"); let fail = true; const deleted = [];
-  const sync = h.sync({ getZoomMeeting: async (account,token,id) => ({ status: 200, data: { id,host_id:'qa-host',type: 8, occurrences: [occurrence()] } }), removeFutureZoomOccurrences: async ({ deleteOccurrence }) => deleteOccurrence('qa-target'), deleteZoomMeetingOccurrence: async (account, token, id) => {
-    deleted.push({ account, id }); if (account === 'ZOOM_ACCOUNT_2' && fail) throw new ZoomApiError(403); return { status: 204 };
-  } });
-  const run = h.run('remove_class', 'restore_class', { ...sync, deleteOwnedGoogleEventMapping: async () => ({}), runBoundedCalendarCleanup: async () => ({ status: 'NOT_REQUIRED' }) });
-  const first = await run(h.admin, { classId: 'qa-class' });
-  assert.equal(first.status, 502); assert.match((await first.json()).error, /Zoom Account 2.*retry Archive/);
-  assert.equal(h.sqlite.prepare("SELECT status FROM classes WHERE id='qa-class'").get().status, 'ACTIVE');
-  fail = false;
-  const retry = await run(h.admin, { classId: 'qa-class' });
-  assert.equal(retry.status, 200);
-  assert.equal(h.sqlite.prepare("SELECT status FROM classes WHERE id='qa-class'").get().status, 'ARCHIVED');
-  assert.equal(deleted.filter(call => call.account === 'ZOOM_ACCOUNT_1').length, 1);
-  assert.equal(deleted.filter(call => call.account === 'ZOOM_ACCOUNT_2').length, 2);
+test('Archive ignores provider failure and never attempts cleanup on either account', async t => {
+ const h=qa(t),fail=()=>assert.fail('local Archive must not invoke provider cleanup');
+ const run=h.run('remove_class','restore_class',{removeZoomClassMeeting:fail,removeFutureZoomClassBookings:fail,archiveRestoredZoomClassOccurrences:fail,runBoundedCalendarCleanup:async()=>({status:'NOT_REQUIRED'})});
+ assert.equal((await run(h.admin,{classId:'qa-class'})).status,200);
+ assert.equal(h.sqlite.prepare("SELECT status FROM classes WHERE id='qa-class'").get().status,'ARCHIVED');
+ assert.deepEqual(h.providerCalls,[]);
 });
 
 test('Archive missing meeting only succeeds after exact account/meeting reread confirms Zoom absence', async t => {

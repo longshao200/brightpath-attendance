@@ -1476,7 +1476,7 @@ function RemoveClassDialog({ classRow, submit, close }: { classRow: Record<strin
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-amber-50 text-amber-700"><Archive className="size-6" /></div>
           <AlertDialogTitle>Archive Class?</AlertDialogTitle>
-          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />Future lessons will be archived; Attendance History is kept.</AlertDialogDescription>
+          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />Future lessons will be archived; Attendance History is kept. Zoom meetings and schedules stay unchanged.</AlertDialogDescription>
         </AlertDialogHeader>
         {openSessions > 0 && <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-900">OPEN Attendance is kept.</div>}
         {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
@@ -1520,7 +1520,7 @@ function RestoreClassDialog({ classRow, submit, close }: { classRow: Record<stri
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><RotateCcw className="size-6" /></div>
           <AlertDialogTitle>Restore Class?</AlertDialogTitle>
-          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />Returns to active Classes after provider verification.</AlertDialogDescription>
+          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />Returns to active Classes after verifying the original Zoom meeting. No new Zoom meeting is created.</AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
         {details.length > 0 && <details className="text-sm text-slate-600"><summary className="cursor-pointer font-medium">Verification details</summary><ul className="mt-2 space-y-2">{details.map(detail => <li key={detail}>{detail}</li>)}</ul></details>}

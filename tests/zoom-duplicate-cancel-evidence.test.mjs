@@ -33,9 +33,9 @@ test(`${source} ${account} lost ${lost}: cancellation removes exact account-qual
 
 test('shared pointer keeps Archive/Restore lifecycle and occurrence identity',async t=>{
  const h=zoomRestoreFixture(t);
- h.sqlite.exec("UPDATE class_weekly_slots SET status='ACTIVE',platform_type='ZOOM',weekday=2,start_date='2026-10-06',start_time='10:00',end_time='11:00' WHERE id='qa-sibling-slot'; INSERT INTO class_slot_provider_mappings(id,slot_id,provider,provider_account_key,external_resource_id,status)VALUES('shared-slot','qa-sibling-slot','ZOOM','ZOOM_ACCOUNT_1','zoom-series:101:slot:qa-sibling-slot','ACTIVE')");
+ h.sqlite.exec("UPDATE class_weekly_slots SET status='ACTIVE',platform_type='ZOOM',weekday=0,start_date='2026-10-04',start_time='10:00',end_time='11:00' WHERE id='qa-sibling-slot'; INSERT INTO class_slot_provider_mappings(id,slot_id,provider,provider_account_key,external_resource_id,status)VALUES('shared-slot','qa-sibling-slot','ZOOM','ZOOM_ACCOUNT_1','zoom-series:101:slot:qa-sibling-slot','ACTIVE')");
  const archived=await h.call({action:'remove_class',classId:'qa-class'});assert.equal(archived.status,200,JSON.stringify(archived.body));
  const restored=await h.call({action:'restore_class',classId:'qa-class'});assert.equal(restored.status,200,JSON.stringify(restored.body));
- assert.equal(h.calls.filter(c=>c.method==='CREATE').length,2);
- assert.equal((await h.sync.reconcileZoomClassSlots('qa-class','admin',[])).status,'MATCHED');assert.equal(h.calls.filter(c=>c.method==='CREATE').length,2);
+ assert.equal(h.calls.filter(c=>c.method==='CREATE').length,0);
+ assert.equal(h.sqlite.prepare("SELECT external_resource_id FROM class_slot_provider_mappings WHERE id='shared-slot'").get().external_resource_id,'zoom-series:101:slot:qa-sibling-slot');
 });

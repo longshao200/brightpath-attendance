@@ -1,0 +1,100 @@
+{
+  "recorded_at": "2026-11-15T17:41:05.759434+08:00",
+  "baseline_main": "cb68d5df661302163501c83f287173092c4ceecc",
+  "branch": "feature/zoom-local-class-lifecycle",
+  "environment": "local synthetic SQLite and PGlite, mocked Zoom transport",
+  "focused": {
+    "status": "PASS",
+    "summary": {
+      "tests": 68,
+      "pass": 68,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    }
+  },
+  "full": {
+    "command": "PATH=/tmp/zoom-sqlite/usr/bin:$PATH npm test",
+    "status": "PASS",
+    "summary": {
+      "tests": 2577,
+      "pass": 2576,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 1
+    },
+    "skip_reason": "Existing Windows-only masked helper test"
+  },
+  "standalone_build": {
+    "command": "npm run build",
+    "status": "PASS"
+  },
+  "lint": {
+    "command": "npm run lint",
+    "status": "PASS",
+    "errors": 0,
+    "existing_warnings": 2
+  },
+  "diff_check": {
+    "commands": [
+      "git diff --check",
+      "git diff --cached --check"
+    ],
+    "status": "PASS"
+  },
+  "conflict_marker_scan": {
+    "status": "PASS",
+    "pattern": "^(<<<<<<< |=======|>>>>>>> )"
+  },
+  "supplemental_typecheck": {
+    "command": "npx tsc --noEmit --incremental false",
+    "status": "BASELINE_FAILURE",
+    "baseline_diagnostics": 41,
+    "branch_diagnostics": 41,
+    "new_diagnostic_headlines": 0
+  },
+  "migrations": "NONE",
+  "real_provider_calls": "NONE",
+  "staging_qa": "NOT RUN",
+  "deployment": "NOT RUN",
+  "production_changes": "NONE",
+  "merge": "NOT RUN",
+  "next_gate": "Draft PR review and CI; separately authorized staging deployment and real provider/role QA before release",
+  "measured_source_head": "89c8ad8b3c7086718e30763adde126a4615d5149",
+  "upstream_reconciliation": "Preserved PR #333 Weekly Slot End Date and read-only recurrence-expiry behavior",
+  "ci_control": {
+    "status": "PASS",
+    "command": "PATH=/tmp/zoom-sqlite/usr/bin:$PATH BENCHMARK_OUTPUT=/tmp/brightpath-zoom-control node scripts/ci/benchmark.mjs baseline",
+    "source_sha": "89c8ad8b3c7086718e30763adde126a4615d5149",
+    "file_count": 256,
+    "counts": {
+      "tests": 2577,
+      "failed": 0,
+      "passed": 2576,
+      "cancelled": 0,
+      "skipped": 1,
+      "todo": 0,
+      "topLevel": 2577,
+      "suites": 0
+    },
+    "seconds": 504.19148421899996,
+    "approved_skip_list_unchanged": true
+  },
+  "ci_inventory": {
+    "status": "PASS",
+    "files": 256,
+    "shard_sizes": [
+      128,
+      128
+    ],
+    "commands": [
+      "node scripts/ci/benchmark.mjs verify",
+      "node scripts/ci/benchmark.mjs selftest"
+    ],
+    "guard_tests": {
+      "pass": 16,
+      "fail": 0
+    },
+    "hosted_ci": "PENDING"
+  }
+}

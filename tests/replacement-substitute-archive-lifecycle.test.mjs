@@ -18,16 +18,14 @@ test("Archive and Restore dialogs are single-flight and cannot close while busy"
   assert.equal((dialogs.match(/!open && !busy && !submitting\.current && close/g) ?? []).length, 2);
 });
 
-test("multi-account Archive is concurrent, retryable and reports account-specific failure", () => {
+test("multi-account Archive does not depend on provider cleanup", () => {
   assert.match(sync, /removeOwnedZoomMappings\(\{/);
   assert.match(lifecycle, /Promise\.all\(Array\.from/);
   assert.match(lifecycle, /providerAccountKey: String\(resource\.provider_account_key\).*classSlotId/);
   assert.match(sync, /isZoomResourceAbsent\(error\)/);
   assert.match(sync, /providerStatus: error\.status, providerCode: error\.zoomCode/);
-  assert.match(archive, /Zoom Account 1/);
-  assert.match(archive, /Zoom Account 2/);
-  assert.match(archive, /ZOOM_ARCHIVE_INCOMPLETE/);
-  assert.ok(archive.indexOf("removeZoomClassMeeting") < archive.indexOf("status='ARCHIVED'"));
+  assert.doesNotMatch(archive, /removeZoomClassMeeting|ZOOM_ARCHIVE_INCOMPLETE/);
+  assert.match(archive, /status='ARCHIVED'/);
 });
 
 test("multi-account Restore reports exact failures and activates only after original-series verification", () => {
@@ -38,15 +36,15 @@ test("multi-account Restore reports exact failures and activates only after orig
   assert.ok(restore.indexOf("zoomSync.status === \"FAILED\"") < restore.indexOf("UPDATE classes SET status='ACTIVE'"));
   const verification=sync.slice(sync.indexOf("export async function verifyZoomClassRestore"),sync.indexOf("export async function commitZoomClassRestore"));
   assert.match(verification, /ORIGINAL_MAPPING_MISSING_OR_AMBIGUOUS/);
-  assert.match(verification, /ORIGINAL_MAPPING_CHANGED/);
-  assert.match(verification, /await renewArchivedZoomSeries/);
+  assert.match(verification, /ORIGINAL_PROVIDER_IDENTITY_MISMATCH/);
+  assert.doesNotMatch(verification, /renewArchivedZoomSeries|createZoomMeeting|updateZoomMeeting|deleteZoomMeeting/);
   assert.match(sync, /UPDATE zoom_class_mappings SET zoom_meeting_id=\?/);
 });
 
 test("Archive and Restore SQL failures never fall through to generic save copy", () => {
   const catchBlock = api.slice(api.lastIndexOf("} catch (error)"));
   assert.match(catchBlock, /operation === "remove_class"/);
-  assert.match(catchBlock, /Zoom cleanup is incomplete/);
+  assert.match(catchBlock, /local Archive could not be confirmed/);
   assert.match(catchBlock, /operation === "restore_class"/);
-  assert.match(catchBlock, /Provider reconciliation is incomplete/);
+  assert.match(catchBlock, /local Restore could not be confirmed/);
 });
