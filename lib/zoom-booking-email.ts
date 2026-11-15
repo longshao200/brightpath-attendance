@@ -1,5 +1,6 @@
+import { deliverZoomNotification, usableNotificationEmail } from "@/lib/zoom-notification-delivery";
 import type { ApplicationDatabase } from "@/lib/database";
-import { deliverEmail, stagingEmailConfiguration } from "@/lib/email-notifications";
+import { stagingEmailConfiguration } from "@/lib/email-notifications";
 import { zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
 
 /** Presentation only. Inline styles and tables remain usable without media queries. */
@@ -64,6 +65,7 @@ export function zoomBookingEmailHtml(details: string[][], reviewUrl: string) {
             <tr><td colspan="2" style="padding:0 20px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="height:1px;border-top:1px solid #dfe7f2;font-size:1px;line-height:1px;">&nbsp;</td></tr></table></td></tr>
             <tr><td colspan="2" style="padding:16px 20px 20px;"><p style="${labelStyle}">Zoom Account</p><p style="${valueStyle}">${value("Zoom Account")}</p></td></tr>
           </table>
+          <p style="margin:16px 0;color:#607492;font-size:12px;">Submitted (Malaysia time): ${value("Submitted (Malaysia time)")}</p>
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:22px;"><tr><td align="center" bgcolor="#2563a6" style="background-color:#2563a6;border-radius:8px;mso-padding-alt:16px 24px;">
             <a href="${escape(reviewUrl)}" style="display:block;padding:16px 24px;border:1px solid #2563a6;border-radius:8px;color:#ffffff;font-size:16px;line-height:22px;font-weight:700;text-align:center;text-decoration:none;">Review Booking&nbsp; &#8594;</a>
           </td></tr></table>
@@ -86,11 +88,11 @@ export function zoomBookingEmailHtml(details: string[][], reviewUrl: string) {
 export async function notifyPendingZoomBooking(db: ApplicationDatabase, runtime: Record<string, unknown>, bookingId: string) {
   try {
     const configuration = stagingEmailConfiguration(runtime);
-    const row = await db.prepare(`SELECT c.name AS class_name,t.english_name AS teacher_name,z.lesson_type,z.lesson_date,z.start_time,z.end_time,z.provider_account_key,
-      (SELECT recovery_email FROM accounts WHERE role='MAIN_ADMIN' AND status='ACTIVE' ORDER BY created_at,id LIMIT 1) AS admin_email
-      FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id JOIN teachers t ON t.id=z.teacher_id WHERE z.id=?`).bind(bookingId).first<Record<string, unknown>>();
-    const recipient = String(row?.admin_email ?? "").trim();
-    if (!row || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) throw new Error("Main Admin email unavailable");
+    const row = await db.prepare(`SELECT c.name AS class_name,t.english_name AS teacher_name,z.lesson_type,z.lesson_date,z.start_time,z.end_time,z.provider_account_key,z.created_at
+      FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id JOIN teachers t ON t.id=z.teacher_id
+      WHERE z.id=? AND z.status='PENDING' AND EXISTS (SELECT 1 FROM audit_logs source JOIN accounts requester ON requester.id=source.account_id WHERE source.entity_id=z.id AND source.entity_type='ZOOM_BOOKING' AND source.action='ZOOM_BOOKING_SOURCE' AND requester.role='TEACHER' AND requester.teacher_id=z.teacher_id)`).bind(bookingId).first<Record<string, unknown>>();
+    if (!row) return;
+    const recipients = await db.prepare("SELECT id,recovery_email FROM accounts WHERE role='MAIN_ADMIN' AND status='ACTIVE' ORDER BY id").all<Record<string,unknown>>();
     const date = row.lesson_date instanceof Date ? row.lesson_date.toISOString().slice(0,10) : String(row.lesson_date).slice(0,10);
     const url = new URL("/",configuration.baseUrl);
     url.searchParams.set("zoomBooking",bookingId);
@@ -102,13 +104,17 @@ export async function notifyPendingZoomBooking(db: ApplicationDatabase, runtime:
       ["Zoom Account",zoomProviderAccountLabel(row.provider_account_key)],
     ];
     const instruction = "Sign in to BrightPath as Main Admin to review this request and Approve or Reject. This email is notification only.";
-    const result = await deliverEmail(configuration,{
-      to:recipient, subject:"BrightPath — New Zoom Booking request",
+    const submitted = new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuala_Lumpur'}).format(new Date(row.created_at instanceof Date ? row.created_at : String(row.created_at).replace(' ','T')+(String(row.created_at).includes('Z')?'':'Z')));
+    details.push(['Submitted (Malaysia time)',submitted]);
+    for (const admin of recipients.results) {
+      const recipient = usableNotificationEmail(admin.recovery_email);
+      if (!recipient) continue;
+      await deliverZoomNotification(db,runtime,'pending',bookingId,String(admin.id),recipient,{
+      subject:"BrightPath — New Zoom Booking request",
       text:`A new Zoom Booking request is pending approval.\n\n${details.map(([label,value])=>`${label}: ${value}`).join('\n')}\n\n${instruction}\n\nReview request: ${url.href}`,
       html:zoomBookingEmailHtml(details,url.href),
-    },{idempotencyKey:`zoom-booking-pending/${bookingId}`,signal:AbortSignal.timeout(15_000)});
-    if (!result?.id) throw new Error("Email result unconfirmed");
-    console.info("brightpath_zoom_booking_email",{outcome:"accepted"});
+      });
+    }
   } catch {
     // Do not leak recipients/provider responses or reject the saved booking.
     // No automatic re-send: a timeout may already have delivered the email.

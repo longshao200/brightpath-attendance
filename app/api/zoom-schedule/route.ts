@@ -507,6 +507,13 @@ async function handlePost(request: Request) {
           AND (b.original_lesson_id IS NULL OR li.replaces_lesson_id=b.original_lesson_id)`).bind(clean(body.bookingId)).first<Row>();
       return Response.json(booking?{ok:true,id:booking.id,status:'BOOKED',lessonId:booking.approved_lesson_id,providerStatus:booking.provider_status,providerAccountKey:booking.provider_account_key,providerMeetingId:booking.provider_meeting_id,retried:true}:{ok:false,status:'UNCONFIRMED'},{headers:{'Cache-Control':'private, no-store'}});
     }
+    if (body.action === 'pending_email_retry' || body.action === 'pending_email_status') {
+      if(user.role!=='MAIN_ADMIN')return Response.json({error:'Main Admin only.'},{status:403});
+      const id=clean(body.bookingId);
+      if(body.action==='pending_email_retry') await notifyPendingZoomBooking(db,env,id);
+      const result=await db.prepare("SELECT account_id,status,attempts,updated_at FROM zoom_notification_deliveries WHERE request_id=? AND event_type=? ORDER BY account_id").bind(id,'pending').all();
+      return Response.json({ok:true,deliveries:result.results},{headers:{'Cache-Control':'private, no-store'}});
+    }
     if (body.action === "approve") {
       const approvalStarted=requestStarted;
       if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can approve Zoom bookings." }, { status: 403 });

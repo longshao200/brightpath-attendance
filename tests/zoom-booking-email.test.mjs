@@ -7,12 +7,13 @@ import {zoomRepairFixture} from './support/zoom-repair-runtime.mjs';
 import {zoomProviderAccountLabel} from '../lib/zoom-provider-accounts.mjs';
 import {zoomBookingReviewTarget} from '../lib/zoom-booking-review.mjs';
 const read=p=>readFile(new URL(`../${p}`,import.meta.url),'utf8');
-const [mailSource,serviceSource]=await Promise.all(['lib/email-notifications.ts','lib/zoom-booking-email.ts'].map(read));
+const [mailSource,serviceSource,deliverySource]=await Promise.all(['lib/email-notifications.ts','lib/zoom-booking-email.ts','lib/zoom-notification-delivery.ts'].map(read));
 const runtime={ENVIRONMENT:'staging',RESEND_API_KEY:'fake-test-only',NOTIFICATION_FROM_EMAIL:'BrightPath <qa@example.test>',APP_BASE_URL:'https://qa.example.test'};
 async function setup(t,pg=false,fetcher){
  const deliveries=[];
- const mail=compile(strip(mailSource),{fetch:async(url,init)=>{deliveries.push({url,init,body:JSON.parse(init.body)});return fetcher?fetcher(url,init):Response.json({id:'fake-message'});}},'return {deliverEmail,stagingEmailConfiguration};');
- const service=compile(strip(serviceSource),{...mail,zoomProviderAccountLabel},'return notifyPendingZoomBooking;');
+ const mail=compile(strip(mailSource),{fetch:async(url,init)=>{deliveries.push({url,init,body:JSON.parse(init.body)});return fetcher?fetcher(url,init):Response.json({id:'fake-message'});}},'return {deliverEmail,stagingEmailConfiguration,EmailDeliveryRejectedError};');
+ const ledger=compile(strip(deliverySource),mail,'return {deliverZoomNotification,usableNotificationEmail};');
+ const service=compile(strip(serviceSource),{...mail,...ledger,zoomProviderAccountLabel},'return notifyPendingZoomBooking;');
  let registrations=0;
  const h=await zoomRepairFixture(t,pg,false,{notifyPendingZoomBooking:(db,_env,id)=>{registrations++;return service(db,runtime,id);}});
  // Existing recovery_email is PostgreSQL-only; mirror that column for SQLite
@@ -29,11 +30,13 @@ for(const pg of [false,true])for(const type of ['EXTRA','REPLACEMENT'])test(`${t
  assert.equal(registrations(),1);assert.equal(deliveries.length,1);
  const {url,init,body:message}=deliveries[0];assert.equal(url,'https://api.resend.com/emails');assert.deepEqual(message.to,['admin@example.test']);assert.equal(message.from,runtime.NOTIFICATION_FROM_EMAIL);
  assert.equal(message.subject,"BrightPath — New Zoom Booking request");
- assert.equal(init.headers['Idempotency-Key'],`zoom-booking-pending/${request.bookingId}`);assert.ok(init.signal instanceof AbortSignal);
+ assert.equal(init.headers['Idempotency-Key'],`zoom/pending/${request.bookingId}/qa-admin`);assert.ok(init.signal instanceof AbortSignal);
  for(const value of ['Class <script> & "A"','NG CHUN KIAT',type,request.lessonDate,'20:00–21:00','Zoom Account 1','Sign in','Approve or Reject'])assert.ok(message.text.includes(value),value);
  assert.ok(!message.html.includes('<script>'));assert.ok(message.html.includes('&lt;script&gt;'));assert.ok(message.html.includes('&amp;'));
  const review=new URL(message.text.match(/Review request: (.+)/)[1]);assert.equal(review.origin,runtime.APP_BASE_URL);assert.deepEqual(zoomBookingReviewTarget(review.search),{bookingId:request.bookingId,lessonDate:request.lessonDate});assert.ok(!review.search.includes('token'));assert.ok(!review.search.includes('action'));
- assert.equal(message.text,`A new Zoom Booking request is pending approval.\n\nClass: Class <script> & "A"\nTeacher: NG CHUN KIAT\nBooking Type: ${type}\nDate: ${request.lessonDate}\nTime: 20:00–21:00 (Malaysia time)\nZoom Account: Zoom Account 1\n\nSign in to BrightPath as Main Admin to review this request and Approve or Reject. This email is notification only.\n\nReview request: ${review.href}`);
+ assert.ok(message.text.startsWith(`A new Zoom Booking request is pending approval.\n\nClass: Class <script> & "A"\nTeacher: NG CHUN KIAT\nBooking Type: ${type}\nDate: ${request.lessonDate}\nTime: 20:00–21:00 (Malaysia time)\nZoom Account: Zoom Account 1\nSubmitted (Malaysia time): `));
+ /* original exact text extended with submission timestamp */
+ assert.ok(message.text.includes(`Sign in to BrightPath as Main Admin to review this request and Approve or Reject. This email is notification only.\n\nReview request: ${review.href}`));
  assert.equal((await h.call('ngck','zoom-schedule',request)).status,200);await h.drain();assert.equal(deliveries.length,1);assert.equal(h.calls.length,0,'Teacher requests do not create or modify Zoom meetings');
  assert.equal((await h.call('qa-admin','zoom-schedule',{action:'reject',bookingId:request.bookingId})).status,200);await h.drain();assert.equal(deliveries.length,1,'review is not another notification');
  const second=body(type);assert.equal((await h.call('ngck','zoom-schedule',second)).status,201);await h.drain();assert.equal(deliveries.length,2,'a new request gets a new email');assert.notEqual(deliveries[0].init.headers['Idempotency-Key'],deliveries[1].init.headers['Idempotency-Key']);
@@ -44,10 +47,12 @@ for(const pg of [false,true])test(`parallel new-request insert has one winning e
  const results=await Promise.all([h.call('ngck','zoom-schedule',request),h.call('ngck','zoom-schedule',request)]);assert.ok(results.every(r=>r.status===201),JSON.stringify(results));await h.drain();assert.equal(registrations(),1);assert.equal(deliveries.length,1);
 });
 for(const failure of ['http','network','unconfirmed'])test(`email ${failure} failure preserves pending request and cannot repeat on retry`,async t=>{
- const {h,body,deliveries}=await setup(t,false,()=>{if(failure==='network')throw Error('fake delivery failure');return failure==='http'?Response.json({error:'fake'},{status:503}):Response.json({});});
+ const {h,body,deliveries}=await setup(t,false,(_url,init)=>{if(JSON.parse(init.body).to[0]==='second@example.test')return Response.json({id:'second-receipt'});if(failure==='network')throw Error('fake delivery failure');return failure==='http'?Response.json({error:'fake'},{status:503}):Response.json({});});
+ if(failure==='http')await h.exec("INSERT INTO accounts(id,username,username_normalized,password_hash,password_salt,role,status,recovery_email) VALUES('z-admin','z-admin','Z-ADMIN','x','x','MAIN_ADMIN','ACTIVE','second@example.test')");
  const request=body();assert.equal((await h.call('ngck','zoom-schedule',request)).status,201);await h.drain();
  const row=(await h.exec('SELECT status,provider_status FROM zoom_booking_requests WHERE id=?',[request.bookingId])).results[0];assert.equal(row.status,'PENDING');assert.equal(row.provider_status,'DISABLED');
- assert.equal((await h.call('ngck','zoom-schedule',request)).status,200);await h.drain();assert.equal(deliveries.length,1);
+ assert.equal((await h.call('ngck','zoom-schedule',request)).status,200);await h.drain();assert.equal(deliveries.length,failure==='http'?2:1);
+ const outcomes=(await h.exec('SELECT status FROM zoom_notification_deliveries WHERE request_id=? ORDER BY account_id',[request.bookingId])).results.map(x=>x.status);assert.deepEqual(outcomes,failure==='http'?['UNCONFIRMED','SENT']:['UNCONFIRMED']);
 });
 test('saved response does not wait for the email provider',async t=>{
  let release;const gate=new Promise(r=>release=r);const {h,body}=await setup(t,false,async()=>{await gate;return Response.json({id:'fake'});});
@@ -61,6 +66,16 @@ test('failed saves, invalid permissions, and Main Admin immediate bookings do no
 });
 test('missing recipient or configuration is contained after the booking save',async t=>{
  const {h,body,deliveries,service}=await setup(t);await h.exec("UPDATE accounts SET recovery_email=NULL WHERE id='qa-admin'");assert.equal((await h.call('ngck','zoom-schedule',body())).status,201);await h.drain();assert.equal(deliveries.length,0);await service(h.db,{},crypto.randomUUID());assert.equal(deliveries.length,0);
+ await h.exec("UPDATE accounts SET recovery_email='first@example.test' WHERE id='qa-admin'");
+ await h.exec("INSERT INTO accounts(id,username,username_normalized,password_hash,password_salt,role,status,recovery_email) VALUES('admin2','admin2','ADMIN2','x','x','MAIN_ADMIN','ACTIVE','second@example.test'),('admin3','admin3','ADMIN3','x','x','MAIN_ADMIN','DISABLED','disabled@example.test'),('admin4','admin4','ADMIN4','x','x','MAIN_ADMIN','ACTIVE','bad-address')");
+ const req=body('EXTRA',{startTime:'18:00',endTime:'19:00'});await h.call('ngck','zoom-schedule',req);await h.drain();
+ assert.deepEqual(deliveries.map(x=>x.body.to[0]).sort(),['first@example.test','second@example.test']);
+ await Promise.all([service(h.db,runtime,req.bookingId),service(h.db,runtime,req.bookingId)]);assert.equal(deliveries.length,2);
+ const ledger=(await h.exec("SELECT status FROM zoom_notification_deliveries WHERE request_id=?",[req.bookingId])).results;assert.ok(ledger.every(x=>x.status==='SENT'));
+ assert.equal((await h.call('ngck','zoom-schedule',{action:'pending_email_status',bookingId:req.bookingId})).status,403);
+ const status=await h.call('qa-admin','zoom-schedule',{action:'pending_email_status',bookingId:req.bookingId});assert.equal(status.status,200);assert.equal(status.body.deliveries.length,2);assert.ok(!JSON.stringify(status.body).includes('@'));
+
+
 });
 test('review links reject malformed IDs/dates and never contain an approval action',()=>{
  for(const search of ['', '?zoomBooking=not-a-uuid&zoomDate=2026-10-20',`?zoomBooking=${crypto.randomUUID()}&zoomDate=2026-02-30`,`?zoomBooking=${crypto.randomUUID()}&zoomDate=https://evil.test`])assert.equal(zoomBookingReviewTarget(search),null);
