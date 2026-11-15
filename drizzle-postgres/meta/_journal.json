@@ -190,6 +190,13 @@
       "when": 1792670400000,
       "tag": "0031_attendance_all_marked_grace",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1794704400000,
+      "tag": "0033_account_activity",
+      "breakpoints": true
     }
   ]
 }

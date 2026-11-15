@@ -392,3 +392,8 @@ export const lessonQrCredentials = sqliteTable("lesson_qr_credentials", {
   check("lesson_qr_credentials_lock_version_check", sql`${table.lockVersion} >= 0`),
   uniqueIndex("lesson_qr_effective_lesson_unique").on(sql`COALESCE(${table.activeLessonInstanceId},${table.lessonInstanceId})`),
 ]);
+
+export const accountActivity = sqliteTable('account_activity', {
+  accountId: text('account_id').primaryKey().references(() => accounts.id, { onDelete: 'cascade' }),
+  lastAccessAt: text('last_access_at').notNull(),
+});
