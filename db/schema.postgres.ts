@@ -485,3 +485,18 @@ export const accountPreferences = brightpath.table("account_preferences", {
   theme: text("theme").notNull().default("light"),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, (table) => [check("account_preferences_theme_check", sql`${table.theme} in ('light', 'dark')`)]);
+
+// Shared by pending-request and confirmed-approval email events.
+export const zoomNotificationDeliveries = brightpath.table("zoom_notification_deliveries", {
+ deliveryKey: text("delivery_key").primaryKey(),
+ eventType: text("event_type").notNull(),
+ requestId: text("request_id").notNull(),
+ accountId: text("account_id").notNull(),
+ recipient: text("recipient").notNull(),
+ messagePayload: text("message_payload").notNull(),
+ status: text("status").notNull(),
+ attempts: integer("attempts").notNull().default(1),
+ providerId: text("provider_id"),
+ createdAt: text("created_at").notNull(),
+ updatedAt: text("updated_at").notNull(),
+});

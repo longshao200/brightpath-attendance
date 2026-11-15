@@ -8,6 +8,7 @@ export const EXECUTOR_ROLE = 'brightpath_test_executor';
 export const TEST_RUNTIME_PERMISSIONS = Object.freeze({
   account_activity:'SIU',
   account_preferences:'SIU',
+  zoom_notification_deliveries:'SIU',
   teachers:'SIUD', accounts:'SIUD', auth_sessions:'SID', students:'SIUD', classes:'SIUD',
   enrolments:'SIUD', lesson_instances:'SIUD', attendance_sessions:'SIUD', attendance_records:'SIUD',
   teacher_calendar_connections:'SIUD', teacher_permanent_removals:'SI', teacher_access_email_attempts:'SIUD',

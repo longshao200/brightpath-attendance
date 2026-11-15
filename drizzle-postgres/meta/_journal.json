@@ -211,6 +211,13 @@
       "when": 1794704400000,
       "tag": "0033_account_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1794758400000,
+      "tag": "0034_zoom_notification_deliveries",
+      "breakpoints": true
     }
   ]
 }
