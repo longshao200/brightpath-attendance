@@ -22,7 +22,7 @@ import { normalizePlatform } from "@/lib/platform.mjs";
 import { deterministicRegularLessonId } from "@/lib/regular-lesson-dates.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
-import { prepareZoomClassImport, syncZoomClassMeetingNames, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
+import { prepareZoomClassImport, syncZoomClassMeetingNames, inspectZoomClassMeeting, reconcileZoomClassSlots, removeZoomClassMeeting, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeFutureZoomClassBookings } from "@/lib/zoom-booking-archive";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
@@ -44,7 +44,7 @@ function id() {
   return crypto.randomUUID();
 }
 
-type WeeklySlotInput = { id: string; weekday: number; startDate: string; endDate: string | null; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; providerAccountKey: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
+type WeeklySlotInput = { id: string; weekday: number; startDate: string; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; providerAccountKey: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
 
 function stringIds(value: unknown) {
   return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
@@ -63,10 +63,6 @@ function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
     seen.add(slotId);
     const startDate = required(source.startDate, `Weekly Schedule ${index + 1} Start Date`);
     const weekday = deriveClassWeekday(startDate);
-    // Optional, inclusive End Date. Empty keeps the slot open-ended.
-    const endDate = text(source.endDate) || null;
-    if (endDate) { try { weekdayFromCalendarDate(endDate); } catch { throw new Error(`Weekly Schedule ${index + 1} End Date must be a valid date.`); } }
-    if (endDate && endDate < startDate) throw new Error(`Weekly Schedule ${index + 1} End Date cannot be earlier than its Start Date.`);
     const startTime = required(source.startTime, `Weekly Slot ${index + 1} Start Time`);
     const endTime = required(source.endTime, `Weekly Slot ${index + 1} End Time`);
     if (endTime <= startTime) throw new Error(`Weekly Slot ${index + 1} must end after it starts.`);
@@ -83,7 +79,7 @@ function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
     const signature = `${weekday}:${startTime}:${endTime}:${platform.platformType}:${platform.platformOtherName ?? ""}`;
     if (signatures.has(signature)) throw new Error("Duplicate identical Weekly Slots are not allowed.");
     signatures.add(signature);
-    return { id: slotId, weekday, startDate, endDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, providerAccountKey, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds, assignmentMode, legacyMappingSource: source.legacyMappingSource === true };
+    return { id: slotId, weekday, startDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, providerAccountKey, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds, assignmentMode, legacyMappingSource: source.legacyMappingSource === true };
   });
 }
 
@@ -100,10 +96,10 @@ function v2RelationshipStatements(db: ReturnType<typeof getDb>, classId: string,
         AND EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.id=lesson_instances.class_slot_id AND ws.assignment_mode!='TEAM')
         AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`)
       .bind(classId,slot.id,malaysiaNow().date));
-    statements.push(db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,end_date,start_time,end_time,assignment_mode,platform_type,platform_other_name,status)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weekday=excluded.weekday,start_date=excluded.start_date,end_date=excluded.end_date,start_time=excluded.start_time,end_time=excluded.end_time,assignment_mode=excluded.assignment_mode,
+    statements.push(db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,assignment_mode,platform_type,platform_other_name,status)
+      VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weekday=excluded.weekday,start_date=excluded.start_date,start_time=excluded.start_time,end_time=excluded.end_time,assignment_mode=excluded.assignment_mode,
       platform_type=excluded.platform_type,platform_other_name=excluded.platform_other_name,status=excluded.status,updated_at=CURRENT_TIMESTAMP
-      WHERE class_weekly_slots.class_id=excluded.class_id`).bind(slot.id,classId,slot.weekday,slot.startDate,slot.endDate,slot.startTime,slot.endTime,slot.assignmentMode,slot.platformType,slot.platformOtherName,slot.status));
+      WHERE class_weekly_slots.class_id=excluded.class_id`).bind(slot.id,classId,slot.weekday,slot.startDate,slot.startTime,slot.endTime,slot.assignmentMode,slot.platformType,slot.platformOtherName,slot.status));
     statements.push(db.prepare("DELETE FROM class_slot_teachers WHERE slot_id=?").bind(slot.id));
     for (const teacherId of slot.teacherIds) statements.push(db.prepare(`INSERT INTO class_slot_teachers (slot_id,teacher_id)
       SELECT ?,? WHERE EXISTS (SELECT 1 FROM class_teachers WHERE class_id=? AND teacher_id=?)
@@ -468,7 +464,7 @@ function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanc
       const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
       const slotId = rule.id ? String(rule.id) : null;
       const recurrenceKey = `${slotId ?? "legacy"}:${date}`;
-      if (date < String(rule.start_date ?? classRow.start_date) || (rule.end_date && date > String(rule.end_date).slice(0, 10)) || weekday !== Number(rule.weekday) || regularKeys.has(recurrenceKey)) continue;
+      if (date < String(rule.start_date ?? classRow.start_date) || weekday !== Number(rule.weekday) || regularKeys.has(recurrenceKey)) continue;
       occurrences.push({
         occurrence_id: null,
         occurrence_key: `${replacementKeys.has(recurrenceKey) ? "replaced" : "regular"}:${classId}:${slotId ?? "legacy"}:${date}`,
@@ -1212,7 +1208,7 @@ export async function POST(request: Request) {
         const updateClass = db.prepare("UPDATE classes SET name=?, subject=?, teacher_id=?, previous_teacher_id=NULL, weekly_day=?, start_date=?, start_time=?, end_time=?, location=?, platform_type=?, platform_other_name=?, calendar_sync_enabled=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
           .bind(required(body.name, "Class Name"), required(body.subject, "Subject"), assignedTeacherId ?? currentClass.teacher_id ?? null, weeklyDay, startDate, firstSlot?.startTime ?? required(body.startTime, "Start Time"), firstSlot?.endTime ?? required(body.endTime, "End Time"), platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null, classId);
         const dbStartedAt = performance.now();
-        const previousSlots = slots ? (await db.prepare(`SELECT ws.id,ws.weekday,ws.start_date,ws.end_date,ws.start_time,ws.end_time,ws.platform_type,ws.platform_other_name,pm.provider_account_key
+        const previousSlots = slots ? (await db.prepare(`SELECT ws.id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,ws.platform_type,ws.platform_other_name,pm.provider_account_key
           FROM class_weekly_slots ws LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
           WHERE ws.class_id=? AND ws.status='ACTIVE'`).bind(classId).all<Record<string, unknown>>()).results : [];
         const previousById = new Map(previousSlots.map((slot) => [String(slot.id), slot]));
@@ -1227,23 +1223,6 @@ export async function POST(request: Request) {
             || String(previous.platform_type) !== slot.platformType
             || String(previous.provider_account_key ?? "") !== String(slot.providerAccountKey ?? "");
         }).map((slot) => slot.id);
-        // End Date governs BrightPath's Regular lesson window only. A save whose
-        // sole change is a Weekly Slot End Date never reaches the Zoom provider.
-        const endDateOnlyChange = Boolean(slots) && changedZoomSlotIds.length === 0
-          && text(body.name) === String(currentClass.name ?? "") && text(body.subject) === String(currentClass.subject ?? "")
-          && (slots ?? []).length === previousSlots.length
-          && (slots ?? []).every((slot) => {
-            const previous = previousById.get(slot.id);
-            return Boolean(previous) && slot.status === "ACTIVE"
-              && Number(previous?.weekday) === slot.weekday
-              && String(previous?.start_date) === slot.startDate
-              && String(previous?.start_time).slice(0, 5) === slot.startTime.slice(0, 5)
-              && String(previous?.end_time).slice(0, 5) === slot.endTime.slice(0, 5)
-              && String(previous?.platform_type) === slot.platformType
-              && String(previous?.platform_other_name ?? "") === String(slot.platformOtherName ?? "")
-              && String(previous?.provider_account_key ?? "") === String(slot.providerAccountKey ?? "");
-          })
-          && (slots ?? []).some((slot) => String(previousById.get(slot.id)?.end_date ?? "").slice(0, 10) !== String(slot.endDate ?? ""));
         const relationshipWrites = slots ? v2RelationshipStatements(db, classId, team, slots, true) : [];
         // Retain provider identities while making unsynced changes retryable even
         // if the browser closes before the separate projection request starts.
@@ -1267,9 +1246,9 @@ export async function POST(request: Request) {
           FROM classes c LEFT JOIN teachers t ON t.id=c.teacher_id WHERE c.id=? LIMIT 1`).bind(classId).first<Record<string, unknown>>();
         // The authoritative write is complete. Provider I/O belongs to a separate
         // request so a gateway/provider 502 cannot hide this committed save.
-        const zoomSyncRequired = !endDateOnlyChange && (Boolean(slots) || platform.platformType === "ZOOM");
+        const zoomSyncRequired = Boolean(slots) || platform.platformType === "ZOOM";
         const response = Response.json({ ok: true, classSaved: true, classId,
-          class: savedClass, changedZoomSlotIds, ...(endDateOnlyChange ? { zoomUnchanged: true } : {}),
+          class: savedClass, changedZoomSlotIds,
           calendarSync: calendarSyncEnabled ? savedClass?.teacher_calendar_connected ? "PENDING" : "NOT_CONNECTED" : "SKIPPED",
           zoomSync: zoomSyncRequired ? "PENDING" : "SKIPPED" });
         console.info("brightpath_class_save_stages", { operation: "edit_class", class_id: classId, class_saved: true, db_ms: Math.round(dbCompletedAt - dbStartedAt), materialization_ms: Math.round(materializationCompletedAt - dbCompletedAt), response_lookup_ms: Math.round(performance.now() - materializationCompletedAt), provider_ms: 0, provider_requests: 0, total_ms: Math.round(performance.now() - classSaveStartedAt), zoom_status: zoomSyncRequired ? "PENDING" : "SKIPPED", calendar_deferred: true });
@@ -1299,15 +1278,6 @@ export async function POST(request: Request) {
         const slotSync = await reconcileZoomClassSlots(classId, user.id, []);
         const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id, requestedHostId);
         return Response.json({ ok: zoomSync.status !== "FAILED", classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...(zoomSync.status === "FAILED" ? { error: "failureReason" in zoomSync && zoomSync.failureReason ? zoomSync.failureReason : "Zoom setup is unconfirmed. The original association is retained. Review the saved meeting and account before retrying." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
-      }
-      case "inspect_zoom_slot_expiry": {
-        // Main Admin only. Read-only Zoom GET per exact linked account + meeting ID;
-        // never creates, updates or deletes a meeting and writes nothing locally.
-        if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can check Zoom recurrence expiry." }, { status: 403 });
-        const classId = required(body.classId, "Class");
-        await ensureClassAccess(user, classId);
-        const slots = await inspectZoomSlotSeriesExpiry(classId);
-        return Response.json({ ok: true, classId, slots: slots.map(({ meetingId, ...slot }) => ({ ...slot, meetingIdSuffix: meetingId ? meetingId.slice(-4) : null })) });
       }
       case "reconcile_zoom_class_provider": {
         const classId = required(body.classId, "Class");
@@ -1689,11 +1659,11 @@ export async function POST(request: Request) {
         await ensureClassAccess(user, classId);
         const classSlotId = required(body.classSlotId, "Weekly Slot");
         const lessonDate = required(body.lessonDate, "Lesson Date");
-        const slot = await db.prepare(`SELECT ws.id,ws.class_id,ws.weekday,ws.start_date,ws.end_date,ws.start_time,ws.end_time,
+        const slot = await db.prepare(`SELECT ws.id,ws.class_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,
           CASE WHEN ws.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT cst.teacher_id FROM class_slot_teachers cst WHERE cst.slot_id=ws.id LIMIT 1),CASE WHEN ws.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id
           FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
           WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' LIMIT 1`).bind(classSlotId, classId).first<Record<string, unknown>>();
-        if (!slot || lessonDate < String(slot.start_date) || (slot.end_date && lessonDate > String(slot.end_date).slice(0, 10)) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(slot.weekday)) return Response.json({ error: "The selected Weekly Slot occurrence is no longer valid.", code: "OCCURRENCE_IDENTITY_INVALID" }, { status: 409 });
+        if (!slot || lessonDate < String(slot.start_date) || new Date(`${lessonDate}T00:00:00Z`).getUTCDay() !== Number(slot.weekday)) return Response.json({ error: "The selected Weekly Slot occurrence is no longer valid.", code: "OCCURRENCE_IDENTITY_INVALID" }, { status: 409 });
         const existing = await db.prepare("SELECT * FROM lesson_instances WHERE class_id=? AND class_slot_id=? AND type='REGULAR' AND lesson_date=? LIMIT 1").bind(classId, classSlotId, lessonDate).first<Record<string, unknown>>();
         if (existing) return Response.json({ ok: true, occurrence: existing, unchanged: true });
         const occurrenceId = deterministicRegularLessonId(classId,lessonDate,classSlotId);
@@ -1737,7 +1707,7 @@ export async function POST(request: Request) {
           if(!replacement.replaces_lesson_id)return {originalRestoreStatus:'BLOCKED',originalRestoreWarning:'Replacement cancelled. Its exact original Regular linkage is missing; no source was restored.',reactivatedOccurrence:null,partialSuccess:true};
           if(!replacementCancellation)return {originalRestoreStatus:'UNCONFIRMED',originalRestoreWarning:'Replacement cancellation is not confirmed; original Regular recovery has not started.',reactivatedOccurrence:null};
           const original = await db.prepare(`SELECT li.*,COALESCE(ws.platform_type,c.platform_type) AS platform_type,
-            ot.english_name AS teacher_name,c.name AS class_name,c.subject,ws.id AS owned_slot_id,ws.status AS slot_status,CAST(COALESCE(ws.start_date,c.start_date) AS TEXT) AS schedule_start_date,CAST(ws.end_date AS TEXT) AS schedule_end_date,
+            ot.english_name AS teacher_name,c.name AS class_name,c.subject,ws.id AS owned_slot_id,ws.status AS slot_status,CAST(COALESCE(ws.start_date,c.start_date) AS TEXT) AS schedule_start_date,
             COALESCE(ws.weekday,c.weekly_day) AS schedule_weekday,COALESCE(ws.start_time,c.start_time) AS schedule_start_time,
             COALESCE(ws.end_time,c.end_time) AS schedule_end_time FROM lesson_instances li JOIN classes c ON c.id=li.class_id
             LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=c.id
@@ -1750,7 +1720,6 @@ export async function POST(request: Request) {
           const eligible = ["REPLACED","ACTIVE"].includes(String(original.status))
             && (!original.class_slot_id || (original.owned_slot_id && original.slot_status === "ACTIVE"))
             && String(original.lesson_date) >= String(original.schedule_start_date)
-            && (!original.schedule_end_date || String(original.lesson_date) <= String(original.schedule_end_date).slice(0,10))
             && weekdayFromCalendarDate(String(original.lesson_date)) === Number(original.schedule_weekday)
             && String(original.start_time).slice(0,5) === String(original.schedule_start_time).slice(0,5)
             && String(original.end_time).slice(0,5) === String(original.schedule_end_time).slice(0,5)
@@ -1773,7 +1742,7 @@ export async function POST(request: Request) {
               WHERE id=? AND class_id=? AND status='REPLACED' AND COALESCE(teacher_id,'')=? AND COALESCE(class_slot_id,'')=? AND lesson_date=? AND start_time=? AND end_time=?
               AND EXISTS(SELECT 1 FROM lesson_instances target WHERE target.id=? AND target.status='CANCELLED' AND target.replaces_lesson_id=lesson_instances.id)
               AND EXISTS(SELECT 1 FROM classes c WHERE c.id=lesson_instances.class_id AND c.status='ACTIVE')
-              AND (class_slot_id IS NULL OR EXISTS(SELECT 1 FROM class_weekly_slots ws WHERE ws.id=lesson_instances.class_slot_id AND ws.class_id=lesson_instances.class_id AND ws.status='ACTIVE' AND (ws.end_date IS NULL OR ws.end_date>=lesson_instances.lesson_date)
+              AND (class_slot_id IS NULL OR EXISTS(SELECT 1 FROM class_weekly_slots ws WHERE ws.id=lesson_instances.class_slot_id AND ws.class_id=lesson_instances.class_id AND ws.status='ACTIVE'
                 AND (CAST(ws.start_time AS TEXT)=CAST(lesson_instances.start_time AS TEXT) OR CAST(ws.start_time AS TEXT)||':00'=CAST(lesson_instances.start_time AS TEXT) OR CAST(ws.start_time AS TEXT)=CAST(lesson_instances.start_time AS TEXT)||':00') AND (CAST(ws.end_time AS TEXT)=CAST(lesson_instances.end_time AS TEXT) OR CAST(ws.end_time AS TEXT)||':00'=CAST(lesson_instances.end_time AS TEXT) OR CAST(ws.end_time AS TEXT)=CAST(lesson_instances.end_time AS TEXT)||':00') AND COALESCE(ws.start_date,(SELECT start_date FROM classes WHERE id=ws.class_id))<=lesson_instances.lesson_date AND ws.weekday=?))
               AND NOT EXISTS(SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=lesson_instances.id AND status IN ('OPEN','CLOSED'))
               AND NOT EXISTS(SELECT 1 FROM lesson_instances competing WHERE competing.replaces_lesson_id=lesson_instances.id AND competing.status!='CANCELLED')`)
@@ -1991,7 +1960,7 @@ export async function POST(request: Request) {
           const schedule = occurrence.class_slot_id
             ? await db.prepare("SELECT ws.*,COALESCE(ws.start_date,c.start_date) AS start_date FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'").bind(occurrence.class_slot_id,classId).first<Record<string,unknown>>()
             : { start_date: classRow.start_date, weekday: classRow.weekly_day, start_time: classRow.start_time, end_time: classRow.end_time };
-          if (occurrence.type==='REGULAR'&&(!schedule || String(occurrence.lesson_date) < String(schedule.start_date) || (schedule.end_date && String(occurrence.lesson_date) > String(schedule.end_date).slice(0,10)) || weekdayFromCalendarDate(String(occurrence.lesson_date)) !== Number(schedule.weekday)
+          if (occurrence.type==='REGULAR'&&(!schedule || String(occurrence.lesson_date) < String(schedule.start_date) || weekdayFromCalendarDate(String(occurrence.lesson_date)) !== Number(schedule.weekday)
             || String(schedule.start_time).slice(0,5) !== String(occurrence.start_time).slice(0,5) || String(schedule.end_time).slice(0,5) !== String(occurrence.end_time).slice(0,5)
             || malaysiaLessonTiming(String(occurrence.lesson_date),String(occurrence.start_time),String(occurrence.end_time)).ended)) return Response.json({error:"This cancelled occurrence no longer matches an eligible future Zoom schedule.",code:"ZOOM_RESTORE_SCHEDULE_MISMATCH"},{status:409});
           const work=restoreZoomClassOccurrence(classId,String(occurrence.lesson_date),String(occurrence.start_time),text(occurrence.class_slot_id)||undefined,String(occurrence.end_time),occurrenceId,user.id,replacementRecovery);
@@ -2009,7 +1978,7 @@ export async function POST(request: Request) {
             AND COALESCE(teacher_id,'')=? AND COALESCE(class_slot_id,'')=? AND type=? AND COALESCE(replaces_lesson_id,'')=? AND lesson_date=? AND start_time=? AND end_time=?
             AND EXISTS(SELECT 1 FROM classes c WHERE c.id=lesson_instances.class_id AND c.status='ACTIVE')
             AND (?='' OR EXISTS(SELECT 1 FROM lesson_instances target WHERE target.id=? AND target.class_id=lesson_instances.class_id AND target.type='REPLACEMENT' AND target.status='CANCELLED' AND target.replaces_lesson_id=lesson_instances.id AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=target.id AND s.status IN ('OPEN','CLOSED'))))
-            AND (type!='REGULAR' OR class_slot_id IS NULL OR EXISTS(SELECT 1 FROM class_weekly_slots ws WHERE ws.id=lesson_instances.class_slot_id AND ws.class_id=lesson_instances.class_id AND ws.status='ACTIVE' AND (ws.end_date IS NULL OR ws.end_date>=lesson_instances.lesson_date) AND ${isZoom ? "(CAST(ws.start_time AS TEXT)=CAST(lesson_instances.start_time AS TEXT) OR CAST(ws.start_time AS TEXT)||':00'=CAST(lesson_instances.start_time AS TEXT) OR CAST(ws.start_time AS TEXT)=CAST(lesson_instances.start_time AS TEXT)||':00') AND (CAST(ws.end_time AS TEXT)=CAST(lesson_instances.end_time AS TEXT) OR CAST(ws.end_time AS TEXT)||':00'=CAST(lesson_instances.end_time AS TEXT) OR CAST(ws.end_time AS TEXT)=CAST(lesson_instances.end_time AS TEXT)||':00') AND COALESCE(ws.start_date,(SELECT start_date FROM classes WHERE id=ws.class_id))<=lesson_instances.lesson_date" : "ws.start_time=lesson_instances.start_time AND ws.end_time=lesson_instances.end_time AND ws.start_date<=lesson_instances.lesson_date"}))
+            AND (type!='REGULAR' OR class_slot_id IS NULL OR EXISTS(SELECT 1 FROM class_weekly_slots ws WHERE ws.id=lesson_instances.class_slot_id AND ws.class_id=lesson_instances.class_id AND ws.status='ACTIVE' AND ${isZoom ? "(CAST(ws.start_time AS TEXT)=CAST(lesson_instances.start_time AS TEXT) OR CAST(ws.start_time AS TEXT)||':00'=CAST(lesson_instances.start_time AS TEXT) OR CAST(ws.start_time AS TEXT)=CAST(lesson_instances.start_time AS TEXT)||':00') AND (CAST(ws.end_time AS TEXT)=CAST(lesson_instances.end_time AS TEXT) OR CAST(ws.end_time AS TEXT)||':00'=CAST(lesson_instances.end_time AS TEXT) OR CAST(ws.end_time AS TEXT)=CAST(lesson_instances.end_time AS TEXT)||':00') AND COALESCE(ws.start_date,(SELECT start_date FROM classes WHERE id=ws.class_id))<=lesson_instances.lesson_date" : "ws.start_time=lesson_instances.start_time AND ws.end_time=lesson_instances.end_time AND ws.start_date<=lesson_instances.lesson_date"}))
             AND NOT EXISTS (SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=? AND status IN ('OPEN','CLOSED'))
             AND (type!='REGULAR' OR NOT EXISTS (SELECT 1 FROM lesson_instances replacement WHERE replacement.class_id=lesson_instances.class_id AND replacement.type='REPLACEMENT' AND replacement.status!='CANCELLED' AND (replacement.replaces_lesson_id=lesson_instances.id OR (replacement.replaces_lesson_id IS NULL AND replacement.class_slot_id IS NULL AND lesson_instances.class_slot_id IS NULL AND replacement.original_occurrence_date=lesson_instances.lesson_date))))
             AND (type!='REPLACEMENT' OR (EXISTS (SELECT 1 FROM lesson_instances original WHERE original.id=lesson_instances.replaces_lesson_id AND original.class_id=lesson_instances.class_id AND original.type='REGULAR' AND (original.status='ACTIVE' OR (?=1 AND original.status='REPLACED')))

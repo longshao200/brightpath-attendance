@@ -50,7 +50,7 @@ test("staging migration diagnostics retain useful PostgreSQL errors and redact c
 test("pending 0014 and future journal migrations are discovered generically", async () => {
   const plan = await loadMigrationPlan();
   assert.equal(plan.find(({ tag }) => tag === "0015_weekly_schedule_start_date")?.tag, "0015_weekly_schedule_start_date");
-  assert.equal(plan.at(-1).tag, "0035_weekly_slot_end_date");
+  assert.equal(plan.at(-1).tag, "0031_attendance_all_marked_grace");
   const root = await fixture({
     entries: [{ idx: 0, when: 1, tag: "0013_current", breakpoints: true }, { idx: 1, when: 2, tag: "0014_future", breakpoints: true }],
     files: { "0013_current": "SELECT 13;", "0014_future": "SELECT 14;" },

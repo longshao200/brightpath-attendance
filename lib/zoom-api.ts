@@ -217,10 +217,8 @@ export async function createZoomMeeting(providerAccountKey: ZoomProviderAccountK
   return { status: result.status, data: safeMeeting(result.data) };
 }
 
-export async function getZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number, options: { showPreviousOccurrences?: boolean } = {}) {
-  // Read-only. Previous occurrences are requested only for recurrence-expiry inspection.
-  const query = options.showPreviousOccurrences ? "?show_previous_occurrences=true" : "";
-  const result = await zoomRequest<ZoomMeeting>(providerAccountKey, `/meetings/${meetingId}${query}`, token, { cache: "no-store" });
+export async function getZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number) {
+  const result = await zoomRequest<ZoomMeeting>(providerAccountKey, `/meetings/${meetingId}`, token, { cache: "no-store" });
   return { status: result.status, data: safeMeeting(result.data) };
 }
 

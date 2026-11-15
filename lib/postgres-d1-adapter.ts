@@ -74,7 +74,7 @@ export function translateSqlForPostgres(source: string) {
 }
 
 export function normalizePostgresRow<T extends QueryResultRow>(row: T) {
-  const dateOnlyColumns = new Set(["start_date", "end_date", "lesson_date", "original_occurrence_date"]);
+  const dateOnlyColumns = new Set(["start_date", "lesson_date", "original_occurrence_date"]);
   return Object.fromEntries(
     Object.entries(row).map(([key, value]) => {
       if (dateOnlyColumns.has(key)) {
@@ -180,7 +180,7 @@ export class PostgresD1Database implements ApplicationDatabase {
           FROM pg_catalog.pg_roles r WHERE r.rolname=current_user`)).rows[0];
         assertTestDatabaseIdentity({ ...identity, user: identity.username, project: identity.installed?.project,
           host: TEST_RESOURCES.host, hyperdrive: TEST_RESOURCES.hyperdrive });
-        if (identity.unsafeCreate !== false || identity.installed?.version !== 1 || identity.installed?.plan !== '32da64c69baf7c8268d80c70b2c8a916a59b2ee70d4bed4d7a87b7f9f0dcca6e'
+        if (identity.unsafeCreate !== false || identity.installed?.version !== 1 || identity.installed?.plan !== '41070ffd9e3385acca3a6b5ce02ace46008541d8bb8cf197e89ea0ab77442ad3'
           || identity.installed.executorSecure !== true || identity.installed.allRls !== true || identity.installed.policies !== 115) throw new Error('TEST_RUNTIME_POLICY_IDENTITY_REJECTED');
         return String(identity.transaction);
       }

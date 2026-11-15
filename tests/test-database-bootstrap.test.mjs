@@ -92,7 +92,7 @@ test('errors never echo raw credentials, URLs, SQL, assertion values or pg detai
 test('default command runs only offline even when ambient real connection variables are hostile', async () => {
   const result = await runTestBootstrapCommand([], { TEST_DATABASE_URL: 'do-not-parse', STAGING_DATABASE_URL: 'do-not-use', PGHOST: 'do-not-use' }, () => { throw new Error('CLIENT_CONSTRUCTED'); });
   assert.equal(result.mode, 'offline');
-  assert.deepEqual(result.first, { initialized: true, artifacts: 34, tables: 32 });
+  assert.deepEqual(result.first, { initialized: true, artifacts: 33, tables: 32 });
   assert.equal(result.repeat.initialized, false);
 });
 test('validated future apply constructs a client only after guards, then rejects a wrong session before DDL', async () => {
@@ -112,13 +112,13 @@ test('validated future apply constructs a client only after guards, then rejects
 });
 
 test('complete replay records every legacy prerequisite and journal hash, and normal journal runner is a no-op', async () => fixture(async (db, client) => {
-  assert.equal(plan.migrations.length, 33);
+  assert.equal(plan.migrations.length, 32);
   assert.equal(plan.migrations.filter(item => item.kind === 'legacy').length, 5);
   const artifacts = (await db.query('SELECT * FROM brightpath_test_bootstrap.applied_artifacts ORDER BY ordinal')).rows;
-  assert.equal(artifacts.length, 34);
-  assert.equal((await db.query('SELECT * FROM drizzle.__drizzle_migrations')).rows.length, 28);
+  assert.equal(artifacts.length, 33);
+  assert.equal((await db.query('SELECT * FROM drizzle.__drizzle_migrations')).rows.length, 27);
   const result = await runMigrationPlan(client, await loadMigrationPlan(), { log() {} });
-  assert.deepEqual(result, { expected: 28, alreadyApplied: 28, applied: 0, remaining: 0 });
+  assert.deepEqual(result, { expected: 27, alreadyApplied: 27, applied: 0, remaining: 0 });
   for (const table of (await snapshotTestSchema(client)).tables.filter(item => item.schema === 'brightpath')) {
     assert.equal((await db.query(`SELECT COUNT(*)::int AS n FROM brightpath."${table.name}"`)).rows[0].n, 0, table.name);
   }

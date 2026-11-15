@@ -84,7 +84,6 @@ export function database() {
     INSERT INTO classes VALUES ('class','Class','alice','ACTIVE',4,'2026-10-01','20:00','21:00','OTHER');
     INSERT INTO class_teachers VALUES ('class','alice'),('class','bob');
     INSERT INTO class_weekly_slots VALUES ('slot','class',4,'2026-10-01','20:00','21:00','TEAM','ACTIVE',NULL);
-    ALTER TABLE class_weekly_slots ADD COLUMN end_date TEXT;
   `);
   return { sqlite, db };
 }

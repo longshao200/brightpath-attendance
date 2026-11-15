@@ -126,9 +126,8 @@ async function restoreClass(snapshot: Snapshot, retained = false) {
     await db.prepare("INSERT INTO class_teachers (class_id,teacher_id,created_at) VALUES (?,?,?) ON CONFLICT(class_id,teacher_id) DO NOTHING").bind(entity.id, relationTeacherId, relation.created_at).run();
   }
   for (const slot of retained ? [] : (snapshot.weeklySlots as Record<string, unknown>[] | undefined) ?? []) {
-    // end_date is absent (open-ended) in snapshots written before Weekly Slot End Date existed.
-    await db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,end_date,start_time,end_time,assignment_mode,platform_type,platform_other_name,status,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(slot.id, entity.id, slot.weekday, slot.start_date, slot.end_date ?? null, slot.start_time, slot.end_time, slot.assignment_mode ?? "LEGACY", slot.platform_type, slot.platform_other_name ?? null, slot.status, slot.created_at, slot.updated_at).run();
+    await db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,start_time,end_time,assignment_mode,platform_type,platform_other_name,status,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).bind(slot.id, entity.id, slot.weekday, slot.start_date, slot.start_time, slot.end_time, slot.assignment_mode ?? "LEGACY", slot.platform_type, slot.platform_other_name ?? null, slot.status, slot.created_at, slot.updated_at).run();
   }
   for (const relation of (snapshot.slotTeachers as Record<string, unknown>[] | undefined) ?? []) {
     if (!availableTeachers.has(String(relation.teacher_id))) continue;

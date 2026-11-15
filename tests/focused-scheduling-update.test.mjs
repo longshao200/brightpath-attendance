@@ -31,7 +31,7 @@ test("Create and Edit Class share the numbered, compact three-section presentati
   assert.match(page, />1<\/span><h3 className="font-semibold text-slate-900">Basic Information/);
   assert.match(page, />2<\/span><h3 className="font-semibold text-slate-900">Teachers/);
   assert.match(page, />3<\/span><h3 className="font-semibold text-slate-900">Weekly Schedule/);
-  assert.match(page, /lg:grid-cols-\[1\.05fr_1\.2fr_1\.2fr_\.85fr_\.85fr_1\.2fr_1fr_auto\]/);
+  assert.match(page, /lg:grid-cols-\[1\.05fr_1\.2fr_\.85fr_\.85fr_1\.2fr_1fr_auto\]/);
   assert.match(page, /sm:max-w-6xl/);
   assert.doesNotMatch(page, /weekly time<\/p>/);
 });
