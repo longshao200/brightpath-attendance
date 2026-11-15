@@ -32,3 +32,12 @@ merging the other's feature code. No migration has been applied remotely.
 Real Resend/inbox and Zoom provider QA requires separately approved staging QA
 with deployed SHA and roles recorded. Local simulated providers do not establish
 real provider success. Notion writeback remains pending parent coordination.
+
+The strict offline Test bootstrap manifest was repinned using an independently
+measured PGlite catalog. Only the new ledger objects were added; all historical
+SQL hashes and journal entries were preserved. Schema fingerprint:
+e749386e3d1d89df5abcd3fec1f86b633f083a333861bb1ab7367e5487461dbf.
+Offline replay records 34 artifacts / 28 journal entries / 33 empty application
+tables and safely repeats without initialization. No real Test initialization
+was executed. Combined feature integration must regenerate this catalog pin
+from the combined schema rather than selecting one feature's manifest.
