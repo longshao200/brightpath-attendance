@@ -1529,6 +1529,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/unheld-replacement-repair.test.mjs": {
+      "tests": 6,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/unified-lesson-timeline.test.mjs": {
       "tests": 4,
       "passed": 4,

@@ -2,7 +2,7 @@
   "sourceSha": "33cd20c1bd60c412edc51b1f1f9dcda371549922",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    513243.8635079998,
+    524384.7524929998,
     513249.672044
   ],
   "timingsMs": {
@@ -264,7 +264,8 @@
     "tests/manage-students-roster-flow.test.mjs": 7.690179,
     "tests/final-consolidation.test.mjs": 7.466488,
     "tests/rendered-html.test.mjs": 6.814416,
-    "tests/student-bulk-permanent-remove.test.mjs": 6.459054
+    "tests/student-bulk-permanent-remove.test.mjs": 6.459054,
+    "tests/unheld-replacement-repair.test.mjs": 11140.888985
   },
   "shards": [
     [
@@ -363,6 +364,7 @@
       "tests/test-session-pooler.test.mjs",
       "tests/test-website-release.test.mjs",
       "tests/test-worker-quarantine.test.mjs",
+      "tests/unheld-replacement-repair.test.mjs",
       "tests/weekly-slot-assignment-migration.test.mjs",
       "tests/weekly-slot-end-date.test.mjs",
       "tests/wrangler-r2-strict-normalization.test.mjs",
