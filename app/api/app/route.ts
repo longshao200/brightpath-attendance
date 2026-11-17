@@ -2,7 +2,7 @@ import { resetLessonQr } from "@/lib/qr-reset";
 import { zoomImportOwnershipSelect, zoomImportDisposition } from "@/lib/zoom-import.mjs";
 import { finalizeAttendanceStatements } from "@/lib/attendance-finalization";
 import { issueLessonQr, qrWindow } from "@/lib/lesson-qr";
-import { zoomV3LessonAction, zoomRegularSoftAction } from '@/lib/zoom-lifecycle-v3';
+import { zoomV3LessonAction, zoomRegularSoftAction, repairUnheldReplacementV3 } from '@/lib/zoom-lifecycle-v3';
 import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
 import {confirmZoomReplacementCancellation} from "@/lib/zoom-replacement-cancellation";
 import {cancelRestoredZoomProvider,restoredZoomLessonProjection} from "@/lib/zoom-restore-provider";
@@ -1651,6 +1651,21 @@ export async function POST(request: Request) {
           }catch(error){return Response.json({error:error instanceof Error?error.message:'Occurrence edit is unverified.',code:'ZOOM_V3_BLOCKED'},{status:409});}
         }
         return Response.json({ error: "Cancel the eligible lesson, then add a new schedule.", code: "MANUAL_REBOOKING_REQUIRED" }, { status: 409 });
+      }
+      case "repair_unheld_replacement": {
+        // Incident repair: reschedule a never-held, auto-finalized Zoom Replacement in place.
+        if (user.role !== "MAIN_ADMIN") throw new Response(JSON.stringify({ error: "Admin access required." }), { status: 403 });
+        const classId=required(body.classId,'Class'),occurrenceId=required(body.occurrenceId,'Lesson occurrence'),sessionId=required(body.sessionId,'Attendance Session');
+        await ensureClassAccess(user,classId);
+        const occurrence=await db.prepare("SELECT li.* FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? AND li.class_id=? AND li.type='REPLACEMENT' AND c.status='ACTIVE'").bind(occurrenceId,classId).first<Record<string,unknown>>();
+        if(!occurrence)return Response.json({error:'Exact Replacement not found for this Class.'},{status:404});
+        const authorized=async()=>{try{await ensureClassAccess(user,classId);return user.role==='MAIN_ADMIN';}catch{return false;}};
+        try{
+          const result=await repairUnheldReplacementV3({lesson:occurrence,sessionId,operationId:required(body.operationId,'Operation ID'),actorId:user.id,reason:text(body.reason)||undefined,authorized,
+            target:{lesson_date:required(body.lessonDate,'Lesson Date'),start_time:required(body.startTime,'Start Time'),end_time:required(body.endTime,'End Time')}});
+          waitUntil(syncLessonToGoogle(occurrenceId,{operation:'edit_scheduled_lesson'}).then(()=>undefined));
+          return Response.json(result);
+        }catch(error){return Response.json({error:error instanceof Error?error.message:'Replacement repair is unverified.',code:'ZOOM_V3_BLOCKED'},{status:409});}
       }
       case "ensure_regular_occurrence": {
         const classId = required(body.classId, "Class");
