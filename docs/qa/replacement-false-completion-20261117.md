@@ -168,3 +168,4 @@ Read-only Staging verification on 2026-11-17 21:36 MYT (Supabase `xuudylagbzxigk
 The one-time repair API (`repair_unheld_replacement`, `repairUnheldReplacementV3` and its V3 exceptions) was removed after the
 successful execution. Branch `claude/remove-unheld-replacement-repair` from `origin/main` `ecc8b90`. Source files restored
 byte-identical to pre-repair `aae4044`; audit evidence in Staging and this report are retained.
+Cleanup commit `50b08ac`, Draft PR https://github.com/longshao200/brightpath-attendance/pull/341 (not merged, not deployed).
