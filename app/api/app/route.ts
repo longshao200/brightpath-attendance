@@ -1652,6 +1652,26 @@ export async function POST(request: Request) {
         }
         return Response.json({ error: "Cancel the eligible lesson, then add a new schedule.", code: "MANUAL_REBOOKING_REQUIRED" }, { status: 409 });
       }
+      case "reschedule_replacement": {
+        // Cancel dialog → Reschedule: move the exact Zoom V3 Replacement in place (also after its start).
+        const classId=required(body.classId,'Class'),occurrenceId=required(body.occurrenceId,'Lesson occurrence');
+        await ensureClassAccess(user,classId);
+        if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);
+        const occurrence=await db.prepare("SELECT li.* FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.id=? AND li.class_id=? AND li.type='REPLACEMENT' AND c.status='ACTIVE'").bind(occurrenceId,classId).first<Record<string,unknown>>();
+        if(!occurrence)return Response.json({error:'Exact Replacement not found for this Class.'},{status:404});
+        if(!await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first())return Response.json({error:'Only a Zoom Schedule Replacement can be rescheduled here. Cancel it and schedule a new Replacement instead.',code:'RESCHEDULE_UNSUPPORTED'},{status:409});
+        // The dialog must act on the schedule the Teacher saw.
+        if(String(occurrence.status)!=='ACTIVE'||String(occurrence.lesson_date).slice(0,10)!==text(body.currentLessonDate)||String(occurrence.start_time).slice(0,5)!==text(body.currentStartTime).slice(0,5)||String(occurrence.end_time).slice(0,5)!==text(body.currentEndTime).slice(0,5))
+          return Response.json({error:'This lesson changed. Refresh before rescheduling.',code:'ZOOM_V3_BLOCKED'},{status:409});
+        const protectedAttendance=await lessonCancellationConflict(occurrenceId);
+        if(protectedAttendance&&'error' in protectedAttendance)return Response.json(protectedAttendance,{status:409});
+        const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER'){await ensureLessonAttendanceAccess(user,occurrenceId);if(occurrence.replaces_lesson_id)await ensureLessonAttendanceAccess(user,String(occurrence.replaces_lesson_id));}return true;}catch{return false;}};
+        try{
+          const result=await zoomV3LessonAction('EDIT',occurrence,{operationId:required(body.operationId,'Operation ID'),expected:occurrence,lessonDate:required(body.lessonDate,'Lesson Date'),startTime:required(body.startTime,'Start Time'),endTime:required(body.endTime,'End Time')},user.id,authorized,{replacementReschedule:true});
+          waitUntil(syncLessonToGoogle(occurrenceId,{operation:'edit_scheduled_lesson'}).then(()=>undefined));
+          return Response.json(result);
+        }catch(error){return Response.json({error:error instanceof Error?error.message:'Replacement reschedule is unverified.',code:'ZOOM_V3_BLOCKED'},{status:409});}
+      }
       case "ensure_regular_occurrence": {
         const classId = required(body.classId, "Class");
         await ensureClassAccess(user, classId);
@@ -1682,7 +1702,8 @@ export async function POST(request: Request) {
       case "cancel_lesson": {
         const classId = required(body.classId, "Class");
         const lessonDate = required(body.lessonDate, "Lesson Date");
-        if (lessonDate < malaysiaNow().date && !await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND li.class_id=? AND li.type='REPLACEMENT' AND li.status='CANCELLED' AND (c.platform_type='ZOOM' OR ws.platform_type='ZOOM' OR EXISTS(SELECT 1 FROM zoom_booking_requests b WHERE b.approved_lesson_id=li.id AND b.provider_account_key IS NOT NULL))").bind(text(body.occurrenceId),classId).first()) return Response.json({ error: "Past lesson occurrences cannot be cancelled from this workflow." }, { status: 409 });
+        if (lessonDate < malaysiaNow().date && !await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND li.class_id=? AND li.type='REPLACEMENT' AND li.status='CANCELLED' AND (c.platform_type='ZOOM' OR ws.platform_type='ZOOM' OR EXISTS(SELECT 1 FROM zoom_booking_requests b WHERE b.approved_lesson_id=li.id AND b.provider_account_key IS NOT NULL))").bind(text(body.occurrenceId),classId).first()
+          && !await db.prepare("SELECT 1 FROM lesson_instances WHERE id=? AND class_id=? AND type='REPLACEMENT' AND status='ACTIVE'").bind(text(body.occurrenceId),classId).first()) return Response.json({ error: "Past lesson occurrences cannot be cancelled from this workflow." }, { status: 409 });
         const enteredReason = text(body.reason);
         const reason = enteredReason === "Class schedule changed" ? `Cancelled by Teacher: ${enteredReason}` : enteredReason || "Cancelled by Teacher";
         let occurrenceId = text(body.occurrenceId);
@@ -1786,6 +1807,10 @@ export async function POST(request: Request) {
             const zoom=await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND COALESCE(ws.platform_type,c.platform_type)='ZOOM'").bind(occurrenceId).first();
             if(zoom||replacementIsZoom){
               const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER'){await ensureLessonAttendanceAccess(user,occurrenceId);if(occurrence.replaces_lesson_id)await ensureLessonAttendanceAccess(user,String(occurrence.replaces_lesson_id));}return true;}catch{return false;}};
+              if(occurrence.type==='REPLACEMENT'&&occurrence.status==='ACTIVE'){
+                const protectedAttendance=await lessonCancellationConflict(occurrenceId);
+                if(protectedAttendance&&'error' in protectedAttendance)return Response.json(protectedAttendance,{status:409});
+              }
               try{
                 const lifecycleStarted=performance.now();
                 const work=zoomV3LessonAction(occurrence.type==='REPLACEMENT'?'CANCEL_REPLACEMENT':'CANCEL',occurrence,body,user.id,authorized);
@@ -1833,7 +1858,7 @@ export async function POST(request: Request) {
             const originalRecovery = await recoverZoomReplacementSource(occurrence).catch(() => ({originalRestoreStatus:"UNCONFIRMED",partialSuccess:true,sourceRecoveryOperationId:replacementCancellation?.operationId,reactivatedOccurrence:null,originalRestoreWarning:"Replacement cancelled. Original Regular recovery could not finish. Retry original Regular recovery; confirmed cancellation and the meeting operation are retained."}));
             return Response.json({ ok: zoomOccurrenceCleanup.status !== "FAILED" && cleanup.status !== "FAILED", unchanged: true, ...calendarFeedback, ...originalRecovery, cancellationStatus: "CANCELLED", calendarRestoredLessonId: restoreIds[0] ?? null, cancelledOccurrence: { ...occurrence, status: "CANCELLED" }, zoomCleanupStatus: zoomOccurrenceCleanup.status, ...calendarCleanupFeedback(cleanup, "Lesson remains cancelled, but its Google Calendar event could not be removed.") }, { status: zoomOccurrenceCleanup.status === "FAILED" || cleanup.status === "FAILED" ? 502 : 200 });
           }
-          if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Lesson has ended and can no longer be cancelled. Record or finalize Attendance instead.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
+          if (!(occurrence.type === "REPLACEMENT" && !replacementIsZoom) && malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Lesson has ended and can no longer be cancelled. Record or finalize Attendance instead.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
           const attendanceConflict = await lessonCancellationConflict(occurrenceId);
           if (attendanceConflict && "error" in attendanceConflict) return Response.json(attendanceConflict, { status: 409 });
           const cancellationStatement = db.prepare(`UPDATE lesson_instances SET status='CANCELLED',reason=?,updated_at=CURRENT_TIMESTAMP
