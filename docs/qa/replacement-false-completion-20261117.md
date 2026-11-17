@@ -1,6 +1,6 @@
 # Incident: 17 Nov 2026 Replacement auto-completed as Absent (read-only investigation)
 
-Status: **Phase 1 complete. Phase 2/3 STOPPED before any mutation. Decision required.**
+Status: **Phase 1 complete. Decision: Option B (reschedule in place; audited removal of auto-finalized Attendance). Repair code ready; Staging deploy + Zoom write awaiting explicit authorization.**
 Captured: 2026-11-17 ~20:01 MYT. Baseline `origin/main` = `aae404406de1b40ea622206e82c400b44b1e4173`.
 Notion: not read in this session (no live sync claimed).
 
@@ -65,3 +65,58 @@ same cron path will most likely auto-complete it with Absent at 21 Nov 19:45 MYT
 
 ## Validation status
 No source changed; no tests/build run for this note. No DB, Zoom or Calendar writes. Staging UI not checked.
+
+## Decision (user, 2026-11-17): Option B
+Move Replacement `bbc6cffb` in place to 20 Nov 2026 17:30–19:30 MYT on its exact Zoom occurrence, after the
+auto-created 17 Nov session/records are snapshotted to `audit_logs` and removed.
+
+## Repair mechanism (source)
+`repair_unheld_replacement` (`app/api/app/route.ts`, Main Admin only) → `repairUnheldReplacementV3` (`lib/zoom-lifecycle-v3.ts`):
+1. Read-only preflight, nothing written on failure: Replacement is COMPLETED and linked to a REPLACED Regular; the V3 pointer
+   matches the lesson schedule and current Class mapping; there's no other active Replacement for that Regular; the exact Zoom occurrence still exists at
+   its saved time (read with `show_previous_occurrences=true`); the target is in the future and free on the same Zoom account
+   (same occupancy rules as recovery); the session is the only one, CLOSED, no note, no all-marked; every record is ABSENT/FINALIZED
+   with no check-in; QR never scanned/manually activated.
+2. One transaction: audit `unheld-replacement-repair:<lesson>:<session>` (`ATTENDANCE_UNHELD_REPLACEMENT_REPAIR`, full lesson,
+   session, records, QR snapshot and per-record correction ABSENT/FINALIZED → REMOVED_NOT_HELD) plus one
+   `ATTENDANCE_RECORD_REMOVED_NOT_HELD` audit per record, then delete those records and the session. Lesson stays COMPLETED, so
+   the scheduled finalizer cannot recreate them.
+3. Standard V3 `EDIT` (receipt, series lock, CAS, single occurrence PATCH on the same account/meeting/link, GET verification,
+   sibling check) with the repair marker. That marker allows only a COMPLETED source and a past source start; the target must still be in the future.
+   Publish sets the lesson ACTIVE on the new date and updates the booking dates and pointer. No new lesson, meeting, slot or booking.
+4. Existing post-edit Google sync step (the teacher has no Calendar connection, so it skips).
+Retries with the same body are idempotent.
+
+## Staging runbook (after the reviewed SHA is deployed to Staging)
+Re-check before running (read-only SQL): rows above unchanged; lock `zoom-v3-lock:ZOOM_ACCOUNT_2:88384626870` owner null.
+In the Staging app, signed in as Main Admin, browser console:
+```js
+await fetch('/api/app',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({
+  action:'repair_unheld_replacement',classId:'1722c0b7-544b-4df1-a917-56074d5e9f75',
+  occurrenceId:'bbc6cffb-314f-4030-b5cb-46a22de1b9d7',sessionId:'5301b959-1121-4e42-ae46-fbf3140d6ecf',
+  operationId:'incident-20261117-bbc6cffb',lessonDate:'2026-11-20',startTime:'17:30',endTime:'19:30',
+  reason:'Replacement on 17 Nov 2026 was not held (user-confirmed). Auto-finalized Attendance removed; rescheduled to 20 Nov 2026 17:30-19:30.'})}).then(r=>r.json())
+```
+Expected: `ok:true`, `providerMeetingId:'88384626870'`, `providerAccountKey:'ZOOM_ACCOUNT_2'`, `attendanceRepair.removedRecords:1`.
+
+## Rollback / recovery
+- 409 during preflight: nothing changed.
+- Attendance detached but Zoom EDIT blocked (lesson still COMPLETED on 17 Nov): retry the same request, or restore the evidence
+  from the audit snapshot (Postgres, Staging only):
+  ```sql
+  BEGIN;
+  INSERT INTO brightpath.attendance_sessions SELECT * FROM jsonb_populate_record(NULL::brightpath.attendance_sessions,
+    (SELECT metadata::jsonb->'session' FROM brightpath.audit_logs WHERE id='unheld-replacement-repair:bbc6cffb-314f-4030-b5cb-46a22de1b9d7:5301b959-1121-4e42-ae46-fbf3140d6ecf'));
+  INSERT INTO brightpath.attendance_records SELECT * FROM jsonb_populate_recordset(NULL::brightpath.attendance_records,
+    (SELECT metadata::jsonb->'records' FROM brightpath.audit_logs WHERE id='unheld-replacement-repair:bbc6cffb-314f-4030-b5cb-46a22de1b9d7:5301b959-1121-4e42-ae46-fbf3140d6ecf'));
+  COMMIT;
+  ```
+- Zoom PATCH response lost/uncertain (receipt `zoom-v3:incident-20261117-bbc6cffb` phase MUTATING): do not issue new Zoom
+  writes; GET the meeting, then retry the same request (it only verifies). The series lock stays held until it is reconciled.
+- After success: the lesson is a normal future Replacement; any further change uses the normal Edit/Cancel UI.
+
+## Change impact (docs/qa/change-impact-map.md)
+QA families: LES (Replacement lifecycle/linkage), ZM (same account + meeting occurrence PATCH, occupancy), HIS (History no longer
+shows 17 Nov COMPLETED/Absent), QR (credential alignment, finalizer exclusion of COMPLETED), RPT (this Class's attendance counts
+lose one false Absent), TIM (Timetable/Zoom Schedule show 20 Nov), RF (cross-view refresh after save).
+CAL evaluated, not applicable: the teacher has no Google Calendar connection and no `lesson_calendar_links` rows exist.
