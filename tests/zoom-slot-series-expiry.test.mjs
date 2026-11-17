@@ -147,14 +147,18 @@ test('getZoomMeeting keeps its default request and only adds previous occurrence
   assert.match(api, /end_times: input\.recurrence\.endTimes \} \} : \{\}\),\n    \}\),\n  \}\);\n  return \{ status: result\.status, data: safeMeeting\(result\.data\) \};/);
 });
 
-test('UI shows the expiry warning beside the Zoom Account and never changes Zoom or the End Date', async () => {
+test('UI shows the expiry notice beside the Zoom Account and never changes Zoom', async () => {
   const page = await read('app/page.tsx');
   const editor = page.slice(page.indexOf('function WeeklyScheduleEditor'), page.indexOf('type View ='));
   assert.ok(editor.indexOf('Zoom Account *') < editor.indexOf('<ZoomExpiryNotice'));
   assert.ok(editor.indexOf('Start Date *') < editor.indexOf('End Date<Input type="date"'));
   const notice = page.slice(page.indexOf('function ZoomExpiryNotice'), page.indexOf('function WeeklyScheduleEditor'));
-  assert.match(notice, /BrightPath will not create or change any Zoom meeting\. Keep this End Date, or change it manually\./);
-  assert.match(notice, /missing meeting, not an expired recurrence/);
+  // Wording lives in the pure helper (tests/zoom-expiry-end-date-autofill.test.mjs); the notice renders it without side effects.
+  const wording = await read('lib/zoom-expiry-end-date.mjs');
+  assert.match(wording, /BrightPath will not create or change any Zoom meeting\./);
+  assert.match(wording, /Keep this End Date, or change it manually\./);
+  assert.match(wording, /missing meeting, not an expired recurrence/);
+  assert.match(notice, /zoomExpiryNotice\(\{ expiry, endDate, startDate, derived \}\)/);
   assert.doesNotMatch(notice, /api\(|post\(|setSlots/);
   assert.match(page, /data\.user\.role === "MAIN_ADMIN" && initialSlots\.some\(\(slot\) => slot\.platformType === "ZOOM"\)/);
   assert.match(page, /action: "inspect_zoom_slot_expiry", classId/);
