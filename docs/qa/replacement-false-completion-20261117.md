@@ -145,3 +145,26 @@ refuses if the credential is not owned by the exact original Regular (or the Rep
 
 **Operational note:** the 15 Nov printed QR will not work on 20 Nov. The Teacher must use Start QR (or Download QR) for the
 20 Nov Replacement, which issues the fresh QR. Without that, no Attendance is opened and the finalizer will not auto-finalize it.
+
+## Repair outcome (executed by Main Admin on Staging, 2026-11-17 13:27 UTC / 21:27 MYT)
+Read-only Staging verification on 2026-11-17 21:36 MYT (Supabase `xuudylagbzxigkovxdpd`, schema `brightpath`):
+- Replacement `bbc6cffb-314f-4030-b5cb-46a22de1b9d7` (same ID): REPLACEMENT / ACTIVE / **2026-11-20 17:30–19:30**, slot `05304ae5-…`,
+  teacher `cb74f0ff-…`, `replaces_lesson_id` = 15 Nov Regular, `original_occurrence_date` 2026-11-15, `qr_revision` 2.
+- 15 Nov Regular: REPLACED, unchanged; exactly 1 non-cancelled Replacement for it. 21 Nov Replacement and 22 Nov Regular unchanged.
+- Session `5301b959-…` and record `437f1e57-…`: 0 rows in operational tables. No session on the Replacement yet.
+- Evidence: `unheld-replacement-repair:bbc6cffb-…:5301b959-…` (`ATTENDANCE_UNHELD_REPLACEMENT_REPAIR`, phase RESCHEDULED, actor
+  `af32718c-…` Main Admin, full session + 1 record ABSENT/FINALIZED snapshot); `unheld-replacement-record:437f1e57-…`
+  (`ATTENDANCE_RECORD_REMOVED_NOT_HELD`, original ABSENT).
+- Zoom: receipt `zoom-v3:incident-20261117-bbc6cffb` EDIT **PUBLISHED**, `verifiedOccurrenceId` 1794730500000 on ZOOM_ACCOUNT_2 /
+  88384626870 (written only after the runner's provider GET matched the new time); pointer schedule 2026-11-20T17:30+08:00 / 120;
+  series lock released; booking `994bbce8-…` BOOKED 20 Nov 17:30–19:30, same account/meeting. A fresh Zoom API read was **not**
+  repeated from this environment (no Zoom credential here).
+- QR: credential (owner 15 Nov Regular) active → `bbc6`, revision 0 vs lesson revision 2 (stale by design); the QR identity SQL
+  resolves `bbc6` → 15 Nov Regular, lesson ACTIVE, class ACTIVE, no session, so Start/Download QR is eligible and will rotate a fresh
+  token. Actual QR issuance / session opening on Staging: **NOT RUN** (would write data); proven by the removed end-to-end tests.
+- Google Calendar: no links, teacher not connected; nothing changed.
+
+## Cleanup (PR A)
+The one-time repair API (`repair_unheld_replacement`, `repairUnheldReplacementV3` and its V3 exceptions) was removed after the
+successful execution. Branch `claude/remove-unheld-replacement-repair` from `origin/main` `ecc8b90`. Source files restored
+byte-identical to pre-repair `aae4044`; audit evidence in Staging and this report are retained.
