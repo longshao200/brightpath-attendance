@@ -2171,7 +2171,8 @@ function CancelLessonDialog({ classRow, lessonRow, post, close, createReplacemen
   const canCreateReplacement = String(lessonRow.type) === "REGULAR";
   // A Zoom Schedule Replacement can be moved in place, also after its start (server enforces Attendance/Zoom safety).
   const canReschedule = String(lessonRow.type) === "REPLACEMENT" && String(lessonRow.platform_type ?? classRow.platform_type) === "ZOOM";
-  const [choice, setChoice] = useState<"cancel" | "replacement" | "reschedule" | null>(canCreateReplacement || canReschedule ? null : "cancel");
+  const initialChoice = canCreateReplacement ? null : "cancel";
+  const [choice, setChoice] = useState<"cancel" | "replacement" | "reschedule" | null>(canReschedule ? null : initialChoice);
   const [newDate, setNewDate] = useState("");
   const [newStart, setNewStart] = useState(String(lessonRow.start_time ?? "").slice(0, 5));
   const [newEnd, setNewEnd] = useState(String(lessonRow.end_time ?? "").slice(0, 5));
@@ -2437,7 +2438,9 @@ function ClassDetail({ classRow, data, post, refresh, close, schedule, scheduleR
   function lessonActions(row: Record<string, unknown>, state: string, session?: Record<string, unknown>) {
     const access = lessonAccess(row);
     if (!access.canOperate) return null;
-    if (state === "NOT_RECORDED") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row,"MANUAL")}><ClipboardCheck/> {busy===String(row.occurrence_key)?"Opening…":"Manual Attendance"}</Button>{row.type === "REPLACEMENT" && <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>}</>;
+    if (state === "NOT_RECORDED") { const manual = <Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row,"MANUAL")}><ClipboardCheck/> {busy===String(row.occurrence_key)?"Opening…":"Manual Attendance"}</Button>;
+      // An ended Replacement without Attendance stays cancellable (approved rule); other lesson types are unchanged.
+      return row.type === "REPLACEMENT" ? <>{manual}<Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></> : manual; }
     if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button>{row.lesson_action_state === "AVAILABLE" && <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>}</>;
     if (state === "UPCOMING") return <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>;
     if (state === "OPEN" && session) return <Button size="sm" onClick={()=>{close();openLive(session);}}><Eye/> Continue Attendance</Button>;
