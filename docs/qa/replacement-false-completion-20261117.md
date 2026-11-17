@@ -120,3 +120,28 @@ QA families: LES (Replacement lifecycle/linkage), ZM (same account + meeting occ
 shows 17 Nov COMPLETED/Absent), QR (credential alignment, finalizer exclusion of COMPLETED), RPT (this Class's attendance counts
 lose one false Absent), TIM (Timetable/Zoom Schedule show 20 Nov), RF (cross-view refresh after save).
 CAL evaluated, not applicable: the teacher has no Google Calendar connection and no `lesson_calendar_links` rows exist.
+
+## QR credential review (PR339 follow-up, read-only Staging evidence)
+Credential (PK `lesson_instance_id` = 15 Nov Regular `regular:1722c0b7-…:2026-11-15`):
+`active_lesson_instance_id` = `bbc6cffb`, `revision` 0, `revoked` 0, `qr_expires_at` / `duration_minutes` / `first_check_in_at` /
+`manual_activated_at` / `manual_cutoff_at` null, `lock_version` 0. The 17 Nov session's `qr_token_hash` and access code equal the
+credential's (it is the printed Regular QR, aligned to the Replacement by the finalizer). No QR reset audits exist.
+
+`lesson_instances.qr_revision` is bumped by the live trigger `lesson_qr_revision` → `invalidate_lesson_qr_revision()`
+(drizzle-postgres/0023) whenever status/date/time/teacher/slot/linkage change: 15 Nov Regular 0→1 (REPLACED, 14 Nov);
+`bbc6` created at 0, aligned at 0, then 1 when the finalizer set COMPLETED.
+
+Effect of the repair (traced in source, proven by `tests/unheld-replacement-qr-flow.test.mjs`):
+- The V3 EDIT changes date/time/status, so `bbc6.qr_revision` becomes 2 while the credential stays at revision 0 → active `bbc6`.
+- Old printed token: `/api/qr` GET/POST return **410** (`credential_revision !== qr_revision`); every check-in write guard
+  requires `q.revision = li.qr_revision`; no re-alignment (credential already targets `bbc6`). No session can be created.
+- Finalizer: the no-session path requires `q.revision = li.qr_revision`, so the stale credential cannot auto-create/finalize a
+  20 Nov session; the 15 Nov Regular is REPLACED and never selected (`li.status='ACTIVE'`). One session per lesson stays enforced.
+- Start QR / Download for 20 Nov → `issueLessonQr` upsert (same target, revision differs) rotates a **new token/access code** at the
+  current revision; Start QR opens one OPEN session with the new hash; Student check-in via `/api/qr` records PRESENT/QR; the old
+  token then returns **404**.
+This is the existing rotation rule after any lesson edit; no QR architecture change. The repair preflight now additionally
+refuses if the credential is not owned by the exact original Regular (or the Replacement), or has an expiry/manual cutoff.
+
+**Operational note:** the 15 Nov printed QR will not work on 20 Nov. The Teacher must use Start QR (or Download QR) for the
+20 Nov Replacement, which issues the fresh QR. Without that, no Attendance is opened and the finalizer will not auto-finalize it.

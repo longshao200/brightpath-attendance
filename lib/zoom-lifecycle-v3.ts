@@ -515,7 +515,11 @@ export async function repairUnheldReplacementV3(options: {lesson: Row; sessionId
     const session=sessions.results[0];
     if(sessions.results.length!==1||String(session.id)!==sessionId||session.status!=='CLOSED'||session.all_marked_at||String(session.lesson_note??'').trim())return blocked('The Attendance Session is not an untouched automatic finalization.');
     if(records.results.some(record=>record.status!=='ABSENT'||record.method!=='FINALIZED'||record.check_in_time))return blocked('Attendance contains a check-in or manual record. It cannot be treated as unheld.');
-    if(credentials.results.some(row=>row.first_check_in_at||row.manual_activated_at))return blocked('The lesson QR was used. It cannot be treated as unheld.');
+    if(credentials.results.some(row=>row.first_check_in_at||row.manual_activated_at||row.manual_cutoff_at||row.qr_expires_at))return blocked('The lesson QR was used. It cannot be treated as unheld.');
+    // The printed credential must belong to the exact original Regular (or this Replacement). It is left in
+    // place: the V3 EDIT bumps lesson qr_revision (DB trigger), so the old token stops validating and the
+    // next Start QR / Download rotates a fresh token for the new date through the existing issuance rule.
+    if(credentials.results.some(row=>![String(lesson.replaces_lesson_id),String(lesson.id)].includes(String(row.lesson_instance_id))))return blocked('The lesson QR identity does not match the exact original Regular.');
     const snapshot={phase:'DETACHED',reason:options.reason??'Replacement was not held; auto-finalized Attendance removed before reschedule.',operationId:options.operationId,
       lesson:{...lesson},session,records:records.results,qrCredentials:credentials.results,target,
       corrections:records.results.map(record=>({recordId:record.id,studentId:record.student_id,from:{status:record.status,method:record.method},to:'REMOVED_NOT_HELD'}))};
