@@ -28,7 +28,9 @@ function statements(db: ApplicationDatabase, operationId: string, postgres: bool
   const affected = ids("(SELECT affected_class_ids FROM student_removal_operations WHERE id=$op)");
   const pending = "EXISTS (SELECT 1 FROM student_removal_operations WHERE id=$op AND completed=0)";
   const clock = postgres ? "CAST(EXTRACT(EPOCH FROM clock_timestamp())*1000 AS bigint)" : "CAST((julianday('now')-2440587.5)*86400000 AS integer)";
-  const jsonArray = (sql: string) => postgres ? `COALESCE((SELECT jsonb_agg(to_jsonb(item)) FROM (${sql}) item),'[]'::jsonb)` : `(SELECT COALESCE(json_group_array(json(item)),json('[]')) FROM (${sql}))`;
+  // SQLite 3.54+ drops the JSON subtype when an array crosses a scalar subquery, so
+  // json(...) re-applies it; otherwise json_object nests the array as a string.
+  const jsonArray = (sql: string) => postgres ? `COALESCE((SELECT jsonb_agg(to_jsonb(item)) FROM (${sql}) item),'[]'::jsonb)` : `json((SELECT COALESCE(json_group_array(json(item)),json('[]')) FROM (${sql})))`;
   const entity = postgres ? "to_jsonb(st)" : jsonRow("st", studentColumns);
   const enrolments = jsonArray(postgres ? "SELECT e.* FROM enrolments e WHERE e.student_id=st.id ORDER BY e.id" : `SELECT ${jsonRow("e", enrolmentColumns)} AS item FROM enrolments e WHERE e.student_id=st.id ORDER BY e.id`);
   const references = jsonArray(postgres ? `SELECT ${referenceColumns.map(c => `ar.${c}`).join(",")} FROM attendance_records ar WHERE ar.student_id=st.id ORDER BY ar.id` : `SELECT ${jsonRow("ar", referenceColumns)} AS item FROM attendance_records ar WHERE ar.student_id=st.id ORDER BY ar.id`);

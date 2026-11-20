@@ -1,5 +1,5 @@
 import { getDb, requireUser } from "@/lib/server-auth";
-import { restoreSnapshot } from "@/lib/recovery";
+import { parseSnapshot, restoreSnapshot } from "@/lib/recovery";
 import { syncLessonToGoogle } from "@/lib/google-calendar-sync";
 import { waitUntil } from "cloudflare:workers";
 
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
       WHERE r.restore_status IN ('AVAILABLE','RESTORED') AND r.expires_at>CURRENT_TIMESTAMP
       ORDER BY r.deleted_at DESC`).all<Record<string, unknown>>();
     const snapshots = rows.results.map((row) => {
-      const value = typeof row.snapshot_json === "string" ? JSON.parse(row.snapshot_json) : row.snapshot_json;
+      const value = parseSnapshot(row.snapshot_json);
       const snapshot = value as { entity?: Record<string, unknown>; enrolments?: unknown[]; futureLessons?: unknown[] };
       const entity = snapshot.entity ?? {};
       return {
