@@ -51,6 +51,7 @@ import { ZoomSchedule, type ZoomBookingContext } from "@/components/zoom-schedul
 import { linkedPlatformLabel } from "@/lib/zoom-platform-label.mjs";
 import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/class-students-view.mjs";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
+import { classWeeklySchedule } from "@/lib/class-weekly-schedule.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { classDetailLessonAccess, isRetiredScheduleOccurrence } from "@/lib/class-detail-lessons.mjs";
 import { applyLessonCancellation } from "@/lib/lesson-cancellation-state.mjs";
@@ -3650,12 +3651,12 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                           <dd className="mt-1 font-medium">{String(c.student_count ?? 0)}</dd>
                         </div>
                         <div>
-                          <dt className="text-slate-400">Time</dt>
-                          <dd className="mt-1 font-medium">
-                            {String(c.start_time)}–{String(c.end_time)}
+                          <dt className="text-slate-400">Weekly Schedule</dt>
+                          <dd className="mt-2">
+                            {(() => { const schedule = classWeeklySchedule(c, data.weeklySlots); return schedule.length ? <ul className="space-y-2" aria-label={`Weekly Schedule for ${String(c.name)}`}>{schedule.map((slot) => <li key={slot.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">{slot.day && <span className={`min-w-[5.5rem] rounded-lg px-2.5 py-1 text-center font-semibold ${removed?"bg-slate-200 text-slate-700":"bg-sky-50 text-sky-800"}`}>{slot.day}</span>}<span className="tabular-nums text-slate-700">{slot.time}</span></li>)}</ul> : <span className="font-medium text-slate-500">Not scheduled</span>; })()}
                           </dd>
                         </div>
-                        <div>
+                        <div className="border-l border-slate-200 pl-3">
                           <dt className="text-slate-400">Platform</dt>
                           <dd className="mt-1 font-medium">{linkedPlatformLabel(c, data)}</dd>
                         </div>
