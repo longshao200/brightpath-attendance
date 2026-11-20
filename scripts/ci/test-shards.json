@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     530169.4968809998,
-    513249.672044
+    514418.429108
   ],
   "timingsMs": {
     "tests/zoom-restore-native-time.test.mjs": 73961.903486,
@@ -265,7 +265,8 @@
     "tests/final-consolidation.test.mjs": 7.466488,
     "tests/rendered-html.test.mjs": 6.814416,
     "tests/student-bulk-permanent-remove.test.mjs": 6.459054,
-    "tests/replacement-cancel-after-start.test.mjs": 16925.633373
+    "tests/replacement-cancel-after-start.test.mjs": 16925.633373,
+    "tests/zoom-expiry-end-date-autofill.test.mjs": 1168.757064
   },
   "shards": [
     [
@@ -507,6 +508,7 @@
       "tests/zoom-class-restore-postgres.test.mjs",
       "tests/zoom-connectivity-runner.test.mjs",
       "tests/zoom-evening-booking-runtime.test.mjs",
+      "tests/zoom-expiry-end-date-autofill.test.mjs",
       "tests/zoom-import-create-class-review.test.mjs",
       "tests/zoom-import-duplicate-provider.test.mjs",
       "tests/zoom-import-existing-classes.test.mjs",

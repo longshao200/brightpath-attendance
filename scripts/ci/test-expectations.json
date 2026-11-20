@@ -1689,6 +1689,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-expiry-end-date-autofill.test.mjs": {
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-import-create-class-review.test.mjs": {
       "tests": 9,
       "passed": 9,
