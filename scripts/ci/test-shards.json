@@ -2,8 +2,8 @@
   "sourceSha": "33cd20c1bd60c412edc51b1f1f9dcda371549922",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    524384.7524929998,
-    520685.280892
+    530169.4968809998,
+    514418.429108
   ],
   "timingsMs": {
     "tests/zoom-restore-native-time.test.mjs": 73961.903486,
@@ -265,8 +265,7 @@
     "tests/final-consolidation.test.mjs": 7.466488,
     "tests/rendered-html.test.mjs": 6.814416,
     "tests/student-bulk-permanent-remove.test.mjs": 6.459054,
-    "tests/unheld-replacement-repair.test.mjs": 11140.888985,
-    "tests/unheld-replacement-qr-flow.test.mjs": 6266.851784,
+    "tests/replacement-cancel-after-start.test.mjs": 16925.633373,
     "tests/zoom-expiry-end-date-autofill.test.mjs": 1168.757064
   },
   "shards": [
@@ -318,6 +317,7 @@
       "tests/qr-restart-download.test.mjs",
       "tests/qr-settings-stabilization.test.mjs",
       "tests/qr-workflow.test.mjs",
+      "tests/replacement-cancel-after-start.test.mjs",
       "tests/report-date-filter-runtime.test.mjs",
       "tests/report-date-query-runtime.test.mjs",
       "tests/report-design-runtime.test.mjs",
@@ -366,7 +366,6 @@
       "tests/test-session-pooler.test.mjs",
       "tests/test-website-release.test.mjs",
       "tests/test-worker-quarantine.test.mjs",
-      "tests/unheld-replacement-repair.test.mjs",
       "tests/weekly-slot-assignment-migration.test.mjs",
       "tests/weekly-slot-end-date.test.mjs",
       "tests/wrangler-r2-strict-normalization.test.mjs",
@@ -499,7 +498,6 @@
       "tests/timetable-png-export.test.mjs",
       "tests/timetable-substitute-rendering.test.mjs",
       "tests/ui-components.test.mjs",
-      "tests/unheld-replacement-qr-flow.test.mjs",
       "tests/unified-lesson-timeline.test.mjs",
       "tests/weekly-slot-assignment.test.mjs",
       "tests/zoom-api-connectivity.test.mjs",
