@@ -2177,7 +2177,14 @@ function CancelLessonDialog({ classRow, lessonRow, post, close, createReplacemen
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const canCreateReplacement = String(lessonRow.type) === "REGULAR";
-  const [choice, setChoice] = useState<"cancel" | "replacement" | null>(canCreateReplacement ? null : "cancel");
+  // A Zoom Schedule Replacement can be moved in place, also after its start (server enforces Attendance/Zoom safety).
+  const canReschedule = String(lessonRow.type) === "REPLACEMENT" && String(lessonRow.platform_type ?? classRow.platform_type) === "ZOOM";
+  const initialChoice = canCreateReplacement ? null : "cancel";
+  const [choice, setChoice] = useState<"cancel" | "replacement" | "reschedule" | null>(canReschedule ? null : initialChoice);
+  const [newDate, setNewDate] = useState("");
+  const [newStart, setNewStart] = useState(String(lessonRow.start_time ?? "").slice(0, 5));
+  const [newEnd, setNewEnd] = useState(String(lessonRow.end_time ?? "").slice(0, 5));
+  const rescheduleOperationId = useRef(crypto.randomUUID());
   async function continueFlow() {
     if (!choice) return;
     if (choice === "replacement") {
@@ -2186,6 +2193,19 @@ function CancelLessonDialog({ classRow, lessonRow, post, close, createReplacemen
     }
     setBusy(true);
     setError("");
+    if (choice === "reschedule") {
+      try {
+        if (!newDate || !newStart || !newEnd || newEnd <= newStart) throw new Error("Choose a future date with a start time before the end time.");
+        await post({ action: "reschedule_replacement", classId: classRow.id, occurrenceId: lessonRow.occurrence_id ?? lessonRow.id, operationId: rescheduleOperationId.current,
+          currentLessonDate: String(lessonRow.lesson_date).slice(0, 10), currentStartTime: lessonRow.start_time, currentEndTime: lessonRow.end_time, lessonDate: newDate, startTime: newStart, endTime: newEnd });
+        close();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Unable to reschedule this Replacement.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     try {
       let occurrenceId = lessonRow.occurrence_id;
       if (!occurrenceId && lessonRow.class_slot_id) {
@@ -2226,10 +2246,23 @@ function CancelLessonDialog({ classRow, lessonRow, post, close, createReplacemen
             <span className="flex items-center gap-2 font-semibold text-slate-900"><CalendarDays className="size-5 text-sky-700" /> Replacement</span>
           </button>
         </div></>}
-        {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm leading-6 text-rose-800"><strong>Cancellation blocked.</strong> {error}</p>}
+        {canReschedule && <><p className="font-medium text-slate-900">What would you like to do?</p><div className="grid gap-3 sm:grid-cols-2">
+          <button type="button" disabled={busy} aria-pressed={choice === "cancel"} onClick={() => setChoice("cancel")} className={`rounded-xl border p-4 text-left transition disabled:opacity-60 ${choice === "cancel" ? "border-amber-400 bg-amber-50 ring-2 ring-amber-100" : "border-slate-200 bg-white hover:border-amber-300"}`}>
+            <span className="flex items-center gap-2 font-semibold text-slate-900"><CalendarX className="size-5 text-amber-700" /> Cancel</span>
+          </button>
+          <button type="button" disabled={busy} aria-pressed={choice === "reschedule"} onClick={() => setChoice("reschedule")} className={`rounded-xl border p-4 text-left transition disabled:opacity-60 ${choice === "reschedule" ? "border-sky-400 bg-sky-50 ring-2 ring-sky-100" : "border-slate-200 bg-white hover:border-sky-300"}`}>
+            <span className="flex items-center gap-2 font-semibold text-slate-900"><CalendarDays className="size-5 text-sky-700" /> Reschedule</span>
+          </button>
+        </div>
+        {choice === "reschedule" && <div className="grid gap-3 sm:grid-cols-3">
+          <label className="grid gap-1 text-sm"><span className="text-slate-600">New date</span><Input type="date" value={newDate} disabled={busy} onChange={(event) => setNewDate(event.target.value)} /></label>
+          <label className="grid gap-1 text-sm"><span className="text-slate-600">Start time</span><Input type="time" value={newStart} disabled={busy} onChange={(event) => setNewStart(event.target.value)} /></label>
+          <label className="grid gap-1 text-sm"><span className="text-slate-600">End time</span><Input type="time" value={newEnd} disabled={busy} onChange={(event) => setNewEnd(event.target.value)} /></label>
+        </div>}</>}
+        {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm leading-6 text-rose-800"><strong>{choice === "reschedule" ? "Reschedule blocked." : "Cancellation blocked."}</strong> {error}</p>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Back</AlertDialogCancel>
-          <Button variant={canCreateReplacement ? "default" : "destructive"} disabled={busy || !choice} onClick={() => void continueFlow()}>{busy ? "Cancelling…" : canCreateReplacement ? "Continue" : "Cancel Lesson"}</Button>
+          <Button variant={canCreateReplacement || choice === "reschedule" ? "default" : "destructive"} disabled={busy || !choice} onClick={() => void continueFlow()}>{busy ? (choice === "reschedule" ? "Rescheduling…" : "Cancelling…") : choice === "reschedule" ? "Reschedule Replacement" : canCreateReplacement ? "Continue" : "Cancel Lesson"}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -2413,7 +2446,9 @@ function ClassDetail({ classRow, data, post, refresh, close, schedule, scheduleR
   function lessonActions(row: Record<string, unknown>, state: string, session?: Record<string, unknown>) {
     const access = lessonAccess(row);
     if (!access.canOperate) return null;
-    if (state === "NOT_RECORDED") return <Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row,"MANUAL")}><ClipboardCheck/> {busy===String(row.occurrence_key)?"Opening…":"Manual Attendance"}</Button>;
+    if (state === "NOT_RECORDED") { const manual = <Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row,"MANUAL")}><ClipboardCheck/> {busy===String(row.occurrence_key)?"Opening…":"Manual Attendance"}</Button>;
+      // An ended Replacement without Attendance stays cancellable (approved rule); other lesson types are unchanged.
+      return row.type === "REPLACEMENT" ? <>{manual}<Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></> : manual; }
     if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button>{row.lesson_action_state === "AVAILABLE" && <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>}</>;
     if (state === "UPCOMING") return <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>;
     if (state === "OPEN" && session) return <Button size="sm" onClick={()=>{close();openLive(session);}}><Eye/> Continue Attendance</Button>;
@@ -2886,7 +2921,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     }
 
     // A GET started while this write was in flight may still contain OPEN.
-    const schedulingActions = new Set(["add_class", "edit_class", "schedule_lesson", "edit_scheduled_lesson", "cancel_lesson", "restore_lesson", "remove_class", "restore_class", "permanent_delete_class", "retry_zoom_class_setup", "reconcile_zoom_class_provider", "retry_calendar_sync"]);
+    const schedulingActions = new Set(["add_class", "edit_class", "schedule_lesson", "edit_scheduled_lesson", "reschedule_replacement", "cancel_lesson", "restore_lesson", "remove_class", "restore_class", "permanent_delete_class", "retry_zoom_class_setup", "reconcile_zoom_class_provider", "retry_calendar_sync"]);
     const version = ++dataVersion.current;
     if (classLifecycle || schedulingActions.has(String(payload.action)) || ["bulk_students", "bulk_permanent_remove_students"].includes(String(payload.action))) {
       try { localStorage.setItem(APP_MUTATION_SIGNAL, `${Date.now()}:${String(payload.action ?? "mutation")}`); } catch { /* storage failure must not hide a committed mutation */ }
@@ -2915,7 +2950,9 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     if (payload.action === "edit_class" && result.classSaved === true) showNotice(classSaveNotice(result), result.zoomSync === "FAILED" || result.calendarSync === "FAILED" ? "error" : "success");
     else if (result.refreshWarning) showNotice(String(result.refreshWarning), "error");
     else if (result.zoomCancellationWarning) showNotice([result.zoomCancellationWarning,result.calendarCleanupWarning].filter(Boolean).join(" "),result.calendarCleanupWarning?"error":"success");
+    else if (result.originalRestoreStatus === "NOT_RESTORED" && result.originalRestoreWarning) showNotice(String(result.originalRestoreWarning));
     else if (result.originalRestoreWarning) showNotice(String(result.originalRestoreWarning), "error");
+    else if (payload.action === "reschedule_replacement") showNotice("Replacement rescheduled.");
     else if (result.originalRestoreStatus === "RESTORED") showNotice("Replacement cancelled. Original Regular restored.");
     else if (lifecycleNotice && !result.zoomCleanupWarning && result.zoomSync !== "FAILED") showNotice(lifecycleNotice, ["FAILED","PARTIAL_FAILED"].includes(String(result.calendarSync)) || result.calendarNotConnected || result.calendarCleanupWarning ? "error" : "success");
     else if (result.zoomCleanupWarning) showNotice(String(result.zoomCleanupWarning), "error");

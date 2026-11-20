@@ -841,6 +841,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/replacement-cancel-after-start.test.mjs": {
+      "tests": 13,
+      "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/replacement-display.test.mjs": {
       "tests": 3,
       "passed": 3,
@@ -1524,22 +1532,6 @@
     "tests/ui-components.test.mjs": {
       "tests": 4,
       "passed": 4,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/unheld-replacement-qr-flow.test.mjs": {
-      "tests": 3,
-      "passed": 3,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/unheld-replacement-repair.test.mjs": {
-      "tests": 6,
-      "passed": 6,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

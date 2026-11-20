@@ -31,8 +31,12 @@ for(const mode of ['FIXED','TEAM'])for(const type of ['REGULAR','EXTRA','REPLACE
  const actions=component(actionsSource,{...primitives(actionsSource),lessonAccess:access,busy:'',start:(lesson,mode)=>{started={lesson,mode};},setCancelLessonTarget:target=>{cancelled=target;},linkedReplacement:()=>undefined},'lessonActions');
  const upcoming=actions(row,'UPCOMING');assert.equal(text(upcoming),' Cancel Lesson');upcoming.props.onClick();assert.equal(cancelled,row);
  const available=actions(row,'AVAILABLE');elements(available).find(node=>node.type==='Button'&&text(node).includes('Start QR')).props.onClick();assert.deepEqual(started,{lesson:row,mode:undefined});
- const manual=actions(row,'NOT_RECORDED');manual.props.onClick();assert.deepEqual(started,{lesson:row,mode:'MANUAL'});
- assert.doesNotMatch(text([upcoming,available,manual]),/Substitute|Take Lesson|Assigned teacher only|Reschedule|Edit lesson/);
+ const ended=actions(row,'NOT_RECORDED');
+ // Approved 2026-11-17: an ended Replacement without Attendance also offers Cancel Lesson; other types keep the single Manual action.
+ const manual=type==='REPLACEMENT'?elements(ended).find(node=>node.type==='Button'&&text(node).includes('Manual Attendance')):ended;manual.props.onClick();assert.deepEqual(started,{lesson:row,mode:'MANUAL'});
+ if(type==='REPLACEMENT'){cancelled=undefined;elements(ended).find(node=>node.type==='Button'&&text(node).includes('Cancel Lesson')).props.onClick();assert.equal(cancelled,row);}
+ else assert.doesNotMatch(text(ended),/Cancel Lesson/);
+ assert.doesNotMatch(text([upcoming,available,ended]),/Substitute|Take Lesson|Assigned teacher only|Reschedule|Edit lesson/);
 });
 test('actual Class Detail denies unrelated Teacher even with legacy Substitute field',()=>{
  const row={...lesson,substitute_teacher_id:'outsider'};
