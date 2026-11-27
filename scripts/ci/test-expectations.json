@@ -1177,6 +1177,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/student-removal-snapshot-json-restore.test.mjs": {
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/student-removal-supersession.test.mjs": {
       "tests": 11,
       "passed": 11,
