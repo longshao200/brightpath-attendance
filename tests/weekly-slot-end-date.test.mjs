@@ -256,7 +256,7 @@ test('Zoom expiry inspection is Main Admin only and read-only', async t => {
   const allowed = await h.request({ action: 'inspect_zoom_slot_expiry', classId: 'qa-class' });
   assert.equal(allowed.status, 200);
   assert.deepEqual(h.inspections, ['qa-class']);
-  assert.deepEqual(allowed.body.slots, [{ classSlotId: 'qa-slot', providerAccountKey: 'ZOOM_ACCOUNT_1', meetingIdSuffix: '4321', status: 'RELIABLE', expiryDate: '2026-12-31', source: 'END_DATE_TIME', reason: null }]);
+  assert.deepEqual(allowed.body.slots, [{ classSlotId: 'qa-slot', providerAccountKey: 'ZOOM_ACCOUNT_1', meetingIdSuffix: '4321', status: 'RELIABLE', expiryDate: '2026-12-31', source: 'END_DATE_TIME', reason: null, futureLessonsAfterExpiry: 0 }]);
   assert.deepEqual(h.sqlite.prepare("SELECT * FROM class_slot_provider_mappings").all(), before);
   assert.deepEqual(h.zoomWrites, []);
 });
