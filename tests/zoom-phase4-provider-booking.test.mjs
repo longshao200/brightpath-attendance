@@ -38,14 +38,16 @@ test("Teacher request persists one available account without creating a provider
 });
 
 test("approval and direct create recheck the selected account and book only after exact provider verification", async () => {
-  const [route, lifecycle] = await Promise.all([read("app/api/zoom-schedule/route.ts"), read("lib/zoom-one-off-booking.ts")]);
+  const [route, lifecycle, extra] = await Promise.all([read("app/api/zoom-schedule/route.ts"), read("lib/zoom-one-off-booking.ts"), read("lib/zoom-extra-booking-lifecycle.ts")]);
   const approve = route.slice(route.indexOf('if (body.action === "approve")'), route.indexOf('if (body.action === "reject")'));
   assert.match(approve, /requestedAccount\(body\.providerAccountKey \?\? booking\.provider_account_key\)/);
   assert.match(approve, /accountConflicts/);
   assert.match(approve, /selected Zoom account is now busy/i);
-  assert.match(approve, /createOrVerifyZoomBookingMeeting/);
-  assert.ok(approve.indexOf("createOrVerifyZoomBookingMeeting") < approve.indexOf("UPDATE zoom_booking_requests SET status='BOOKED'"));
-  assert.match(approve, /provider_meeting_id IS NOT NULL/);
+  assert.match(approve, /finishReplacementBooking/);
+  assert.match(approve, /finishExtraBooking/);
+  assert.match(extra, /patchZoomMeetingOccurrence/);
+  assert.ok(extra.indexOf("await runZoomOccurrenceV3") < extra.indexOf("await publish(db, booking, verified)"));
+  assert.doesNotMatch(extra, /createZoomMeeting/);
   assert.match(lifecycle, /getZoomAccessToken\(providerAccountKey\)/);
   assert.match(lifecycle, /createZoomMeeting\(providerAccountKey/);
   assert.match(lifecycle, /verifyExactMeeting/);

@@ -131,8 +131,10 @@ test("lesson identity supports Chinese and long subjects without deriving from Z
 test("Extra and Replacement approval remains lesson-level and does not create recurring meetings", async () => {
   const route = await read("app/api/zoom-schedule/route.ts");
   assert.match(route, /lesson_type='REPLACEMENT'|booking\.lesson_type === "REPLACEMENT"/);
-  assert.match(route, /'EXTRA','ACTIVE'/);
-  assert.doesNotMatch(route, /createZoomMeeting/);
+  const extra = await read("lib/zoom-extra-booking-lifecycle.ts");
+  assert.match(extra, /'EXTRA','ACTIVE'/);
+  assert.match(extra, /patchZoomMeetingOccurrence/);
+  assert.doesNotMatch(route + extra, /createZoomMeeting/);
 });
 
 test("Create Class from Zoom links the imported meeting without creating a duplicate provider meeting", async () => {

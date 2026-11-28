@@ -85,8 +85,9 @@ test('actual form cancellation and switching to Extra clear Replacement source; 
   elements(tree).find(node=>node.type==='Button'&&text(node)==='Cancel').props.onClick();tree=runtime.draw();assert.equal(elements(tree).find(node=>node.type==='Sheet').props.open,false);assert.equal(runtime.context(),null);
   elements(tree).find(node=>node.type==='button'&&node.props['aria-label']?.startsWith('Book ')&&node.props['aria-label'].includes(`on ${h.date} at ${formatters.displayTime('16:00')}`)).props.onClick();tree=runtime.draw();
   assert.equal(runtime.select(tree,'Lesson type').props.value,'EXTRA');assert.equal(runtime.select(tree,'Replacement for'),undefined);assert.equal(runtime.select(tree,'Select Teacher').props.value,'');
+  runtime.select(tree,'Zoom Weekly Slot').props.onValueChange('qa-fixed-slot');tree=runtime.draw();
   runtime.select(tree,'Select Teacher').props.onValueChange('qa-ngck');tree=runtime.draw();await elements(tree).find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
-  const payload=runtime.requests.find(row=>row.body?.action==='submit').body;assert.equal(payload.originalLessonId,'');assert.equal(payload.classSlotId,'');assert.equal(payload.originalProviderAccountKey,'');assert.equal(payload.originalMeetingId,'');
+  const payload=runtime.requests.find(row=>row.body?.action==='submit').body;assert.equal(payload.originalLessonId,'');assert.equal(payload.classSlotId,'qa-fixed-slot');assert.equal(payload.originalProviderAccountKey,'');assert.equal(payload.originalMeetingId,'');
 });
 
 test('disabled actual Zoom Schedule component hides Import and booking controls and issues no schedule request',async t=>{
@@ -109,8 +110,8 @@ test('Replacement type/source changes preserve independently selected Teacher, d
     elements(tree).filter(node=>node.type==='Input'&&node.props.type===type)[index].props.onChange({target:{value}});tree=runtime.draw();
   }
   const before = elements(tree).filter(node => node.type === 'Input').map(node => node.props.value);
-  const account = runtime.select(tree, 'Zoom Account').props.value;
   runtime.select(tree, 'Lesson type').props.onValueChange('REPLACEMENT'); tree = runtime.draw();
+  const account = runtime.select(tree, 'Zoom Account').props.value;
   runtime.select(tree, 'Replacement for').props.onValueChange('qa-zoom-source'); tree = runtime.draw();
   assert.equal(runtime.select(tree,'Select Teacher').props.value,'qa-ngck');
   assert.equal(runtime.select(tree,'Zoom Account').props.value,account);
@@ -134,22 +135,22 @@ test('Add Schedule opens the existing form without a slot, accepts manual times,
   assert.equal(runtime.select(tree,'Lesson type').props.value,'EXTRA');
   assert.equal(runtime.select(tree,'Class').props.value,'');
   assert.equal(runtime.select(tree,'Select Teacher').props.value,'');
-  assert.equal(runtime.select(tree,'Zoom Account').props.value,'');
+  assert.equal(runtime.select(tree,'Zoom Account'),undefined);
   assert.equal(elements(tree).find(node=>node.type==='Input'&&node.props.type==='date').props.value,'');
   runtime.select(tree,'Class').props.onValueChange('qa-fixed');tree=runtime.draw();
   runtime.select(tree,'Select Teacher').props.onValueChange('qa-ngck');tree=runtime.draw();
   elements(tree).find(node=>node.type==='Input'&&node.props.type==='date').props.onChange({target:{value:h.deps.addDays(h.date,1)}});tree=runtime.draw();
   for(const [index,value] of [[0,'16:00'],[1,'17:00']]){elements(tree).filter(node=>node.type==='Input'&&node.props.type==='time')[index].props.onChange({target:{value}});tree=runtime.draw();}
-  runtime.select(tree,'Zoom Account').props.onValueChange('ZOOM_ACCOUNT_1');tree=runtime.draw();
+  runtime.select(tree,'Zoom Weekly Slot').props.onValueChange('qa-fixed-slot');tree=runtime.draw();
   await elements(tree).find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
   const payload=runtime.requests.find(row=>row.body?.action==='submit').body;
-  assert.equal(payload.lessonDate,h.deps.addDays(h.date,1));assert.equal(payload.startTime,'16:00');assert.equal(payload.endTime,'17:00');assert.equal(payload.originalLessonId,'');assert.equal(payload.classSlotId,'');assert.equal(payload.originalMeetingId,'');
+  assert.equal(payload.lessonDate,h.deps.addDays(h.date,1));assert.equal(payload.startTime,'16:00');assert.equal(payload.endTime,'17:00');assert.equal(payload.originalLessonId,'');assert.equal(payload.classSlotId,'qa-fixed-slot');assert.equal(payload.originalMeetingId,'');
   assert.ok(runtime.notices.some(([message])=>/submitted for approval/.test(message)));
   tree=runtime.draw();clickAdd();tree=runtime.draw();
   runtime.select(tree,'Class').props.onValueChange('qa-fixed');tree=runtime.draw();
   runtime.select(tree,'Select Teacher').props.onValueChange('qa-ngck');tree=runtime.draw();
   elements(tree).find(node=>node.type==='Input'&&node.props.type==='date').props.onChange({target:{value:h.deps.addDays(h.date,2)}});tree=runtime.draw();
-  runtime.select(tree,'Zoom Account').props.onValueChange('ZOOM_ACCOUNT_1');tree=runtime.draw();
+  runtime.select(tree,'Zoom Weekly Slot').props.onValueChange('qa-fixed-slot');tree=runtime.draw();
   await elements(tree).find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
   const second=runtime.requests.filter(row=>row.body?.action==='submit')[1].body;
   assert.notEqual(second.bookingId,payload.bookingId);
@@ -165,7 +166,7 @@ test('Add Schedule clears an existing Replacement source before opening a new ma
   elements(tree).find(node=>node.type==='Button'&&text(node)==='Add Schedule').props.onClick();tree=runtime.draw();
   assert.equal(runtime.select(tree,'Lesson type').props.value,'EXTRA');
   assert.equal(runtime.select(tree,'Class').props.value,'');
-  assert.equal(runtime.select(tree,'Zoom Account').props.value,'');
+  assert.equal(runtime.select(tree,'Zoom Account'),undefined);
   assert.equal(elements(tree).find(node=>node.type==='Input'&&node.props.type==='date').props.value,'');
   runtime.select(tree,'Lesson type').props.onValueChange('REPLACEMENT');tree=runtime.draw();
   assert.equal(runtime.select(tree,'Replacement for').props.value,'');

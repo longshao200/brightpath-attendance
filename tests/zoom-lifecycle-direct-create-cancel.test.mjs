@@ -4,13 +4,13 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("Main Admin creates provider-backed Extra or Replacement directly after account capacity validation", async () => {
+test("Main Admin direct booking checks capacity and routes Extra and Replacement to their lifecycle", async () => {
   const route = await read("app/api/zoom-schedule/route.ts");
   const submit = route.slice(route.indexOf('if (body.action === "submit")'), route.indexOf('if (body.action === "approve")'));
   assert.ok(submit.indexOf("accountConflicts") < submit.indexOf('user.role === "MAIN_ADMIN"'));
-  assert.match(submit, /createOrVerifyZoomBookingMeeting/);
-  assert.match(submit, /'EXTRA','ACTIVE'/);
-  assert.match(submit, /'REPLACEMENT','ACTIVE'/);
+  assert.match(submit, /finishExtraBooking/);
+  assert.match(submit, /finishReplacementBooking/);
+  assert.doesNotMatch(submit, /createOrVerifyZoomBookingMeeting/);
   assert.match(submit, /status: "BOOKED"/);
 });
 

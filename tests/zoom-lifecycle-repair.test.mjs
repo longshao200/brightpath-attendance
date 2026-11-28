@@ -58,7 +58,7 @@ function qa(t) {
   h.booking = compile(bookingSource.replace(/^import .*;\n/gm, '').replace(/^export /gm, ''), deps,
     'return {GET,POST,eligibleOriginalLesson,approvalOriginalLesson,replacementSourceRows,bookingTeacherAuthorized};');
   h.submit = body => h.booking.POST(new Request('https://qa.invalid/api/zoom-schedule', { method: 'POST', body: JSON.stringify({
-    action: 'submit', teacherId:'bob', classId: 'qa-class', type: 'EXTRA', lessonDate: '2099-10-09', startTime: '14:00', endTime: '15:00', providerAccountKey: 'ZOOM_ACCOUNT_2', ...body,
+    action: 'submit', teacherId:'bob', classId: 'qa-class', type: 'EXTRA', lessonDate: '2099-10-09', startTime: '14:00', endTime: '15:00', providerAccountKey: 'ZOOM_ACCOUNT_2', classSlotId:'qa-slot', ...body,
   }) }));
   h.sync = (overrides={}) => {
     const meetings=new Map();let next=9000;
@@ -152,6 +152,7 @@ test('Archive missing meeting only succeeds after exact account/meeting reread c
 
 for (const teacherId of ['alice','bob','slot-teacher','outsider']) test(`booking authorization for QA ${teacherId}`, async t => {
   const h = qa(t); h.auth = h.teacher(teacherId);
+  h.sqlite.exec("UPDATE class_slot_provider_mappings SET external_resource_id='202' WHERE id='qa-pm'");
   const response = await h.submit({ bookingId: crypto.randomUUID() });
   assert.equal(response.status, ['outsider','slot-teacher'].includes(teacherId) ? 403 : 201, JSON.stringify(await response.clone().json()));
   assert.deepEqual(h.providerCalls, []); // Teacher request does not mutate provider meetings.

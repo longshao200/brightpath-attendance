@@ -8,6 +8,9 @@ import { getDb, requireUser } from "../lib/server-auth";
 import { captureUpdateRecipients, publishCommittedUpdate, updateScopes, type UpdatesEnvironment } from "../lib/teacher-update-publication";
 export { TeacherUpdates } from "../lib/teacher-updates-object";
 import { PostgresD1Database } from "../lib/postgres-d1-adapter";
+import { processApprovedZoomExtras } from "../lib/zoom-extra-booking-lifecycle";
+import { syncLessonToGoogle } from "../lib/google-calendar-sync";
+import { notifyApprovedZoomBooking } from "../lib/zoom-approval-email";
 import { finalizeDueQrAttendance } from "../lib/attendance-auto-finalize";
 import { processDueReminders, stagingEmailConfiguration } from "../lib/email-notifications";
 import { maintainRegularLessonWindow } from "../lib/regular-lesson-materialization";
@@ -149,6 +152,15 @@ const worker = {
       const capture=await captureUpdateRecipients(db,"/api/app",body,env.BRIGHTPATH_DATABASE === "postgres");
       await publishCommittedUpdate(db,env,capture,body,{ok:true},Date.now());
     }).catch(()=>console.error("scheduled_task_failed",{task:"attendance_auto_finalize"})));
+    if (env.ZOOM_ACCOUNT_ID || env.ZOOM_ACCOUNT_2_ACCOUNT_ID) ctx.waitUntil(processApprovedZoomExtras(db, async result => {
+      const body = { action: "approve", bookingId: result.bookingId, classId: result.classId };
+      await Promise.allSettled([
+        syncLessonToGoogle(result.lessonId, { operation: "zoom_booking_approved" }),
+        notifyApprovedZoomBooking(db, env as unknown as Record<string, unknown>, result.bookingId, result.joinUrl),
+        captureUpdateRecipients(db, "/api/zoom-schedule", body, env.BRIGHTPATH_DATABASE === "postgres")
+          .then(capture => publishCommittedUpdate(db, env, capture, body, { ok: true, lessonId: result.lessonId }, Date.now())),
+      ]);
+    }).catch(() => console.error("scheduled_task_failed", { task: "zoom_extra_booking" })));
     // Preserve the existing environment gates and cadence for unrelated work.
     if (env.ENVIRONMENT !== "staging" || env.BRIGHTPATH_DATABASE !== "postgres") return;
     const minute = new Date().getUTCMinutes();

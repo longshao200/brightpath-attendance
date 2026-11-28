@@ -1,5 +1,5 @@
 {
-  "sourceSha": "33cd20c1bd60c412edc51b1f1f9dcda371549922",
+  "sourceSha": "86c2fcf8458e02e4b31c0bb362f09efd4ca7c1ea",
   "files": {
     "tests/account-theme-runtime.test.mjs": {
       "tests": 11,
@@ -1708,6 +1708,14 @@
     "tests/zoom-expiry-end-date-autofill.test.mjs": {
       "tests": 9,
       "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-extra-recurring.test.mjs": {
+      "tests": 8,
+      "passed": 8,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

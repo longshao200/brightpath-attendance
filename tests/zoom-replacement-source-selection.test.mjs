@@ -42,8 +42,9 @@ test("backend validates source identity and persists the exact replacement relat
   assert.match(route, /attendance_sessions ats[\s\S]*ats\.status='CLOSED'/);
   assert.match(route, /replacement\.replaces_lesson_id=li\.id/);
   assert.match(route, /originalLessonId = clean\(body\.originalLessonId\)/);
-  assert.match(route, /status='REPLACED'[\s\S]*status='ACTIVE'/);
-  assert.match(route, /'REPLACEMENT','ACTIVE'[\s\S]*originalDate,originalId/);
+  const lifecycle = await read("lib/zoom-replacement-booking-lifecycle.ts");
+  assert.match(lifecycle, /status='REPLACED'[\s\S]*status='ACTIVE'/);
+  assert.match(lifecycle, /'REPLACEMENT','ACTIVE'[\s\S]*original\.lesson_date,original\.id/);
 });
 
 test("Zoom capacity uses the selected account and excludes the booking under review", async () => {
