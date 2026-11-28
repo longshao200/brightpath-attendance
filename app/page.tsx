@@ -16,6 +16,7 @@ import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertS
 
 
 import { attendanceStatus } from "@/lib/attendance-status.mjs";
+import { applyZoomExpiryEndDates, expiryForSlot, zoomExpiryNotice } from "@/lib/zoom-expiry-end-date.mjs";
 import { attendanceReportType, effectiveAttendanceLesson, effectiveAttendance } from "@/lib/monthly-attendance.mjs";
 import { classRestoreFailureMessage } from "@/lib/class-lifecycle-feedback.mjs";
 import { applyClassLifecycle, resolveClassLifecycle } from "@/lib/class-lifecycle-client.mjs";
@@ -101,7 +102,7 @@ type Data = {
   substituteDuties: Record<string, unknown>[];
 };
 
-type WeeklySlotDraft = { id: string; weekday: number; startDate: string; endDate?: string; zoomExpiryDate?: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode?: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
+type WeeklySlotDraft = { id: string; weekday: number; startDate: string; endDate?: string; endDateFromZoom?: boolean; zoomExpiryDate?: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode?: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
 type ImportClassDraft = { mutationId: string; name: string; subject: string; teacherIds: string[]; weeklySlots: WeeklySlotDraft[]; importSource: { providerAccountKey: string; meetingId: string; hostId: string; topic: string } };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["MICROSOFT_TEAMS", "Microsoft Teams"], ["GOOGLE_MEET", "Google Meet"], ["OTHER", "Other"]] as const;
@@ -120,17 +121,16 @@ function TeacherPicker({ label, selected, teachers, onChange, lockedTeacherId }:
   </section>;
 }
 
-type ZoomSlotExpiry = { status: string; expiryDate: string | null; providerAccountKey?: string | null };
+type ZoomSlotExpiry = { status: string; expiryDate: string | null; providerAccountKey?: string | null; futureLessonsAfterExpiry?: number | null };
 
-/** Read-only advice beside the Zoom Account. BrightPath never changes Zoom or the End Date here. */
-function ZoomExpiryNotice({ expiry, endDate }: { expiry?: ZoomSlotExpiry; endDate?: string }) {
-  if (!expiry) return null;
-  if (expiry.status === "MEETING_MISSING") return <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">The linked Zoom meeting ID was not found on its Zoom account. This is a missing meeting, not an expired recurrence.</p>;
-  if (expiry.status === "UNKNOWN") return <p className="mt-2 text-xs text-slate-500">Zoom recurrence end could not be determined reliably.</p>;
-  if (expiry.status === "UNAVAILABLE") return <p className="mt-2 text-xs text-slate-500">Zoom recurrence end could not be checked right now.</p>;
-  if (expiry.status !== "RELIABLE" || !expiry.expiryDate) return null;
-  if (endDate && expiry.expiryDate >= endDate) return <p className="mt-2 text-xs text-slate-500">Zoom recurring meeting continues to {expiry.expiryDate}.</p>;
-  return <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Zoom recurring meeting ends on {expiry.expiryDate}, before this schedule&apos;s End Date ({endDate || "no End Date"}). BrightPath will not create or change any Zoom meeting. Keep this End Date, or change it manually.</p>;
+/** Read-only advice beside the Zoom Account. BrightPath never changes Zoom here; the End Date is only changed in the draft. */
+function ZoomExpiryNotice({ expiry, endDate, startDate, derived }: { expiry?: ZoomSlotExpiry; endDate?: string; startDate?: string; derived?: boolean }) {
+  const notice = zoomExpiryNotice({ expiry, endDate, startDate, derived });
+  if (!notice) return null;
+  if (notice.tone === "error") return <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{notice.text}</p>;
+  if (notice.tone === "warning") return <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{notice.text}</p>;
+  if (notice.tone === "info") return <p role="status" className="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800">{notice.text}</p>;
+  return <p className="mt-2 text-xs text-slate-500">{notice.text}</p>;
 }
 
 function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeacherId, zoomExpiry = {} }: { slots: WeeklySlotDraft[]; setSlots: (slots: WeeklySlotDraft[]) => void; teachers: Record<string, unknown>[]; team: string[]; preferredTeacherId?: string | null; zoomExpiry?: Record<string, ZoomSlotExpiry> }) {
@@ -141,7 +141,7 @@ function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeache
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.05fr_1.2fr_1.2fr_.85fr_.85fr_1.2fr_1fr_auto] lg:items-end">
         <label className="text-sm font-medium text-slate-700">Day<Input aria-label={`Weekly Schedule ${index + 1} Day`} readOnly value={WEEKDAYS[slot.weekday]} className="mt-2 h-11 bg-slate-100 text-slate-700" /></label>
         <label className="text-sm font-medium text-slate-700">Start Date *<Input type="date" required value={slot.startDate} onChange={(event) => update(index, { startDate: event.target.value, weekday: event.target.value ? weekdayFromCalendarDate(event.target.value) : slot.weekday })} className="mt-2 h-11 bg-white" /></label>
-        <label className="text-sm font-medium text-slate-700">End Date<Input type="date" aria-label={`Weekly Schedule ${index + 1} End Date`} min={slot.startDate || undefined} value={slot.endDate ?? ""} onChange={(event) => update(index, { endDate: event.target.value })} className="mt-2 h-11 bg-white" /></label>
+        <label className="text-sm font-medium text-slate-700">End Date<Input type="date" aria-label={`Weekly Schedule ${index + 1} End Date`} min={slot.startDate || undefined} value={slot.endDate ?? ""} onChange={(event) => update(index, { endDate: event.target.value, endDateFromZoom: false })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">Start Time *<Input type="time" required value={slot.startTime} onChange={(event) => update(index, { startTime: event.target.value })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">End Time *<Input type="time" required value={slot.endTime} onChange={(event) => update(index, { endTime: event.target.value })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">Teacher<Select value={slot.assignmentMode === "TEAM" ? "__team" : slot.teacherIds[0] ?? ""} onValueChange={(teacherId) => update(index, { assignmentMode: teacherId === "__team" ? "TEAM" : "FIXED", teacherIds: teacherId === "__team" ? [] : [teacherId] })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent><SelectItem value="__team">Teaching Team</SelectItem>{teachers.filter((teacher) => team.includes(String(teacher.id))).map((teacher) => <SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
@@ -149,7 +149,7 @@ function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeache
         <Button type="button" size="icon" variant="ghost" disabled={slots.length === 1} aria-label="Delete weekly time" className="text-rose-700" onClick={() => setSlots(slots.filter((_, position) => position !== index))}><Trash2 /><span className="sr-only"> Remove</span></Button>
       </div>
       {slot.platformType === "ZOOM" && <label className="mt-3 block text-sm font-medium text-slate-700">Zoom Account *<Select value={slot.providerAccountKey} onValueChange={(providerAccountKey) => update(index, { providerAccountKey })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Select Zoom account" /></SelectTrigger><SelectContent>{ZOOM_PROVIDER_ACCOUNTS.map((account) => <SelectItem key={account.key} value={account.key}>{account.label}</SelectItem>)}</SelectContent></Select></label>}
-      {slot.platformType === "ZOOM" && <ZoomExpiryNotice expiry={(zoomExpiry[slot.id] && (!zoomExpiry[slot.id].providerAccountKey || zoomExpiry[slot.id].providerAccountKey === slot.providerAccountKey) ? zoomExpiry[slot.id] : undefined) ?? (slot.zoomExpiryDate ? { status: "RELIABLE", expiryDate: slot.zoomExpiryDate } : undefined)} endDate={slot.endDate} />}
+      {slot.platformType === "ZOOM" && <ZoomExpiryNotice expiry={expiryForSlot(slot, zoomExpiry) ?? (slot.zoomExpiryDate ? { status: "RELIABLE", expiryDate: slot.zoomExpiryDate } : undefined)} endDate={slot.endDate} startDate={slot.startDate} derived={Boolean(slot.endDateFromZoom || (slot.zoomExpiryDate && slot.endDate === slot.zoomExpiryDate))} />}
       {slot.platformType === "OTHER" && <label className="mt-3 block text-sm font-medium text-slate-700">Platform name<Input required value={slot.platformOtherName} onChange={(event) => update(index, { platformOtherName: event.target.value })} className="mt-2 h-11 bg-white" /></label>}
     </article>)}</div>
     <Button type="button" variant="outline" className="border-dashed" onClick={() => { const startDate = getMalaysiaDefaults().date; const teacherId = preferredTeacherId && team.includes(preferredTeacherId) ? preferredTeacherId : team[0]; setSlots([...slots, { id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: "09:00", endTime: "10:00", platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", assignmentMode: teacherId ? "FIXED" : "TEAM", teacherIds: teacherId ? [teacherId] : [] }]); }}><Plus /> Add another weekly time</Button>
@@ -1409,9 +1409,17 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
     if (!inspectsZoomExpiry) return;
     let active = true;
     api("/api/app", { method: "POST", body: JSON.stringify({ action: "inspect_zoom_slot_expiry", classId }) })
-      .then((result: Record<string, unknown>) => { if (active) setZoomExpiry(Object.fromEntries(((result.slots as Record<string, unknown>[] | undefined) ?? []).map((row) => [String(row.classSlotId), { status: String(row.status), expiryDate: row.expiryDate ? String(row.expiryDate) : null, providerAccountKey: row.providerAccountKey ? String(row.providerAccountKey) : null }]))); })
+      .then((result: Record<string, unknown>) => {
+        if (!active) return;
+        const expiry: Record<string, ZoomSlotExpiry> = Object.fromEntries(((result.slots as Record<string, unknown>[] | undefined) ?? []).map((row) => [String(row.classSlotId), { status: String(row.status), expiryDate: row.expiryDate ? String(row.expiryDate) : null, providerAccountKey: row.providerAccountKey ? String(row.providerAccountKey) : null, futureLessonsAfterExpiry: typeof row.futureLessonsAfterExpiry === "number" ? row.futureLessonsAfterExpiry : null }]));
+        setZoomExpiry(expiry);
+        // Fill only EMPTY End Dates in the draft from a RELIABLE expiry; persisted only by the normal Save.
+        setSlots((current) => applyZoomExpiryEndDates(current, expiry, initialSlots));
+      })
       .catch(() => undefined);
     return () => { active = false; };
+    // initialSlots is the stored schedule that was inspected; it is intentionally read once per Class.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [classId, inspectsZoomExpiry]);
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError("");

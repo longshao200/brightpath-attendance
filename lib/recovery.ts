@@ -6,9 +6,20 @@ export const RECOVERY_RETENTION_DAYS = 90;
 type Actor = { id: string; role: "MAIN_ADMIN" | "TEACHER" };
 type Snapshot = Record<string, unknown>;
 
-function parseSnapshot(value: unknown): Snapshot {
-  if (value && typeof value === "object") return value as Snapshot;
-  return JSON.parse(String(value)) as Snapshot;
+// Student snapshots written on SQLite 3.54+ before the subtype fix stored these
+// arrays as JSON strings. Decode them on read; stored rows are never rewritten.
+const SNAPSHOT_ARRAY_FIELDS = ["enrolments", "historicalAttendanceReferences"] as const;
+
+export function parseSnapshot(value: unknown): Snapshot {
+  const snapshot = (value && typeof value === "object" ? value : JSON.parse(String(value))) as Snapshot;
+  for (const field of SNAPSHOT_ARRAY_FIELDS) {
+    const stored = snapshot[field];
+    if (typeof stored !== "string") continue;
+    const decoded: unknown = JSON.parse(stored);
+    if (!Array.isArray(decoded)) throw new Error(`Recovery snapshot field ${field} is not a list.`);
+    snapshot[field] = decoded;
+  }
+  return snapshot;
 }
 
 export async function createClassRecoverySnapshot(classId: string, actor: Actor) {

@@ -1315,7 +1315,23 @@ export async function POST(request: Request) {
         const classId = required(body.classId, "Class");
         await ensureClassAccess(user, classId);
         const slots = await inspectZoomSlotSeriesExpiry(classId);
-        return Response.json({ ok: true, classId, slots: slots.map(({ meetingId, ...slot }) => ({ ...slot, meetingIdSuffix: meetingId ? meetingId.slice(-4) : null })) });
+        // Read-only preview for a RELIABLE expiry: how many already-materialized future
+        // Regular lessons of that exact slot the existing End Date retirement would
+        // cancel on Save (strictly after the inclusive date; OPEN/CLOSED Attendance and
+        // Zoom V3-protected lessons are never retired). Nothing is written here.
+        const today = malaysiaNow().date;
+        const v3Protected = typeof zoomLifecycleV3Enabled === "function" && zoomLifecycleV3Enabled()
+          ? " AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.entity_id=li.id AND a.id='zoom-v3-resource:' || li.id AND a.action='ZOOM_LIFECYCLE_V3')" : "";
+        const previews: (number | null)[] = [];
+        for (const slot of slots) {
+          if (slot.status !== "RELIABLE" || !slot.expiryDate) { previews.push(null); continue; }
+          const row = await db.prepare(`SELECT COUNT(*) AS count FROM lesson_instances li
+            WHERE li.class_id=? AND li.class_slot_id=? AND li.type='REGULAR' AND li.status='ACTIVE' AND li.lesson_date>=? AND li.lesson_date>?
+            AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED'))${v3Protected}`)
+            .bind(classId, slot.classSlotId, today, slot.expiryDate).first<Record<string, unknown>>();
+          previews.push(Number(row?.count ?? 0));
+        }
+        return Response.json({ ok: true, classId, slots: slots.map(({ meetingId, ...slot }, index) => ({ ...slot, meetingIdSuffix: meetingId ? meetingId.slice(-4) : null, futureLessonsAfterExpiry: previews[index] })) });
       }
       case "reconcile_zoom_class_provider": {
         const classId = required(body.classId, "Class");
