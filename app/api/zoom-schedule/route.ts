@@ -424,8 +424,15 @@ async function handlePost(request: Request) {
 
       validateZoomBookingInput({ type, lessonDate, startTime, endTime });
       if (type === "EXTRA" && [body.originalLessonId, body.originalProviderAccountKey, body.originalMeetingId].some((value) => clean(value))) return Response.json({ error: "An Extra booking must not retain a Replacement source." }, { status: 400 });
-      const classRow = await db.prepare(`SELECT c.* FROM classes c WHERE c.id=? AND c.status='ACTIVE' AND ${zoomBookableClassScope} LIMIT 1`).bind(classId).first<Row>();
+      const classRow = await db.prepare(`SELECT c.*,(SELECT a.metadata FROM audit_logs a WHERE a.id='zoom-class-meeting-type:'||c.id AND a.action='ZOOM_CLASS_MEETING_TYPE' AND a.entity_id=c.id) AS class_meeting_type_receipt FROM classes c WHERE c.id=? AND c.status='ACTIVE' AND ${zoomBookableClassScope} LIMIT 1`).bind(classId).first<Row>();
       if (!classRow || (user.role === "TEACHER" && !(await bookingTeacherAuthorized(classId, user.teacherId ?? "")))) return Response.json({ error: "Zoom Class not found or access denied." }, { status: 403 });
+      // A Class Meeting V1 Class with a No Fixed Time (type 3) meeting keeps no
+      // provider occurrences, which Zoom Replacement and Extra rely on: refuse
+      // both with a clear message until they are designed for it.
+      if (["REPLACEMENT", "EXTRA"].includes(type) && String(classRow.class_meeting_type_receipt ?? "").includes('"meetingType":3')) return Response.json({ code: "ZOOM_NO_FIXED_TIME_UNSUPPORTED", error: type === "REPLACEMENT"
+        ? "Replacement is not available for Classes using a No Fixed Time Zoom meeting."
+        : "Zoom Extra Lessons are not available yet for Classes using a No Fixed Time Zoom meeting." }, { status: 409 });
+      delete classRow.class_meeting_type_receipt;
       const teacherId = clean(body.teacherId);
       if (!await selectedBookingTeacherAuthorized(classId, teacherId)) return Response.json({ error: "Select an active saved Teaching Team member for this lesson." }, { status: 403 });
       const extraSeries = type === "EXTRA" ? await resolveExtraZoomSeries(db, classId, clean(body.classSlotId) || undefined) : null;
@@ -573,7 +580,7 @@ async function handlePost(request: Request) {
       const approvalStarted=requestStarted;
       if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can approve Zoom bookings." }, { status: 403 });
       const bookingId = clean(body.bookingId);
-      const booking = await db.prepare(`SELECT z.*,c.name AS class_name,c.subject,c.teacher_id AS class_teacher_id,c.start_date,c.weekly_day,c.start_time AS class_start_time,c.end_time AS class_end_time
+      const booking = await db.prepare(`SELECT z.*,(SELECT a.metadata FROM audit_logs a WHERE a.id='zoom-class-meeting-type:'||c.id AND a.action='ZOOM_CLASS_MEETING_TYPE' AND a.entity_id=c.id) AS class_meeting_type_receipt,c.name AS class_name,c.subject,c.teacher_id AS class_teacher_id,c.start_date,c.weekly_day,c.start_time AS class_start_time,c.end_time AS class_end_time
         FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id WHERE z.id=? AND z.status='PENDING' AND c.status='ACTIVE' AND ${zoomBookableClassScope} LIMIT 1`).bind(bookingId).first<Row>();
       if (!booking) {
         const completed=await db.prepare(`SELECT z.* FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id WHERE z.id=? AND z.status='BOOKED' AND z.lesson_type IN ('EXTRA','REPLACEMENT') AND c.status='ACTIVE' AND ${zoomBookableClassScope}`).bind(bookingId).first<Row>();
@@ -581,6 +588,13 @@ async function handlePost(request: Request) {
         if(completed)return Response.json({ok:true,id:bookingId,status:'BOOKED',lessonId:completed.approved_lesson_id,providerStatus:completed.provider_status,providerMeetingId:completed.provider_meeting_id,retried:true});
         return Response.json({ error: "Pending booking not found." }, { status: 404 });
       }
+      // A Class Meeting V1 Class with a No Fixed Time (type 3) meeting keeps no
+      // provider occurrences, which Zoom Replacement and Extra rely on: refuse
+      // both with a clear message until they are designed for it.
+      if (["REPLACEMENT", "EXTRA"].includes(String(booking.lesson_type)) && String(booking.class_meeting_type_receipt ?? "").includes('"meetingType":3')) return Response.json({ code: "ZOOM_NO_FIXED_TIME_UNSUPPORTED", error: String(booking.lesson_type) === "REPLACEMENT"
+        ? "Replacement is not available for Classes using a No Fixed Time Zoom meeting."
+        : "Zoom Extra Lessons are not available yet for Classes using a No Fixed Time Zoom meeting." }, { status: 409 });
+      delete booking.class_meeting_type_receipt;
       const timings: Record<string,number>={auth:authMs};
       const finish=(response:Response)=>{
         timings.total=performance.now()-approvalStarted;

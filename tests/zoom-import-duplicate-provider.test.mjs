@@ -82,31 +82,29 @@ for(const randomId of [false,true])test(`pre-repair import ${randomId?'arbitrary
   const untouched=h.meetings.get('ZOOM_ACCOUNT_2:5151');assert.equal(untouched.id,5151);
 });
 
-// Superseded 2026-11-28: one Class uses one Zoom Account + Meeting ID across its Weekly Slots.
-for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`Created Class ${account}/${account}: multi-slot Class creates and verifies exactly one shared meeting`,async t=>{
-  const h=await zoomRepairFixture(t),body={action:'add_class',mutationId:crypto.randomUUID(),name:'Created',subject:'Math',teacherIds:['qa-ngck'],startDate:h.date,calendarSyncEnabled:false,weeklySlots:[0,1].map(i=>({id:crypto.randomUUID(),providerAccountKey:account,startDate:h.deps.addDays(h.date,i),startTime:'18:00',endTime:'19:00',platformType:'ZOOM',assignmentMode:'FIXED',teacherIds:['qa-ngck'],status:'ACTIVE'}))};
-  const saved=await h.call('ngck','app',body);assert.equal(saved.status,201);assert.equal(saved.body.zoomSync,'MATCHED');
-  assert.deepEqual(posts(h).map(c=>c.account),[account]);
+// Approved 2026-11-28 (Class Meeting V1): a NEW BrightPath Class owns one Zoom
+// Account + Meeting ID. Pre-existing Classes keep one meeting per slot; that
+// behaviour is asserted against main in zoom-class-meeting-legacy-parity.test.mjs.
+for(const accounts of [['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'],['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_1'],['ZOOM_ACCOUNT_2','ZOOM_ACCOUNT_2']])test(`Created Class ${accounts.join('/')}: a new multi-slot Class creates and verifies one Class meeting, and mixed accounts are refused before any write`,async t=>{
+  const h=await zoomRepairFixture(t),body={action:'add_class',mutationId:crypto.randomUUID(),name:'Created',subject:'Math',teacherIds:['qa-ngck'],startDate:h.date,calendarSyncEnabled:false,weeklySlots:accounts.map((account,i)=>({id:crypto.randomUUID(),providerAccountKey:account,startDate:h.deps.addDays(h.date,i),startTime:'18:00',endTime:'19:00',platformType:'ZOOM',assignmentMode:'FIXED',teacherIds:['qa-ngck'],status:'ACTIVE'}))};
+  const saved=await h.call('ngck','app',body);
+  if(accounts[0]!==accounts[1]){assert.equal(saved.status,409);assert.equal(saved.body.code,'ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH');assert.deepEqual(mutations(h),[]);return;}
+  assert.equal(saved.status,201);assert.equal(saved.body.zoomSync,'MATCHED');
+  assert.deepEqual(posts(h).map(c=>c.account),[accounts[0]]);
   const identities=(await h.exec('SELECT provider_account_key,zoom_meeting_id FROM zoom_class_mappings WHERE class_id=?',[saved.body.id])).results;
   assert.equal(identities.length,1);assert.ok(h.meetings.has(`${identities[0].provider_account_key}:${identities[0].zoom_meeting_id}`));
   assert.equal((await h.call('ngck','app',{action:'retry_zoom_class_setup',classId:saved.body.id})).status,200);assert.equal(posts(h).length,1);
 });
 
-test('Created Class ZOOM_ACCOUNT_1/ZOOM_ACCOUNT_2: mixed Zoom Accounts cannot share one Meeting ID and are rejected before any write',async t=>{
-  const h=await zoomRepairFixture(t),before=(await h.exec('SELECT id FROM classes ORDER BY id')).results;
-  const body={action:'add_class',mutationId:crypto.randomUUID(),name:'Created',subject:'Math',teacherIds:['qa-ngck'],startDate:h.date,calendarSyncEnabled:false,weeklySlots:['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'].map((account,i)=>({id:crypto.randomUUID(),providerAccountKey:account,startDate:h.deps.addDays(h.date,i),startTime:'18:00',endTime:'19:00',platformType:'ZOOM',assignmentMode:'FIXED',teacherIds:['qa-ngck'],status:'ACTIVE'}))};
-  const saved=await h.call('ngck','app',body);assert.equal(saved.status,409);assert.equal(saved.body.code,'ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH');
-  assert.deepEqual((await h.exec('SELECT id FROM classes ORDER BY id')).results,before);assert.deepEqual(mutations(h),[]);
-});
-
-test('a slot on another Zoom Account cannot join an imported Class meeting and is rejected without a new POST',async t=>{
+test('same numeric meeting ID on another account and same titles do not link a new independent slot to the import',async t=>{
   const f=await imported(t),{h}=f;
   h.meetings.set('ZOOM_ACCOUNT_2:9191',{...structuredClone(h.meetings.get('ZOOM_ACCOUNT_1:9191')),host_id:'different-host'});
   const independent={...f.body.weeklySlots[0],id:crypto.randomUUID(),providerAccountKey:'ZOOM_ACCOUNT_2',startDate:h.deps.addDays(h.date,1)};
-  const saved=await edit(f,[...f.body.weeklySlots,independent]);assert.equal(saved.status,409);assert.equal(saved.body.code,'ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH');
-  assert.equal((await h.exec('SELECT COUNT(*) AS n FROM class_weekly_slots WHERE id=?',[independent.id])).results[0].n,0);
-  assert.equal(posts(h).length,0);assert.equal(h.meetings.get('ZOOM_ACCOUNT_2:9191').host_id,'different-host');
-  assert.equal((await retry(f)).status,200);assert.equal(posts(h).length,0);
+  const saved=await edit(f,[...f.body.weeklySlots,independent]);assert.equal(saved.status,200);
+  assert.equal((await sync(f,saved.body.changedZoomSlotIds)).status,200);
+  assert.deepEqual(posts(h).map(c=>c.account),['ZOOM_ACCOUNT_2']);
+  assert.equal(h.meetings.get('ZOOM_ACCOUNT_2:9191').host_id,'different-host');
+  assert.equal((await retry(f)).status,200);assert.equal(posts(h).length,1);
 });
 
 for(const postgres of [false,true])test(`${postgres?'PostgreSQL':'SQLite'} failed import verification commits no Class or mapping and cannot POST`,async t=>{
@@ -212,7 +210,7 @@ test('explicit original-slot legacy conversion transfers exact ownership and reu
   assert.deepEqual(mutations(h),[]);
 });
 
-for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'}: legacy multi-meeting Class never gains another Meeting ID; ordinary Create Class is unaffected`,async t=>{
+for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'}: legacy residue does not block ordinary Create Class or Add Zoom Slot`,async t=>{
   const h=await zoomRepairFixture(t,postgres);
   await h.exec("INSERT INTO zoom_class_mappings(provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state) VALUES('ZOOM_ACCOUNT_1','6161','qa-fixed',NULL,'qa-host','QA Zoom · Math','LINKED','MATCHED')");
   const history=await h.exec('SELECT * FROM attendance_records ORDER BY id');
@@ -222,15 +220,12 @@ for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'}: le
   const slots=[['qa-fixed-slot','ZOOM_ACCOUNT_1','09:00','10:00'],['qa-zoom-sibling-slot','ZOOM_ACCOUNT_2','12:00','13:00'],['qa-added-slot','ZOOM_ACCOUNT_1','18:00','19:00']].map(([id,providerAccountKey,startTime,endTime])=>({id,providerAccountKey,startTime,endTime,startDate:h.date,platformType:'ZOOM',status:'ACTIVE',assignmentMode:'FIXED',teacherIds:['qa-ngck']}));
   const saved=await h.call('qa-admin','app',{action:'edit_class',classId:'qa-fixed',name:'QA Zoom',subject:'Math',teacherId:'qa-junwei',teacherIds:['qa-junwei','qa-ngck'],startDate:h.date,weeklySlots:slots});
   assert.equal(saved.status,200,JSON.stringify(saved.body));
-  // The Class already holds several per-slot meetings, so the added slot is
-  // reported instead of creating a further Meeting ID.
-  const result=await h.sync.reconcileZoomClassSlots('qa-fixed','qa-admin',saved.body.changedZoomSlotIds);
-  assert.equal(result.status,'FAILED');assert.deepEqual(result.failures.map(row=>row.classSlotId),['qa-added-slot']);
-  assert.equal(posts(h).length,0);assert.equal(h.calls.filter(c=>c.method==='DELETE').length,0);
+  assert.equal((await h.sync.reconcileZoomClassSlots('qa-fixed','qa-admin',saved.body.changedZoomSlotIds)).status,'MATCHED');
+  assert.equal(posts(h).length,1);assert.equal(h.calls.filter(c=>c.method==='DELETE').length,0);
   const after=await h.identity();for(const row of original.results)assert.ok(after.results.some(candidate=>candidate.provider_account_key===row.provider_account_key&&candidate.zoom_meeting_id===row.zoom_meeting_id&&candidate.class_slot_id===row.class_slot_id));
   const created=await h.call('ngck','app',{action:'add_class',mutationId:crypto.randomUUID(),name:'Ordinary Class',subject:'Math',startDate:h.date,teacherIds:['qa-ngck'],weeklySlots:[{...slots[2],id:crypto.randomUUID()}]});
   assert.equal(created.status,201,JSON.stringify(created.body));assert.equal(created.body.zoomSync,'MATCHED');
-  assert.equal(posts(h).length,1);
+  assert.equal(posts(h).length,2);
   assert.deepEqual(await h.exec('SELECT * FROM attendance_records ORDER BY id'),history);
 });
 

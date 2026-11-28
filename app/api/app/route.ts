@@ -45,24 +45,6 @@ function id() {
 
 type WeeklySlotInput = { id: string; weekday: number; startDate: string; endDate: string | null; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; providerAccountKey: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
 
-/** One Regular Class shares one Zoom Account + Meeting ID across all of its
- * Zoom Weekly Slots. Identical slot times use a fixed-time series (type 8);
- * differing times use a No Fixed Time meeting (type 3). A Meeting ID belongs
- * to one Zoom Account, so mixed accounts are rejected before any write. */
-function classZoomMeetingConflict(slots: WeeklySlotInput[] | null) {
-  const zoom = (slots ?? []).filter((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM");
-  if (zoom.length < 2) return null;
-  if (new Set(zoom.map((slot) => String(slot.providerAccountKey ?? ""))).size > 1) return Response.json({ code: "ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH",
-    error: "All Zoom Weekly Slots in one Class share one Zoom Meeting ID, so they must use the same Zoom Account. Nothing was saved." }, { status: 409 });
-  return null;
-}
-
-/** Slots whose times differ need a No Fixed Time meeting (Rule B). */
-function classZoomSlotsDifferInTime(slots: WeeklySlotInput[] | null) {
-  const zoom = (slots ?? []).filter((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM");
-  return new Set(zoom.map((slot) => `${slot.startTime.slice(0, 5)}-${slot.endTime.slice(0, 5)}`)).size > 1;
-}
-
 function stringIds(value: unknown) {
   return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
 }
@@ -763,7 +745,7 @@ export async function GET(request: Request) {
     const authorizedClassIds = (classes.results as Record<string, unknown>[]).map((row) => String(row.id));
     // Calendar metadata depends on the authorized Classes, not on the other
     // relationship reads. Keep all existing queries in one read-only phase.
-    const [accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, accessibleLegacyZoomMappings, teacherZoomAccess, substituteDuties, calendarLinks, calendarConnections] = await Promise.all([
+    const [accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, accessibleLegacyZoomMappings, teacherZoomAccess, substituteDuties, calendarLinks, calendarConnections, classMeetingTypeRows] = await Promise.all([
       db.prepare(`SELECT s.*,
       CASE WHEN s.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),CASE WHEN s.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id,
       CASE WHEN s.assignment_mode='TEAM' THEN 'Teaching Team' ELSE COALESCE((SELECT t.english_name FROM class_slot_teachers st JOIN teachers t ON t.id=st.teacher_id WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),CASE WHEN s.assignment_mode='LEGACY' THEN ct.english_name END) END AS teacher_name
@@ -804,6 +786,9 @@ export async function GET(request: Request) {
         FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id WHERE li.class_id IN (${authorizedClassIds.map(()=>"?").join(",")})`)
         .bind(...authorizedClassIds).all<Record<string,unknown>>() : Promise.resolve({results:[]}),
       db.prepare("SELECT teacher_id,calendar_id,calendar_sync_default_enabled FROM teacher_calendar_connections WHERE provider='GOOGLE'").all<Record<string,unknown>>(),
+      db.prepare(`SELECT a.entity_id AS class_id,a.metadata FROM audit_logs a JOIN classes c ON c.id=a.entity_id
+      WHERE a.action='ZOOM_CLASS_MEETING_TYPE' AND a.id='zoom-class-meeting-type:'||a.entity_id
+        AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?))`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>(),
     ]);
     const relationshipQueriesCompletedAt = performance.now();
     const rawOccurrences = buildEffectiveOccurrences(classes.results as Record<string, unknown>[], upcomingInstances.results as Record<string, unknown>[], accessibleSlots.results, today, selectedWeekStart, selectedWeekEnd);
@@ -833,6 +818,7 @@ export async function GET(request: Request) {
         weeklySlots: accessibleSlots.results,
         slotTeachers: accessibleSlotTeachers.results,
         slotProviderMappings: accessibleSlotProviderMappings.results,
+        classZoomMeetingTypes: (classMeetingTypeRows?.results ?? []).map((row) => ({ class_id: row.class_id, meeting_type: Number(JSON.parse(String(row.metadata)).meetingType) })),
         legacyZoomMappings: accessibleLegacyZoomMappings.results,
         substituteDuties: substituteDuties.results,
         upcoming,
@@ -1112,8 +1098,14 @@ export async function POST(request: Request) {
         const importingExistingZoomMeeting = usesImportedMeeting;
         const team = [...new Set([...(assignedTeacherId ? [assignedTeacherId] : []), ...requestedTeam])];
         await validateTeachingTeam(db, body.teacherIds, team, slots);
-        const classMeetingConflict = classZoomMeetingConflict(slots);
-        if (classMeetingConflict) return classMeetingConflict;
+        // Class Meeting V1: a new BrightPath (non-import) V2 Class owns one Zoom
+        // Account + one Meeting ID whose type is fixed here, once: identical
+        // Start AND End Time on every Zoom slot → Fixed Time (8), else No Fixed
+        // Time (3). Imported and pre-existing Classes never carry this policy.
+        const classMeetingV1 = Boolean(slots) && !importSource;
+        const v1ZoomSlots = classMeetingV1 ? (slots ?? []).filter((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM") : [];
+        if (new Set(v1ZoomSlots.map((slot) => String(slot.providerAccountKey ?? ""))).size > 1) return Response.json({ code: "ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH",
+          error: "All Zoom Weekly Slots in one Class share one Zoom Meeting ID, so they must use the same Zoom Account. Nothing was saved." }, { status: 409 });
         const retried = await db.prepare("SELECT id FROM classes WHERE id=? LIMIT 1").bind(classId).first<Record<string, unknown>>();
         if (retried) {
           const existing = await ensureClassAccess(user, classId);
@@ -1170,6 +1162,11 @@ export async function POST(request: Request) {
           db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,CASE WHEN EXISTS (SELECT 1 FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=? AND class_slot_id=? AND disposition='LINKED') THEN 'ZOOM_CLASS_IMPORT' ELSE NULL END,'CLASS',?,?)")
             .bind(`zoom-class-import:${classId}`, user.id, importPlan.account, importPlan.meetingId, classId, importPlan.slots[0].id, classId, JSON.stringify({providerAccountKey: importPlan.account, meetingId: importPlan.meetingId, slotIds: importPlan.slots.map(slot => slot.id)})),
         ] : [];
+        if (classMeetingV1) relationshipWrites.push(
+          db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_CLASS_MEETING_POLICY','CLASS',?,?)")
+            .bind(`zoom-class-policy:${classId}`, user.id, classId, JSON.stringify({ policy: "CLASS_MEETING_V1" })),
+          ...(v1ZoomSlots.length ? [db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_CLASS_MEETING_TYPE','CLASS',?,?)")
+            .bind(`zoom-class-meeting-type:${classId}`, user.id, classId, JSON.stringify({ policy: "CLASS_MEETING_V1", meetingType: new Set(v1ZoomSlots.map((slot) => `${slot.startTime.slice(0, 5)}-${slot.endTime.slice(0, 5)}`)).size > 1 ? 3 : 8, providerAccountKey: String(v1ZoomSlots[0].providerAccountKey) }))] : []));
         await db.batch([insertClass, ...relationshipWrites, ...importWrites]);
         const dbCompletedAt = performance.now();
         const malaysia = malaysiaNow();
@@ -1224,12 +1221,27 @@ export async function POST(request: Request) {
           const owner = await db.prepare("SELECT class_id FROM class_weekly_slots WHERE id=? LIMIT 1").bind(slot.id).first<Record<string, unknown>>();
           if (owner && String(owner.class_id) !== classId) throw new Response(JSON.stringify({ error: "Weekly Slot not found for this Class." }), { status: 403 });
         }
-        // Classes still holding several per-slot meetings from earlier schedules keep them unchanged.
-        const classMeetingConflict = classZoomMeetingConflict(slots);
-        if (classMeetingConflict && Number((await db.prepare("SELECT COUNT(*) AS n FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED'").bind(classId).first<Record<string, unknown>>())?.n ?? 0) <= 1) return classMeetingConflict;
-        // An imported (teacher-owned) Zoom meeting is never converted to No Fixed Time by BrightPath.
-        if (classZoomSlotsDifferInTime(slots) && await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_IMPORT' AND entity_id=? LIMIT 1").bind(`zoom-class-import:${classId}`, classId).first()) return Response.json({ code: "ZOOM_IMPORTED_MEETING_TYPE_LOCKED",
-          error: "This Class uses an imported Zoom meeting, so every Zoom Weekly Slot must keep the same Start and End Time. BrightPath will not change an imported meeting's Zoom type. Nothing was saved." }, { status: 409 });
+        // Class Meeting V1 only: the locked Zoom Meeting Type and Account are
+        // checked before any write, and a mismatching edit is rejected whole.
+        const classMeetingReceipts = slots ? (await db.prepare("SELECT id,action,metadata FROM audit_logs WHERE id IN (?,?) AND entity_id=?")
+          .bind(`zoom-class-policy:${classId}`, `zoom-class-meeting-type:${classId}`, classId).all<Record<string, unknown>>()).results : [];
+        let classMeetingTypeWrite: ReturnType<typeof db.prepare> | null = null;
+        if (classMeetingReceipts.some((row) => row.id === `zoom-class-policy:${classId}` && row.action === "ZOOM_CLASS_MEETING_POLICY")) {
+          const lockRow = classMeetingReceipts.find((row) => row.id === `zoom-class-meeting-type:${classId}` && row.action === "ZOOM_CLASS_MEETING_TYPE");
+          const lock = lockRow ? JSON.parse(String(lockRow.metadata)) as { meetingType?: number; providerAccountKey?: string } : null;
+          const zoom = (slots ?? []).filter((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM");
+          const accounts = new Set(zoom.map((slot) => String(slot.providerAccountKey ?? "")));
+          const meetingType = new Set(zoom.map((slot) => `${slot.startTime.slice(0, 5)}-${slot.endTime.slice(0, 5)}`)).size > 1 ? 3 : 8;
+          if (lock && !zoom.length && await db.prepare("SELECT 1 FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' LIMIT 1").bind(classId).first())
+            return Response.json({ code: "ZOOM_CLASS_MEETING_SLOT_REQUIRED", error: "Unable to edit Class. A Class with a Zoom meeting must keep at least one Zoom Weekly Slot." }, { status: 409 });
+          if (accounts.size > 1 || (lock?.providerAccountKey && zoom.length && !accounts.has(lock.providerAccountKey))) return Response.json({ code: "ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH",
+            error: "Unable to edit Class. Every Zoom Weekly Slot must use this Class's Zoom Account." }, { status: 409 });
+          if (lock && zoom.length && meetingType !== lock.meetingType) return Response.json({ code: "ZOOM_MEETING_TYPE_LOCKED",
+            error: "Unable to edit Class. The updated Weekly Schedule does not match the existing Zoom Meeting Type.", meetingType: lock.meetingType }, { status: 409 });
+          // A V1 Class created without Zoom fixes its type at its first save with Zoom slots.
+          if (!lock && zoom.length) classMeetingTypeWrite = db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_CLASS_MEETING_TYPE','CLASS',?,?) ON CONFLICT(id) DO NOTHING")
+            .bind(`zoom-class-meeting-type:${classId}`, user.id, classId, JSON.stringify({ policy: "CLASS_MEETING_V1", meetingType, providerAccountKey: String(zoom[0].providerAccountKey) }));
+        }
         const legacySourceSlots = (slots ?? []).filter((slot) => slot.legacyMappingSource && slot.platformType === "ZOOM");
         let legacyZoomMapping: Record<string, unknown> | null = null;
         if (legacySourceSlots.length) {
@@ -1287,6 +1299,7 @@ export async function POST(request: Request) {
         if (legacyZoomMapping && legacySourceSlots[0]) relationshipWrites.push(db.prepare(`UPDATE zoom_class_mappings SET class_slot_id=?,updated_at=CURRENT_TIMESTAMP
           WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND class_slot_id IS NULL AND disposition='LINKED'`)
           .bind(legacySourceSlots[0].id, classId, legacyZoomMapping.provider_account_key, legacyZoomMapping.zoom_meeting_id));
+        if (classMeetingTypeWrite) relationshipWrites.push(classMeetingTypeWrite);
         await db.batch([updateClass, ...relationshipWrites]);
         const dbCompletedAt = performance.now();
         console.info("brightpath_class_write_committed", { path: "/api/app", operation: "edit_class", class_id: classId, class_saved: true, weekly_slot_ids: slots?.map((slot) => slot.id) ?? [] });
@@ -1827,7 +1840,12 @@ export async function POST(request: Request) {
           const sourceStatus=['CREATING','CREATED'].includes(phase)?'UNCONFIRMED':'BLOCKED';
           return {originalRestoreStatus:sourceStatus,sourceRecoveryOperationId:replacementCancellation.operationId,partialSuccess:true,originalRestoreWarning:`Replacement cancelled. Original Regular recovery ${sourceStatus==='UNCONFIRMED'?'pending verification':'blocked'}: ${failure} Retry original Regular recovery from the cancelled Replacement.`,originalLessonId:original.id,reactivatedOccurrence:null};
         }
-        const requestedOccurrence = occurrenceId ? await db.prepare("SELECT id,class_id,class_slot_id,teacher_id,substitute_teacher_id,type,status,lesson_date,start_time,end_time,replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string,unknown>>() : null;
+        const requestedOccurrence = occurrenceId ? await db.prepare(`SELECT id,class_id,class_slot_id,teacher_id,substitute_teacher_id,type,status,lesson_date,start_time,end_time,replaces_lesson_id,
+          (SELECT 1 FROM audit_logs a WHERE a.id='zoom-class-meeting-type:'||lesson_instances.class_id AND a.action='ZOOM_CLASS_MEETING_TYPE' AND a.entity_id=lesson_instances.class_id AND a.metadata LIKE '%"meetingType":3%') AS class_meeting_no_fixed_time
+          FROM lesson_instances WHERE id=? LIMIT 1`).bind(occurrenceId).first<Record<string,unknown>>() : null;
+        // Zoom holds no occurrence for a Regular of a V1 No Fixed Time Class: its cancellation changes BrightPath only.
+        const noFixedTimeRegular = requestedOccurrence?.type === "REGULAR" && Boolean(requestedOccurrence.class_meeting_no_fixed_time);
+        if (requestedOccurrence) delete requestedOccurrence.class_meeting_no_fixed_time;
         if (occurrenceId) {
           if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user,occurrenceId);
           const occurrence = requestedOccurrence;
@@ -1835,7 +1853,7 @@ export async function POST(request: Request) {
           if (occurrence.type === "EXTRA" && await db.prepare("SELECT 1 FROM zoom_booking_requests WHERE approved_lesson_id=? AND lesson_type='EXTRA' AND provider_meeting_kind='RECURRING'").bind(occurrenceId).first()) {
             return Response.json({ error: "This Extra uses a Class recurring Zoom occurrence. Cancellation requires exact-occurrence reconciliation.", code: "ZOOM_EXTRA_CANCEL_UNSUPPORTED" }, { status: 409 });
           }
-          if(occurrence.type==='REGULAR'&&(await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND COALESCE(ws.platform_type,c.platform_type)='ZOOM'").bind(occurrenceId).first()||await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first())){
+          if(occurrence.type==='REGULAR'&&!noFixedTimeRegular&&(await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND COALESCE(ws.platform_type,c.platform_type)='ZOOM'").bind(occurrenceId).first()||await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first())){
             const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
             try{
               const lifecycleStarted=performance.now();
@@ -1848,7 +1866,7 @@ export async function POST(request: Request) {
             }catch(error){return Response.json({error:error instanceof Error?error.message:'Soft Cancel is blocked.',code:'ZOOM_SOFT_CANCEL_BLOCKED'},{status:409});}
           }
           const replacementIsZoom=occurrence.type==='REPLACEMENT'&&(classRow.platform_type==='ZOOM'||Boolean(await db.prepare("SELECT 1 FROM lesson_instances li JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND ws.platform_type='ZOOM'").bind(occurrenceId).first())||Boolean(await db.prepare("SELECT 1 FROM zoom_booking_requests WHERE approved_lesson_id=? AND provider_account_key IS NOT NULL").bind(occurrenceId).first()));
-          if(occurrence.type!=='EXTRA'&&((typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled())||(replacementIsZoom&&await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first()))){
+          if(occurrence.type!=='EXTRA'&&!noFixedTimeRegular&&((typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled())||(replacementIsZoom&&await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first()))){
             const zoom=await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND COALESCE(ws.platform_type,c.platform_type)='ZOOM'").bind(occurrenceId).first();
             if(zoom||replacementIsZoom){
               const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER'){await ensureLessonAttendanceAccess(user,occurrenceId);if(occurrence.replaces_lesson_id)await ensureLessonAttendanceAccess(user,String(occurrence.replaces_lesson_id));}return true;}catch{return false;}};
@@ -1884,7 +1902,7 @@ export async function POST(request: Request) {
             let restoredProviderCleanup;
             try{restoredProviderCleanup=await cancelRestoredZoomProvider(occurrenceId);}catch{return Response.json({error:'The restored Zoom meeting cancellation remains unconfirmed.',code:'ZOOM_OCCURRENCE_CANCEL_FAILED'},{status:502});}
             const providerStartedAt = performance.now();
-            const zoomOccurrenceCleanup = occurrence.type === "REGULAR"&&restoredProviderCleanup.status==='SKIPPED'
+            const zoomOccurrenceCleanup = occurrence.type === "REGULAR"&&!noFixedTimeRegular&&restoredProviderCleanup.status==='SKIPPED'
               ? await removeZoomClassOccurrence(classId, String(occurrence.lesson_date), String(occurrence.start_time), text(occurrence.class_slot_id) || undefined)
               : { status: "SKIPPED" as const };
             console.info("brightpath_cancel_lesson_provider_timing", { occurrence_id: occurrenceId, provider_ms: Math.round(performance.now() - providerStartedAt), status: zoomOccurrenceCleanup.status });
@@ -1937,7 +1955,7 @@ export async function POST(request: Request) {
             }
           }
           let zoomOccurrenceCleanup: { status: string } = { status: "SKIPPED" };
-          if (occurrence.type === "REGULAR"&&restoredProviderCleanup.status==='SKIPPED') {
+          if (occurrence.type === "REGULAR"&&!noFixedTimeRegular&&restoredProviderCleanup.status==='SKIPPED') {
             const providerStartedAt = performance.now();
             zoomOccurrenceCleanup = await removeZoomClassOccurrence(classId, String(occurrence.lesson_date), String(occurrence.start_time), text(occurrence.class_slot_id) || undefined);
             providerRequestMs += performance.now() - providerStartedAt;
@@ -1963,11 +1981,14 @@ export async function POST(request: Request) {
         if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user,occurrenceId);
         const occurrence = await db.prepare("SELECT id, class_id, class_slot_id, type, status, lesson_date, start_time, end_time, teacher_id, calendar_sync_enabled, replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string, unknown>>();
         if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
-        const platform = await db.prepare(`SELECT COALESCE(ws.platform_type,c.platform_type) AS platform_type, ws.id AS class_slot_id FROM lesson_instances li
+        const platform = await db.prepare(`SELECT COALESCE(ws.platform_type,c.platform_type) AS platform_type, ws.id AS class_slot_id,
+          (SELECT 1 FROM audit_logs a WHERE a.id='zoom-class-meeting-type:'||c.id AND a.action='ZOOM_CLASS_MEETING_TYPE' AND a.entity_id=c.id AND a.metadata LIKE '%"meetingType":3%') AS class_meeting_no_fixed_time FROM lesson_instances li
           JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=c.id WHERE li.id=?`).bind(occurrenceId).first<Record<string, unknown>>();
         if (occurrence.class_slot_id && !platform?.class_slot_id) return Response.json({error:"The lesson slot does not belong to this Class.",code:"LESSON_SLOT_MISMATCH"},{status:409});
+        // Zoom holds no occurrence for a Regular of a V1 No Fixed Time Class: Restore reactivates it in BrightPath only.
+        const noFixedTimeRegular = occurrence.type === "REGULAR" && platform?.platform_type === "ZOOM" && Boolean(platform?.class_meeting_no_fixed_time);
         const isZoom = platform?.platform_type === "ZOOM"||Boolean(occurrence.type==='REPLACEMENT'&&await db.prepare("SELECT 1 FROM zoom_booking_requests WHERE approved_lesson_id=? AND class_id=? AND provider_account_key IS NOT NULL").bind(occurrenceId,classId).first());
-        if(occurrence.type==='REGULAR'&&(isZoom||await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first())){
+        if(occurrence.type==='REGULAR'&&!noFixedTimeRegular&&(isZoom||await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first())){
           const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
           try{
             const work=zoomRegularSoftAction('RESTORE',occurrence,body,user.id,authorized);
@@ -1976,7 +1997,7 @@ export async function POST(request: Request) {
             if(result){deferLifecycleCalendarSync([occurrenceId],'restore_lesson');return Response.json(result);}
           }catch(error){return Response.json({error:error instanceof Error?error.message:'Original Zoom occurrence verification failed.',code:'ZOOM_SOFT_RESTORE_BLOCKED'},{status:409});}
         }
-        if(isZoom&&typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()&&occurrence.type==='REGULAR'&&await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first()){
+        if(isZoom&&!noFixedTimeRegular&&typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()&&occurrence.type==='REGULAR'&&await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first()){
           const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
           try{
             const result=await zoomV3LessonAction('RESTORE',occurrence,body,user.id,authorized);
@@ -2032,7 +2053,7 @@ export async function POST(request: Request) {
           if (occurrence.type==='REGULAR'&&(!schedule || String(occurrence.lesson_date) < String(schedule.start_date) || (schedule.end_date && String(occurrence.lesson_date) > String(schedule.end_date).slice(0,10)) || weekdayFromCalendarDate(String(occurrence.lesson_date)) !== Number(schedule.weekday)
             || String(schedule.start_time).slice(0,5) !== String(occurrence.start_time).slice(0,5) || String(schedule.end_time).slice(0,5) !== String(occurrence.end_time).slice(0,5)
             || malaysiaLessonTiming(String(occurrence.lesson_date),String(occurrence.start_time),String(occurrence.end_time)).ended)) return Response.json({error:"This cancelled occurrence no longer matches an eligible future Zoom schedule.",code:"ZOOM_RESTORE_SCHEDULE_MISMATCH"},{status:409});
-          const work=restoreZoomClassOccurrence(classId,String(occurrence.lesson_date),String(occurrence.start_time),text(occurrence.class_slot_id)||undefined,String(occurrence.end_time),occurrenceId,user.id,replacementRecovery);
+          const work=noFixedTimeRegular?Promise.resolve({status:"MATCHED" as const}):restoreZoomClassOccurrence(classId,String(occurrence.lesson_date),String(occurrence.start_time),text(occurrence.class_slot_id)||undefined,String(occurrence.end_time),occurrenceId,user.id,replacementRecovery);
           if(typeof waitUntil==='function')waitUntil(work.then(()=>undefined,()=>undefined));
           const zoomRestore=await work;
           if (zoomRestore.status === "MATCHED" && "providerAccountKey" in zoomRestore) verifiedProviderIdentity = {provider_account_key:zoomRestore.providerAccountKey,zoom_meeting_id:zoomRestore.zoomMeetingId,zoom_host_id:zoomRestore.zoomHostId,zoom_join_url:zoomRestore.joinUrl,zoom_start_time:zoomRestore.startTime,zoom_duration:zoomRestore.duration,zoom_timezone:zoomRestore.timezone};

@@ -2,271 +2,261 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {zoomRepairFixture} from './support/zoom-repair-runtime.mjs';
-import {constructZoomClassPrefill} from '../lib/zoom-import-prefill.mjs';
 import {removeFutureZoomOccurrences} from '../lib/zoom-class-lifecycle.mjs';
 import {classZoomMeetingMode,nextWeeklySlotTimes} from '../lib/class-weekly-schedule.mjs';
 
-// Confirmed requirement (2026-11-28): one Regular / Shared Class uses one Zoom
-// Account + Meeting ID across all of its Weekly Slots. Identical slot times use
-// a Fixed Time recurring meeting (type 8, Rule A); any differing Start or End
-// Time uses a recurring meeting with No Fixed Time (type 3, Rule B). Adding,
-// removing or editing a Weekly Slot keeps that same Meeting ID.
+// Class Meeting V1 (owner-approved redesign, 2026-11-28). Only a Class created in
+// BrightPath after this release follows these rules. It owns ONE Zoom Account +
+// ONE Meeting ID whose type is fixed at creation: identical Start AND End Time on
+// every Zoom slot → Fixed Time (type 8, Rule A); any difference → No Fixed Time
+// (type 3, Rule B). The type never changes, and an edit that breaks it is
+// rejected before any write. Imported and pre-existing Classes: see
+// tests/zoom-class-meeting-legacy-parity.test.mjs.
+const MISMATCH='Unable to edit Class. The updated Weekly Schedule does not match the existing Zoom Meeting Type.';
 const posts=h=>h.calls.filter(c=>c.method==='POST');
 const deletes=h=>h.calls.filter(c=>c.method==='DELETE');
 const patches=h=>h.calls.filter(c=>c.method==='PATCH');
+const writes=h=>h.calls.filter(c=>['POST','PATCH','DELETE'].includes(c.method));
 const zoomDay=date=>new Date(`${date}T00:00:00Z`).getUTCDay()+1;
+const days=slots=>slots.map(s=>zoomDay(s.startDate)).sort((a,b)=>a-b).join(',');
+// No PATCH may ever carry a meeting type: BrightPath never converts a meeting.
+const noTypePatch=h=>assert.deepEqual(patches(h).filter(c=>c.body&&'type' in c.body),[]);
 
-async function created(t,account='ZOOM_ACCOUNT_1',days=[0,2],postgres=false){
+async function created(t,account='ZOOM_ACCOUNT_1',dayList=[0,2],postgres=false){
   const h=await zoomRepairFixture(t,postgres);
   // A day is an offset from the fixture date, or {offset,startTime,endTime} to vary the slot time.
   const slot=(offset,{startTime='18:00',endTime='19:00'}={})=>({id:crypto.randomUUID(),providerAccountKey:account,startDate:h.deps.addDays(h.date,offset),startTime,endTime,platformType:'ZOOM',assignmentMode:'FIXED',teacherIds:['qa-ngck'],status:'ACTIVE'});
-  const body={action:'add_class',mutationId:crypto.randomUUID(),name:'Shared',subject:'Math',teacherIds:['qa-ngck'],startDate:h.date,calendarSyncEnabled:false,weeklySlots:days.map(day=>typeof day==='number'?slot(day):slot(day.offset,day))};
-  const unrelated={mappings:await h.identity(),meetings:structuredClone([...h.meetings.entries()]),attendance:await h.exec('SELECT * FROM attendance_records ORDER BY id'),lessons:await h.exec("SELECT * FROM lesson_instances WHERE class_id='qa-fixed' ORDER BY id")};
-  const saved=await h.call('qa-admin','app',body);assert.equal(saved.status,201,JSON.stringify(saved.body));assert.equal(saved.body.zoomSync,'MATCHED');
+  const body={action:'add_class',mutationId:crypto.randomUUID(),name:'Shared',subject:'Math',teacherIds:['qa-ngck'],startDate:h.date,calendarSyncEnabled:false,weeklySlots:dayList.map(day=>typeof day==='number'?slot(day):slot(day.offset,day))};
+  const unrelated={mappings:(await h.identity()).results.filter(r=>r.class_id==='qa-fixed'),meetings:structuredClone([...h.meetings.entries()]),attendance:await h.exec('SELECT * FROM attendance_records ORDER BY id'),lessons:await h.exec("SELECT * FROM lesson_instances WHERE class_id='qa-fixed' ORDER BY id")};
+  const saved=await h.call('qa-admin','app',body);assert.equal(saved.status,201,JSON.stringify(saved.body));
   const classId=saved.body.id;
+  const save=slots=>h.call('qa-admin','app',{...body,action:'edit_class',classId,weeklySlots:slots});
   const edit=async slots=>{
-    const result=await h.call('qa-admin','app',{...body,action:'edit_class',classId,weeklySlots:slots});
+    const result=await save(slots);
     if(result.status!==200)return result;
     const synced=await h.call('qa-admin','app',{action:'sync_saved_class_zoom',classId,changedZoomSlotIds:result.body.changedZoomSlotIds});
     assert.equal(synced.status,200,JSON.stringify(synced.body));
     return {...result,synced};
   };
-  const mappings=async()=>(await h.exec('SELECT provider_account_key,zoom_meeting_id,class_slot_id FROM zoom_class_mappings WHERE class_id=?',[classId])).results;
-  // The Class Detail projection each Weekly Slot reports to the UI.
+  const mappings=async()=>(await h.exec('SELECT provider_account_key,zoom_meeting_id,class_slot_id FROM zoom_class_mappings WHERE class_id=?',[classId])).results.map(r=>({...r}));
+  const meeting=async()=>{const [row]=await mappings();return h.meetings.get(`${row.provider_account_key}:${row.zoom_meeting_id}`);};
+  const receipts=async()=>(await h.exec("SELECT id,action,metadata FROM audit_logs WHERE entity_id=? AND action IN ('ZOOM_CLASS_MEETING_POLICY','ZOOM_CLASS_MEETING_TYPE') ORDER BY id",[classId])).results.map(r=>({...r,metadata:JSON.parse(r.metadata)}));
+  // What Class Detail projects for each active Weekly Slot.
   const slotIdentities=async()=>{
     const bootstrap=await h.call('qa-admin','app');assert.equal(bootstrap.status,200);
     const ids=new Set((await h.exec("SELECT id FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE'",[classId])).results.map(row=>row.id));
-    return bootstrap.body.slotProviderMappings.filter(row=>ids.has(row.slot_id)&&row.status==='ACTIVE')
-      .map(row=>({slot:row.slot_id,account:row.provider_account_key,meeting:String(row.external_resource_id)}));
+    return bootstrap.body.slotProviderMappings.filter(row=>ids.has(row.slot_id)&&row.status==='ACTIVE').map(row=>({slot:row.slot_id,account:row.provider_account_key,meeting:String(row.external_resource_id)}));
   };
+  const snapshot=async()=>({slots:await h.exec('SELECT * FROM class_weekly_slots WHERE class_id=? ORDER BY id',[classId]),lessons:await h.exec('SELECT * FROM lesson_instances WHERE class_id=? ORDER BY id',[classId]),pm:await h.exec('SELECT * FROM class_slot_provider_mappings WHERE slot_id IN (SELECT id FROM class_weekly_slots WHERE class_id=?) ORDER BY id',[classId]),zcm:await h.exec('SELECT * FROM zoom_class_mappings WHERE class_id=?',[classId]),cls:await h.exec('SELECT * FROM classes WHERE id=?',[classId]),meetings:structuredClone([...h.meetings.entries()])});
   const unchangedUnrelated=async()=>{
-    assert.deepEqual(await h.identity().then(r=>r.results.filter(row=>row.class_id==='qa-fixed')),unrelated.mappings.results.filter(row=>row.class_id==='qa-fixed'));
-    for(const [key,meeting] of unrelated.meetings)assert.deepEqual(h.meetings.get(key),meeting,`unrelated meeting ${key} changed`);
+    assert.deepEqual((await h.identity()).results.filter(r=>r.class_id==='qa-fixed'),unrelated.mappings);
+    for(const [key,value] of unrelated.meetings)assert.deepEqual(h.meetings.get(key),value,`unrelated meeting ${key} changed`);
     assert.deepEqual(await h.exec('SELECT * FROM attendance_records ORDER BY id'),unrelated.attendance);
     assert.deepEqual(await h.exec("SELECT * FROM lesson_instances WHERE class_id='qa-fixed' ORDER BY id"),unrelated.lessons);
   };
-  const meeting=async()=>{const [row]=await mappings();return h.meetings.get(`${row.provider_account_key}:${row.zoom_meeting_id}`);};
-  return {h,body,classId,edit,mappings,slotIdentities,unchangedUnrelated,slot,meeting};
+  return {h,body,classId,save,edit,mappings,meeting,receipts,slotIdentities,snapshot,unchangedUnrelated,slot};
 }
+const rejected=async(f,slots,code='ZOOM_MEETING_TYPE_LOCKED')=>{
+  const before=await f.snapshot();f.h.calls.length=0;
+  const result=await f.save(slots);
+  assert.equal(result.status,409,JSON.stringify(result.body));assert.equal(result.body.code,code);
+  if(code==='ZOOM_MEETING_TYPE_LOCKED')assert.equal(result.body.error,MISMATCH);
+  assert.deepEqual(await f.snapshot(),before,'a rejected edit must not be partially saved');
+  assert.deepEqual(writes(f.h),[],'a rejected edit must not reach Zoom');
+  return result;
+};
 
-for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`${postgres?'PostgreSQL':'SQLite'} ${account}: Create Class with two weekdays establishes one Meeting ID shared by both Weekly Slots`,async t=>{
-  const f=await created(t,account,[0,2],postgres),{h}=f;
-  assert.equal(posts(h).length,1);assert.equal(posts(h)[0].account,account);
-  const [mapping]=await f.mappings();assert.equal((await f.mappings()).length,1);
-  const meeting=h.meetings.get(`${account}:${mapping.zoom_meeting_id}`);
-  assert.equal(meeting.recurrence.weekly_days,f.body.weeklySlots.map(s=>zoomDay(s.startDate)).sort((a,b)=>a-b).join(','));
-  const identities=await f.slotIdentities();
-  assert.deepEqual(identities.map(row=>row.slot).sort(),f.body.weeklySlots.map(s=>s.id).sort());
-  assert.ok(identities.every(row=>row.account===account&&row.meeting===String(mapping.zoom_meeting_id)),JSON.stringify(identities));
-  // Retry and repeated sync are idempotent: still one meeting.
-  assert.equal((await h.call('qa-admin','app',{action:'retry_zoom_class_setup',classId:f.classId})).status,200);
-  assert.equal((await h.call('qa-admin','app',f.body)).status,200);
-  assert.equal(posts(h).length,1);assert.equal(deletes(h).length,0);
-  await f.unchangedUnrelated();
-});
-
-test('adding Weekly Slots to a single-slot Class reuses its Meeting ID; no additional meeting is created',async t=>{
-  const f=await created(t,'ZOOM_ACCOUNT_1',[0]),{h}=f;
-  const [original]=await f.mappings();assert.equal(posts(h).length,1);
-  h.calls.length=0;
-  const thursday=f.slot(2),later=f.slot(4);
-  assert.equal((await f.edit([...f.body.weeklySlots,thursday])).status,200);
-  assert.equal((await f.edit([...f.body.weeklySlots,thursday,later])).status,200);
-  assert.equal(posts(h).length,0);assert.equal(deletes(h).length,0);
-  assert.ok(patches(h).every(c=>c.path===`/v2/meetings/${original.zoom_meeting_id}`&&c.account==='ZOOM_ACCOUNT_1'));
-  const meeting=h.meetings.get(`ZOOM_ACCOUNT_1:${original.zoom_meeting_id}`);
-  assert.equal(meeting.recurrence.weekly_days,[...f.body.weeklySlots,thursday,later].map(s=>zoomDay(s.startDate)).sort((a,b)=>a-b).join(','));
-  assert.deepEqual((await f.mappings()).map(r=>[r.provider_account_key,r.zoom_meeting_id]),[['ZOOM_ACCOUNT_1',original.zoom_meeting_id]]);
-  const identities=await f.slotIdentities();assert.equal(identities.length,3);
-  assert.ok(identities.every(row=>row.meeting===String(original.zoom_meeting_id)&&row.account==='ZOOM_ACCOUNT_1'));
-  await f.unchangedUnrelated();
-});
-
-for(const removed of [0,1])test(`removing the ${removed===0?'first (anchor)':'second'} Weekly Slot removes only its weekday from the same meeting`,async t=>{
-  const f=await created(t,'ZOOM_ACCOUNT_1',[0,2]),{h}=f;
-  const [original]=await f.mappings();h.calls.length=0;
-  const kept=f.body.weeklySlots[1-removed],gone=f.body.weeklySlots[removed];
-  const history=await h.exec('SELECT * FROM lesson_instances WHERE class_slot_id=? AND lesson_date<? ORDER BY id',[gone.id,h.date]);
-  const saved=await f.edit(f.body.weeklySlots.map(s=>s.id===gone.id?{...s,status:'DISABLED'}:s));assert.equal(saved.status,200);
-  assert.equal(posts(h).length,0);assert.equal(deletes(h).filter(c=>!c.query).length,0,'the shared meeting must never be deleted');
-  const meeting=h.meetings.get(`ZOOM_ACCOUNT_1:${original.zoom_meeting_id}`);assert.ok(meeting,'meeting kept');
-  assert.equal(meeting.recurrence.weekly_days,String(zoomDay(kept.startDate)));
-  const [anchor]=await f.mappings();assert.equal(anchor.zoom_meeting_id,original.zoom_meeting_id);assert.equal(anchor.class_slot_id,kept.id);
-  const identities=await f.slotIdentities();assert.deepEqual(identities,[{slot:kept.id,account:'ZOOM_ACCOUNT_1',meeting:String(original.zoom_meeting_id)}]);
-  assert.equal((await h.exec("SELECT status FROM classes WHERE id=?",[f.classId])).results[0].status,'ACTIVE');
-  assert.equal((await h.exec('SELECT status FROM class_weekly_slots WHERE id=?',[kept.id])).results[0].status,'ACTIVE');
-  assert.deepEqual(await h.exec('SELECT * FROM lesson_instances WHERE class_slot_id=? AND lesson_date<? ORDER BY id',[gone.id,h.date]),history);
-  // A later sync is stable, and re-adding the retired slot rejoins the same meeting.
-  assert.equal((await h.call('qa-admin','app',{action:'retry_zoom_class_setup',classId:f.classId})).status,200);
-  assert.equal((await f.edit(f.body.weeklySlots)).status,200);
-  assert.equal(h.meetings.get(`ZOOM_ACCOUNT_1:${original.zoom_meeting_id}`).recurrence.weekly_days,f.body.weeklySlots.map(s=>zoomDay(s.startDate)).sort((a,b)=>a-b).join(','));
-  assert.equal(posts(h).length,0);assert.equal((await f.slotIdentities()).length,2);
-  await f.unchangedUnrelated();
-});
-
-test('changing every slot time updates the existing recurring meeting in place',async t=>{
-  const f=await created(t,'ZOOM_ACCOUNT_2',[0,2]),{h}=f;
-  const [original]=await f.mappings();h.calls.length=0;
-  assert.equal((await f.edit(f.body.weeklySlots.map(s=>({...s,startTime:'19:30',endTime:'21:00'})))).status,200);
-  const meeting=h.meetings.get(`ZOOM_ACCOUNT_2:${original.zoom_meeting_id}`);
-  assert.ok(meeting.start_time.includes('T19:30:00'));assert.equal(meeting.duration,90);
-  assert.equal(posts(h).length,0);assert.equal(deletes(h).length,0);assert.deepEqual(await f.mappings(),[original]);
-  assert.ok((await f.slotIdentities()).every(row=>row.meeting===String(original.zoom_meeting_id)));
-});
-
-test('editing Class details preserves the Meeting ID and its recurrence',async t=>{
-  const f=await created(t,'ZOOM_ACCOUNT_1',[0,2]),{h}=f;
-  const [original]=await f.mappings(),recurrence=structuredClone(h.meetings.get(`ZOOM_ACCOUNT_1:${original.zoom_meeting_id}`).recurrence);h.calls.length=0;
-  const saved=await h.call('qa-admin','app',{...f.body,action:'edit_class',classId:f.classId,name:'Shared Renamed'});assert.equal(saved.status,200);
-  assert.equal((await h.call('qa-admin','app',{action:'sync_saved_class_zoom',classId:f.classId,changedZoomSlotIds:saved.body.changedZoomSlotIds})).status,200);
-  const meeting=h.meetings.get(`ZOOM_ACCOUNT_1:${original.zoom_meeting_id}`);
-  assert.equal(meeting.topic,'Shared Renamed · Math');assert.deepEqual(meeting.recurrence,recurrence);
-  assert.ok(patches(h).every(c=>c.body&&!('recurrence' in c.body)));
-  assert.equal(posts(h).length,0);assert.deepEqual(await f.mappings(),[original]);
-});
-
-// Rule A: identical Start AND End Time on every slot → Fixed Time (type 8).
-test('Rule A: Wednesday/Saturday/Thursday at 20:00–21:00 share one Fixed Time (type 8) Meeting ID',async t=>{
+// T1 — Rule A at creation.
+for(const postgres of [false,true])test(`${postgres?'PostgreSQL':'SQLite'} T1 Rule A: Wed/Sat/Thu at 20:00–21:00 create one Fixed Time (type 8) Meeting ID for every slot`,async t=>{
   const same={startTime:'20:00',endTime:'21:00'};
-  const f=await created(t,'ZOOM_ACCOUNT_1',[{offset:0,...same},{offset:3,...same},{offset:1,...same}]),{h}=f;
-  const meeting=await f.meeting();
-  assert.equal(posts(h).length,1);assert.equal(posts(h)[0].body.type,8);assert.equal(meeting.type,8);
-  assert.equal(meeting.recurrence.weekly_days,f.body.weeklySlots.map(s=>zoomDay(s.startDate)).sort((a,b)=>a-b).join(','));
+  const f=await created(t,'ZOOM_ACCOUNT_1',[{offset:0,...same},{offset:3,...same},{offset:1,...same}],postgres),{h}=f;
+  assert.equal(posts(h).length,1);assert.equal(posts(h)[0].body.type,8);
+  const meeting=await f.meeting();assert.equal(meeting.type,8);assert.equal(meeting.recurrence.weekly_days,days(f.body.weeklySlots));
   const identities=await f.slotIdentities();assert.equal(identities.length,3);
   assert.ok(identities.every(row=>row.account==='ZOOM_ACCOUNT_1'&&row.meeting===String(meeting.id)));
+  assert.deepEqual((await f.receipts()).map(r=>[r.action,r.metadata.meetingType??null,r.metadata.providerAccountKey??null]),[['ZOOM_CLASS_MEETING_TYPE',8,'ZOOM_ACCOUNT_1'],['ZOOM_CLASS_MEETING_POLICY',null,null]]);
+  await f.unchangedUnrelated();
 });
 
-// Rule B: any differing Start OR End Time → No Fixed Time (type 3).
-for(const [label,times] of [['Start Time',[{startTime:'20:00',endTime:'21:00'},{startTime:'09:00',endTime:'21:00'}]],['End Time',[{startTime:'20:00',endTime:'21:00'},{startTime:'20:00',endTime:'22:00'}]],['Start and End Time',[{startTime:'20:00',endTime:'21:00'},{startTime:'09:00',endTime:'10:00'},{startTime:'20:00',endTime:'21:00'}]]])
-for(const postgres of [false,true])test(`${postgres?'PostgreSQL':'SQLite'} Rule B: a different ${label} creates one No Fixed Time (type 3) Meeting ID shared by every slot`,async t=>{
-  const f=await created(t,'ZOOM_ACCOUNT_2',times.map((time,offset)=>({offset,...time})),postgres),{h}=f;
+// T2 — Rule B at creation.
+for(const [label,times] of [['Start Time',[['20:00','21:00'],['09:00','21:00']]],['End Time',[['20:00','21:00'],['20:00','22:00']]],['Start and End Time',[['20:00','21:00'],['09:00','10:00'],['20:00','21:00']]]])
+for(const postgres of [false,true])test(`${postgres?'PostgreSQL':'SQLite'} T2 Rule B: a different ${label} creates one No Fixed Time (type 3) Meeting ID for every slot`,async t=>{
+  const f=await created(t,'ZOOM_ACCOUNT_2',times.map(([startTime,endTime],offset)=>({offset,startTime,endTime})),postgres),{h}=f;
   assert.equal(posts(h).length,1);
   const post=posts(h)[0];assert.equal(post.account,'ZOOM_ACCOUNT_2');assert.equal(post.body.type,3);
   assert.equal(post.body.start_time,undefined);assert.equal(post.body.recurrence,undefined);
   const meeting=await f.meeting();assert.equal(meeting.type,3);
   const identities=await f.slotIdentities();assert.equal(identities.length,times.length);
   assert.ok(identities.every(row=>row.account==='ZOOM_ACCOUNT_2'&&row.meeting===String(meeting.id)),JSON.stringify(identities));
-  // BrightPath keeps each slot's own time.
-  const saved=(await h.exec("SELECT start_time,end_time FROM class_weekly_slots WHERE class_id=? ORDER BY start_date",[f.classId])).results.map(r=>[String(r.start_time).slice(0,5),String(r.end_time).slice(0,5)]);
-  assert.deepEqual(saved,times.map(t=>[t.startTime,t.endTime]));
-  // Retries and repeated saves never create a second meeting.
-  assert.equal((await h.call('qa-admin','app',{action:'retry_zoom_class_setup',classId:f.classId})).status,200);
+  assert.equal((await f.receipts()).find(r=>r.action==='ZOOM_CLASS_MEETING_TYPE').metadata.meetingType,3);
+  const saved=(await h.exec('SELECT start_time,end_time FROM class_weekly_slots WHERE class_id=? ORDER BY start_date',[f.classId])).results.map(r=>[String(r.start_time).slice(0,5),String(r.end_time).slice(0,5)]);
+  assert.deepEqual(saved,times);
+  await f.unchangedUnrelated();
+});
+
+// T3 / T4 — the Meeting Type is immutable.
+test('T3 a Type 8 Class edited to a differing time is rejected whole, before any write or Zoom call',async t=>{
+  const f=await created(t,'ZOOM_ACCOUNT_1',[0,2,4]);
+  await rejected(f,f.body.weeklySlots.map((s,i)=>i===1?{...s,startTime:'09:00',endTime:'10:00'}:s));
+  await rejected(f,[...f.body.weeklySlots,f.slot(6,{startTime:'09:00',endTime:'10:00'})]);
+  await rejected(f,f.body.weeklySlots.map((s,i)=>i===2?{...s,endTime:'19:30'}:s));
+  assert.equal((await f.meeting()).type,8);noTypePatch(f.h);
+});
+
+test('T4 a Type 3 Class edited to all-identical times is rejected whole, before any write or Zoom call',async t=>{
+  const f=await created(t,'ZOOM_ACCOUNT_2',[{offset:0,startTime:'20:00',endTime:'21:00'},{offset:2,startTime:'09:00',endTime:'10:00'}]);
+  await rejected(f,f.body.weeklySlots.map(s=>({...s,startTime:'20:00',endTime:'21:00'})));
+  assert.equal((await f.meeting()).type,3);noTypePatch(f.h);
+});
+
+// T5 — Type 8 schedule changes stay on the same Meeting ID.
+test('T5 a Type 8 Class adds and removes slots at its time by PATCHing weekly days on the same Meeting ID',async t=>{
+  const f=await created(t,'ZOOM_ACCOUNT_1',[0,2]),{h}=f;
+  const [original]=await f.mappings();const id=String(original.zoom_meeting_id);h.calls.length=0;
+  const added=f.slot(4);
+  assert.equal((await f.edit([...f.body.weeklySlots,added])).status,200);
+  assert.equal((await f.meeting()).recurrence.weekly_days,days([...f.body.weeklySlots,added]));
+  // Remove the anchor slot (the one owning the mapping): only its weekday leaves; the meeting stays.
+  const anchor=f.body.weeklySlots.find(s=>s.id===original.class_slot_id);assert.ok(anchor);
+  const kept=[...f.body.weeklySlots.filter(s=>s!==anchor),added];
+  assert.equal((await f.edit([{...anchor,status:'DISABLED'},...kept])).status,200);
+  const meeting=await f.meeting();assert.equal(String(meeting.id),id);assert.equal(meeting.type,8);assert.equal(meeting.recurrence.weekly_days,days(kept));
+  assert.notEqual((await f.mappings())[0].class_slot_id,anchor.id,'ownership moves to an active slot');
+  // Every slot moved to one new common time: same ID, new time.
+  const retimed=kept.map(s=>({...s,startTime:'19:30',endTime:'21:00'}));
+  assert.equal((await f.edit([{...anchor,status:'DISABLED'},...retimed])).status,200);
+  assert.ok((await f.meeting()).start_time.includes('T19:30:00'));assert.equal((await f.meeting()).duration,90);
+  assert.equal(posts(h).length,0);assert.equal(deletes(h).length,0);noTypePatch(h);
+  assert.deepEqual((await f.mappings()).map(r=>[r.provider_account_key,r.zoom_meeting_id]),[['ZOOM_ACCOUNT_1',id]]);
+  assert.ok((await f.slotIdentities()).every(r=>r.meeting===id));
+  // The retired anchor's own pointer is kept as it was.
+  assert.equal((await h.exec('SELECT external_resource_id FROM class_slot_provider_mappings WHERE slot_id=?',[anchor.id])).results[0].external_resource_id,id);
+  await f.unchangedUnrelated();
+});
+
+// T6 / T7 — Type 3 schedule changes stay inside BrightPath.
+test('T6 a Type 3 Class adds, removes and retimes slots with no Zoom write while a differing time remains',async t=>{
+  const f=await created(t,'ZOOM_ACCOUNT_1',[{offset:0,startTime:'20:00',endTime:'21:00'},{offset:2,startTime:'09:00',endTime:'10:00'}]),{h}=f;
+  const id=String((await f.mappings())[0].zoom_meeting_id),slotIds=f.body.weeklySlots.map(s=>s.id);h.calls.length=0;
+  const extra=f.slot(4,{startTime:'15:00',endTime:'16:00'});
+  assert.equal((await f.edit([...f.body.weeklySlots,extra])).status,200);
+  assert.equal((await f.edit([{...f.body.weeklySlots[0],status:'DISABLED'},f.body.weeklySlots[1],extra])).status,200);
+  assert.equal((await f.edit([{...f.body.weeklySlots[0],status:'DISABLED'},{...f.body.weeklySlots[1],startTime:'08:00',endTime:'09:30'},extra])).status,200);
+  assert.deepEqual(writes(h),[]);
+  const meeting=await f.meeting();assert.equal(String(meeting.id),id);assert.equal(meeting.type,3);
+  const identities=await f.slotIdentities();assert.deepEqual(identities.map(r=>r.slot).sort(),[slotIds[1],extra.id].sort());
+  assert.ok(identities.every(r=>r.meeting===id&&r.account==='ZOOM_ACCOUNT_1'));
+  assert.equal((await h.exec('SELECT COUNT(*) AS n FROM class_weekly_slots WHERE id IN (?,?)',slotIds)).results[0].n,2);
+});
+
+test('T7 a Type 3 Class cannot be reduced to one slot or to identical times (U2)',async t=>{
+  const f=await created(t,'ZOOM_ACCOUNT_1',[{offset:0,startTime:'20:00',endTime:'21:00'},{offset:2,startTime:'09:00',endTime:'10:00'}]);
+  await rejected(f,[f.body.weeklySlots[0],{...f.body.weeklySlots[1],status:'DISABLED'}]);
+});
+
+// T8 — the Class's Zoom Account is fixed.
+for(const action of ['add_class','edit_class'])test(`T8 ${action}: a Zoom slot on another Zoom Account is rejected before any write`,async t=>{
+  if(action==='edit_class'){const f=await created(t,'ZOOM_ACCOUNT_1',[0,2]);await rejected(f,f.body.weeklySlots.map((s,i)=>i?{...s,providerAccountKey:'ZOOM_ACCOUNT_2'}:s),'ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH');await rejected(f,f.body.weeklySlots.map(s=>({...s,providerAccountKey:'ZOOM_ACCOUNT_2'})),'ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH');return;}
+  const h=await zoomRepairFixture(t),before=await h.exec('SELECT id FROM classes ORDER BY id');h.calls.length=0;
+  const slots=[0,2].map((offset,i)=>({id:crypto.randomUUID(),providerAccountKey:i?'ZOOM_ACCOUNT_2':'ZOOM_ACCOUNT_1',startDate:h.deps.addDays(h.date,offset),startTime:'18:00',endTime:'19:00',platformType:'ZOOM',assignmentMode:'FIXED',teacherIds:['qa-ngck'],status:'ACTIVE'}));
+  const result=await h.call('qa-admin','app',{action,mutationId:crypto.randomUUID(),name:'Mixed',subject:'Math',teacherIds:['qa-ngck'],startDate:h.date,calendarSyncEnabled:false,weeklySlots:slots});
+  assert.equal(result.status,409);assert.equal(result.body.code,'ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH');
+  assert.deepEqual(await h.exec('SELECT id FROM classes ORDER BY id'),before);assert.deepEqual(writes(h),[]);
+});
+
+test('U4 a V1 Class with a Zoom meeting must keep at least one Zoom Weekly Slot; the meeting is never deleted by an edit',async t=>{
+  const f=await created(t,'ZOOM_ACCOUNT_1',[0,2]);
+  await rejected(f,f.body.weeklySlots.map(s=>({...s,status:'DISABLED'})),'ZOOM_CLASS_MEETING_SLOT_REQUIRED');
+  await rejected(f,f.body.weeklySlots.map(s=>({...s,platformType:'GOOGLE_MEET',providerAccountKey:''})),'ZOOM_CLASS_MEETING_SLOT_REQUIRED');
+});
+
+// T9 / T10 — idempotency and failure safety.
+for(const type of [8,3])test(`T9 Type ${type}: retries, repeated saves, renames and concurrent retries never create a second meeting`,async t=>{
+  const f=await created(t,'ZOOM_ACCOUNT_1',type===8?[0,2]:[{offset:0,startTime:'20:00',endTime:'21:00'},{offset:2,startTime:'09:00',endTime:'10:00'}]),{h}=f;
+  const id=String((await f.mappings())[0].zoom_meeting_id);
+  const retry=()=>h.call('qa-admin','app',{action:'retry_zoom_class_setup',classId:f.classId});
+  for(const response of await Promise.all([retry(),retry(),retry()]))assert.equal(response.status,200,JSON.stringify(response.body));
   assert.equal((await h.call('qa-admin','app',f.body)).status,200);
   assert.equal((await f.edit(f.body.weeklySlots)).status,200);
-  assert.equal(posts(h).length,1);assert.equal(deletes(h).length,0);
-  await f.unchangedUnrelated();
+  const renamed=await h.call('qa-admin','app',{...f.body,action:'edit_class',classId:f.classId,name:'Renamed'});assert.equal(renamed.status,200);
+  assert.equal((await h.call('qa-admin','app',{action:'sync_saved_class_zoom',classId:f.classId,changedZoomSlotIds:renamed.body.changedZoomSlotIds})).status,200);
+  const meeting=await f.meeting();assert.equal(meeting.topic,'Renamed · Math');assert.equal(meeting.type,type);assert.equal(String(meeting.id),id);
+  assert.equal(posts(h).length,1);assert.equal(deletes(h).length,0);noTypePatch(h);
+  assert.deepEqual((await f.mappings()).map(r=>r.zoom_meeting_id),[id]);
 });
 
-test('editing one slot time converts Type 8 → Type 3 → Type 8 in place on the same Meeting ID',async t=>{
-  const f=await created(t,'ZOOM_ACCOUNT_1',[0,2,4]),{h}=f;
-  const [original]=await f.mappings();const id=String(original.zoom_meeting_id);
-  const slotIds=f.body.weeklySlots.map(s=>s.id);h.calls.length=0;
-  const differing=f.body.weeklySlots.map((s,i)=>i===1?{...s,startTime:'09:00',endTime:'10:00'}:s);
-  assert.equal((await f.edit(differing)).status,200);
-  let meeting=await f.meeting();assert.equal(String(meeting.id),id);assert.equal(meeting.type,3);
-  assert.ok(patches(h).some(c=>c.path===`/v2/meetings/${id}`&&c.body.type===3));
-  assert.equal((await h.exec('SELECT start_time FROM class_weekly_slots WHERE id=?',[slotIds[1]])).results[0].start_time.slice(0,5),'09:00');
-  // Back to identical times → fixed series on the same ID with every weekday.
-  assert.equal((await f.edit(f.body.weeklySlots)).status,200);
-  meeting=await f.meeting();assert.equal(String(meeting.id),id);assert.equal(meeting.type,8);
-  assert.equal(meeting.recurrence.weekly_days,f.body.weeklySlots.map(s=>zoomDay(s.startDate)).sort((a,b)=>a-b).join(','));
-  assert.ok(patches(h).some(c=>c.body.type===8&&c.body.recurrence));
-  assert.equal(posts(h).length,0);assert.equal(deletes(h).length,0);
-  assert.deepEqual((await f.mappings()).map(r=>[r.provider_account_key,r.zoom_meeting_id]),[['ZOOM_ACCOUNT_1',id]]);
-  assert.deepEqual((await h.exec("SELECT id FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' ORDER BY id",[f.classId])).results.map(r=>r.id),[...slotIds].sort());
-  assert.ok((await f.slotIdentities()).every(row=>row.meeting===id));
-  await f.unchangedUnrelated();
+for(const type of [8,3])test(`T10 Type ${type}: an unconfirmed create removes that meeting, writes no mapping, keeps the policy, and Retry creates exactly one`,async t=>{
+  const h=await zoomRepairFixture(t);
+  h.fail(({method,path})=>method==='GET'&&/^\/v2\/meetings\/\d+$/.test(path));
+  const slots=[0,2].map((offset,i)=>({id:crypto.randomUUID(),providerAccountKey:'ZOOM_ACCOUNT_1',startDate:h.deps.addDays(h.date,offset),startTime:type===3&&i?'09:00':'18:00',endTime:type===3&&i?'10:00':'19:00',platformType:'ZOOM',assignmentMode:'FIXED',teacherIds:['qa-ngck'],status:'ACTIVE'}));
+  const keys=[...h.meetings.keys()].sort();
+  const saved=await h.call('qa-admin','app',{action:'add_class',mutationId:crypto.randomUUID(),name:'Retry',subject:'Math',teacherIds:['qa-ngck'],startDate:h.date,calendarSyncEnabled:false,weeklySlots:slots});
+  assert.equal(saved.status,201);assert.equal(saved.body.zoomSync,'FAILED');
+  assert.deepEqual([...h.meetings.keys()].sort(),keys,'the unconfirmed meeting is removed');
+  assert.equal((await h.exec('SELECT COUNT(*) AS n FROM zoom_class_mappings WHERE class_id=?',[saved.body.id])).results[0].n,0);
+  assert.equal((await h.exec("SELECT COUNT(*) AS n FROM audit_logs WHERE entity_id=? AND action IN ('ZOOM_CLASS_MEETING_POLICY','ZOOM_CLASS_MEETING_TYPE')",[saved.body.id])).results[0].n,2);
+  h.fail(null);
+  assert.equal((await h.call('qa-admin','app',{action:'retry_zoom_class_setup',classId:saved.body.id})).status,200);
+  assert.equal((await h.call('qa-admin','app',{action:'retry_zoom_class_setup',classId:saved.body.id})).status,200);
+  const rows=(await h.exec('SELECT provider_account_key,zoom_meeting_id FROM zoom_class_mappings WHERE class_id=?',[saved.body.id])).results;
+  assert.equal(rows.length,1);assert.equal(h.meetings.get(`${rows[0].provider_account_key}:${rows[0].zoom_meeting_id}`).type,type);
+  assert.equal([...h.meetings.keys()].length,keys.length+1);
 });
 
-test('adding a differently timed slot switches to Type 3; removing it recalculates back to Type 8 on the same ID',async t=>{
+test('a provider meeting whose type differs from the locked type is reported, never converted or replaced',async t=>{
   const f=await created(t,'ZOOM_ACCOUNT_1',[0,2]),{h}=f;
-  const id=String((await f.mappings())[0].zoom_meeting_id);h.calls.length=0;
-  const morning=f.slot(4,{startTime:'09:00',endTime:'10:00'});
-  assert.equal((await f.edit([...f.body.weeklySlots,morning])).status,200);
-  assert.equal((await f.meeting()).type,3);assert.equal((await f.slotIdentities()).length,3);
-  assert.equal((await f.edit([...f.body.weeklySlots,{...morning,status:'DISABLED'}])).status,200);
-  const meeting=await f.meeting();assert.equal(String(meeting.id),id);assert.equal(meeting.type,8);
-  assert.equal(meeting.recurrence.weekly_days,f.body.weeklySlots.map(s=>zoomDay(s.startDate)).sort((a,b)=>a-b).join(','));
-  assert.deepEqual((await f.slotIdentities()).map(r=>r.slot).sort(),f.body.weeklySlots.map(s=>s.id).sort());
-  assert.equal(posts(h).length,0);assert.equal(deletes(h).length,0);
-});
-
-test('removing a slot from a Type 3 Class keeps the No Fixed Time Meeting ID while times still differ',async t=>{
-  const f=await created(t,'ZOOM_ACCOUNT_2',[{offset:0,startTime:'20:00',endTime:'21:00'},{offset:2,startTime:'09:00',endTime:'10:00'},{offset:4,startTime:'15:00',endTime:'16:00'}]),{h}=f;
-  const id=String((await f.mappings())[0].zoom_meeting_id);h.calls.length=0;
-  const history=await h.exec('SELECT * FROM lesson_instances WHERE class_id=? AND lesson_date<? ORDER BY id',[f.classId,h.date]);
-  assert.equal((await f.edit(f.body.weeklySlots.map((s,i)=>i===0?{...s,status:'DISABLED'}:s))).status,200);
-  const meeting=await f.meeting();assert.equal(String(meeting.id),id);assert.equal(meeting.type,3);
-  // No Fixed Time keeps no provider schedule: the provider is not rewritten for a slot change.
-  assert.ok(patches(h).every(c=>!('type' in (c.body??{}))&&!('recurrence' in (c.body??{}))));
-  assert.deepEqual((await f.slotIdentities()).map(r=>r.slot).sort(),f.body.weeklySlots.slice(1).map(s=>s.id).sort());
-  assert.ok((await f.slotIdentities()).every(r=>r.meeting===id));
-  assert.equal(posts(h).length,0);assert.equal(deletes(h).length,0);
-  assert.deepEqual(await h.exec('SELECT * FROM lesson_instances WHERE class_id=? AND lesson_date<? ORDER BY id',[f.classId,h.date]),history);
-});
-
-for(const target of [3,8])test(`a Type ${target===3?'8 → 3':'3 → 8'} conversion Zoom does not confirm keeps the Meeting ID and mapping and creates/deletes nothing`,async t=>{
-  const f=await created(t,'ZOOM_ACCOUNT_1',target===3?[0,2]:[{offset:0,startTime:'20:00',endTime:'21:00'},{offset:2,startTime:'09:00',endTime:'10:00'}]),{h}=f;
-  const before=await f.mappings(),meetingBefore=structuredClone(await f.meeting());h.calls.length=0;
-  h.ignoreTypeChange();
-  const slots=target===3?f.body.weeklySlots.map((s,i)=>i===1?{...s,startTime:'09:00',endTime:'10:00'}:s):f.body.weeklySlots.map(s=>({...s,startTime:'20:00',endTime:'21:00'}));
-  const saved=await h.call('qa-admin','app',{...f.body,action:'edit_class',classId:f.classId,weeklySlots:slots});assert.equal(saved.status,200);
-  const synced=await h.call('qa-admin','app',{action:'sync_saved_class_zoom',classId:f.classId,changedZoomSlotIds:saved.body.changedZoomSlotIds});
-  assert.equal(synced.status,502);
+  const meeting=await f.meeting();meeting.type=3;delete meeting.recurrence;h.calls.length=0;
   const retry=await h.call('qa-admin','app',{action:'retry_zoom_class_setup',classId:f.classId});
-  assert.equal(retry.status,502);assert.match(retry.body.error,new RegExp(`${target===3?'No Fixed Time':'Fixed Time'} on the same Meeting ID`));
-  assert.deepEqual(await f.mappings(),before);assert.equal(posts(h).length,0);assert.equal(deletes(h).length,0);
-  assert.equal((await f.meeting()).type,meetingBefore.type);assert.equal((await f.meeting()).id,meetingBefore.id);
-  // Once Zoom accepts the conversion, a retry finishes on the same Meeting ID.
-  h.ignoreTypeChange(false);
-  assert.equal((await h.call('qa-admin','app',{action:'retry_zoom_class_setup',classId:f.classId})).status,200);
-  assert.equal((await f.meeting()).type,target);assert.deepEqual(await f.mappings(),before);assert.equal(posts(h).length,0);
+  assert.equal(retry.status,502);assert.match(retry.body.error,/does not convert meeting types/);
+  assert.deepEqual(writes(h),[]);assert.equal((await f.mappings()).length,1);
 });
 
-test('cancelling a lesson of a Type 3 Class makes no provider deletion; the shared meeting stays intact',async t=>{
-  const f=await created(t,'ZOOM_ACCOUNT_1',[{offset:0,startTime:'20:00',endTime:'21:00'},{offset:2,startTime:'09:00',endTime:'10:00'}]),{h}=f;
-  const meeting=structuredClone(await f.meeting());h.calls.length=0;
-  const slot=f.body.weeklySlots[1];
-  const result=await h.sync.removeZoomClassOccurrence(f.classId,slot.startDate,slot.startTime,slot.id);
-  assert.equal(result.status,'SKIPPED');assert.equal(deletes(h).length,0);assert.deepEqual(await f.meeting(),meeting);
+// U6 — Cancel / Restore of a Type 3 Regular change BrightPath only.
+test('U6 cancelling and restoring a Type 3 Regular lesson makes no Zoom write and creates no meeting',async t=>{
+  const f=await created(t,'ZOOM_ACCOUNT_1',[{offset:1,startTime:'20:00',endTime:'21:00'},{offset:2,startTime:'21:30',endTime:'22:30'}]),{h}=f;
+  const lesson=(await h.exec("SELECT id,lesson_date FROM lesson_instances WHERE class_id=? AND type='REGULAR' AND status='ACTIVE' ORDER BY lesson_date LIMIT 1",[f.classId])).results[0];
+  const keys=[...h.meetings.keys()].sort(),meeting=structuredClone(await f.meeting());h.calls.length=0;
+  const cancelled=await h.call('qa-admin','app',{action:'cancel_lesson',classId:f.classId,occurrenceId:lesson.id,lessonDate:String(lesson.lesson_date).slice(0,10)});
+  assert.equal(cancelled.status,200,JSON.stringify(cancelled.body));
+  assert.equal((await h.exec('SELECT status FROM lesson_instances WHERE id=?',[lesson.id])).results[0].status,'CANCELLED');
+  const restored=await h.call('qa-admin','app',{action:'restore_lesson',classId:f.classId,occurrenceId:lesson.id});
+  assert.equal(restored.status,200,JSON.stringify(restored.body));
+  assert.equal((await h.exec('SELECT status FROM lesson_instances WHERE id=?',[lesson.id])).results[0].status,'ACTIVE');
+  assert.deepEqual(writes(h),[]);assert.deepEqual([...h.meetings.keys()].sort(),keys);assert.deepEqual(await f.meeting(),meeting);
 });
 
-test('an imported Class meeting is never converted: differing times are rejected before any write',async t=>{
-  const h=await zoomRepairFixture(t),dates=[h.date,h.deps.addDays(h.date,2)];
-  h.meetings.set('ZOOM_ACCOUNT_1:9191',{id:9191,host_id:'qa-host',topic:'Imported · Math',type:8,timezone:'Asia/Kuala_Lumpur',start_time:`${dates[0]}T18:00:00+08:00`,duration:60,join_url:'https://zoom.us/j/9191',recurrence:{type:2,repeat_interval:1,weekly_days:dates.map(zoomDay).sort((a,b)=>a-b).join(','),end_times:50},occurrences:[]});
-  await h.zoom.updateZoomMeeting('ZOOM_ACCOUNT_1',await h.zoom.getZoomAccessToken('ZOOM_ACCOUNT_1'),9191,{startTime:`${dates[0]}T18:00:00`,recurrence:{type:2,repeatInterval:1,weeklyDays:h.meetings.get('ZOOM_ACCOUNT_1:9191').recurrence.weekly_days,endTimes:50}});
-  const draft=constructZoomClassPrefill({providerAccountKey:'ZOOM_ACCOUNT_1',meetingId:'9191',hostId:'qa-host',topic:'Imported · Math',weeklySchedules:dates.map(startDate=>({startDate,startTime:'18:00',endTime:'19:00'}))},()=>crypto.randomUUID());
-  draft.teacherIds=['qa-ngck'];draft.weeklySlots.forEach(s=>{s.teacherIds=['qa-ngck'];});
-  const body={action:'add_class',...draft,subject:'Math',startDate:dates[0],calendarSyncEnabled:false};
-  const saved=await h.call('ngck','app',body);assert.equal(saved.status,201,JSON.stringify(saved.body));
-  h.calls.length=0;const before=await h.exec('SELECT id,start_time,end_time FROM class_weekly_slots WHERE class_id=? ORDER BY id',[saved.body.id]);
-  const result=await h.call('ngck','app',{...body,action:'edit_class',classId:saved.body.id,weeklySlots:body.weeklySlots.map((s,i)=>i?{...s,startTime:'09:00',endTime:'10:00'}:s)});
-  assert.equal(result.status,409);assert.equal(result.body.code,'ZOOM_IMPORTED_MEETING_TYPE_LOCKED');
-  assert.deepEqual(await h.exec('SELECT id,start_time,end_time FROM class_weekly_slots WHERE class_id=? ORDER BY id',[saved.body.id]),before);
-  assert.equal(h.meetings.get('ZOOM_ACCOUNT_1:9191').type,8);assert.deepEqual(h.calls,[]);
+// U5 / U7 — Replacement and Zoom Extra are refused for a Type 3 Class only.
+for(const type of ['REPLACEMENT','EXTRA'])test(`U5/U7 a Zoom ${type} request on a Type 3 Class is refused with a clear message; a Type 8 Class is not affected by the guard`,async t=>{
+  const f=await created(t,'ZOOM_ACCOUNT_1',[{offset:1,startTime:'20:00',endTime:'21:00'},{offset:2,startTime:'09:00',endTime:'10:00'}]),{h}=f;
+  h.calls.length=0;
+  const result=await h.call('qa-admin','zoom-schedule',{action:'submit',bookingId:crypto.randomUUID(),classId:f.classId,teacherId:'qa-ngck',type,classSlotId:f.body.weeklySlots[0].id,lessonDate:h.deps.addDays(h.date,5),startTime:'16:00',endTime:'17:00',providerAccountKey:'ZOOM_ACCOUNT_1',calendarSyncEnabled:false});
+  assert.equal(result.status,409);assert.equal(result.body.code,'ZOOM_NO_FIXED_TIME_UNSUPPORTED');
+  assert.match(result.body.error,type==='REPLACEMENT'?/^Replacement is not available for Classes using a No Fixed Time Zoom meeting\.$/:/^Zoom Extra Lessons are not available yet/);
+  assert.deepEqual(writes(h),[]);
+  assert.equal((await h.exec('SELECT COUNT(*) AS n FROM zoom_booking_requests WHERE class_id=?',[f.classId])).results[0].n,0);
+  const fixed=await created(t,'ZOOM_ACCOUNT_1',[1,2]);
+  const allowed=await fixed.h.call('qa-admin','zoom-schedule',{action:'submit',bookingId:crypto.randomUUID(),classId:fixed.classId,teacherId:'qa-ngck',type,classSlotId:fixed.body.weeklySlots[0].id,lessonDate:fixed.h.deps.addDays(fixed.h.date,5),startTime:'16:00',endTime:'17:00',providerAccountKey:'ZOOM_ACCOUNT_1',calendarSyncEnabled:false});
+  assert.notEqual(allowed.body.code,'ZOOM_NO_FIXED_TIME_UNSUPPORTED');
 });
 
-for(const action of ['add_class','edit_class'])test(`${action}: Zoom slots on different Zoom Accounts cannot share one Meeting ID and are rejected before any write`,async t=>{
-  const f=action==='edit_class'?await created(t,'ZOOM_ACCOUNT_1',[0,2]):null;
-  const h=f?.h??await zoomRepairFixture(t);h.calls.length=0;
-  const slots=f?f.body.weeklySlots.map((s,i)=>i===1?{...s,providerAccountKey:'ZOOM_ACCOUNT_2'}:s)
-    :[0,2].map((offset,i)=>({id:crypto.randomUUID(),providerAccountKey:i?'ZOOM_ACCOUNT_2':'ZOOM_ACCOUNT_1',startDate:h.deps.addDays(h.date,offset),startTime:'18:00',endTime:'19:00',platformType:'ZOOM',assignmentMode:'FIXED',teacherIds:['qa-ngck'],status:'ACTIVE'}));
-  const before=await h.exec('SELECT id,start_time,end_time FROM class_weekly_slots ORDER BY id'),meetings=structuredClone([...h.meetings.entries()]);
-  const body=f?{...f.body,action,classId:f.classId,weeklySlots:slots}:{action,mutationId:crypto.randomUUID(),name:'Mixed',subject:'Math',teacherIds:['qa-ngck'],startDate:h.date,calendarSyncEnabled:false,weeklySlots:slots};
-  const result=await h.call('qa-admin','app',body);
-  assert.equal(result.status,409);assert.equal(result.body.code,'ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH');
-  assert.deepEqual(await h.exec('SELECT id,start_time,end_time FROM class_weekly_slots ORDER BY id'),before);
-  assert.deepEqual([...h.meetings.entries()],meetings);assert.deepEqual(h.calls,[]);
-});
-
-test('Type 3 archive cleanup has no provider occurrences to remove; Type 8 behaviour is unchanged',async()=>{
+test('Type 3 archive cleanup is a no-op only when flagged; every other meeting keeps the existing behaviour',async()=>{
   const deleted=[];
-  await removeFutureZoomOccurrences({getMeeting:async()=>({id:1,type:3}),deleteOccurrence:async id=>deleted.push(id)});
+  await removeFutureZoomOccurrences({noFixedTime:true,getMeeting:async()=>({id:1,type:3}),deleteOccurrence:async id=>deleted.push(id)});
   assert.deepEqual(deleted,[]);
-  await assert.rejects(removeFutureZoomOccurrences({getMeeting:async()=>({id:1,type:2}),deleteOccurrence:async()=>{}}),/zoom_archive_occurrences_unavailable/);
+  await assert.rejects(removeFutureZoomOccurrences({getMeeting:async()=>({id:1,type:3}),deleteOccurrence:async()=>{}}),/zoom_archive_occurrences_unavailable/);
+  await assert.rejects(removeFutureZoomOccurrences({noFixedTime:true,getMeeting:async()=>({id:1,type:2}),deleteOccurrence:async()=>{}}),/zoom_archive_occurrences_unavailable/);
 });
 
-test('Weekly Schedule draft: Rule A/B mode is recalculated on add, edit and remove; new rows copy the previous time',()=>{
+test('the Zoom helper cannot express a meeting type change on update',async()=>{
+  const api=await readFile(new URL('../lib/zoom-api.ts',import.meta.url),'utf8');
+  const update=api.slice(api.indexOf('export async function updateZoomMeeting'),api.indexOf('export async function deleteZoomMeeting'));
+  // `recurrence: { type: … }` is the weekly recurrence kind, not the meeting type.
+  assert.doesNotMatch(update.replace(/recurrence: \{ type: input\.recurrence\.type/,''),/\btype\b/);assert.doesNotMatch(update,/meetingType/);
+  assert.match(api,/export type UpdateZoomMeetingInput = Partial<Omit<CreateZoomMeetingInput, "meetingType">>;/);
+});
+
+// T12 — Weekly Schedule UI.
+test('T12 Weekly Schedule draft: Rule A/B mode recalculates on add, edit and remove; new rows copy the previous time',()=>{
   const zoom=(startTime,endTime,status='ACTIVE',providerAccountKey='ZOOM_ACCOUNT_1')=>({platformType:'ZOOM',providerAccountKey,startTime,endTime,status});
   assert.equal(classZoomMeetingMode([{platformType:'OTHER',startTime:'09:00',endTime:'10:00'}]),null);
   const fixed=[zoom('20:00','21:00'),zoom('20:00','21:00'),zoom('20:00','21:00')];
@@ -282,26 +272,15 @@ test('Weekly Schedule draft: Rule A/B mode is recalculated on add, edit and remo
   assert.deepEqual(nextWeeklySlotTimes([]),{startTime:'09:00',endTime:'10:00'});
 });
 
-test('Weekly Schedule editor derives Day from Start Date, prefills Add another weekly time and shows the live Zoom mode',async()=>{
+test('T12 Edit Class shows the locked type for V1 Classes only; bootstrap exposes each V1 Class type',async t=>{
   const page=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');
   const editor=page.slice(page.indexOf('function WeeklyScheduleEditor'),page.indexOf('type View ='));
   assert.match(editor,/Day<Input aria-label=\{`Weekly Schedule \$\{index \+ 1\} Day`\} readOnly/);
   assert.match(editor,/startDate: event\.target\.value, weekday: event\.target\.value \? weekdayFromCalendarDate\(event\.target\.value\)/);
   assert.match(editor,/const times = nextWeeklySlotTimes\(slots\);[\s\S]*startTime: times\.startTime, endTime: times\.endTime/);
-  assert.match(editor,/const zoomMode = classZoomMeetingMode\(slots\)/);
-  assert.match(editor,/No Fixed Time recurring meeting \(one Meeting ID\)/);
-});
-
-test('provider failure during multi-slot Create Class leaves no meeting and a retry still creates only one',async t=>{
-  const h=await zoomRepairFixture(t);
-  h.fail(({method,path})=>method==='GET'&&/^\/v2\/meetings\/\d+$/.test(path));
-  const body={action:'add_class',mutationId:crypto.randomUUID(),name:'Retry',subject:'Math',teacherIds:['qa-ngck'],startDate:h.date,calendarSyncEnabled:false,weeklySlots:[0,2].map(offset=>({id:crypto.randomUUID(),providerAccountKey:'ZOOM_ACCOUNT_1',startDate:h.deps.addDays(h.date,offset),startTime:'18:00',endTime:'19:00',platformType:'ZOOM',assignmentMode:'FIXED',teacherIds:['qa-ngck'],status:'ACTIVE'}))};
-  const keys=[...h.meetings.keys()].sort();
-  const saved=await h.call('qa-admin','app',body);assert.equal(saved.status,201);assert.equal(saved.body.zoomSync,'FAILED');
-  assert.deepEqual([...h.meetings.keys()].sort(),keys,'unverified meeting is removed');
-  assert.equal((await h.exec('SELECT COUNT(*) AS n FROM zoom_class_mappings WHERE class_id=?',[saved.body.id])).results[0].n,0);
-  h.fail(null);
-  assert.equal((await h.call('qa-admin','app',{action:'retry_zoom_class_setup',classId:saved.body.id})).status,200);
-  assert.equal((await h.exec('SELECT COUNT(*) AS n FROM zoom_class_mappings WHERE class_id=?',[saved.body.id])).results[0].n,1);
-  assert.equal([...h.meetings.keys()].length,keys.length+1);
+  assert.match(editor,/Unable to edit Class\. The updated Weekly Schedule does not match the existing Zoom Meeting Type/);
+  assert.match(page,/lockedZoomType=\{lockedZoomType\}/);
+  const f=await created(t,'ZOOM_ACCOUNT_1',[{offset:0,startTime:'20:00',endTime:'21:00'},{offset:2,startTime:'09:00',endTime:'10:00'}]);
+  const bootstrap=await f.h.call('qa-admin','app');
+  assert.deepEqual(bootstrap.body.classZoomMeetingTypes,[{class_id:f.classId,meeting_type:3}]);
 });

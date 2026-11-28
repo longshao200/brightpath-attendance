@@ -60,13 +60,14 @@ export type CreateZoomMeetingInput = {
   duration: number;
   timezone?: string;
   recurrence?: { type: 2; repeatInterval: number; weeklyDays: string; endTimes: number };
-  /** Class-level Regular meetings only. Omitted by every other caller, which
-   * keeps their existing type 2 / type 8 payloads unchanged. Type 3 (recurring,
-   * no fixed time) carries no start_time or recurrence. */
+  /** Create only, for a Class Meeting V1 Class. Omitted by every other caller,
+   * which keeps their existing type 2 / type 8 payloads unchanged. Type 3
+   * (recurring, no fixed time) carries no start_time or recurrence. */
   meetingType?: 3 | 8;
 };
 
-export type UpdateZoomMeetingInput = Partial<CreateZoomMeetingInput>;
+/** Never carries a meeting type: BrightPath does not convert a meeting between Zoom types. */
+export type UpdateZoomMeetingInput = Partial<Omit<CreateZoomMeetingInput, "meetingType">>;
 
 /** An intentionally sparse error that is safe to record in server logs. */
 export class ZoomApiError extends Error {
@@ -232,7 +233,6 @@ export async function updateZoomMeeting(providerAccountKey: ZoomProviderAccountK
   return zoomRequest<void>(providerAccountKey, `/meetings/${meetingId}`, token, {
     method: "PATCH",
     body: JSON.stringify({
-      ...(input.meetingType === undefined ? {} : { type: input.meetingType }),
       ...(input.topic === undefined ? {} : { topic: input.topic }),
       ...(input.startTime === undefined ? {} : { start_time: input.startTime }),
       ...(input.duration === undefined ? {} : { duration: input.duration }),
