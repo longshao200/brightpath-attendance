@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { linkedPlatformLabel } from '../lib/zoom-platform-label.mjs';
+import { classWeeklySchedule } from '../lib/class-weekly-schedule.mjs';
 const data={weeklySlots:[{id:'a',class_id:'c',status:'ACTIVE',platform_type:'ZOOM'},{id:'b',class_id:'c',status:'ACTIVE',platform_type:'ZOOM'}],slotProviderMappings:[{slot_id:'a',provider:'ZOOM',status:'ACTIVE',provider_account_key:'ZOOM_ACCOUNT_1'},{slot_id:'b',provider:'ZOOM',status:'ACTIVE',provider_account_key:'ZOOM_ACCOUNT_2'}],legacyZoomMappings:[]};
 test('Regular cards use the exact slot and booking cards use their actual account',()=>{
  for(const [slot,account,label] of [['a','ZOOM_ACCOUNT_1','Zoom 1'],['b','ZOOM_ACCOUNT_2','Zoom 2']]){
@@ -28,7 +29,7 @@ test('actual My Classes cards render the linked accounts and preserve Open Class
  const page=readFileSync('app/page.tsx','utf8'),begin=page.indexOf('data.classes.map((c) => {');
  const source='function ClassCard(c: Record<string,unknown>) '+page.slice(begin+'data.classes.map((c) => '.length,page.indexOf('\n                  })}',begin)+20);
  const opened=[];
- const render=component(source,{...primitives(source),linkedPlatformLabel,data,user:{role:'TEACHER'},openClassDetail:c=>opened.push(c.id)},'ClassCard');
+ const render=component(source,{...primitives(source),linkedPlatformLabel,classWeeklySchedule,data,user:{role:'TEACHER'},openClassDetail:c=>opened.push(c.id)},'ClassCard');
  const tree=render({id:'c',name:'Math',status:'ACTIVE',platform_type:'ZOOM'});
  assert.match(text(tree),/Zoom 1 \/ Zoom 2/);
  elements(tree).find(node=>node.type==='Button'&&text(node).includes('Open Class Detail')).props.onClick();
