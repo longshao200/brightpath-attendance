@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     540158.2127799998,
-    540157.8860420001
+    551395.0289130001
   ],
   "timingsMs": {
     "tests/zoom-lifecycle-v3.test.mjs": 53809.274037,
@@ -38,6 +38,7 @@
     "tests/test-database-bootstrap.test.mjs": 12864.556041,
     "tests/zoom-repair-reconciliation.test.mjs": 12079.411601,
     "tests/teacher-update-api-runtime.test.mjs": 11530.711991,
+    "tests/zoom-class-meeting-id-reuse.test.mjs": 11237.142871,
     "tests/historical-removal-notice.test.mjs": 11001.921562,
     "tests/zoom-approval-email.test.mjs": 10907.209315,
     "tests/replacement-approval-latency.test.mjs": 10723.886631,
@@ -511,6 +512,7 @@
       "tests/zoom-api-connectivity.test.mjs",
       "tests/zoom-approval-email.test.mjs",
       "tests/zoom-archive-one-off-runtime.test.mjs",
+      "tests/zoom-class-meeting-id-reuse.test.mjs",
       "tests/zoom-class-provider-lifecycle.test.mjs",
       "tests/zoom-connectivity-runner.test.mjs",
       "tests/zoom-evening-booking-runtime.test.mjs",

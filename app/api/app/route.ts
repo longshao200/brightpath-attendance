@@ -45,6 +45,20 @@ function id() {
 
 type WeeklySlotInput = { id: string; weekday: number; startDate: string; endDate: string | null; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; providerAccountKey: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
 
+/** One Regular Class shares one Zoom Account + recurring Meeting ID across all
+ * of its Zoom Weekly Slots. A Zoom recurring series has one start time and one
+ * duration, so a schedule it cannot represent is rejected before any write
+ * instead of silently creating a second meeting. */
+function classZoomMeetingConflict(slots: WeeklySlotInput[] | null) {
+  const zoom = (slots ?? []).filter((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM");
+  if (zoom.length < 2) return null;
+  if (new Set(zoom.map((slot) => String(slot.providerAccountKey ?? ""))).size > 1) return Response.json({ code: "ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH",
+    error: "All Zoom Weekly Slots in one Class share one Zoom Meeting ID, so they must use the same Zoom Account. Nothing was saved." }, { status: 409 });
+  if (new Set(zoom.map((slot) => `${slot.startTime.slice(0, 5)}-${slot.endTime.slice(0, 5)}`)).size > 1) return Response.json({ code: "ZOOM_CLASS_MEETING_SCHEDULE_UNSUPPORTED",
+    error: "All Zoom Weekly Slots in one Class share one recurring Zoom Meeting ID. Zoom gives a recurring meeting a single Start and End Time, so every Zoom slot in this Class must use the same Start and End Time. Nothing was saved." }, { status: 409 });
+  return null;
+}
+
 function stringIds(value: unknown) {
   return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
 }
@@ -1094,6 +1108,8 @@ export async function POST(request: Request) {
         const importingExistingZoomMeeting = usesImportedMeeting;
         const team = [...new Set([...(assignedTeacherId ? [assignedTeacherId] : []), ...requestedTeam])];
         await validateTeachingTeam(db, body.teacherIds, team, slots);
+        const classMeetingConflict = classZoomMeetingConflict(slots);
+        if (classMeetingConflict) return classMeetingConflict;
         const retried = await db.prepare("SELECT id FROM classes WHERE id=? LIMIT 1").bind(classId).first<Record<string, unknown>>();
         if (retried) {
           const existing = await ensureClassAccess(user, classId);
@@ -1204,6 +1220,9 @@ export async function POST(request: Request) {
           const owner = await db.prepare("SELECT class_id FROM class_weekly_slots WHERE id=? LIMIT 1").bind(slot.id).first<Record<string, unknown>>();
           if (owner && String(owner.class_id) !== classId) throw new Response(JSON.stringify({ error: "Weekly Slot not found for this Class." }), { status: 403 });
         }
+        // Classes still holding several per-slot meetings from earlier schedules keep them unchanged.
+        const classMeetingConflict = classZoomMeetingConflict(slots);
+        if (classMeetingConflict && Number((await db.prepare("SELECT COUNT(*) AS n FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED'").bind(classId).first<Record<string, unknown>>())?.n ?? 0) <= 1) return classMeetingConflict;
         const legacySourceSlots = (slots ?? []).filter((slot) => slot.legacyMappingSource && slot.platformType === "ZOOM");
         let legacyZoomMapping: Record<string, unknown> | null = null;
         if (legacySourceSlots.length) {

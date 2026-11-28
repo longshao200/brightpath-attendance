@@ -1657,6 +1657,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-class-meeting-id-reuse.test.mjs": {
+      "tests": 12,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-class-provider-lifecycle.test.mjs": {
       "tests": 15,
       "passed": 15,
