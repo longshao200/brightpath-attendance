@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     530169.4968809998,
-    518608.889596
+    519100.550882
   ],
   "timingsMs": {
     "tests/zoom-restore-native-time.test.mjs": 73961.903486,
@@ -267,7 +267,8 @@
     "tests/student-bulk-permanent-remove.test.mjs": 6.459054,
     "tests/replacement-cancel-after-start.test.mjs": 16925.633373,
     "tests/student-removal-snapshot-json-restore.test.mjs": 4190.460488,
-    "tests/zoom-expiry-end-date-autofill.test.mjs": 1168.757064
+    "tests/zoom-expiry-end-date-autofill.test.mjs": 1168.757064,
+    "tests/class-card-weekly-schedule.test.mjs": 491.661286
   },
   "shards": [
     [
@@ -419,6 +420,7 @@
       "tests/calendar-response-repair.test.mjs",
       "tests/cancelled-lesson-display.test.mjs",
       "tests/centre-timetable-behavior.test.mjs",
+      "tests/class-card-weekly-schedule.test.mjs",
       "tests/class-detail-host-read-performance.test.mjs",
       "tests/class-detail-layout.test.mjs",
       "tests/class-detail-usability-polish.test.mjs",
