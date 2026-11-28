@@ -23,7 +23,15 @@ export async function v2Fixture(t,{source='imported',account='ZOOM_ACCOUNT_1',nu
  h.meetings.set(h.resource('ZOOM_ACCOUNT_2',102),{...structuredClone(series),id:102,host_id:'sibling-host',join_url:'https://zoom.us/j/102'});
  if(source==='created'){
   h.sqlite.exec("DELETE FROM zoom_class_mappings;UPDATE class_slot_provider_mappings SET external_resource_id=NULL");
+  // Legacy per-slot provenance: these mixed-account, mixed-time slots predate the
+  // one-Meeting-ID-per-Class rule, so each meeting is created on its own (one
+  // active Zoom slot at a time) exactly as the earlier per-slot flow did.
+  h.sqlite.exec("UPDATE class_weekly_slots SET platform_type='MEET' WHERE id='qa-sibling-slot'");
   assert.equal((await h.sync.reconcileZoomClassSlots('qa-class','admin')).status,'MATCHED');
+  h.sqlite.exec("UPDATE class_weekly_slots SET platform_type=CASE id WHEN 'qa-slot' THEN 'MEET' ELSE 'ZOOM' END WHERE id IN ('qa-slot','qa-sibling-slot');UPDATE zoom_class_mappings SET disposition='UNLINKED' WHERE class_slot_id='qa-slot'");
+  assert.equal((await h.sync.reconcileZoomClassSlots('qa-class','admin')).status,'MATCHED');
+  h.sqlite.exec("UPDATE class_weekly_slots SET platform_type='ZOOM' WHERE id='qa-slot';UPDATE zoom_class_mappings SET disposition='LINKED' WHERE class_slot_id='qa-slot'");
+  assert.equal((await h.sync.reconcileZoomClassSlots('qa-class','admin',[])).status,'MATCHED');
  }
  const old=h.sqlite.prepare("SELECT * FROM zoom_class_mappings WHERE class_slot_id='qa-slot'").get();
  if(account!==old.provider_account_key){

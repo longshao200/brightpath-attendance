@@ -109,7 +109,7 @@ for (const override of [undefined,false,true]) test(`Create Class respects accou
   h.sqlite.exec("CREATE TABLE teacher_calendar_connections(teacher_id TEXT,provider TEXT,calendar_sync_default_enabled INTEGER); INSERT INTO teacher_calendar_connections VALUES('alice','GOOGLE',1)");
   const deferred = [];
   const deps = { ...h.deps,
-    weeklySlotInputs: () => null, stringIds: () => [], validateTeachingTeam: async () => {}, deriveClassWeekday: () => 5,
+    weeklySlotInputs: () => null, stringIds: () => [], validateTeachingTeam: async () => {}, classZoomMeetingConflict: () => null, deriveClassWeekday: () => 5,
     malaysiaNow: () => ({date:'2026-10-09'}), addDays: (date,n) => new Date(Date.parse(date+'T00:00:00Z')+n*86400000).toISOString().slice(0,10),
     materializeFutureRegularLessons: async () => ({createdIds:[],lessonIds:[]}), deferClassCalendarSync: ids => deferred.push(ids),
     buildEffectiveOccurrences: () => [], buildAttendanceLessons: () => [],

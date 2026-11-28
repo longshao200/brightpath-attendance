@@ -16,7 +16,9 @@ test("non-Zoom creation skips the provider while a Zoom Class requests one recur
   assert.match(sync, /createZoomMeeting\(providerAccountKey, token, host\.id, providerInput\(classRow\)\)/);
   const legacy = sync.slice(sync.indexOf("export async function reconcileZoomClassMeeting"));
   assert.doesNotMatch(legacy, /\?\? users\[0\]/);
-  assert.equal((sync.match(/createZoomMeeting\(/g) ?? []).length, 2);
+  // Legacy Class, single-slot and one shared multi-slot Class meeting.
+  assert.equal((sync.match(/createZoomMeeting\(/g) ?? []).length, 3);
+  assert.match(sync, /async function createClassZoomMeeting[\s\S]*createZoomMeeting\(account, token, host\.id, input\)/);
   assert.match(api, /type: input\.recurrence \? 8 : 2/);
   assert.match(sync, /recurrence: zoomWeeklyRecurrence\(classRow\.weekly_day\)/);
   assert.match(sync, /timezone: MALAYSIA_TIMEZONE/);
