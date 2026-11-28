@@ -5,12 +5,12 @@ import test from "node:test";
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("Class Schedule consumes finalized Zoom lessons from the authoritative effective-occurrence model", async () => {
-  const [appRoute, zoomRoute] = await Promise.all([
+  const [appRoute, extra, replacement] = await Promise.all([
     read("app/api/app/route.ts"),
-    read("app/api/zoom-schedule/route.ts"),
+    read("lib/zoom-extra-booking-lifecycle.ts"),
+    read("lib/zoom-replacement-booking-lifecycle.ts"),
   ]);
   const appGet = appRoute.slice(appRoute.indexOf("export async function GET"), appRoute.indexOf("export async function POST"));
-  const approval = zoomRoute.slice(zoomRoute.indexOf('if (body.action === "approve")'), zoomRoute.indexOf('if (body.action === "reject")'));
 
   assert.match(appGet, /FROM lesson_instances li JOIN classes c/);
   assert.match(appGet, /c\.platform_type/);
@@ -18,10 +18,12 @@ test("Class Schedule consumes finalized Zoom lessons from the authoritative effe
   assert.match(appGet, /zoom_booking_requests z WHERE z\.approved_lesson_id=li\.id AND z\.status='BOOKED'/);
   assert.doesNotMatch(appGet, /FROM zoom_booking_requests[^\n]+UNION|items\.push/);
 
-  assert.match(approval, /'EXTRA','ACTIVE'/);
-  assert.match(approval, /'REPLACEMENT','ACTIVE'/);
-  assert.match(approval, /approved_lesson_id=\?/);
-  assert.match(approval, /status='BOOKED'/);
+  assert.match(extra, /'EXTRA','ACTIVE'/);
+  assert.match(replacement, /'REPLACEMENT','ACTIVE'/);
+  for (const lifecycle of [extra, replacement]) {
+    assert.match(lifecycle, /approved_lesson_id=\?/);
+    assert.match(lifecycle, /status='BOOKED'/);
+  }
 });
 
 test("Teacher pending and rejected Zoom requests remain resource bookings rather than Class Schedule lessons", async () => {

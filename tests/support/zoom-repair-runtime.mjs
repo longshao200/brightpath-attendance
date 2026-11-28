@@ -84,7 +84,7 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
   const deps = {...classFeedback,...h.deps,...auth,...zoom,...sync,...oneOff,...permissions,...scheduling,...replacement,...occupancy,...accounts,...projection,...importModel,mapWithConcurrency};
   const app = compile(strip(appSource), deps, 'return {POST,GET};');
   const scheduleDeps = { ...deps, notifyPendingZoomBooking: async () => {}, notifyApprovedZoomBooking: async () => {}, ...notifications }; delete scheduleDeps.addDays;
-  const schedule = compile(strip(scheduleSource), scheduleDeps, 'return {POST,GET,approvalOriginalLesson};');
+  const schedule = compile(strip(scheduleSource), scheduleDeps, 'return {POST,GET,approvalOriginalLesson,processApprovedZoomExtras};');
   const bookReplacement=compile(strip(await read('lib/zoom-replacement-booking-lifecycle.ts')),{...deps,...lifecycle},'return bookZoomReplacement;');
   const imports = compile(strip(importSource), deps, 'return {POST,GET};');
   const teacherView = async actor => {
@@ -99,5 +99,5 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
   };
   const legacyProvider=compile(strip(await read('lib/zoom-restore-provider.ts')),deps,'return {cancelRestoredZoomProvider};');
   const legacyCancel=id=>seedLegacyDeletedRegular(h.db,{...legacyProvider,...sync},id);
-  return {...h,routeDeps:deps,legacyCancel,auth,app,schedule,imports,sync,zoom,bookReplacement,calls,meetings,date,teacherView,call, updateTeacher:enabled=>h.call('qa-admin',{action:'edit_teacher',teacherId:'qa-ngck',englishName:'NG CHUN KIAT',email:'qa-ngck@example.test',zoomSchedulingEnabled:enabled}),fail:fn=>{failure=fn;},losePatchResponse:()=>{losePatchResponse=true;},loseResponse:method=>{lost=method;},hook:fn=>{hook=fn;},identity:()=>h.exec('SELECT provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id FROM zoom_class_mappings ORDER BY provider_account_key,zoom_meeting_id')};
+  return {...h,routeDeps:deps,extra:schedule,legacyCancel,auth,app,schedule,imports,sync,zoom,bookReplacement,calls,meetings,date,teacherView,call, updateTeacher:enabled=>h.call('qa-admin',{action:'edit_teacher',teacherId:'qa-ngck',englishName:'NG CHUN KIAT',email:'qa-ngck@example.test',zoomSchedulingEnabled:enabled}),fail:fn=>{failure=fn;},losePatchResponse:()=>{losePatchResponse=true;},loseResponse:method=>{lost=method;},hook:fn=>{hook=fn;},identity:()=>h.exec('SELECT provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id FROM zoom_class_mappings ORDER BY provider_account_key,zoom_meeting_id')};
 }

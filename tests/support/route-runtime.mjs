@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {zoomMeetingJoinUrl} from '../../lib/zoom-schedule-projection.mjs';
 import ts from 'typescript';
 import {occurrenceAt} from '../../lib/zoom-class-lifecycle.mjs';
+import {validateZoomBookingInput} from '../../lib/zoom-scheduling.mjs';
 import { DatabaseSync } from 'node:sqlite';
 
 const restoreHelperSource=readFileSync(new URL('../../lib/zoom-restore-provider.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
@@ -14,6 +15,8 @@ const replacementHelperSource=readFileSync(new URL('../../lib/zoom-replacement-c
 
 const bookingLifecycleSource=readFileSync(new URL('../../lib/zoom-replacement-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
+const extraHelperSource=readFileSync(new URL('../../lib/zoom-extra-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
+const extraHelperNames=['approveExtraZoomBooking','extraZoomMeetingResource','processApprovedZoomExtras','processExtraZoomBooking','resolveExtraZoomSeries'];
 export function compile(source, dependencies = {}, result = '') {
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if (!dependencies.finalizeAttendanceStatements && /finalizeAttendanceStatements|attendanceSessionLocks/.test(source)) {
@@ -36,6 +39,13 @@ export function compile(source, dependencies = {}, result = '') {
 
   if(source!==v3HelperSource&&(dependencies.getDb||dependencies.db)&&/zoomV3LessonAction|bookSameAccountZoomV3|zoomLifecycleStatus/.test(source)&&!dependencies.zoomV3LessonAction){
     const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,zoomRegularSoftAction,bookSameAccountZoomV3,withCrossAccountZoomV3,zoomLifecycleStatus};');
+    dependencies={...helpers,...dependencies};
+  }
+
+  if(source!==extraHelperSource && (dependencies.getDb||dependencies.db) && extraHelperNames.some(name=>source.includes(name)&&!dependencies[name])){
+    const imports={...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,validateZoomBookingInput};
+    const series=compile(v3HelperSource,imports,'return {lockZoomV3Series:lock,zoomV3ExtraTimeBusy,zoomV3Schedule,zoomV3SeriesLockKey:lockKey};');
+    const helpers=compile(extraHelperSource,{...imports,...series},'return {'+extraHelperNames.join(',')+'};');
     dependencies={...helpers,...dependencies};
   }
 

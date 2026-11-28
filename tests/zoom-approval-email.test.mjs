@@ -7,13 +7,20 @@ import {strip} from './support/cross-account-runtime.mjs';
 import {zoomRepairFixture} from './support/zoom-repair-runtime.mjs';
 const read=p=>readFile(new URL(`../${p}`,import.meta.url),'utf8');
 const [mail,ledger,approval]=await Promise.all(['lib/email-notifications.ts','lib/zoom-notification-delivery.ts','lib/zoom-approval-email.ts'].map(read));
+async function addCompletedRegular(h) {
+ const date=h.deps.addDays(h.date,-7);
+ await h.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES('extra-source','qa-fixed','qa-fixed-slot','qa-junwei','REGULAR','COMPLETED',?,'09:00','10:00')",[date]);
+ await h.exec("INSERT INTO attendance_sessions(id,class_id,teacher_id,lesson_instance_id,status,qr_token_hash,qr_access_code,expires_at) VALUES('extra-source-session','qa-fixed','qa-junwei','extra-source','CLOSED','old-hash','old-code','2026-01-01T00:00:00Z')");
+ h.meetings.get('ZOOM_ACCOUNT_1:5151').occurrences.push({occurrence_id:'extra-source-occurrence',start_time:`${date}T09:00:00+08:00`,duration:60,status:'available'});
+}
 for(const pg of [false,true])test(`confirmed approval sends once; failures preserve booking and safe retry (${pg?'Postgres':'SQLite'})`,async t=>{
  const deliveries=[];let reject=false, ambiguous=false;
  const runtime={ENVIRONMENT:'staging',RESEND_API_KEY:'fake',NOTIFICATION_FROM_EMAIL:'qa@example.test',APP_BASE_URL:'https://qa.example.test'};
  const transport=compile(strip(mail),{fetch:async(_url,init)=>{deliveries.push(JSON.parse(init.body));return ambiguous?Response.json({},{status:503}):reject?Response.json({},{status:422}):Response.json({id:'fake-receipt'});}},'return {deliverEmail,EmailDeliveryRejectedError,stagingEmailConfiguration};');
  const service=compile(strip(approval),{zoomMeetingJoinUrl,...compile(strip(ledger),transport,'return {deliverZoomNotification,usableNotificationEmail};')},'return notifyApprovedZoomBooking;');
  const h=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:(db,_runtime,id,url)=>service(db,runtime,id,url)});
- const body=()=>({action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type:'EXTRA',lessonDate:h.deps.addDays(h.date,1),startTime:'20:00',endTime:'21:00',providerAccountKey:'ZOOM_ACCOUNT_1',calendarSyncEnabled:false});
+ await addCompletedRegular(h);
+ const body=()=>({action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type:'EXTRA',classSlotId:'qa-fixed-slot',lessonDate:h.deps.addDays(h.date,1),startTime:'20:00',endTime:'21:00',providerAccountKey:'ZOOM_ACCOUNT_1',calendarSyncEnabled:false});
  const request=body();assert.equal((await h.call('ngck','zoom-schedule',request)).status,201);await h.drain();
  await service(h.db,runtime,request.bookingId);assert.equal(deliveries.length,0,'pending cannot send approval');
  reject=true;assert.equal((await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:request.bookingId})).status,200);await h.drain();
@@ -31,8 +38,8 @@ for(const pg of [false,true])test(`confirmed approval sends once; failures prese
  await h.exec("UPDATE accounts SET status='ACTIVE' WHERE id='qa-ngck'");
  assert.equal((await h.call('ngck','zoom-schedule',{action:'approved_email_retry',bookingId:request.bookingId})).status,403);
  const failed={...body(),startTime:'18:00',endTime:'19:00'};await h.call('ngck','zoom-schedule',failed);
- h.fail(({method,path})=>method==='POST'&&path.includes('/meetings'));
- assert.equal((await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:failed.bookingId})).status,502);await h.drain();assert.equal(deliveries.length,2);h.fail(null);
+ const waiting=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:failed.bookingId});
+ assert.equal(waiting.status,200);assert.equal(waiting.body.awaitingOccurrence,true);await h.drain();assert.equal(deliveries.length,2);
  const replacement={...body(),type:'REPLACEMENT',lessonDate:h.date,originalLessonId:'qa-zoom-source',classSlotId:'qa-fixed-slot',originalProviderAccountKey:'ZOOM_ACCOUNT_1',originalMeetingId:'5151'};
  assert.equal((await h.call('ngck','zoom-schedule',replacement)).status,201);ambiguous=true;
  const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:replacement.bookingId});assert.equal(approved.status,200,JSON.stringify(approved));await h.drain();assert.equal(deliveries.length,3);assert.match(deliveries[2].text,/Type: REPLACEMENT/);
@@ -47,6 +54,7 @@ for(const pg of [false,true])test(`confirmed approval sends once; failures prese
 
  for(const failure of ['registration','async']) {
  const registration=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:()=>{if(failure==='registration')throw Error('synthetic notification registration failure');return Promise.reject(Error('synthetic asynchronous delivery failure'));}});
+ await addCompletedRegular(registration);
  const another=body();assert.equal((await registration.call('ngck','zoom-schedule',another)).status,201);
  const retained=await registration.call('qa-admin','zoom-schedule',{action:'approve',bookingId:another.bookingId});assert.equal(retained.status,200,JSON.stringify(retained));
  const durable=(await registration.exec('SELECT status,provider_status FROM zoom_booking_requests WHERE id=?',[another.bookingId])).results[0];assert.deepEqual([durable.status,durable.provider_status],['BOOKED','BOOKED']);await registration.drain();

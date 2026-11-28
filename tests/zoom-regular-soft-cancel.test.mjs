@@ -24,10 +24,10 @@ for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_
  assert.ok(!schedule.body.providerReservations.some(r=>r.occurrence_id===f.id));
  assert.equal(zoomAccountAvailability([...schedule.body.items,...schedule.body.providerReservations],{date:h.date,start:f.source.start_time,end:f.source.end_time}).states.find(a=>a.key===account).busy,false);
  const bookingId=crypto.randomUUID();
- const collision=await h.call('ngck','zoom-schedule',{action:'submit',bookingId,classId:f.source.class_id,teacherId:'qa-ngck',type:'EXTRA',lessonDate:h.date,startTime:String(f.source.start_time).slice(0,5),endTime:String(f.source.end_time).slice(0,5),providerAccountKey:account,calendarSyncEnabled:false});
+ const collision=await h.call('ngck','zoom-schedule',{action:'submit',bookingId,classId:f.source.class_id,teacherId:'qa-ngck',type:'EXTRA',classSlotId:f.source.class_slot_id,lessonDate:h.date,startTime:String(f.source.start_time).slice(0,5),endTime:String(f.source.end_time).slice(0,5),providerAccountKey:account,calendarSyncEnabled:false});
  assert.equal(collision.status,201,JSON.stringify(collision));assert.equal(collision.body.status,'PENDING');
  const busyRestore=await f.restore();assert.equal(busyRestore.status,409,JSON.stringify(busyRestore));assert.match(busyRestore.body.error,/now booked/);assert.equal((await row(h,f.id)).status,'CANCELLED');
- const duplicate=await h.call('ngck','zoom-schedule',{action:'submit',bookingId:crypto.randomUUID(),classId:f.source.class_id,teacherId:'qa-ngck',type:'EXTRA',lessonDate:h.date,startTime:String(f.source.start_time).slice(0,5),endTime:String(f.source.end_time).slice(0,5),providerAccountKey:account,calendarSyncEnabled:false});
+ const duplicate=await h.call('ngck','zoom-schedule',{action:'submit',bookingId:crypto.randomUUID(),classId:f.source.class_id,teacherId:'qa-ngck',type:'EXTRA',classSlotId:f.source.class_slot_id,lessonDate:h.date,startTime:String(f.source.start_time).slice(0,5),endTime:String(f.source.end_time).slice(0,5),providerAccountKey:account,calendarSyncEnabled:false});
  assert.equal(duplicate.status,409);assert.equal(duplicate.body.code,'ZOOM_ACCOUNT_BUSY');
  assert.equal((await h.call('ngck','zoom-schedule',{action:'cancel',bookingId})).status,200);
  const app=await h.call('qa-admin','app');assert.equal(app.status,200);assert.ok(app.body.upcoming.some(r=>r.occurrence_id===f.id&&r.zoom_soft_cancelled));

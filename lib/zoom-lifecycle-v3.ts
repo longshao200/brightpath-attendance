@@ -140,34 +140,49 @@ function framePredicate(frame: Frame) {
 }
 // A released occurrence may have been booked by another BrightPath lesson.
 // Include virtual weekly occurrences, just as the Zoom Schedule board does.
-async function recoveryTimeBusy(state: Receipt) {
+async function recoveryTimeBusy(
+  state: Pick<Receipt, 'kind' | 'lesson' | 'original'> & { resource: Pick<Resource, 'account'> },
+  excludedBookingId = "", db = getDb(),
+) {
   const target=state.kind==='CANCEL_REPLACEMENT'?state.original!:state.lesson;
   const excluded=[state.lesson.id,state.original?.id??state.lesson.id];
-  const date=String(target.lesson_date),start=String(target.start_time).slice(0,5),end=String(target.end_time).slice(0,5),account=state.resource.account;
-  return Boolean(await getDb().prepare(`SELECT 1 WHERE
+  const date=String(target.lesson_date),account=state.resource.account;
+  const seconds = excludedBookingId ? ':00' : '';
+  const start=String(target.start_time).slice(0,5)+seconds,end=String(target.end_time).slice(0,5)+seconds;
+  function time(column: string) {
+    const value = `CAST(${column} AS TEXT)`;
+    return excludedBookingId
+      ? `CASE WHEN LENGTH(${value})=5 THEN ${value}||':00' WHEN ${value} LIKE '%.%' THEN RTRIM(RTRIM(${value},'0'),'.') ELSE ${value} END`
+      : `SUBSTR(${value},1,5)`;
+  }
+  const excludingBooking = excludedBookingId ? 'AND b.id<>?' : '';
+  return Boolean(await db.prepare(`SELECT 1 WHERE
     EXISTS(SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id
       LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=li.class_slot_id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
       LEFT JOIN zoom_class_mappings m ON m.class_id=li.class_id AND (m.class_slot_id=li.class_slot_id OR (m.class_slot_id IS NULL AND li.class_slot_id IS NULL)) AND m.disposition='LINKED'
       LEFT JOIN zoom_booking_requests b ON b.approved_lesson_id=li.id AND b.status='BOOKED'
       WHERE c.status='ACTIVE' AND li.id NOT IN (?,?) AND li.status NOT IN ('CANCELLED','REPLACED','REJECTED') AND li.lesson_date=?
         AND (CASE WHEN li.type='REGULAR' THEN COALESCE(pm.provider_account_key,m.provider_account_key) ELSE b.provider_account_key END)=?
-        AND SUBSTR(CAST(li.start_time AS TEXT),1,5)<? AND SUBSTR(CAST(li.end_time AS TEXT),1,5)>?)
+        AND ${time('li.start_time')}<? AND ${time('li.end_time')}>?)
     OR EXISTS(SELECT 1 FROM zoom_booking_requests b JOIN classes c ON c.id=b.class_id
-      WHERE c.status='ACTIVE' AND b.status IN ('PENDING','BOOKED') AND COALESCE(b.approved_lesson_id,'') NOT IN (?,?)
-        AND b.provider_account_key=? AND b.lesson_date=? AND SUBSTR(CAST(b.start_time AS TEXT),1,5)<? AND SUBSTR(CAST(b.end_time AS TEXT),1,5)>?)
+      WHERE c.status='ACTIVE' AND b.status IN ('PENDING','BOOKED')  ${excludingBooking} AND COALESCE(b.approved_lesson_id,'') NOT IN (?,?)
+        AND b.provider_account_key=? AND b.lesson_date=? AND ${time('b.start_time')}<? AND ${time('b.end_time')}>?)
     OR EXISTS(SELECT 1 FROM classes c
       LEFT JOIN class_weekly_slots ws ON ws.class_id=c.id AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'
       LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
       LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND (m.class_slot_id=ws.id OR (m.class_slot_id IS NULL AND ws.id IS NULL)) AND m.disposition='LINKED'
       WHERE c.status='ACTIVE' AND (ws.id IS NOT NULL OR (c.platform_type='ZOOM' AND NOT EXISTS(SELECT 1 FROM class_weekly_slots any_ws WHERE any_ws.class_id=c.id AND any_ws.status='ACTIVE')))
         AND COALESCE(pm.provider_account_key,m.provider_account_key)=? AND COALESCE(ws.start_date,c.start_date)<=? AND (ws.end_date IS NULL OR ws.end_date>=?) AND COALESCE(ws.weekday,c.weekly_day)=?
-        AND SUBSTR(CAST(COALESCE(ws.start_time,c.start_time) AS TEXT),1,5)<? AND SUBSTR(CAST(COALESCE(ws.end_time,c.end_time) AS TEXT),1,5)>?
+        AND ${time('COALESCE(ws.start_time,c.start_time)')}<? AND ${time('COALESCE(ws.end_time,c.end_time)')}>?
         AND NOT EXISTS(SELECT 1 FROM lesson_instances li WHERE li.class_id=c.id AND COALESCE(li.class_slot_id,'')=COALESCE(ws.id,'') AND li.type='REGULAR' AND (li.lesson_date=? OR li.original_occurrence_date=?)))`)
-    .bind(...excluded,date,account,end,start,...excluded,account,date,end,start,account,date,date,new Date(`${date}T00:00:00Z`).getUTCDay(),end,start,date,date).first());
+    .bind(...excluded,date,account,end,start,...(excludedBookingId ? [excludedBookingId] : []),...excluded,account,date,end,start,account,date,date,new Date(`${date}T00:00:00Z`).getUTCDay(),end,start,date,date).first());
+}
+export function zoomV3ExtraTimeBusy(db: ReturnType<typeof getDb>, booking: Row, account: ZoomProviderAccountKey) {
+  return recoveryTimeBusy({kind:'EXTRA',lesson:booking,resource:{account}},String(booking.id),db);
 }
 // Same occupancy rules as recovery (lessons, bookings, virtual weekly occurrences), for a new target time.
 function targetTimeBusy(lesson: Row,target: Row,resource: Resource) {
-  return recoveryTimeBusy({kind:'EDIT',lesson:{...lesson,lesson_date:target.lesson_date,start_time:target.start_time,end_time:target.end_time},resource} as Receipt);
+  return recoveryTimeBusy({kind:'EDIT',lesson:{...lesson,lesson_date:target.lesson_date,start_time:target.start_time,end_time:target.end_time},resource});
 }
 async function guard(state: Receipt, authorized: ()=>Promise<boolean>) {
   if(!await authorized())return false;
@@ -185,10 +200,9 @@ const save=async(before: Receipt,after: Receipt)=>{
   return after;
 };
 // The account-qualified parent lock also serializes changes to imported siblings.
-const lockKey=(resource: Resource)=>`zoom-v3-lock:${resource.account}:${resource.meetingId}`;
-async function lock(state: Pick<Receipt,'key'|'resource'>,actorId: string) {
+export const lockKey=(resource: Pick<Resource,'account'|'meetingId'>)=>`zoom-v3-lock:${resource.account}:${resource.meetingId}`;
+export async function lock(state: Pick<Receipt,'key'|'resource'>,actorId: string, db=getDb()) {
   const key=lockKey(state.resource),value=JSON.stringify({owner:state.key});
-  const db=getDb();
   const [,claim]=await db.batch([
     db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_LIFECYCLE_V3','ZOOM_SERIES',?,?) ON CONFLICT(id) DO NOTHING").bind(key,actorId,state.resource.meetingId,value),
     db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND (metadata=? OR metadata=?)").bind(value,key,value,JSON.stringify({owner:null})),

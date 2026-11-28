@@ -20,7 +20,7 @@ async function setup(t,pg=false,fetcher){
  // service fixtures without changing production's schema or staging gate.
  if(!pg)await h.exec('ALTER TABLE accounts ADD COLUMN recovery_email TEXT');
  await h.exec("UPDATE accounts SET recovery_email='admin@example.test' WHERE id='qa-admin'");
- const body=(type='EXTRA',override={})=>({action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type,lessonDate:h.deps.addDays(h.date,1),startTime:'20:00',endTime:'21:00',providerAccountKey:'ZOOM_ACCOUNT_1',calendarSyncEnabled:false,...(type==='REPLACEMENT'?{originalLessonId:'qa-zoom-source',classSlotId:'qa-fixed-slot',originalProviderAccountKey:'ZOOM_ACCOUNT_1',originalMeetingId:'5151'}:{}),...override});
+ const body=(type='EXTRA',override={})=>({action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type,classSlotId:'qa-fixed-slot',lessonDate:h.deps.addDays(h.date,1),startTime:'20:00',endTime:'21:00',providerAccountKey:'ZOOM_ACCOUNT_1',calendarSyncEnabled:false,...(type==='REPLACEMENT'?{originalLessonId:'qa-zoom-source',classSlotId:'qa-fixed-slot',originalProviderAccountKey:'ZOOM_ACCOUNT_1',originalMeetingId:'5151'}:{}),...override});
  return {h,deliveries,body,service,registrations:()=>registrations};
 }
 for(const pg of [false,true])for(const type of ['EXTRA','REPLACEMENT'])test(`${type} pending save sends once through existing Resend (${pg?'Postgres':'SQLite'})`,async t=>{
