@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     540158.2127799998,
-    551395.0289130001
+    564723.5727610001
   ],
   "timingsMs": {
     "tests/zoom-lifecycle-v3.test.mjs": 53809.274037,
@@ -19,6 +19,7 @@
     "tests/zoom-regular-soft-cancel.test.mjs": 26664.929175,
     "tests/student-bulk-removal-runtime.test.mjs": 26464.661108,
     "tests/qr-future-start.test.mjs": 25900.116614,
+    "tests/zoom-class-meeting-id-reuse.test.mjs": 24565.686719,
     "tests/legacy-permanent-remove-verification.test.mjs": 22175.229282,
     "tests/teacher-permanent-removal-runtime.test.mjs": 21898.251927,
     "tests/student-bulk-operations-runtime.test.mjs": 20621.908602,
@@ -38,7 +39,6 @@
     "tests/test-database-bootstrap.test.mjs": 12864.556041,
     "tests/zoom-repair-reconciliation.test.mjs": 12079.411601,
     "tests/teacher-update-api-runtime.test.mjs": 11530.711991,
-    "tests/zoom-class-meeting-id-reuse.test.mjs": 11237.142871,
     "tests/historical-removal-notice.test.mjs": 11001.921562,
     "tests/zoom-approval-email.test.mjs": 10907.209315,
     "tests/replacement-approval-latency.test.mjs": 10723.886631,

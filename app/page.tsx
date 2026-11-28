@@ -52,7 +52,7 @@ import { ZoomSchedule, type ZoomBookingContext } from "@/components/zoom-schedul
 import { linkedPlatformLabel } from "@/lib/zoom-platform-label.mjs";
 import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/class-students-view.mjs";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
-import { classWeeklySchedule } from "@/lib/class-weekly-schedule.mjs";
+import { classWeeklySchedule, classZoomMeetingMode, nextWeeklySlotTimes } from "@/lib/class-weekly-schedule.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { classDetailLessonAccess, isRetiredScheduleOccurrence } from "@/lib/class-detail-lessons.mjs";
 import { applyLessonCancellation } from "@/lib/lesson-cancellation-state.mjs";
@@ -135,6 +135,8 @@ function ZoomExpiryNotice({ expiry, endDate, startDate, derived }: { expiry?: Zo
 
 function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeacherId, zoomExpiry = {} }: { slots: WeeklySlotDraft[]; setSlots: (slots: WeeklySlotDraft[]) => void; teachers: Record<string, unknown>[]; team: string[]; preferredTeacherId?: string | null; zoomExpiry?: Record<string, ZoomSlotExpiry> }) {
   const update = (index: number, values: Partial<WeeklySlotDraft>) => setSlots(slots.map((slot, position) => position === index ? { ...slot, ...values } : slot));
+  // Recalculated on every add, remove or time edit (Rule A → type 8, Rule B → type 3).
+  const zoomMode = classZoomMeetingMode(slots);
   return <section className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5">
     <div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">3</span><h3 className="font-semibold text-slate-900">Weekly Schedule</h3></div>
     <div className="space-y-2">{slots.map((slot, index) => <article key={slot.id} className={`rounded-xl border border-slate-200 bg-slate-50/60 p-3 ${slot.status === "DISABLED" ? "opacity-60" : ""}`}>
@@ -152,7 +154,12 @@ function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeache
       {slot.platformType === "ZOOM" && <ZoomExpiryNotice expiry={expiryForSlot(slot, zoomExpiry) ?? (slot.zoomExpiryDate ? { status: "RELIABLE", expiryDate: slot.zoomExpiryDate } : undefined)} endDate={slot.endDate} startDate={slot.startDate} derived={Boolean(slot.endDateFromZoom || (slot.zoomExpiryDate && slot.endDate === slot.zoomExpiryDate))} />}
       {slot.platformType === "OTHER" && <label className="mt-3 block text-sm font-medium text-slate-700">Platform name<Input required value={slot.platformOtherName} onChange={(event) => update(index, { platformOtherName: event.target.value })} className="mt-2 h-11 bg-white" /></label>}
     </article>)}</div>
-    <Button type="button" variant="outline" className="border-dashed" onClick={() => { const startDate = getMalaysiaDefaults().date; const teacherId = preferredTeacherId && team.includes(preferredTeacherId) ? preferredTeacherId : team[0]; setSlots([...slots, { id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: "09:00", endTime: "10:00", platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", assignmentMode: teacherId ? "FIXED" : "TEAM", teacherIds: teacherId ? [teacherId] : [] }]); }}><Plus /> Add another weekly time</Button>
+    {zoomMode && <p role="status" aria-live="polite" className={`rounded-lg px-3 py-2 text-xs ${zoomMode.accountMismatch ? "bg-rose-50 text-rose-700" : "bg-sky-50 text-sky-800"}`}>{zoomMode.accountMismatch
+      ? "All Zoom Weekly Slots in this Class share one Zoom Meeting ID, so they must use the same Zoom Account."
+      : zoomMode.mode === "FIXED_TIME"
+        ? `Zoom: one Fixed Time recurring meeting (one Meeting ID) for ${zoomMode.slotCount === 1 ? "this Weekly Slot" : `all ${zoomMode.slotCount} Zoom Weekly Slots`}.`
+        : `Zoom: one No Fixed Time recurring meeting (one Meeting ID) for all ${zoomMode.slotCount} Zoom Weekly Slots, because their times differ. BrightPath keeps each slot's day and time; start the shared meeting at the scheduled lesson time.`}</p>}
+    <Button type="button" variant="outline" className="border-dashed" onClick={() => { const startDate = getMalaysiaDefaults().date; const teacherId = preferredTeacherId && team.includes(preferredTeacherId) ? preferredTeacherId : team[0]; const times = nextWeeklySlotTimes(slots); setSlots([...slots, { id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: times.startTime, endTime: times.endTime, platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", assignmentMode: teacherId ? "FIXED" : "TEAM", teacherIds: teacherId ? [teacherId] : [] }]); }}><Plus /> Add another weekly time</Button>
   </section>;
 }
 type View = "dashboard" | "timetable" | "zoom" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports" | "recovery" | "settings";

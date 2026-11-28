@@ -1658,8 +1658,8 @@
       "todo": 0
     },
     "tests/zoom-class-meeting-id-reuse.test.mjs": {
-      "tests": 12,
-      "passed": 12,
+      "tests": 29,
+      "passed": 29,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

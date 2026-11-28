@@ -60,6 +60,10 @@ export type CreateZoomMeetingInput = {
   duration: number;
   timezone?: string;
   recurrence?: { type: 2; repeatInterval: number; weeklyDays: string; endTimes: number };
+  /** Class-level Regular meetings only. Omitted by every other caller, which
+   * keeps their existing type 2 / type 8 payloads unchanged. Type 3 (recurring,
+   * no fixed time) carries no start_time or recurrence. */
+  meetingType?: 3 | 8;
 };
 
 export type UpdateZoomMeetingInput = Partial<CreateZoomMeetingInput>;
@@ -207,11 +211,11 @@ export async function createZoomMeeting(providerAccountKey: ZoomProviderAccountK
     body: JSON.stringify({
       topic: input.topic,
       ...(input.agenda?{agenda:input.agenda}:{}),
-      type: input.recurrence ? 8 : 2,
-      start_time: input.startTime,
+      type: input.meetingType ?? (input.recurrence ? 8 : 2),
+      ...(input.meetingType === 3 ? {} : { start_time: input.startTime }),
       duration: input.duration,
       timezone: input.timezone ?? "UTC",
-      ...(input.recurrence ? { recurrence: { type: input.recurrence.type, repeat_interval: input.recurrence.repeatInterval, weekly_days: input.recurrence.weeklyDays, end_times: input.recurrence.endTimes } } : {}),
+      ...(input.recurrence && input.meetingType !== 3 ? { recurrence: { type: input.recurrence.type, repeat_interval: input.recurrence.repeatInterval, weekly_days: input.recurrence.weeklyDays, end_times: input.recurrence.endTimes } } : {}),
     }),
   });
   return { status: result.status, data: safeMeeting(result.data) };
@@ -228,6 +232,7 @@ export async function updateZoomMeeting(providerAccountKey: ZoomProviderAccountK
   return zoomRequest<void>(providerAccountKey, `/meetings/${meetingId}`, token, {
     method: "PATCH",
     body: JSON.stringify({
+      ...(input.meetingType === undefined ? {} : { type: input.meetingType }),
       ...(input.topic === undefined ? {} : { topic: input.topic }),
       ...(input.startTime === undefined ? {} : { start_time: input.startTime }),
       ...(input.duration === undefined ? {} : { duration: input.duration }),

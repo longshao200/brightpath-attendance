@@ -45,18 +45,22 @@ function id() {
 
 type WeeklySlotInput = { id: string; weekday: number; startDate: string; endDate: string | null; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; providerAccountKey: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
 
-/** One Regular Class shares one Zoom Account + recurring Meeting ID across all
- * of its Zoom Weekly Slots. A Zoom recurring series has one start time and one
- * duration, so a schedule it cannot represent is rejected before any write
- * instead of silently creating a second meeting. */
+/** One Regular Class shares one Zoom Account + Meeting ID across all of its
+ * Zoom Weekly Slots. Identical slot times use a fixed-time series (type 8);
+ * differing times use a No Fixed Time meeting (type 3). A Meeting ID belongs
+ * to one Zoom Account, so mixed accounts are rejected before any write. */
 function classZoomMeetingConflict(slots: WeeklySlotInput[] | null) {
   const zoom = (slots ?? []).filter((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM");
   if (zoom.length < 2) return null;
   if (new Set(zoom.map((slot) => String(slot.providerAccountKey ?? ""))).size > 1) return Response.json({ code: "ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH",
     error: "All Zoom Weekly Slots in one Class share one Zoom Meeting ID, so they must use the same Zoom Account. Nothing was saved." }, { status: 409 });
-  if (new Set(zoom.map((slot) => `${slot.startTime.slice(0, 5)}-${slot.endTime.slice(0, 5)}`)).size > 1) return Response.json({ code: "ZOOM_CLASS_MEETING_SCHEDULE_UNSUPPORTED",
-    error: "All Zoom Weekly Slots in one Class share one recurring Zoom Meeting ID. Zoom gives a recurring meeting a single Start and End Time, so every Zoom slot in this Class must use the same Start and End Time. Nothing was saved." }, { status: 409 });
   return null;
+}
+
+/** Slots whose times differ need a No Fixed Time meeting (Rule B). */
+function classZoomSlotsDifferInTime(slots: WeeklySlotInput[] | null) {
+  const zoom = (slots ?? []).filter((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM");
+  return new Set(zoom.map((slot) => `${slot.startTime.slice(0, 5)}-${slot.endTime.slice(0, 5)}`)).size > 1;
 }
 
 function stringIds(value: unknown) {
@@ -1223,6 +1227,9 @@ export async function POST(request: Request) {
         // Classes still holding several per-slot meetings from earlier schedules keep them unchanged.
         const classMeetingConflict = classZoomMeetingConflict(slots);
         if (classMeetingConflict && Number((await db.prepare("SELECT COUNT(*) AS n FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED'").bind(classId).first<Record<string, unknown>>())?.n ?? 0) <= 1) return classMeetingConflict;
+        // An imported (teacher-owned) Zoom meeting is never converted to No Fixed Time by BrightPath.
+        if (classZoomSlotsDifferInTime(slots) && await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_IMPORT' AND entity_id=? LIMIT 1").bind(`zoom-class-import:${classId}`, classId).first()) return Response.json({ code: "ZOOM_IMPORTED_MEETING_TYPE_LOCKED",
+          error: "This Class uses an imported Zoom meeting, so every Zoom Weekly Slot must keep the same Start and End Time. BrightPath will not change an imported meeting's Zoom type. Nothing was saved." }, { status: 409 });
         const legacySourceSlots = (slots ?? []).filter((slot) => slot.legacyMappingSource && slot.platformType === "ZOOM");
         let legacyZoomMapping: Record<string, unknown> | null = null;
         if (legacySourceSlots.length) {
