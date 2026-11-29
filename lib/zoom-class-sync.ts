@@ -3,10 +3,11 @@ import { normalizeZoomMeeting, zoomImportMutationId } from "@/lib/zoom-import.mj
 import {createFreshZoomRestoreMeeting,cancelRestoredZoomProvider} from "@/lib/zoom-restore-provider";
 import { zoomRestoreFailureReason } from "@/lib/class-lifecycle-feedback.mjs";
 import { getDb } from "@/lib/server-auth";
-import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZoomAccessToken, getZoomMeeting, listZoomUsers, updateZoomMeeting, ZOOM_ACCOUNT_1, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
+import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, updateZoomMeeting, ZOOM_ACCOUNT_1, type CreateZoomMeetingInput, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
 import { validateZoomWeeklyMeeting, zoomSlotSeriesExpiry, zoomWeeklyRecurrence } from "@/lib/zoom-recurrence.mjs";
 import { isZoomResourceAbsent, removeExactZoomOccurrence, removeOwnedZoomMappings, removeFutureZoomOccurrences, zoomCleanupErrorCode, selectOccurrenceMapping } from "@/lib/zoom-class-lifecycle.mjs";
 import { shouldReconcileZoomSlot } from "@/lib/zoom-slot-reconciliation.mjs";
+import { ZOOM_ACCOUNT_MIGRATION_ACTION, isOpenZoomAccountMigration, zoomAccountMigrationAgenda, zoomMigrationHost, zoomMigrationMeetingIssues } from "@/lib/zoom-account-migration.mjs";
 
 type Row = Record<string, unknown>;
 const MALAYSIA_TIMEZONE = "Asia/Kuala_Lumpur";
@@ -140,6 +141,155 @@ function syncFailure(error: unknown) {
 }
 
 type SlotSyncResult = { ok: boolean; meetingId?: string; providerAccountKey?: string; classSlotId?: string; skipped?: boolean; failureReason?: string };
+export type ZoomAccountMigrationResult = { id: string; status: "COMMITTED" | "FAILED"; fromAccount: string; fromMeetingId: string; toAccount: string; meetingId?: string; slotIds: string[]; oldMeetingRetained: true; failureReason?: string };
+
+class ZoomMigrationError extends Error {}
+
+async function openZoomAccountMigrations(classId: string) {
+  const rows = await getDb().prepare("SELECT id,metadata FROM audit_logs WHERE action=? AND entity_type='CLASS' AND entity_id=? ORDER BY id")
+    .bind(ZOOM_ACCOUNT_MIGRATION_ACTION, classId).all<Row>();
+  return rows.results.map(row => ({ id: String(row.id), raw: String(row.metadata), state: JSON.parse(String(row.metadata)) as Row })).filter(row => isOpenZoomAccountMigration(row.state));
+}
+
+/** Compare-and-swap one migration phase. A concurrent retry loses instead of acting twice. */
+async function saveMigrationState(id: string, before: string, after: Row) {
+  const next = JSON.stringify(after);
+  const result = await getDb().prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND action=? AND metadata=?").bind(next, id, ZOOM_ACCOUNT_MIGRATION_ACTION, before).run();
+  if (Number(result.meta.changes) !== 1) throw new ZoomMigrationError("This Zoom account migration is already being processed. Refresh before retrying; no additional meeting was created.");
+  return next;
+}
+
+function migrationFailure(error: unknown) {
+  if (error instanceof ZoomMigrationError) return error.message;
+  if (error instanceof ZoomApiError) {
+    if (error.status === 401 || error.status === 403) return "Zoom denied access to the target account. The original meeting and association are retained.";
+    if (error.status === 429) return "Zoom is rate limiting the target account. The original meeting and association are retained; retry later.";
+    return "Zoom could not complete the migration request. The original meeting and association are retained; retry safely, no duplicate meeting will be created.";
+  }
+  const message = error instanceof Error ? error.message : "";
+  if (message === "zoom_shared_meeting_schedule_conflict") return syncFailure(error).message;
+  if (message.startsWith("zoom_migration_not_confirmed:")) return `The new Zoom meeting does not match the saved schedule (${message.slice("zoom_migration_not_confirmed:".length)}). The original association is retained; retry safely.`;
+  return "The Zoom account migration could not be verified. The original meeting and association are retained.";
+}
+
+/**
+ * Move one LINKED provider resource to a new Zoom account (Decision Log
+ * 2026-11-30). Create on the target account, read back and verify, then swap
+ * the mapping in one guarded transaction. The original meeting is never
+ * PATCHed, deleted or cancelled, and BrightPath keeps pointing at it until the
+ * swap commits. Every phase is recorded before the next provider call, so a
+ * retry resumes the same operation and never POSTs a second meeting.
+ */
+async function migrateZoomClassAccount(receipt: { id: string; raw: string; state: Row }, desired: Row[], existing: Row[], actorId: string, onRequest: () => void): Promise<ZoomAccountMigrationResult> {
+  let { raw, state } = receipt;
+  const from = String(state.fromAccount), to = String(state.toAccount) as ZoomProviderAccountKey;
+  const slotIds = (state.slotIds as string[]).map(String);
+  const base = { id: receipt.id, fromAccount: from, fromMeetingId: String(state.fromMeetingId), toAccount: to, slotIds, oldMeetingRetained: true as const };
+  try {
+    if (from === to || !isZoomProviderAccountKey(from) || !isZoomProviderAccountKey(to)) throw new ZoomMigrationError("The Zoom account migration identity is invalid. The original association is retained.");
+    const owner = existing.find(row => row.provider_account_key === from && String(row.zoom_meeting_id) === String(state.fromMeetingId));
+    if (!owner) throw new ZoomMigrationError("The original Zoom meeting mapping changed. Refresh Class details before retrying; nothing was migrated.");
+    const slots = desired.filter(slot => slotIds.includes(String(slot.class_slot_id)));
+    if (slots.length !== slotIds.length || slots.some(slot => slot.provider_account_key !== to)) throw new ZoomMigrationError("The Weekly Schedule's Zoom account changed again. Refresh Class details before retrying; the original association is retained.");
+    if (slots.some(slot => String(slot.start_time).slice(0,5) !== String(slots[0].start_time).slice(0,5) || String(slot.end_time).slice(0,5) !== String(slots[0].end_time).slice(0,5))) throw new Error("zoom_shared_meeting_schedule_conflict");
+    const ordered = [...slots].sort((a,b) => String(a.start_date).localeCompare(String(b.start_date)) || String(a.class_slot_id).localeCompare(String(b.class_slot_id)));
+    const scheduled = slotProviderInput(ordered[0]);
+    const input: CreateZoomMeetingInput & { recurrence: NonNullable<CreateZoomMeetingInput["recurrence"]> } = { ...scheduled, recurrence: { ...scheduled.recurrence, type: 2,
+      weeklyDays: [...new Set(slots.map(slot => Number(slot.weekday) + 1))].sort((a,b) => a-b).join(",") } };
+    const agenda = zoomAccountMigrationAgenda(String(state.operationId));
+    const token = await getZoomAccessToken(to);
+    if (state.phase === "READY") {
+      onRequest();
+      const host = zoomMigrationHost((await listZoomUsers(to, token)).data.users);
+      if (!host) throw new ZoomMigrationError("No Zoom host is available on the target account. The original association is retained.");
+      state = { ...state, phase: "CREATING", hostId: host.id };
+      raw = await saveMigrationState(receipt.id, raw, state);
+      try {
+        onRequest();
+        const created = await createZoomMeeting(to, token, host.id, { ...input, agenda });
+        if (!Number.isSafeInteger(Number(created.data.id)) || Number(created.data.id) <= 0) throw new ZoomMigrationError("Zoom did not return a new meeting identity. The migration remains pending verification; no duplicate will be created.");
+        state = { ...state, phase: "CREATED", meetingId: String(created.data.id) };
+        raw = await saveMigrationState(receipt.id, raw, state);
+      } catch (error) {
+        // Only an explicit provider rejection proves nothing was created.
+        if (error instanceof ZoomApiError && [400, 401, 403, 404, 422, 429].includes(error.status)) {
+          const ready: Row = { ...state, phase: "READY" };
+          delete ready.hostId;
+          await saveMigrationState(receipt.id, raw, ready).catch(() => undefined);
+        }
+        throw error;
+      }
+    }
+    if (state.phase === "CREATING") {
+      // A lost POST response: find the meeting by this operation's marker. Absence never permits another POST.
+      const matches: Row[] = [];
+      let pageToken: string | undefined;
+      for (let page = 0; page < 10; page++) {
+        onRequest();
+        const response = await listZoomMeetings(to, token, String(state.hostId), pageToken);
+        matches.push(...(response.data.meetings as unknown as Row[]).filter(meeting => meeting.agenda === agenda));
+        pageToken = response.data.nextPageToken;
+        if (!pageToken) break;
+      }
+      if (pageToken || matches.length !== 1) throw new ZoomMigrationError("The new Zoom meeting is still pending verification on the target account. Retry later; no duplicate meeting will be created.");
+      state = { ...state, phase: "CREATED", meetingId: String(matches[0].id) };
+      raw = await saveMigrationState(receipt.id, raw, state);
+    }
+    const meetingId = Number(state.meetingId);
+    const expected = { meetingId: state.meetingId, hostId: state.hostId, agenda, account: to, topic: input.topic, duration: input.duration, startTime: String(ordered[0].start_time).slice(0,5), weeklyDays: input.recurrence.weeklyDays, startDates: slots.map(slot => String(slot.start_date)) };
+    const readBack = async () => {
+      onRequest();
+      try { return (await getZoomMeeting(to, token, meetingId)).data as unknown as Row; }
+      catch (error) {
+        // The recorded new meeting is gone (3001 proves absence): start a fresh create on the next retry.
+        if (error instanceof ZoomApiError && error.zoomCode === 3001) {
+          const ready: Row = { ...state, phase: "READY", operationId: crypto.randomUUID(), missingMeetingIds: [...((state.missingMeetingIds as string[] | undefined) ?? []), String(meetingId)] };
+          delete ready.hostId; delete ready.meetingId;
+          await saveMigrationState(receipt.id, raw, ready);
+          throw new ZoomMigrationError("The new Zoom meeting is no longer on the target account. Retry to create a verified replacement; the original association is retained.");
+        }
+        throw error;
+      }
+    };
+    let meeting = await readBack();
+    let issues = zoomMigrationMeetingIssues(meeting, expected);
+    if (issues.identity.length) throw new ZoomMigrationError(`The new Zoom meeting identity could not be verified (${issues.identity.join(", ")}). It was not linked; the original association is retained.`);
+    if (issues.schedule.length) {
+      // Our own unlinked meeting only. The original meeting is never PATCHed.
+      onRequest();
+      await updateZoomMeeting(to, token, meetingId, input);
+      meeting = await readBack();
+      issues = zoomMigrationMeetingIssues(meeting, expected);
+      if (issues.identity.length || issues.schedule.length) throw new Error(`zoom_migration_not_confirmed:${[...issues.identity, ...issues.schedule].join(",")}`);
+    }
+    state = { ...state, phase: "VERIFIED", joinUrl: String(meeting.join_url), verifiedAt: new Date().toISOString() };
+    raw = await saveMigrationState(receipt.id, raw, state);
+    // Swap the association only if the verified local frame is unchanged.
+    const db = getDb(), commitId = crypto.randomUUID();
+    const anchor = slots.some(slot => slot.class_slot_id === owner.class_slot_id) ? String(owner.class_slot_id) : String(ordered[0].class_slot_id);
+    const guards: { sql: string; values: unknown[] }[] = [
+      { sql: "EXISTS (SELECT 1 FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND COALESCE(zoom_host_id,'')=? AND disposition='LINKED') AND NOT EXISTS (SELECT 1 FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=?) AND EXISTS (SELECT 1 FROM audit_logs WHERE id=? AND metadata=?)",
+        values: [owner.class_id, from, String(owner.zoom_meeting_id), String(owner.zoom_host_id ?? ""), to, String(state.meetingId), receipt.id, raw] },
+      ...slots.map(slot => ({ sql: "EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' AND ws.weekday=? AND ws.start_date=? AND ws.start_time=? AND ws.end_time=? AND pm.provider_account_key=?)",
+        values: [slot.class_slot_id, owner.class_id, slot.weekday, slot.start_date, slot.start_time, slot.end_time, to] })),
+    ];
+    const committed = { ...state, phase: "COMMITTED", committedAt: new Date().toISOString(), committedBy: actorId, oldMeetingRetained: true };
+    await db.batch([
+      ...guards.map((guard, index) => db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,CASE WHEN ${guard.sql} THEN 'ZOOM_ACCOUNT_MIGRATION_GUARD' ELSE NULL END,'CLASS',?,?)`)
+        .bind(`${commitId}:${index}`, actorId, ...guard.values, owner.class_id, JSON.stringify({ migrationId: receipt.id }))),
+      db.prepare("UPDATE zoom_class_mappings SET provider_account_key=?,zoom_meeting_id=?,zoom_host_id=?,class_slot_id=?,zoom_topic_snapshot=?,reconciliation_state='MATCHED',acted_by_account_id=?,last_seen_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND disposition='LINKED'")
+        .bind(to, String(state.meetingId), String(state.hostId), anchor, input.topic, actorId, owner.class_id, from, String(owner.zoom_meeting_id)),
+      ...slots.map(slot => db.prepare("UPDATE class_slot_provider_mappings SET provider_account_key=?,external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM'")
+        .bind(to, String(slot.class_slot_id) === anchor ? String(state.meetingId) : `zoom-series:${String(state.meetingId)}:slot:${String(slot.class_slot_id)}`, slot.class_slot_id)),
+      db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND action=? AND metadata=?").bind(JSON.stringify(committed), receipt.id, ZOOM_ACCOUNT_MIGRATION_ACTION, raw),
+    ]);
+    console.info("zoom_class_account_migrated", { classId: String(owner.class_id), fromAccount: from, fromMeetingId: String(owner.zoom_meeting_id), toAccount: to, zoomMeetingId: String(state.meetingId), slotCount: slots.length, oldMeetingRetained: true });
+    return { ...base, status: "COMMITTED", meetingId: String(state.meetingId) };
+  } catch (error) {
+    console.error("zoom_class_account_migration_failed", { migrationId: receipt.id, fromAccount: from, toAccount: to, phase: String(state.phase), errorName: error instanceof Error ? error.name : typeof error, ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : {}) });
+    return { ...base, status: "FAILED", ...(state.meetingId ? { meetingId: String(state.meetingId) } : {}), failureReason: migrationFailure(error) };
+  }
+}
 
 /** One shared provider resource is reconciled once, with all of its proven slots. */
 async function reconcileSharedZoomSlots(mapping: Row, slots: Row[], actorId: string, changedSlotIds: string[] | undefined, onRequest: () => void) {
@@ -194,7 +344,19 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
     LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
     WHERE ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'
     ORDER BY ws.created_at,ws.id`).bind(classId).all<Row>();
-  const existing = await db.prepare("SELECT class_id,provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id,zoom_topic_snapshot,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' AND class_slot_id IS NOT NULL").bind(classId).all<Row>();
+  const linked = await db.prepare("SELECT class_id,provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id,zoom_topic_snapshot,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' AND class_slot_id IS NOT NULL").bind(classId).all<Row>();
+  // Requested cross-account moves run first. Their original mappings are
+  // excluded below so no other path can PATCH, retire or replace them.
+  const migrations: ZoomAccountMigrationResult[] = [];
+  const migrationSlots = new Map<string, ZoomAccountMigrationResult>();
+  const migrating = new Set<string>();
+  for (const receipt of await openZoomAccountMigrations(classId)) {
+    const result = await migrateZoomClassAccount(receipt, desired.results, linked.results, actedByAccountId, () => { providerRequests += 1; });
+    migrations.push(result);
+    migrating.add(`${result.fromAccount}:${result.fromMeetingId}`);
+    for (const slotId of result.slotIds) migrationSlots.set(slotId, result);
+  }
+  const existing = { results: linked.results.filter(row => !migrating.has(`${String(row.provider_account_key)}:${String(row.zoom_meeting_id)}`)) };
   const importReceipt = await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_IMPORT' AND entity_id=?")
     .bind(`zoom-class-import:${classId}`, classId).first<Row>();
   const imported = importReceipt ? JSON.parse(String(importReceipt.metadata)) as {slotIds: string[]} : null;
@@ -236,9 +398,11 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
   const slotResults = await Promise.all(desired.results.map(async (slot): Promise<SlotSyncResult> => {
     const slotId = String(slot.class_slot_id);
     const account = String(slot.provider_account_key) as ZoomProviderAccountKey;
+    const migration = migrationSlots.get(slotId);
+    if (migration) return migration.status === "COMMITTED" ? { ok: true, meetingId: migration.meetingId } : { ok: false, providerAccountKey: account, classSlotId: slotId, failureReason: migration.failureReason };
     const shared = sharedResults.get(slotId);
     if (shared) return shared;
-    let current = existing.results.find((row) => String(row.class_slot_id) === slotId);
+    const current = existing.results.find((row) => String(row.class_slot_id) === slotId);
     // A saved imported member or numeric provider pointer is never permission
     // to POST a replacement resource when its ownership mapping is missing.
     // Older imports have no receipt: their deterministic mutation identity is
@@ -261,16 +425,12 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
         await updateMappedMeetingName(current, topic, actedByAccountId, () => { providerRequests += 1; });
         return { ok: true, meetingId: String(current.zoom_meeting_id) };
       }
-      // Validate a new Account 3 connection before retiring the old mapping.
-      const account3Token = account === "ZOOM_ACCOUNT_3" ? await getZoomAccessToken(account) : null;
+      // An account change is a verified migration, never delete-then-create.
+      // Without a Main Admin migration request the original stays linked.
       if (current && current.provider_account_key !== account) {
-        providerRequests += 1;
-        await deleteSlotMeeting(current);
-        await db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=? AND class_slot_id=?")
-          .bind(current.provider_account_key, current.zoom_meeting_id, classId, slotId).run();
-        current = undefined;
+        return { ok: false, providerAccountKey: account, classSlotId: slotId, failureReason: "This Weekly Schedule's Zoom account changed without a migration request. To migrate it, a Main Admin should set the original Zoom account, save, then select the new account and save again. The original meeting and association are retained." };
       }
-      const token = account3Token ?? await getZoomAccessToken(account);
+      const token = await getZoomAccessToken(account);
       const input = slotProviderInput(slot);
       if (!current && !imported) {
         // Pre-receipt imports may have arbitrary Class IDs. A linked multi-day
@@ -333,7 +493,7 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
   const failed = staleResults.some((ok) => !ok) || slotResults.some((result) => !result.ok);
   const meetingIds = slotResults.flatMap((result) => result.meetingId ? [result.meetingId] : []);
   console.info("zoom_class_slot_reconciliation", { class_id: classId, provider_requests: providerRequests, skipped_unchanged: slotResults.filter((result) => result.skipped).length, failed });
-  return { status: failed ? "FAILED" as const : meetingIds.length ? "MATCHED" as const : "SKIPPED" as const, meetingId: meetingIds[0], meetingIds,
+  return { status: failed ? "FAILED" as const : meetingIds.length ? "MATCHED" as const : "SKIPPED" as const, meetingId: meetingIds[0], meetingIds, migrations,
     providerRequests, failureReason: slotResults.find(result => !result.ok)?.failureReason, failures: slotResults.filter((result) => !result.ok).map((result) => ({ providerAccountKey: result.providerAccountKey, classSlotId: result.classSlotId })) };
 }
 
