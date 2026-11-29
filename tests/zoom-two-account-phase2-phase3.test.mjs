@@ -64,11 +64,16 @@ test("same recurring parent ID remains distinct between provider accounts", () =
   assert.notEqual(zoomImportMutationId("ZOOM_ACCOUNT_1", "55"), zoomImportMutationId("ZOOM_ACCOUNT_2", "55"));
 });
 
-test("repeated occurrences collapse within one account and one-offs stay unsupported", () => {
+test("repeated occurrences collapse within one account and one-time meetings are date-bounded", () => {
   const recurring = normalizeZoomMeeting({ id: 88, type: 8, topic: "Math", timezone: "Asia/Kuala_Lumpur", start_time: "2026-10-03T19:00:00", duration: 60, recurrence: { type: 2, repeat_interval: 1, weekly_days: "7" } }, "Host", "ZOOM_ACCOUNT_1");
   const grouped = groupZoomImportCandidates([{ ...recurring, occurrences: [{ startTime: "2026-10-03" }] }, { ...recurring, occurrences: [{ startTime: "2026-10-10" }] }]);
   assert.equal(grouped.length, 1); assert.equal(grouped[0].occurrences.length, 2);
-  assert.equal(normalizeZoomMeeting({ id: 99, type: 2, start_time: "2026-10-03T19:00:00", duration: 60 }).supported, false);
+  // One-time import: a plain type 2 meeting is supported as one slot bounded to its own date.
+  const oneTime = normalizeZoomMeeting({ id: 99, type: 2, start_time: "2026-10-03T19:00:00", duration: 60 });
+  assert.equal(oneTime.supported, true); assert.equal(oneTime.oneTime, true);
+  assert.deepEqual(oneTime.weeklySchedules.map(({ startDate, endDate }) => [startDate, endDate]), [["2026-10-03", "2026-10-03"]]);
+  // Replacement/Extra one-offs keep their own workflow.
+  assert.equal(normalizeZoomMeeting({ id: 98, type: 2, topic: "Math · Replacement", start_time: "2026-10-03T19:00:00", duration: 60 }).supported, false);
 });
 
 test("import fetches all configured account slots independently and returns partial status", async () => {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {zoomRepairFixture} from './support/zoom-repair-runtime.mjs';
 import {constructZoomClassPrefill} from '../lib/zoom-import-prefill.mjs';
+import {zoomImportMutationId} from '../lib/zoom-import.mjs';
 
 const posts = h => h.calls.filter(call => call.method==='POST');
 const mutations = h => h.calls.filter(call => ['POST','DELETE'].includes(call.method));
@@ -254,4 +255,48 @@ for(const mismatch of ['account','meeting','class'])test(`Import requires exact 
   assert.equal(row.disposition,'REVIEW_REQUIRED');assert.equal(row.classId,null);assert.equal(row.className,null);
   assert.deepEqual(await h.identity(),identities);assert.deepEqual(mutations(h),[]);
   assert.deepEqual(await h.exec('SELECT * FROM attendance_records ORDER BY id'),before);
+});
+
+const calendarDay = value => value instanceof Date ? value.toISOString().slice(0,10) : String(value ?? '').slice(0,10);
+for(const [account,postgres] of [['ZOOM_ACCOUNT_1',false],['ZOOM_ACCOUNT_1',true],['ZOOM_ACCOUNT_3',false]])test(`${postgres?'PostgreSQL':'SQLite'} ${account}: one-time Zoom meeting imports as one date-bounded Class on the exact meeting, idempotently`,async t=>{
+  const h=await zoomRepairFixture(t,postgres),date=h.date,weekday=new Date(`${date}T00:00:00Z`).getUTCDay();
+  h.meetings.set(`${account}:7272`,{id:7272,host_id:'qa-host',topic:'One-time Revision',type:2,timezone:'Asia/Kuala_Lumpur',start_time:new Date(`${date}T18:00:00+08:00`).toISOString(),duration:90,join_url:'https://zoom.us/j/7272'});
+  const before=[...h.meetings.keys()].sort();
+  h.calls.length=0;
+  const listed=await h.call('ngck','zoom-import');assert.equal(listed.status,200,JSON.stringify(listed.body));
+  const candidate=listed.body.meetings.find(row=>row.providerAccountKey===account&&row.meetingId==='7272');
+  assert.ok(candidate);assert.equal(candidate.supported,true);assert.equal(candidate.oneTime,true);
+  assert.equal(candidate.disposition,'UNLINKED');assert.equal(candidate.hostId,'qa-host');
+  const draft=constructZoomClassPrefill(candidate,()=>crypto.randomUUID());
+  assert.equal(draft.weeklySlots.length,1);
+  assert.equal(draft.mutationId,zoomImportMutationId(account,'7272'));
+  draft.teacherIds=['qa-ngck'];draft.weeklySlots[0].teacherIds=['qa-ngck'];
+  const body={action:'add_class',...draft,subject:'Math',startDate:date,calendarSyncEnabled:false};
+  // An open-ended or moved slot is not the one-time meeting; nothing is written.
+  const moved=h.deps.addDays(date,7);
+  for(const slot of [{...draft.weeklySlots[0],endDate:''},{...draft.weeklySlots[0],startDate:moved,endDate:moved}]){
+    const refused=await h.call('ngck','app',{...body,weeklySlots:[slot]});
+    assert.ok(refused.status>=400,JSON.stringify(refused.body));
+  }
+  assert.equal((await h.exec('SELECT id FROM classes WHERE id=?',[draft.mutationId])).results.length,0);
+  const saved=await h.call('ngck','app',body);assert.equal(saved.status,201,JSON.stringify(saved.body));
+  const classId=saved.body.id;assert.equal(classId,draft.mutationId);
+  const slots=(await h.exec('SELECT id,weekday,start_date,end_date,start_time,end_time,platform_type,status FROM class_weekly_slots WHERE class_id=?',[classId])).results;
+  assert.equal(slots.length,1);
+  assert.deepEqual([Number(slots[0].weekday),calendarDay(slots[0].start_date),calendarDay(slots[0].end_date),String(slots[0].start_time).slice(0,5),String(slots[0].end_time).slice(0,5),slots[0].platform_type,slots[0].status],[weekday,date,date,'18:00','19:30','ZOOM','ACTIVE']);
+  const owned=async()=>({
+    mappings:(await h.exec('SELECT provider_account_key,zoom_meeting_id,class_id,zoom_host_id,disposition FROM zoom_class_mappings WHERE zoom_meeting_id=?',['7272'])).results,
+    pointers:(await h.exec('SELECT provider_account_key,external_resource_id,status FROM class_slot_provider_mappings WHERE slot_id=?',[slots[0].id])).results,
+    lessons:(await h.exec('SELECT lesson_date,type,status FROM lesson_instances WHERE class_id=?',[classId])).results.map(row=>[calendarDay(row.lesson_date),row.type,row.status]),
+  });
+  const first=await owned();
+  assert.deepEqual(first.mappings.map(row=>({...row})),[{provider_account_key:account,zoom_meeting_id:'7272',class_id:classId,zoom_host_id:'qa-host',disposition:'LINKED'}]);
+  assert.deepEqual(first.pointers.map(row=>({...row})),[{provider_account_key:account,external_resource_id:'7272',status:'ACTIVE'}]);
+  assert.deepEqual(first.lessons,[[date,'REGULAR','ACTIVE']]);
+  const retried=await h.call('ngck','app',body);assert.equal(retried.status,200,JSON.stringify(retried.body));assert.equal(retried.body.retried,true);
+  assert.deepEqual(await owned(),first);
+  const relisted=await h.call('ngck','zoom-import');
+  assert.equal(relisted.body.meetings.find(row=>row.providerAccountKey===account&&row.meetingId==='7272').disposition,'LINKED');
+  assert.deepEqual(posts(h),[]);assert.deepEqual([...h.meetings.keys()].sort(),before);
+  assert.equal(h.meetings.get(`${account}:7272`).type,2);assert.equal(h.meetings.get(`${account}:7272`).recurrence,undefined);
 });
