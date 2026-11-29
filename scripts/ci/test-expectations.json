@@ -1,5 +1,5 @@
 {
-  "sourceSha": "f04d28262eeafe694a444d312d14ce80a3cad2aa",
+  "sourceSha": "f993353a74fc74692a4307e3cf7b915008f7b360",
   "files": {
     "tests/account-theme-runtime.test.mjs": {
       "tests": 11,
@@ -1612,6 +1612,14 @@
     "tests/wrangler-r2-strict-normalization.test.mjs": {
       "tests": 5,
       "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/wrangler-strict-binding-patch.test.mjs": {
+      "tests": 4,
+      "passed": 4,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
