@@ -13,6 +13,7 @@ import { getDb, requireUser } from "@/lib/server-auth";
 import { capacityConflict, validateZoomBookingInput } from "@/lib/zoom-scheduling.mjs";
 import { eligibleZoomReplacementLessons } from "@/lib/zoom-replacement-booking.mjs";
 import { withZoomAccountLabel } from "@/lib/zoom-account-occupancy.mjs";
+import { savedZoomReplacementHost } from "@/lib/zoom-one-off-booking";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { approveExtraZoomBooking, extraZoomMeetingResource, processExtraZoomBooking, resolveExtraZoomSeries } from "@/lib/zoom-extra-booking-lifecycle";
 import { getZoomAccessToken, getZoomMeeting, ZoomApiError, type ZoomProviderAccountKey } from "@/lib/zoom-api";
@@ -411,7 +412,13 @@ async function handlePost(request: Request) {
         const account = String(resource.provider_account_key) as ZoomProviderAccountKey;
         const token = await getZoomAccessToken(account);
         const meeting = (await getZoomMeeting(account, token, Number(resource.zoom_meeting_id))).data;
-        if(String(meeting.id)!==String(resource.zoom_meeting_id)||(resource.zoom_host_id&&meeting.host_id!==resource.zoom_host_id))return Response.json({meetingUrl:null,status:'UNAVAILABLE'});
+        const meetingId = String(resource.zoom_meeting_id);
+        const hostId = account === "ZOOM_ACCOUNT_3" && type === "REPLACEMENT" && !resource.zoom_restore_state
+          ? await savedZoomReplacementHost(resource.id, account, meetingId)
+          : resource.zoom_host_id;
+        if (String(meeting.id) !== meetingId || (hostId && meeting.host_id !== hostId) || (account === "ZOOM_ACCOUNT_3" && !hostId)) {
+          return Response.json({ meetingUrl: null, status: "UNAVAILABLE" });
+        }
         const meetingUrl = zoomMeetingJoinUrl(meeting.join_url);
         return Response.json({ meetingUrl, status: meetingUrl ? "AVAILABLE" : "UNAVAILABLE" }, { headers: { "Cache-Control": "private, no-store" } });
       } catch (error) {

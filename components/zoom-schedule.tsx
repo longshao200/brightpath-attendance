@@ -326,7 +326,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   function openSchedule() {
     setForm((current) => ({ ...clearZoomReplacementSource(current), bookingId: crypto.randomUUID(),
       type: "EXTRA", classId: "", teacherId: "", lessonDate: "", startTime: "16:00", endTime: "17:00",
-      providerAccountKey: "", notes: "", calendarSyncEnabled: false }));
+      providerAccountKey: boardAccount, notes: "", calendarSyncEnabled: false }));
     clearContext();
     releaseModalOrigin(drawerOrigin); setSelected(null); setDrawer(true);
   }

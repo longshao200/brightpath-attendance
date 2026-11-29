@@ -8,12 +8,12 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const interval = { date: "2026-10-03", start: "19:00", end: "20:00" };
 const item = (account, overrides = {}) => ({ provider_account_key: account, lesson_date: interval.date, start_time: "19:00", end_time: "21:00", status: "ACTIVE", ...overrides });
 
-test("two-account schedule calculates 0/2, 1/2 and FULL independently", () => {
-  assert.deepEqual(zoomAccountAvailability([], interval), { states: [{ key: "ZOOM_ACCOUNT_1", label: "Zoom Account 1", busy: false, conflicts: [] }, { key: "ZOOM_ACCOUNT_2", label: "Zoom Account 2", busy: false, conflicts: [] }], occupied: 0, available: 2, full: false, capacity: 2 });
+test("three-account schedule calculates independent availability and FULL", () => {
+  assert.deepEqual(zoomAccountAvailability([], interval), { states: [{ key: "ZOOM_ACCOUNT_1", label: "Zoom Account 1", busy: false, conflicts: [] }, { key: "ZOOM_ACCOUNT_2", label: "Zoom Account 2", busy: false, conflicts: [] }, { key: "ZOOM_ACCOUNT_3", label: "Zoom Account 3", busy: false, conflicts: [] }], occupied: 0, available: 3, full: false, capacity: 3 });
   const one = zoomAccountAvailability([item("ZOOM_ACCOUNT_1")], interval);
-  assert.equal(one.occupied, 1); assert.equal(one.available, 1); assert.equal(one.states[0].busy, true); assert.equal(one.states[1].busy, false);
-  const full = zoomAccountAvailability([item("ZOOM_ACCOUNT_1"), item("ZOOM_ACCOUNT_2")], interval);
-  assert.equal(full.occupied, 2); assert.equal(full.available, 0); assert.equal(full.full, true);
+  assert.equal(one.occupied, 1); assert.equal(one.available, 2); assert.equal(one.states[0].busy, true); assert.equal(one.states[1].busy, false);
+  const full = zoomAccountAvailability([item("ZOOM_ACCOUNT_1"), item("ZOOM_ACCOUNT_2"), item("ZOOM_ACCOUNT_3")], interval);
+  assert.equal(full.occupied, 3); assert.equal(full.available, 0); assert.equal(full.full, true);
 });
 
 test("booked Extra and Replacement occupy only their explicit account", () => {
@@ -71,9 +71,9 @@ test("repeated occurrences collapse within one account and one-offs stay unsuppo
   assert.equal(normalizeZoomMeeting({ id: 99, type: 2, start_time: "2026-10-03T19:00:00", duration: 60 }).supported, false);
 });
 
-test("import fetches both accounts independently and returns partial status", async () => {
+test("import fetches all configured account slots independently and returns partial status", async () => {
   const route = await read("app/api/zoom-import/route.ts");
-  assert.match(route, /\[ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2\]/);
+  assert.match(route, /ZOOM_PROVIDER_ACCOUNTS\.map\(/);
   assert.match(route, /Promise\.allSettled/);
   assert.match(route, /status: providerResults\[index\]\.status === "fulfilled" \? "LOADED" : "ERROR"/);
   assert.match(route, /error: "Unable to load provider meetings\."/);
@@ -83,7 +83,7 @@ test("import fetches both accounts independently and returns partial status", as
 test("one import workspace groups by account and supports review-before-save", async () => {
   const ui = await read("components/zoom-import.tsx");
   assert.match(ui, /accountSections\.map/);
-  assert.match(ui, /Zoom Account 1/); assert.match(ui, /Zoom Account 2/);
+  assert.match(ui, /ZOOM_PROVIDER_ACCOUNTS\.map\(/);
   assert.match(ui, /Review \{checked\.length\}/);
   assert.match(ui, /Create BrightPath Class/);
   assert.match(ui, /providerAccountKey,/);

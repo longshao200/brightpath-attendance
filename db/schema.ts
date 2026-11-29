@@ -226,7 +226,7 @@ export const lessonInstances = sqliteTable("lesson_instances", {
 ]);
 
 export const zoomClassMappings = sqliteTable("zoom_class_mappings", {
-  providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"] }).notNull(),
+  providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2", "ZOOM_ACCOUNT_3"] }).notNull(),
   zoomMeetingId: text("zoom_meeting_id").notNull(),
   classId: text("class_id").references(() => classes.id),
   classSlotId: text("class_slot_id").references(() => classWeeklySlots.id, { onDelete: "set null" }),
@@ -258,7 +258,7 @@ export const zoomBookingRequests = sqliteTable("zoom_booking_requests", {
   status: text("status", { enum: ["PENDING", "BOOKED", "REJECTED", "CANCELLED"] }).notNull().default("PENDING"),
   calendarSyncEnabled: integer("calendar_sync_enabled").notNull().default(0),
   providerStatus: text("provider_status", { enum: ["DISABLED", "CREATING", "BOOKED", "PROVIDER_MISSING", "FAILED", "CANCELLED"] }).notNull().default("DISABLED"),
-  providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"] }),
+  providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2", "ZOOM_ACCOUNT_3"] }),
   providerMeetingId: text("provider_meeting_id"),
   providerMeetingKind: text("provider_meeting_kind", { enum: ["ONE_OFF", "RECURRING"] }).notNull().default("ONE_OFF"),
   approvedLessonId: text("approved_lesson_id").references(() => lessonInstances.id),

@@ -8,7 +8,7 @@ import {constructZoomClassPrefill} from '../lib/zoom-import-prefill.mjs';
 const read=path=>readFile(new URL(`../${path}`,import.meta.url),'utf8');
 const [appSource,recoverySource]=await Promise.all(['app/api/app/route.ts','lib/recovery.ts'].map(read));
 
-for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`${postgres?'PostgreSQL':'SQLite'} ${account}: archive blocks duplicate; Permanent Remove permits a new Class with the same recurring meeting`,async t=>{
+for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2','ZOOM_ACCOUNT_3'])test(`${postgres?'PostgreSQL':'SQLite'} ${account}: archive blocks duplicate; Permanent Remove permits a new Class with the same recurring meeting`,async t=>{
  const h=await zoomRepairFixture(t,postgres);
  if(!postgres)for(const column of ['deleted_by_role TEXT','expires_at TEXT','calendar_cleanup_status TEXT','restored_at TEXT'])await h.exec(`ALTER TABLE recovery_snapshots ADD COLUMN ${column}`);
  const recovery=compile(strip(recoverySource),h.routeDeps,'return {createClassRecoverySnapshot,restoreSnapshot,markDeleteFailed};');

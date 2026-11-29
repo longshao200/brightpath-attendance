@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CheckCircle2, Download, LoaderCircle, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { zoomImportIdentity } from "@/lib/zoom-import.mjs";
 import { forwardZoomImportReview } from "@/lib/zoom-import-prefill.mjs";
 
@@ -43,7 +44,7 @@ async function json(url: string) {
 }
 
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const candidateKey = (meeting: Row) => zoomImportIdentity(meeting.providerAccountKey, meeting.meetingId);
+const candidateKey = (meeting: Row) => JSON.stringify([zoomImportIdentity(meeting.providerAccountKey, meeting.meetingId), meeting.hostId]);
 function displayTime(value: unknown) { const match = String(value ?? "").match(/^(\d{2}):(\d{2})$/); if (!match) return "—"; const hour = Number(match[1]); return `${hour % 12 || 12}:${match[2]} ${hour < 12 ? "AM" : "PM"}`; }
 
 export function createZoomImportClickHandler(meeting: Row, review: (meetings: Row[]) => void) {
@@ -59,7 +60,7 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
   const [data, setData] = useState<ImportData>({ meetings: [], accounts: [] });
   const [loadError, setLoadError] = useState("");
   const [checked, setChecked] = useState<string[]>([]);
-  const accountSections = data.accounts.length ? data.accounts : [{ providerAccountKey: "ZOOM_ACCOUNT_1", label: "Zoom Account 1", status: "LOADED" }, { providerAccountKey: "ZOOM_ACCOUNT_2", label: "Zoom Account 2", status: "LOADED" }];
+  const accountSections = data.accounts.length ? data.accounts : ZOOM_PROVIDER_ACCOUNTS.map(({ key, label }) => ({ providerAccountKey: key, label, status: "LOADED" }));
 
   async function load() {
     setLoading(true); setLoadError("");
@@ -84,7 +85,7 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
         {loading && <p className="flex items-center gap-2 text-sm text-slate-600"><LoaderCircle className="size-4 animate-spin"/>Reading Zoom meetings…</p>}
         {!loading && loadError && <div role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-700"><p>{loadError}</p><Button className="mt-3" size="sm" variant="outline" onClick={() => void load()}>Retry</Button></div>}
         {!loading && !loadError && !data.meetings.length && <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">No upcoming Zoom meetings were found.</p>}
-        {!loading && !loadError && accountSections.map((account) => <section key={String(account.providerAccountKey)} aria-label={String(account.label)} className="space-y-3"><div className="border-b border-slate-200 pb-2"><h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#123b57]">{String(account.label)}</h3></div>{data.meetings.filter((meeting) => meeting.providerAccountKey === account.providerAccountKey).map((meeting) => {
+        {!loading && !loadError && accountSections.map((account) => <section key={String(account.providerAccountKey)} aria-label={String(account.label)} className="space-y-3"><div className="border-b border-slate-200 pb-2"><h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#123b57]">{String(account.label)}</h3></div>{account.status === "ERROR" && <p role="alert" className="text-sm text-rose-700">Unable to load meetings for this account.</p>}{data.meetings.filter((meeting) => meeting.providerAccountKey === account.providerAccountKey).map((meeting) => {
           const linked = meeting.disposition === "LINKED";
           const needsReview = meeting.disposition === "REVIEW_REQUIRED";
           const selected = checked.includes(candidateKey(meeting));

@@ -6,6 +6,7 @@ import ts from 'typescript';
 import {occurrenceAt} from '../../lib/zoom-class-lifecycle.mjs';
 import {validateZoomBookingInput} from '../../lib/zoom-scheduling.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { isZoomProviderAccountKey, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel } from '../../lib/zoom-provider-accounts.mjs';
 
 const restoreHelperSource=readFileSync(new URL('../../lib/zoom-restore-provider.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const restoreHelperJavascript=ts.transpileModule(restoreHelperSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
@@ -18,6 +19,7 @@ const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',impor
 const extraHelperSource=readFileSync(new URL('../../lib/zoom-extra-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const extraHelperNames=['approveExtraZoomBooking','extraZoomMeetingResource','processApprovedZoomExtras','processExtraZoomBooking','resolveExtraZoomSeries'];
 export function compile(source, dependencies = {}, result = '') {
+  dependencies = { isZoomProviderAccountKey, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if (!dependencies.finalizeAttendanceStatements && /finalizeAttendanceStatements|attendanceSessionLocks/.test(source)) {
     const finalizationSource=readFileSync(new URL('../../lib/attendance-finalization.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');

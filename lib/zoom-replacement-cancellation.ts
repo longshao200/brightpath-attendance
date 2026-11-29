@@ -1,3 +1,5 @@
+import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
+import { savedZoomReplacementHost } from "@/lib/zoom-one-off-booking";
 import { getDb } from "@/lib/server-auth";
 import { getZoomAccessToken, getZoomMeeting, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey } from "@/lib/zoom-api";
 
@@ -16,7 +18,7 @@ export async function confirmZoomReplacementCancellation(replacement: Row, actor
   const booking = bookings.results.length === 1 ? bookings.results[0] : null;
   const account = String(override?.providerAccountKey ?? booking?.provider_account_key ?? '');
   const meetingId = String(override?.meetingId ?? booking?.provider_meeting_id ?? '');
-  if (!['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'].includes(account) || !/^\d+$/.test(meetingId) || !Number.isSafeInteger(Number(meetingId)) || Number(meetingId)<=0 || (override && override.classId !== current.class_id)) throw new Error('The exact Replacement account or meeting identity is missing or ambiguous.');
+  if (!isZoomProviderAccountKey(account) || !/^\d+$/.test(meetingId) || !Number.isSafeInteger(Number(meetingId)) || Number(meetingId)<=0 || (override && override.classId !== current.class_id)) throw new Error('The exact Replacement account or meeting identity is missing or ambiguous.');
   const key = `zoom-replacement-cancel:${String(current.id)}:${account}:${meetingId}`;
   const read = async () => {
     const row = await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_REPLACEMENT_CANCEL'").bind(key).first<Row>();
@@ -47,6 +49,11 @@ export async function confirmZoomReplacementCancellation(replacement: Row, actor
       if (state.phase==='READY') {
         state = await save(state,{...state,phase:'CANCELLING'});
         if(state.phase!=='CONFIRMED')try {
+          if (account === "ZOOM_ACCOUNT_3") {
+            const hostId = override ? override.hostId : await savedZoomReplacementHost(booking?.id, account, meetingId);
+            const meeting = (await getZoomMeeting(providerAccountKey, token, Number(meetingId))).data;
+            if (!hostId || meeting.host_id !== hostId || String(meeting.id) !== meetingId) throw new ZoomApiError(409);
+          }
           await deleteZoomMeeting(providerAccountKey,token,Number(meetingId));
           state = await save(state,{...state,phase:'CONFIRMED'});
         } catch(error) {
@@ -56,7 +63,7 @@ export async function confirmZoomReplacementCancellation(replacement: Row, actor
             if(confirmation instanceof ZoomApiError && confirmation.zoomCode===3001) state = await save(state,{...state,phase:'CONFIRMED'});
           }
           if(state.phase!=='CONFIRMED') {
-            if(error instanceof ZoomApiError && [400,401,403,404,422,429].includes(error.status)) await save(state,{...state,phase:'READY'});
+            if(error instanceof ZoomApiError && [400,401,403,404,409,422,429].includes(error.status)) await save(state,{...state,phase:'READY'});
             throw new Error('Replacement cancellation is unconfirmed; no Regular recovery has started. Retry cancellation safely.');
           }
         }

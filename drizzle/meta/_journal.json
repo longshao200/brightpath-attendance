@@ -190,6 +190,13 @@
       "when": 1794758400000,
       "tag": "0029_zoom_notification_deliveries",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1794758400001,
+      "tag": "0031_zoom_account_3",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import {zoomMeetingJoinUrl} from "@/lib/zoom-schedule-projection.mjs";
 import { getDb } from "@/lib/server-auth";
 import { createZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey, type CreateZoomMeetingInput } from "@/lib/zoom-api";
@@ -22,7 +23,7 @@ export async function createFreshZoomRestoreMeeting(options:RestoreInput){
   const {key,providerAccountKey:account,oldMeetingId,input}=options;
   // Regular recovery must keep its original host, including receipt retries.
   const requireSavedHost=options.requireSavedHost||options.singleRegularRestore;
-  if(!["ZOOM_ACCOUNT_1","ZOOM_ACCOUNT_2"].includes(account)||!/^\d+$/.test(oldMeetingId))throw new Error("The original Zoom account or meeting identity is invalid.");
+  if(!isZoomProviderAccountKey(account)||!/^\d+$/.test(oldMeetingId))throw new Error("The original Zoom account or meeting identity is invalid.");
   if(!await options.guard())throw Object.assign(new Error("The exact restore target changed. Refresh before retrying."),{restoreConflict:true});
   const fresh=()=>({phase:"READY",operationId:crypto.randomUUID(),providerAccountKey:account,classId:options.classId,oldMeetingId,input,...(options.restoreTarget?{restoreTarget:options.restoreTarget}:{}),...(options.replacementRecoveryId?{replacementRecoveryId:options.replacementRecoveryId,supersededMeetingId:options.supersededMeetingId}:{})});
   let state=decode(await read(key));
@@ -85,7 +86,13 @@ export async function cancelRestoredZoomProvider(occurrenceId:string,guard?:()=>
   if(state.phase!=="VERIFIED")throw new Error("Zoom Restore is still pending verification; cancellation cannot guess its meeting identity.");
   const account=state.providerAccountKey as ZoomProviderAccountKey,token=await getZoomAccessToken(account);
   if(guard&&!await guard())throw new Error("The exact original restored meeting changed before cancellation.");
-  try{await deleteZoomMeeting(account,token,Number(state.meetingId));}
+  try {
+    if (account === "ZOOM_ACCOUNT_3") {
+      const meeting = (await getZoomMeeting(account, token, Number(state.meetingId))).data;
+      if (!state.hostId || meeting.host_id !== state.hostId || String(meeting.id) !== String(state.meetingId)) throw new Error("zoom_restored_provider_identity_mismatch");
+    }
+    await deleteZoomMeeting(account,token,Number(state.meetingId));
+  }
   catch(error){
     let absent=false;
     try{await getZoomMeeting(account,token,Number(state.meetingId));}

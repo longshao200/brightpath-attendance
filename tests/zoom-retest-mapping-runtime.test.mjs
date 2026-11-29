@@ -71,3 +71,25 @@ for(const mismatch of ['host','pointer'])test(`Regular meeting link rejects exac
  assert.deepEqual(await h.identity(),before);assert.equal(h.calls.length,mismatch==='pointer'?0:1);
  assert.equal(h.calls.some(c=>['POST','PATCH','DELETE'].includes(c.method)),false);
 });
+
+test('Account 3 exact occurrence cancellation checks the host and preserves identical IDs on Accounts 1 and 2', async t => {
+  const h = await zoomRepairFixture(t);
+  const third = structuredClone(h.meetings.get('ZOOM_ACCOUNT_2:5151'));
+  third.host_id = 'unexpected-host';
+  h.meetings.set('ZOOM_ACCOUNT_3:5151', third);
+  await h.exec("UPDATE class_slot_provider_mappings SET provider_account_key='ZOOM_ACCOUNT_3' WHERE slot_id='qa-zoom-sibling-slot'");
+  await h.exec("UPDATE zoom_class_mappings SET provider_account_key='ZOOM_ACCOUNT_3' WHERE class_slot_id='qa-zoom-sibling-slot'");
+  const siblings = [1, 2].map(account => structuredClone(h.meetings.get(`ZOOM_ACCOUNT_${account}:5151`)));
+  const cancel = () => h.sync.removeZoomClassOccurrence('qa-fixed', h.date, '12:00', 'qa-zoom-sibling-slot');
+  assert.equal((await cancel()).status, 'FAILED');
+  assert.deepEqual(h.calls.map(call => [call.account, call.method]), [['ZOOM_ACCOUNT_3', 'GET']]);
+  third.host_id = 'qa-host';
+  h.calls.length = 0;
+  assert.equal((await cancel()).status, 'REMOVED');
+  assert.deepEqual(h.calls.map(call => [call.account, call.method, call.query]), [
+    ['ZOOM_ACCOUNT_3', 'GET', ''],
+    ['ZOOM_ACCOUNT_3', 'DELETE', '?occurrence_id=ZOOM_ACCOUNT_2-occ'],
+  ]);
+  assert.deepEqual([1, 2].map(account => h.meetings.get(`ZOOM_ACCOUNT_${account}:5151`)), siblings);
+  assert.equal(third.occurrences.length, 0);
+});
