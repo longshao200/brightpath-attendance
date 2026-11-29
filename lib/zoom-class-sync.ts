@@ -112,8 +112,12 @@ export async function prepareZoomClassImport(source: Row, slots: Row[]) {
   const preview = normalizeZoomMeeting(meeting, "", account);
   const candidates = slots.filter(slot => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === account);
   const imported = candidates.filter(slot => preview.supported && preview.weeklyDays.includes(Number(slot.weekday))
-    && preview.startTime === slot.startTime && preview.endTime === slot.endTime && String(slot.startDate) >= String(preview.startDate));
-  if (!imported.length || imported.length !== candidates.length) throw new Error("The imported Zoom schedules no longer match the selected meeting. Refresh Import from Zoom and review its schedules.");
+    && preview.startTime === slot.startTime && preview.endTime === slot.endTime
+    && (preview.oneTime
+      // A one-time meeting imports only as one slot bounded to its exact date.
+      ? String(slot.startDate) === String(preview.startDate) && String(slot.endDate ?? "") === String(preview.startDate)
+      : String(slot.startDate) >= String(preview.startDate)));
+  if (!imported.length || imported.length !== candidates.length || (preview.oneTime && imported.length !== 1)) throw new Error("The imported Zoom schedules no longer match the selected meeting. Refresh Import from Zoom and review its schedules.");
   return { account, meetingId, meeting, slots: imported };
 }
 

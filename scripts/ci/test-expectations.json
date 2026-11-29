@@ -1762,8 +1762,8 @@
       "todo": 0
     },
     "tests/zoom-import-duplicate-provider.test.mjs": {
-      "tests": 33,
-      "passed": 33,
+      "tests": 36,
+      "passed": 36,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1810,8 +1810,8 @@
       "todo": 0
     },
     "tests/zoom-import-series-redesign.test.mjs": {
-      "tests": 7,
-      "passed": 7,
+      "tests": 11,
+      "passed": 11,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
