@@ -82,18 +82,13 @@ for(const randomId of [false,true])test(`pre-repair import ${randomId?'arbitrary
   const untouched=h.meetings.get('ZOOM_ACCOUNT_2:5151');assert.equal(untouched.id,5151);
 });
 
-// Approved 2026-11-28 (Class Meeting V1): a NEW BrightPath Class owns one Zoom
-// Account + Meeting ID. Pre-existing Classes keep one meeting per slot; that
-// behaviour is asserted against main in zoom-class-meeting-legacy-parity.test.mjs.
-for(const accounts of [['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'],['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_1'],['ZOOM_ACCOUNT_2','ZOOM_ACCOUNT_2']])test(`Created Class ${accounts.join('/')}: a new multi-slot Class creates and verifies one Class meeting, and mixed accounts are refused before any write`,async t=>{
+for(const accounts of [['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'],['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_1'],['ZOOM_ACCOUNT_2','ZOOM_ACCOUNT_2']])test(`Created Class ${accounts.join('/')}: genuinely independent slots create and verify one meeting per slot`,async t=>{
   const h=await zoomRepairFixture(t),body={action:'add_class',mutationId:crypto.randomUUID(),name:'Created',subject:'Math',teacherIds:['qa-ngck'],startDate:h.date,calendarSyncEnabled:false,weeklySlots:accounts.map((account,i)=>({id:crypto.randomUUID(),providerAccountKey:account,startDate:h.deps.addDays(h.date,i),startTime:'18:00',endTime:'19:00',platformType:'ZOOM',assignmentMode:'FIXED',teacherIds:['qa-ngck'],status:'ACTIVE'}))};
-  const saved=await h.call('ngck','app',body);
-  if(accounts[0]!==accounts[1]){assert.equal(saved.status,409);assert.equal(saved.body.code,'ZOOM_CLASS_MEETING_ACCOUNT_MISMATCH');assert.deepEqual(mutations(h),[]);return;}
-  assert.equal(saved.status,201);assert.equal(saved.body.zoomSync,'MATCHED');
-  assert.deepEqual(posts(h).map(c=>c.account),[accounts[0]]);
+  const saved=await h.call('ngck','app',body);assert.equal(saved.status,201);assert.equal(saved.body.zoomSync,'MATCHED');
+  assert.deepEqual(posts(h).map(c=>c.account).sort(),[...accounts].sort());
   const identities=(await h.exec('SELECT provider_account_key,zoom_meeting_id FROM zoom_class_mappings WHERE class_id=?',[saved.body.id])).results;
-  assert.equal(identities.length,1);assert.ok(h.meetings.has(`${identities[0].provider_account_key}:${identities[0].zoom_meeting_id}`));
-  assert.equal((await h.call('ngck','app',{action:'retry_zoom_class_setup',classId:saved.body.id})).status,200);assert.equal(posts(h).length,1);
+  assert.equal(identities.length,2);assert.ok(identities.every(row=>h.meetings.has(`${row.provider_account_key}:${row.zoom_meeting_id}`)));
+  assert.equal((await h.call('ngck','app',{action:'retry_zoom_class_setup',classId:saved.body.id})).status,200);assert.equal(posts(h).length,2);
 });
 
 test('same numeric meeting ID on another account and same titles do not link a new independent slot to the import',async t=>{

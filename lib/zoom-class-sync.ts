@@ -125,12 +125,6 @@ function syncFailure(error: unknown) {
     return { code: "PROVIDER_VERIFICATION_FAILED", message: `Zoom returned a meeting that does not match the saved schedule (${fields.join(", ") || "schedule"}). The original association is retained.` };
   }
   if (message === "zoom_shared_meeting_schedule_conflict") return { code: "SHARED_SCHEDULE_CONFLICT", message: "Slots sharing one Zoom meeting must have the same start and end time. Review the Weekly Slots before retrying." };
-  if (message === "zoom_class_meeting_account_conflict") return { code: "CLASS_MEETING_ACCOUNT_CONFLICT", message: "All Zoom Weekly Slots in this Class share one Zoom Meeting ID, so they must use the Class's Zoom Account. No Zoom meeting was created or changed." };
-  if (message === "zoom_class_meeting_type_locked") return { code: "CLASS_MEETING_TYPE_LOCKED", message: "The Weekly Schedule does not match this Class's Zoom Meeting Type. No Zoom meeting was created or changed." };
-  if (message === "zoom_class_meeting_type_mismatch") return { code: "CLASS_MEETING_TYPE_MISMATCH", message: "The saved Zoom meeting's type no longer matches this Class. BrightPath does not convert meeting types; review the meeting in Zoom. The Meeting ID and mapping were kept." };
-  if (message === "zoom_class_meeting_policy_missing") return { code: "CLASS_MEETING_POLICY_MISSING", message: "This Class's Zoom Meeting Type is not recorded. No Zoom meeting was created." };
-  if (message === "zoom_class_meeting_ambiguous") return { code: "CLASS_MEETING_AMBIGUOUS", message: "This Class has more than one linked Zoom meeting. No meeting was created or changed; review its Zoom meetings." };
-  if (message === "zoom_class_meeting_linkage_incomplete") return { code: "IDENTITY_CHANGED", message: "The original meeting mapping is incomplete. Review its account and slot linkage; no replacement meeting was created." };
   if (message === "zoom_meeting_identity_changed" || message.startsWith("The imported Zoom meeting identity changed")) return { code: "IDENTITY_CHANGED", message: "The original Zoom meeting identity or host changed. Review the saved account and meeting before retrying." };
   return { code: "UNCONFIRMED", message: "Zoom setup could not be verified. The original association is retained; review the saved account and meeting before retrying." };
 }
@@ -177,182 +171,12 @@ async function reconcileSharedZoomSlots(mapping: Row, slots: Row[], actorId: str
   ]);
 }
 
-/* ── Class Meeting V1 ────────────────────────────────────────────────────────
- * Applies ONLY to Classes created in BrightPath after this release, marked by a
- * `zoom-class-policy:<classId>` receipt written in the add_class batch. Imported
- * and pre-existing Classes never carry it and keep the code path below unchanged.
- * One Class = one Zoom Account + one Meeting ID. Its type is fixed once
- * (`zoom-class-meeting-type:<classId>`): Rule A, identical Start AND End Time on
- * every Zoom slot → fixed-time recurring (8); Rule B, any difference → no fixed
- * time (3). BrightPath never converts the type and never adds a second meeting. */
-type ClassMeetingPolicy = { meetingType: 3 | 8 | null; providerAccountKey: string | null };
-
-async function classMeetingPolicy(classId: string): Promise<ClassMeetingPolicy | null> {
-  const rows = await getDb().prepare("SELECT id,action,metadata FROM audit_logs WHERE id IN (?,?) AND entity_id=?")
-    .bind(`zoom-class-policy:${classId}`, `zoom-class-meeting-type:${classId}`, classId).all<Row>();
-  if (!rows.results.some(row => row.id === `zoom-class-policy:${classId}` && row.action === "ZOOM_CLASS_MEETING_POLICY")) return null;
-  const lock = rows.results.find(row => row.id === `zoom-class-meeting-type:${classId}` && row.action === "ZOOM_CLASS_MEETING_TYPE");
-  const value = lock ? JSON.parse(String(lock.metadata)) as { meetingType?: number; providerAccountKey?: string } : null;
-  return { meetingType: value?.meetingType === 3 ? 3 : value?.meetingType === 8 ? 8 : null, providerAccountKey: value?.providerAccountKey ? String(value.providerAccountKey) : null };
-}
-
-/** Rule A when every slot shares one Start AND End Time; otherwise Rule B. */
-function classSlotsShareTime(slots: Row[]) {
-  return slots.every(slot => String(slot.start_time).slice(0,5) === String(slots[0].start_time).slice(0,5)
-    && String(slot.end_time).slice(0,5) === String(slots[0].end_time).slice(0,5));
-}
-
-function sharedSeriesInput(slots: Row[]) {
-  const input = slotProviderInput([...slots].sort((a,b) => String(a.start_date).localeCompare(String(b.start_date)))[0]);
-  input.recurrence.weeklyDays = [...new Set(slots.map(slot => Number(slot.weekday) + 1))].sort((a,b) => a-b).join(",");
-  return input;
-}
-
-function noFixedTimeInput(slots: Row[]) {
-  const { topic, startTime, duration, timezone } = slotProviderInput([...slots].sort((a,b) => String(a.start_date).localeCompare(String(b.start_date)))[0]);
-  return { topic, startTime, duration, timezone, meetingType: 3 as const };
-}
-
-/** Verify the provider projection of a fixed-time series rather than trusting a POST/PATCH. */
-async function verifySharedMeeting(account: ZoomProviderAccountKey, token: string, meetingId: number, hostId: unknown, topic: string, input: ReturnType<typeof sharedSeriesInput>, slots: Row[], onRequest: () => void) {
-  onRequest();
-  const verified = (await getZoomMeeting(account, token, meetingId)).data;
-  const issues = [
-    ...(String(verified.id) !== String(meetingId) ? ["identity"] : []),
-    ...(verified.host_id !== hostId ? ["host"] : []),
-    ...(verified.topic !== topic ? ["topic"] : []),
-    ...(verified.duration !== input.duration ? ["duration"] : []),
-    ...(normalizeZoomMeeting(verified, "", account).startTime !== String(slots[0].start_time).slice(0,5) ? ["start_time"] : []),
-    ...slots.flatMap(slot => validateZoomWeeklyMeeting(verified, {startDate: String(slot.start_date), weeklyDays: input.recurrence.weeklyDays}).errors),
-  ];
-  if (issues.length) throw new Error(`zoom_shared_meeting_not_confirmed:${[...new Set(issues)].join(",")}`);
-}
-
-/** A No Fixed Time meeting keeps no provider schedule: verify its exact identity and type. */
-async function verifyNoFixedTimeMeeting(account: ZoomProviderAccountKey, token: string, meetingId: number, hostId: unknown, topic: string, onRequest: () => void) {
-  onRequest();
-  const verified = (await getZoomMeeting(account, token, meetingId)).data;
-  const issues = [
-    ...(String(verified.id) !== String(meetingId) ? ["identity"] : []),
-    ...(verified.host_id !== hostId ? ["host"] : []),
-    ...(verified.topic !== topic ? ["topic"] : []),
-    ...(Number(verified.type) !== 3 ? ["meeting_type"] : []),
-  ];
-  if (issues.length) throw new Error(`zoom_shared_meeting_not_confirmed:${issues.join(",")}`);
-}
-
-/** The Class's one meeting, created once with its locked type. Nothing is
- * written unless Zoom confirms it; an unconfirmed new meeting is removed again. */
-async function createClassZoomMeeting(classId: string, slots: Row[], meetingType: 3 | 8, account: ZoomProviderAccountKey, actorId: string, onRequest: () => void) {
-  const topic = `${String(slots[0].name)} · ${String(slots[0].subject)}`;
-  const token = await getZoomAccessToken(account);
-  onRequest();
-  const users = (await listZoomUsers(account, token)).data.users;
-  const host = users.find((user) => user.type === 2) || users.at(0);
-  if (!host) throw new Error("zoom_host_unavailable");
-  const series = sharedSeriesInput(slots);
-  onRequest();
-  const created = await createZoomMeeting(account, token, host.id, meetingType === 3 ? noFixedTimeInput(slots) : series);
-  const meetingId = String(created.data.id);
-  try {
-    if (meetingType === 3) await verifyNoFixedTimeMeeting(account, token, created.data.id, host.id, topic, onRequest);
-    else await verifySharedMeeting(account, token, created.data.id, host.id, topic, series, slots, onRequest);
-    await getDb().batch([
-      getDb().prepare("INSERT INTO zoom_class_mappings (provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state,acted_by_account_id) VALUES (?,?,?,?,?,?,'LINKED','MATCHED',?)")
-        .bind(account, meetingId, classId, slots[0].class_slot_id, host.id, topic, actorId),
-      ...slots.map((slot, index) => getDb().prepare("UPDATE class_slot_provider_mappings SET provider_account_key=?,external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM'")
-        .bind(account, index === 0 ? meetingId : `zoom-series:${meetingId}:slot:${String(slot.class_slot_id)}`, slot.class_slot_id)),
-    ]);
-  } catch (error) {
-    await deleteZoomMeeting(account, token, created.data.id).catch(() => undefined);
-    throw error;
-  }
-  return meetingId;
-}
-
-/** Reconcile a Class Meeting V1 Class against its locked type and account. A
- * fixed-time (8) meeting follows the slots' weekdays/time on the same ID; a No
- * Fixed Time (3) meeting is only ever renamed. The type is never changed, and
- * a failure keeps the mapping without creating or deleting any meeting. */
-async function reconcileClassMeetingV1(classId: string, actorId: string, policy: ClassMeetingPolicy) {
-  const db = getDb();
-  let providerRequests = 0;
-  const onRequest = () => { providerRequests += 1; };
-  const desired = (await db.prepare(`SELECT ws.id AS class_slot_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,
-    c.id AS class_id,c.name,c.subject,pm.provider_account_key,pm.status AS provider_mapping_status,pm.external_resource_id
-    FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
-    LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
-    WHERE ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'
-    ORDER BY ws.created_at,ws.id`).bind(classId).all<Row>()).results;
-  const existing = (await db.prepare("SELECT class_id,provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id,zoom_topic_snapshot,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED'").bind(classId).all<Row>()).results;
-  const done = (status: "MATCHED" | "SKIPPED" | "FAILED", meetingId?: string, failureReason?: string) => {
-    console.info("zoom_class_meeting_v1_reconciliation", { class_id: classId, meeting_type: policy.meetingType, provider_requests: providerRequests, status });
-    return { status, meetingId, meetingIds: meetingId ? [meetingId] : [], providerRequests, failureReason,
-      failures: status === "FAILED" ? desired.map(slot => ({ providerAccountKey: String(slot.provider_account_key ?? policy.providerAccountKey ?? ""), classSlotId: String(slot.class_slot_id) })) : [] };
-  };
-  // No Zoom slot: nothing to set up, and an established meeting is never deleted by an edit.
-  if (!desired.length) return done(existing.length ? "MATCHED" : "SKIPPED", existing[0] ? String(existing[0].zoom_meeting_id) : undefined);
-  try {
-    if (!policy.meetingType || !policy.providerAccountKey) throw new Error("zoom_class_meeting_policy_missing");
-    if (existing.length > 1) throw new Error("zoom_class_meeting_ambiguous");
-    if (desired.some(slot => String(slot.provider_account_key) !== policy.providerAccountKey)) throw new Error("zoom_class_meeting_account_conflict");
-    if ((policy.meetingType === 8) !== classSlotsShareTime(desired)) throw new Error("zoom_class_meeting_type_locked");
-    const account = policy.providerAccountKey as ZoomProviderAccountKey;
-    const topic = `${String(desired[0].name)} · ${String(desired[0].subject)}`;
-    const mapping = existing[0];
-    if (!mapping) {
-      // A saved provider pointer without its ownership row is never replaced by a new meeting.
-      if (desired.some(slot => /^(?:\d+$|zoom-series:)/.test(String(slot.external_resource_id)))) throw new Error("zoom_class_meeting_linkage_incomplete");
-      return done("MATCHED", await createClassZoomMeeting(classId, desired, policy.meetingType, account, actorId, onRequest));
-    }
-    if (String(mapping.provider_account_key) !== account) throw new Error("zoom_class_meeting_account_conflict");
-    const token = await getZoomAccessToken(account);
-    const meetingId = Number(mapping.zoom_meeting_id);
-    onRequest();
-    const before = (await getZoomMeeting(account, token, meetingId)).data;
-    if (String(before.id) !== String(mapping.zoom_meeting_id) || before.host_id !== mapping.zoom_host_id) throw new Error("zoom_meeting_identity_changed");
-    if (Number(before.type) !== policy.meetingType) throw new Error("zoom_class_meeting_type_mismatch");
-    if (policy.meetingType === 3) {
-      if (before.topic !== topic) {
-        onRequest();
-        await updateZoomMeeting(account, token, meetingId, { topic });
-        await verifyNoFixedTimeMeeting(account, token, meetingId, mapping.zoom_host_id, topic, onRequest);
-      }
-    } else {
-      const input = sharedSeriesInput(desired);
-      const inStep = before.topic === topic && Number(before.duration) === input.duration
-        && normalizeZoomMeeting(before, "", account).startTime === String(desired[0].start_time).slice(0,5)
-        && String(before.recurrence?.weekly_days ?? "") === input.recurrence.weeklyDays
-        && desired.every(slot => validateZoomWeeklyMeeting(before, {startDate: String(slot.start_date), weeklyDays: input.recurrence.weeklyDays}).valid);
-      if (!inStep) {
-        onRequest();
-        await updateZoomMeeting(account, token, meetingId, input);
-        await verifySharedMeeting(account, token, meetingId, mapping.zoom_host_id, topic, input, desired, onRequest);
-      }
-    }
-    // A retired anchor hands ownership to an active slot; retired pointers are kept as they are.
-    const anchor = desired.some(slot => String(slot.class_slot_id) === String(mapping.class_slot_id)) ? mapping.class_slot_id : desired[0].class_slot_id;
-    await db.batch([
-      db.prepare("UPDATE zoom_class_mappings SET class_slot_id=?,zoom_topic_snapshot=?,reconciliation_state='MATCHED',acted_by_account_id=?,last_seen_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND disposition='LINKED'")
-        .bind(anchor, topic, actorId, classId, account, String(mapping.zoom_meeting_id)),
-      ...desired.map(slot => db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?")
-        .bind(slotReferencesMeeting(slot.external_resource_id, mapping.zoom_meeting_id, slot.class_slot_id) ? String(slot.external_resource_id) : `zoom-series:${String(mapping.zoom_meeting_id)}:slot:${String(slot.class_slot_id)}`, slot.class_slot_id, account)),
-    ]);
-    return done("MATCHED", String(mapping.zoom_meeting_id));
-  } catch (error) {
-    safeLog("reconcile_class_meeting_v1", classId, error);
-    return done("FAILED", existing[0] ? String(existing[0].zoom_meeting_id) : undefined, syncFailure(error).message);
-  }
-}
-
 /** Reconcile every V2 Weekly Schedule independently. Class data is already
  * committed when this runs; a provider failure therefore remains visible as a
  * disabled slot projection and can safely be retried with the same slot ID. */
 export async function reconcileZoomClassSlots(classId: string, actedByAccountId: string, changedSlotIds?: string[]) {
   const db = getDb();
   await clearArchiveCleanupReceipts(classId);
-  const classPolicy = await classMeetingPolicy(classId);
-  if (classPolicy) return reconcileClassMeetingV1(classId, actedByAccountId, classPolicy);
   let providerRequests = 0;
   const desired = await db.prepare(`SELECT ws.id AS class_slot_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,ws.platform_type,ws.status,
     c.id AS class_id,c.name,c.subject,pm.provider_account_key,pm.status AS provider_mapping_status,pm.external_resource_id
@@ -547,7 +371,6 @@ export async function verifyZoomClassRestore(classId: string, actorId: string) {
     WHERE ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' ORDER BY ws.id`).bind(classRow.start_date,classId).all<Row>();
   const rules = slots.results.length ? slots.results : classRow.platform_type === 'ZOOM' ? [{...classRow,class_slot_id:null}] : [];
   const owned = (await mappings(classId)).results;
-  const noFixedTime = (await classMeetingPolicy(classId))?.meetingType === 3;
   const failures: Row[] = [];
   const resources = new Map<string, Awaited<ReturnType<typeof getZoomMeeting>>['data']>();
   const items: {rule:Row; existing:Row}[] = [];
@@ -574,9 +397,7 @@ export async function verifyZoomClassRestore(classId: string, actorId: string) {
       const meeting = resources.get(key)!;
       if (String(meeting.id)!==String(existing.zoom_meeting_id) || meeting.host_id!==existing.zoom_host_id) reason='ORIGINAL_PROVIDER_IDENTITY_MISMATCH';
       else if (['deleted','cancelled'].includes(String(meeting.status).toLowerCase())) reason='ORIGINAL_MEETING_MISSING';
-      else if (noFixedTime && Number(meeting.type) !== 3) reason='ORIGINAL_PROVIDER_IDENTITY_MISMATCH';
-      // A V1 No Fixed Time meeting keeps no provider schedule; its exact identity is its whole state.
-      else if (!noFixedTime) {
+      else {
         const normalized = normalizeZoomMeeting(meeting as unknown as Row,'',account);
         if (!normalized.supported || !normalized.weeklyDays.includes(Number(rule.weekly_day)) || normalized.startTime!==String(rule.start_time).slice(0,5) || normalized.endTime!==String(rule.end_time).slice(0,5)
           || !meeting.occurrences?.some(row=>row.status!=='deleted' && Date.parse(String(row.start_time))>=Date.now())) reason='FUTURE_OCCURRENCES_NOT_RECOVERED';
@@ -802,7 +623,6 @@ export async function removeZoomClassMeeting(classId: string, operation: "archiv
   const db = getDb();
   const [owned,receipts,archiveCycle]=await Promise.all([mappings(classId),db.prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_ARCHIVE_CLEANED' AND entity_type='CLASS' AND entity_id=?").bind(classId).all<Row>(),operation==='archive'?db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_RESTORE_CYCLE'").bind(`zoom-class-cycle:${classId}`).first<Row>():Promise.resolve(null)]);
   const cleaned=new Set(receipts.results.map(row=>String(row.metadata)));
-  const noFixedTime=operation==='archive'&&(await classMeetingPolicy(classId))?.meetingType===3;
   const result = await removeOwnedZoomMappings({
     mappings: owned.results,
     operation,
@@ -814,7 +634,6 @@ export async function removeZoomClassMeeting(classId: string, operation: "archiv
       if (operation === "archive") {
         const context = { operation: "archive_occurrences", classId, classSlotId: String(existing.class_slot_id ?? "legacy"), providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id) };
         await removeFutureZoomOccurrences({
-          noFixedTime,
           getMeeting: async () => {
             console.info("zoom_class_provider_request", { ...context, phase: "read_meeting" });
             const response = await getZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id));
