@@ -92,7 +92,9 @@ test("EXTRA synchronization remains on its existing direct path", () => {
 });
 
 test("REPLACEMENT synchronization remains an independent per-lesson choice", () => {
-  const replacement = appApi.slice(appApi.indexOf("const replacementId"), appApi.indexOf("return Response.json", appApi.indexOf("const replacementId")));
+  const replacement = appApi.slice(appApi.indexOf("const replacementInsert"), appApi.indexOf("return Response.json", appApi.indexOf("const replacementInsert")));
   assert.match(replacement, /calendarSyncEnabled \? 1 : 0/);
+  // Zoom Regular -> non-Zoom Replacement passes the same per-lesson choice.
+  assert.match(appApi, /createZoomSoftReplacement\(\{[^}]*calendarSyncEnabled, actorId: user\.id/);
   assert.match(appApi, /calendarSyncEnabled \? syncLessonToGoogle\(replacementId, \{ operation: "schedule_replacement" \}\)/);
 });

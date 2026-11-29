@@ -232,6 +232,13 @@
       "when": 1794844800000,
       "tag": "0037_weekly_lesson_note_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795900800000,
+      "tag": "0038_lesson_platform_override",
+      "breakpoints": true
     }
   ]
 }

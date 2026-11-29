@@ -10,7 +10,7 @@ export interface RecoveryBucket {
   get(key: string): Promise<{ text(): Promise<string> } | null>;
 }
 
-type TableSpec = { domain: RecoveryDomain; name: string; columns: string[]; updateOnly?: boolean };
+type TableSpec = { domain: RecoveryDomain; name: string; columns: string[]; updateOnly?: boolean; keyColumn?: string };
 // Deliberately excludes auth_sessions, activation/password-reset/OAuth states, access/refresh
 // tokens, recovery payloads and provider event IDs. Password hashes remain inside the
 // server-only encrypted-at-rest R2 object so restored accounts can authenticate.
@@ -20,7 +20,9 @@ export const PROTECTED_TABLES: TableSpec[] = [
   { domain: "STUDENTS", name: "students", columns: ["id","english_full_name","normalized_english_name","preferred_name","phone","father_phone","mother_phone","guardian_name","guardian_contact","school","level","notes","created_by_account_id","status","created_at","updated_at"] },
   { domain: "CLASSES_ENROLMENTS", name: "classes", columns: ["id","name","subject","teacher_id","previous_teacher_id","weekly_day","start_date","start_time","end_time","location","platform_type","platform_other_name","calendar_sync_enabled","notes","status","created_at","updated_at"] },
   { domain: "CLASSES_ENROLMENTS", name: "enrolments", columns: ["id","class_id","student_id","status","enrolled_at","ended_at"] },
-  { domain: "LESSONS", name: "lesson_instances", columns: ["id","class_id","teacher_id","substitute_teacher_id","substitute_reason","type","status","lesson_date","start_time","end_time","original_occurrence_date","replaces_lesson_id","reason","calendar_sync_enabled","created_at","updated_at"] },
+  { domain: "LESSONS", name: "lesson_instances", columns: ["id","class_id","teacher_id","substitute_teacher_id","substitute_reason","type","status","lesson_date","start_time","end_time","original_occurrence_date","replaces_lesson_id","reason","calendar_sync_enabled","platform_type","platform_other_name","created_at","updated_at"] },
+  // Booking provider identities are deliberately excluded; restore only frozen source metadata on existing requests.
+  { domain: "LESSONS", name: "zoom_booking_requests", columns: ["id","original_platform_type"], updateOnly: true, keyColumn: "id" },
   { domain: "ATTENDANCE", name: "attendance_sessions", columns: ["id","lesson_instance_id","class_id","teacher_id","qr_token_hash","qr_access_code","status","lesson_note","opened_at","expires_at","closed_at"] },
   { domain: "ATTENDANCE", name: "attendance_records", columns: ["id","attendance_session_id","student_id","class_id","student_name_snapshot","status","method","check_in_time","created_at","updated_at"] },
   { domain: "OPERATIONAL_SETTINGS", name: "teacher_calendar_connections", columns: ["id","teacher_id","provider","google_account_email","calendar_id","calendar_name","calendar_sync_default_enabled","created_at","updated_at"], updateOnly: true },
@@ -143,7 +145,7 @@ export async function restoreSystemRecoveryPoint(db: ApplicationDatabase, bucket
     const selectedTables=PROTECTED_TABLES.filter((spec)=>scope.domains.includes(spec.domain)); const statements=[];
         if (full) { statements.push(db.prepare("DELETE FROM auth_sessions")); for (const spec of [...selectedTables].reverse().filter((item)=>!item.updateOnly)) statements.push(db.prepare(`DELETE FROM ${spec.name}`)); }
         for (const spec of selectedTables) for (const row of snapshot.payload.tables[spec.name]?.rows ?? []) {
-          if (spec.updateOnly) { const mutable=spec.columns.filter((column)=>!["id","teacher_id","created_at"].includes(column)); statements.push(db.prepare(`UPDATE ${spec.name} SET ${mutable.map((column)=>`${column}=?`).join(",")} WHERE teacher_id=?`).bind(...mutable.map((column)=>row[column]??null),row.teacher_id)); continue; }
+          if (spec.updateOnly) { const key=spec.keyColumn??"teacher_id"; const mutable=spec.columns.filter((column)=>!["id","teacher_id","created_at"].includes(column)); statements.push(db.prepare(`UPDATE ${spec.name} SET ${mutable.map((column)=>`${column}=?`).join(",")} WHERE ${key}=?`).bind(...mutable.map((column)=>row[column]??null),row[key])); continue; }
           const values=spec.columns.map((column)=>row[column]??null); statements.push(db.prepare(`INSERT INTO ${spec.name} (${spec.columns.join(",")}) VALUES (${spec.columns.map(()=>"?").join(",")}) ON CONFLICT (id) DO UPDATE SET ${spec.columns.filter((column)=>column!=="id").map((column)=>`${column}=excluded.${column}`).join(",")}`).bind(...values));
         }
     await db.batch(statements); await update(db,"UPDATE lesson_calendar_links SET sync_status='PENDING',last_error_code='SYSTEM_RESTORE_RECONCILIATION'",[]).catch(()=>undefined);

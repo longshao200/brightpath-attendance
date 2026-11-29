@@ -1,5 +1,5 @@
 {
-  "sourceSha": "86c2fcf8458e02e4b31c0bb362f09efd4ca7c1ea",
+  "sourceSha": "f993353a74fc74692a4307e3cf7b915008f7b360",
   "files": {
     "tests/account-theme-runtime.test.mjs": {
       "tests": 11,
@@ -532,6 +532,14 @@
     "tests/lesson-card-meta-runtime.test.mjs": {
       "tests": 13,
       "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/lesson-platform-override.test.mjs": {
+      "tests": 36,
+      "passed": 36,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

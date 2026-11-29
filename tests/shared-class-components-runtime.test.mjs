@@ -6,7 +6,7 @@ import { component,hooks,elements,text,primitives } from './support/component-ru
 import { initialLessonCalendarSync } from '../lib/lesson-calendar-preference.mjs';
 import { classDetailLessonAccess } from '../lib/class-detail-lessons.mjs';
 const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
-const klass={id:'class',teacher_id:'alice',status:'ACTIVE',start_time:'10:00',end_time:'11:00'};
+const klass={id:'class',teacher_id:'alice',status:'ACTIVE',start_time:'10:00',end_time:'11:00',platform_type:'GOOGLE_MEET'};
 const teachers=[{id:'alice',english_name:'Alice',status:'ACTIVE',calendar_connected:1,calendar_sync_default_enabled:1},{id:'bob',english_name:'Bob',status:'ACTIVE',calendar_connected:1,calendar_sync_default_enabled:1},{id:'disabled',english_name:'Disabled',status:'DISABLED'},{id:'outsider',english_name:'Outsider',status:'ACTIVE'}];
 const members=[{class_id:'class',teacher_id:'alice'},{class_id:'class',teacher_id:'bob'},{class_id:'class',teacher_id:'disabled'}];
 const lesson={class_id:'class',occurrence_id:'exact',occurrence_key:'instance:exact',type:'REGULAR',teacher_id:'alice',teacher_name:'Alice',lesson_date:'2026-10-11',start_time:'10:00',end_time:'11:00',occurrence_status:'ACTIVE',attendance_state:'UPCOMING'};
@@ -60,7 +60,7 @@ test('actual Zoom Schedule drawer: Teacher selection starts empty and uses saved
  const state=hooks();const render=component(zoomSource,{...primitives(zoomSource),...state,...contextModel,...board,END_HOUR:board.ZOOM_SCHEDULE_END_HOUR,START_HOUR:board.ZOOM_SCHEDULE_START_HOUR,HOUR_HEIGHT:board.ZOOM_SCHEDULE_HOUR_HEIGHT,lessonIdentity,zoomMeetingRequestKey,...formatters,...occupancy,zoomSchedulePermissions,ZOOM_PROVIDER_ACCOUNTS,malaysiaLessonTiming,normalizeZoomRescheduleDraft,zoomRescheduleStorageKey,lessonCalendarStatusLabel},'ZoomSchedule');
  const props={currentUser:{id:'alice',role:'TEACHER',teacherId:'alice',zoomSchedulingEnabled:true},initialContext:null,clearContext(){},notify(){}};
  state.reset();render(props);state.values[3]={teacherId:'alice',canApprove:false,classes:[{id:'class',name:'Class',teacher_id:'alice',can_request_booking:1}],items:[],teachers,classTeachers:members.slice(0,2).map(member=>({...member,teacher_name:teachers.find(row=>row.id===member.teacher_id).english_name}))};state.values[6]=true;
- function draw(){state.reset();return render(props);}let tree=draw();const classSelect=elements(tree).find(node=>node.type==='Select'&&elements(node).some(child=>child.props?.placeholder==='Select Zoom Class'));classSelect.props.onValueChange('class');tree=draw();
+ function draw(){state.reset();return render(props);}let tree=draw();const classSelect=elements(tree).find(node=>node.type==='Select'&&elements(node).some(child=>child.props?.placeholder==='Select Class'));classSelect.props.onValueChange('class');tree=draw();
  const teacherSelect=elements(tree).find(node=>node.type==='Select'&&elements(node).some(child=>child.props?.placeholder==='Select Teaching Team member'));assert.equal(teacherSelect.props.value,'');assert.deepEqual(elements(teacherSelect).filter(node=>node.type==='SelectItem').map(node=>node.props.value),['alice','bob']);teacherSelect.props.onValueChange('bob');tree=draw();assert.equal(elements(tree).find(node=>node.type==='Select'&&elements(node).some(child=>child.props?.placeholder==='Select Teaching Team member')).props.value,'bob');assert.doesNotMatch(text(tree),/Substitute|Reschedule|Assigned teacher only/);
 });
 
