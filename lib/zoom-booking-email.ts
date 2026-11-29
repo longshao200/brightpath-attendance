@@ -1,6 +1,6 @@
 import { deliverZoomNotification, usableNotificationEmail } from "@/lib/zoom-notification-delivery";
 import type { ApplicationDatabase } from "@/lib/database";
-import { stagingEmailConfiguration } from "@/lib/email-notifications";
+import { emailConfigurationIssue, stagingEmailConfiguration } from "@/lib/email-notifications";
 import { zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
 
 /** Presentation only. Inline styles and tables remain usable without media queries. */
@@ -87,6 +87,8 @@ export function zoomBookingEmailHtml(details: string[][], reviewUrl: string) {
 // approval/lifecycle actions. The booking primary key is the durable dedupe gate.
 export async function notifyPendingZoomBooking(db: ApplicationDatabase, runtime: Record<string, unknown>, bookingId: string) {
   try {
+    const issue = emailConfigurationIssue(runtime);
+    if (issue) { console.error("brightpath_zoom_booking_email",{requestId:bookingId,outcome:"NOT_CONFIGURED",reason:issue}); return; }
     const configuration = stagingEmailConfiguration(runtime);
     const row = await db.prepare(`SELECT c.name AS class_name,t.english_name AS teacher_name,z.lesson_type,z.lesson_date,z.start_time,z.end_time,z.provider_account_key,z.created_at
       FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id JOIN teachers t ON t.id=z.teacher_id

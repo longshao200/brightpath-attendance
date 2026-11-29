@@ -10,7 +10,7 @@ const out=resolve(process.argv[2]??'docs/qa/zoom-booking-email-design');await mk
 const source=await readFile('lib/zoom-booking-email.ts','utf8');
 let captured;
 const notify=compile(strip(source),{
- stagingEmailConfiguration:()=>({baseUrl:'https://brightpath.example.test'}),zoomProviderAccountLabel,
+ stagingEmailConfiguration:()=>({baseUrl:'https://brightpath.example.test'}),emailConfigurationIssue:()=>null,zoomProviderAccountLabel,
  deliverEmail:async(_config,message)=>{captured=message;return{id:'local-preview-only'};},
 },'return notifyPendingZoomBooking;');
 const fixture={class_name:'2026 高二商业【何老师】',teacher_name:'HO SHAOLONG',lesson_type:'REPLACEMENT',lesson_date:'2026-11-05',start_time:'08:31:00',end_time:'11:30:00',provider_account_key:'ZOOM_ACCOUNT_1',admin_email:'admin@example.test'};

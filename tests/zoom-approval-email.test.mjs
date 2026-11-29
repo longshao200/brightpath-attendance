@@ -16,7 +16,7 @@ async function addCompletedRegular(h) {
 for(const pg of [false,true])test(`confirmed approval sends once; failures preserve booking and safe retry (${pg?'Postgres':'SQLite'})`,async t=>{
  const deliveries=[];let reject=false, ambiguous=false;
  const runtime={ENVIRONMENT:'staging',RESEND_API_KEY:'fake',NOTIFICATION_FROM_EMAIL:'qa@example.test',APP_BASE_URL:'https://qa.example.test'};
- const transport=compile(strip(mail),{fetch:async(_url,init)=>{deliveries.push(JSON.parse(init.body));return ambiguous?Response.json({},{status:503}):reject?Response.json({},{status:422}):Response.json({id:'fake-receipt'});}},'return {deliverEmail,EmailDeliveryRejectedError,stagingEmailConfiguration};');
+ const transport=compile(strip(mail),{fetch:async(_url,init)=>{deliveries.push(JSON.parse(init.body));return ambiguous?Response.json({},{status:503}):reject?Response.json({},{status:422}):Response.json({id:'fake-receipt'});}},'return {deliverEmail,EmailDeliveryRejectedError,stagingEmailConfiguration,emailConfigurationIssue};');
  const service=compile(strip(approval),{zoomMeetingJoinUrl,...compile(strip(ledger),transport,'return {deliverZoomNotification,usableNotificationEmail};')},'return notifyApprovedZoomBooking;');
  const h=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:(db,_runtime,id,url)=>service(db,runtime,id,url)});
  await addCompletedRegular(h);
@@ -60,4 +60,30 @@ for(const pg of [false,true])test(`confirmed approval sends once; failures prese
  const durable=(await registration.exec('SELECT status,provider_status FROM zoom_booking_requests WHERE id=?',[another.bookingId])).results[0];assert.deepEqual([durable.status,durable.provider_status],['BOOKED','BOOKED']);await registration.drain();
  const calls=registration.calls.length;await service(registration.db,runtime,another.bookingId);assert.equal(registration.calls.length,calls,'notification retry never rebooks');
  }
+});
+
+// Attendance closing marks the approved lesson COMPLETED. A deferred cron
+// publication or Admin retry after that must still notify the requester, while
+// cancelled lessons stay ineligible and Teacher/booking identity is unchanged.
+for(const pg of [false,true])test(`approval email still sends after the approved lesson is COMPLETED, never when CANCELLED; Production runtime (${pg?'Postgres':'SQLite'})`,async t=>{
+ const deliveries=[];let reject=true;
+ const runtime={ENVIRONMENT:'production',RESEND_API_KEY:'fake',NOTIFICATION_FROM_EMAIL:'qa@example.test',APP_BASE_URL:'https://qa.example.test'};
+ const transport=compile(strip(mail),{fetch:async(_url,init)=>{deliveries.push(JSON.parse(init.body));return reject?Response.json({},{status:422}):Response.json({id:'fake-receipt'});}},'return {deliverEmail,EmailDeliveryRejectedError,stagingEmailConfiguration,emailConfigurationIssue};');
+ const service=compile(strip(approval),{zoomMeetingJoinUrl,...compile(strip(ledger),transport,'return {deliverZoomNotification,usableNotificationEmail};')},'return notifyApprovedZoomBooking;');
+ const h=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:(db,_runtime,id,url)=>service(db,runtime,id,url),emailConfigurationIssue:()=>transport.emailConfigurationIssue(runtime)});
+ await addCompletedRegular(h);
+ const submit=async (startTime,type='EXTRA')=>{const request={action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type,classSlotId:'qa-fixed-slot',lessonDate:type==='EXTRA'?h.deps.addDays(h.date,1):h.date,startTime,endTime:`${String(Number(startTime.slice(0,2))+1).padStart(2,'0')}:00`,providerAccountKey:'ZOOM_ACCOUNT_1',calendarSyncEnabled:false,
+  ...(type==='REPLACEMENT'?{originalLessonId:'qa-zoom-source',originalProviderAccountKey:'ZOOM_ACCOUNT_1',originalMeetingId:'5151'}:{})};
+  assert.equal((await h.call('ngck','zoom-schedule',request)).status,201);const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:request.bookingId});assert.equal(approved.status,200,JSON.stringify(approved));await h.drain();return request.bookingId;};
+ const completed=await submit('20:00');assert.equal(deliveries.length,1,'first attempt definitively rejected');
+ const lesson=(await h.exec('SELECT approved_lesson_id FROM zoom_booking_requests WHERE id=?',[completed])).results[0].approved_lesson_id;assert.ok(lesson);
+ await h.exec("UPDATE lesson_instances SET status='COMPLETED' WHERE id=?",[lesson]);
+ const providerCalls=h.calls.length;reject=false;await service(h.db,runtime,completed);
+ assert.equal(deliveries.length,2,'completed lesson keeps a valid approval notification');assert.deepEqual(deliveries[1].to,['qa-ngck@example.test']);assert.equal(h.calls.length,providerCalls,'no Zoom call');
+ await service(h.db,runtime,completed);assert.equal(deliveries.length,2,'sent receipt prevents replay');
+ reject=true;const cancelled=await submit('20:00','REPLACEMENT');assert.equal(deliveries.length,3);
+ const cancelledLesson=(await h.exec('SELECT approved_lesson_id FROM zoom_booking_requests WHERE id=?',[cancelled])).results[0].approved_lesson_id;
+ await h.exec("UPDATE lesson_instances SET status='CANCELLED' WHERE id=?",[cancelledLesson]);reject=false;await service(h.db,runtime,cancelled);assert.equal(deliveries.length,3,'cancelled lesson never notifies');
+ // Identity checks still bind the exact requesting Teacher to the lesson.
+ await h.exec("UPDATE lesson_instances SET status='COMPLETED',teacher_id='qa-junwei' WHERE id=?",[cancelledLesson]);await service(h.db,runtime,cancelled);assert.equal(deliveries.length,3);
 });

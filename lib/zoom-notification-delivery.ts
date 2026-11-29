@@ -1,5 +1,5 @@
 import type { ApplicationDatabase } from "@/lib/database";
-import { deliverEmail, EmailDeliveryRejectedError, stagingEmailConfiguration } from "@/lib/email-notifications";
+import { deliverEmail, emailConfigurationIssue, EmailDeliveryRejectedError, stagingEmailConfiguration } from "@/lib/email-notifications";
 
 export const usableNotificationEmail = (value: unknown) => {
   const email = String(value ?? "").trim().toLowerCase();
@@ -11,6 +11,10 @@ export const usableNotificationEmail = (value: unknown) => {
 export async function deliverZoomNotification(db: ApplicationDatabase, runtime: Record<string, unknown>, event: string, requestId: string, accountId: string, recipient: string, message: {subject:string;text:string;html:string}) {
   const key = `zoom/${event}/${requestId}/${accountId}`;
   try {
+    const issue = emailConfigurationIssue(runtime);
+    // Report a non-secret reason instead of failing silently; nothing is claimed,
+    // so an Admin retry after configuration is repaired can still send once.
+    if (issue) { console.error('brightpath_zoom_notification',{event,requestId,accountId,outcome:'NOT_CONFIGURED',reason:issue}); return; }
     const configuration = stagingEmailConfiguration(runtime);
     const now = new Date().toISOString();
     const cutoff = new Date(Date.now() - 23 * 60 * 60_000).toISOString();

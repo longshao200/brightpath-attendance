@@ -1,6 +1,7 @@
 import { notifyApprovedZoomBooking } from '@/lib/zoom-approval-email';
 import { withDatabaseTimings, withoutDatabaseTimings } from '@/lib/database-operation-timing';
 import { notifyPendingZoomBooking } from "@/lib/zoom-booking-email";
+import { emailConfigurationIssue } from "@/lib/email-notifications";
 import { zoomLifecycleStatus } from "@/lib/zoom-lifecycle-v3";
 import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
 import { bookZoomReplacement } from "@/lib/zoom-replacement-booking-lifecycle";
@@ -560,14 +561,14 @@ async function handlePost(request: Request) {
       const id=clean(body.bookingId);
       if(body.action==='approved_email_retry') await notifyApprovedZoomBooking(db,env,id);
       const result=await db.prepare("SELECT account_id,status,attempts,updated_at FROM zoom_notification_deliveries WHERE request_id=? AND event_type=? ORDER BY account_id").bind(id,'approved').all();
-      return Response.json({ok:true,deliveries:result.results},{headers:{'Cache-Control':'private, no-store'}});
+      return Response.json({ok:true,deliveries:result.results,emailConfiguration:emailConfigurationIssue(env as unknown as Record<string,unknown>)??'READY'},{headers:{'Cache-Control':'private, no-store'}});
     }
     if (body.action === 'pending_email_retry' || body.action === 'pending_email_status') {
       if(user.role!=='MAIN_ADMIN')return Response.json({error:'Main Admin only.'},{status:403});
       const id=clean(body.bookingId);
       if(body.action==='pending_email_retry') await notifyPendingZoomBooking(db,env,id);
       const result=await db.prepare("SELECT account_id,status,attempts,updated_at FROM zoom_notification_deliveries WHERE request_id=? AND event_type=? ORDER BY account_id").bind(id,'pending').all();
-      return Response.json({ok:true,deliveries:result.results},{headers:{'Cache-Control':'private, no-store'}});
+      return Response.json({ok:true,deliveries:result.results,emailConfiguration:emailConfigurationIssue(env as unknown as Record<string,unknown>)??'READY'},{headers:{'Cache-Control':'private, no-store'}});
     }
     if (body.action === "approve") {
       const approvalStarted=requestStarted;

@@ -218,6 +218,13 @@
       "when": 1794758400000,
       "tag": "0034_zoom_notification_deliveries",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1794844800000,
+      "tag": "0036_weekly_lesson_note_reminders",
+      "breakpoints": true
     }
   ]
 }
