@@ -2,7 +2,7 @@
   "sourceSha": "86c2fcf8458e02e4b31c0bb362f09efd4ca7c1ea",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    540165.4061809998,
+    540365.4061809998,
     560783.9509430001
   ],
   "timingsMs": {
@@ -271,7 +271,8 @@
     "tests/attendance-window-student-edit.test.mjs": 5.586932,
     "tests/teacher-permanent-delete.test.mjs": 5.300637,
     "tests/weekly-lesson-note-reminders.test.mjs": 20626.064901,
-    "tests/email-configuration-production.test.mjs": 7.193401
+    "tests/email-configuration-production.test.mjs": 7.193401,
+    "tests/wrangler-strict-binding-patch.test.mjs": 200
   },
   "shards": [
     [
@@ -374,6 +375,7 @@
       "tests/test-session-pooler.test.mjs",
       "tests/test-setup-session-pooler.test.mjs",
       "tests/timetable-png-export.test.mjs",
+      "tests/wrangler-strict-binding-patch.test.mjs",
       "tests/zoom-access-name-replacement-runtime.test.mjs",
       "tests/zoom-account2-fixed-lanes-regression.test.mjs",
       "tests/zoom-archive-account-cleanup-runtime.test.mjs",
