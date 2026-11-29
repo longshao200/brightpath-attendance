@@ -1,3 +1,4 @@
+import { isZoomProviderAccountKey, type ZoomProviderAccountKey as ProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import { env } from "cloudflare:workers";
 import { ZoomTokenCache } from "@/lib/zoom-token-cache.mjs";
 import { testProviderConfiguration, testProviderFetch } from "@/lib/test-provider-network";
@@ -5,7 +6,7 @@ import { testProviderConfiguration, testProviderFetch } from "@/lib/test-provide
 const ZOOM_OAUTH_URL = "https://zoom.us/oauth/token";
 const ZOOM_API_URL = "https://api.zoom.us/v2";
 
-export type ZoomProviderAccountKey = "ZOOM_ACCOUNT_1" | "ZOOM_ACCOUNT_2";
+export type ZoomProviderAccountKey = ProviderAccountKey;
 export const ZOOM_ACCOUNT_1: ZoomProviderAccountKey = "ZOOM_ACCOUNT_1";
 export const ZOOM_ACCOUNT_2: ZoomProviderAccountKey = "ZOOM_ACCOUNT_2";
 
@@ -17,6 +18,9 @@ export type ZoomEnvironment = {
   ZOOM_ACCOUNT_2_ACCOUNT_ID?: string;
   ZOOM_ACCOUNT_2_CLIENT_ID?: string;
   ZOOM_ACCOUNT_2_CLIENT_SECRET?: string;
+  ZOOM_ACCOUNT_3_ACCOUNT_ID?: string;
+  ZOOM_ACCOUNT_3_CLIENT_ID?: string;
+  ZOOM_ACCOUNT_3_CLIENT_SECRET?: string;
 };
 
 type ZoomTokenResponse = {
@@ -78,14 +82,16 @@ export class ZoomApiError extends Error {
 }
 
 export function zoomConfig(providerAccountKey: ZoomProviderAccountKey, runtime: ZoomEnvironment = env as unknown as ZoomEnvironment) {
-  if (providerAccountKey !== ZOOM_ACCOUNT_1 && providerAccountKey !== ZOOM_ACCOUNT_2) throw new Error("zoom_provider_account_invalid");
+  if (!isZoomProviderAccountKey(providerAccountKey)) throw new Error("zoom_provider_account_invalid");
   if (runtime.ENVIRONMENT === 'test') {
     const { runtime: isolated } = testProviderConfiguration(runtime as Record<string, unknown>,providerAccountKey);
     return { accountId: String(isolated.TEST_ZOOM_ACCOUNT_ID), clientId: String(isolated.TEST_ZOOM_CLIENT_ID), clientSecret: String(isolated.TEST_ZOOM_CLIENT_SECRET) };
   }
   const values = providerAccountKey === ZOOM_ACCOUNT_1
     ? { accountId: runtime.ZOOM_ACCOUNT_ID, clientId: runtime.ZOOM_CLIENT_ID, clientSecret: runtime.ZOOM_CLIENT_SECRET }
-    : { accountId: runtime.ZOOM_ACCOUNT_2_ACCOUNT_ID, clientId: runtime.ZOOM_ACCOUNT_2_CLIENT_ID, clientSecret: runtime.ZOOM_ACCOUNT_2_CLIENT_SECRET };
+    : providerAccountKey === ZOOM_ACCOUNT_2
+      ? { accountId: runtime.ZOOM_ACCOUNT_2_ACCOUNT_ID, clientId: runtime.ZOOM_ACCOUNT_2_CLIENT_ID, clientSecret: runtime.ZOOM_ACCOUNT_2_CLIENT_SECRET }
+      : { accountId: runtime.ZOOM_ACCOUNT_3_ACCOUNT_ID, clientId: runtime.ZOOM_ACCOUNT_3_CLIENT_ID, clientSecret: runtime.ZOOM_ACCOUNT_3_CLIENT_SECRET };
   const accountId = values.accountId?.trim();
   const clientId = values.clientId?.trim();
   const clientSecret = values.clientSecret?.trim();
@@ -145,9 +151,10 @@ export async function getZoomAccessTokenResult(providerAccountKey: ZoomProviderA
   // Controlled Test operations obtain and verify a fresh token. They never read
   // or populate the existing account-slot cache used by Teacher deployments.
   const isolated = (runtime ?? env as ZoomEnvironment).ENVIRONMENT === 'test';
-  const cached = isolated ? null : tokenCache.get(providerAccountKey, Date.now(), TOKEN_SAFETY_WINDOW_MS);
-  if (cached) return { status: 200, token: cached };
   const { accountId, clientId, clientSecret } = zoomConfig(providerAccountKey, runtime);
+  const credentialKey = JSON.stringify([accountId, clientId, clientSecret]);
+  const cached = isolated ? null : tokenCache.get(providerAccountKey, Date.now(), TOKEN_SAFETY_WINDOW_MS, credentialKey);
+  if (cached) return { status: 200, token: cached };
   const credentials = btoa(`${clientId}:${clientSecret}`);
   const body = new URLSearchParams({ grant_type: "account_credentials", account_id: accountId });
   return boundedZoomOperation(async (signal) => {
@@ -170,7 +177,7 @@ export async function getZoomAccessTokenResult(providerAccountKey: ZoomProviderA
   const scopes = typeof payload.scope === "string" ? payload.scope.split(/\s+/) : null;
   console.info("zoom_token_scope_check", { providerAccountKey, freshToken:true,
     recoverScopePresent:scopes ? scopes.includes("meeting:update:status:admin") : null });
-  if (!isolated) tokenCache.set(providerAccountKey, payload.access_token, Date.now() + expiresIn * 1000);
+  if (!isolated) tokenCache.set(providerAccountKey, payload.access_token, Date.now() + expiresIn * 1000, credentialKey);
   return { status: response.status, token: payload.access_token };
   });
 }

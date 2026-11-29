@@ -1,7 +1,7 @@
 {
   "version": 1,
   "project_ref": "gglcsbjuctkumorhlqsw",
-  "schema_sha256": "d156177bcec958490ad92a46f1d46557371931edf27c87d4dde127c262de73fe",
+  "schema_sha256": "44985b69f37f92b3e10690a519c6de2dfdcac3d0d375377d79872a93f9bce398",
   "migrations": [
     {
       "tag": "0000_true_the_phantom",
@@ -184,7 +184,12 @@
       "sha256": "be18aed4f81b5cdc9faa084f9c698ec940c0d7223729fec21b7174980c5c7e5e"
     },
     {
-      "tag": "0036_weekly_lesson_note_reminders",
+      "tag": "0036_zoom_account_3",
+      "kind": "journal",
+      "sha256": "a5f126a4bcc06da0ee59b96e3b5f8ad48c60366c3eae495bfb3fd9d6393bd87e"
+    },
+    {
+      "tag": "0037_weekly_lesson_note_reminders",
       "kind": "journal",
       "sha256": "c272fcac5ff4f68e0bd1f07087527271afe114d6a5378f9d7f5e5db79c3844f9"
     }
@@ -347,7 +352,12 @@
     },
     {
       "idx": 31,
-      "tag": "0036_weekly_lesson_note_reminders",
+      "tag": "0036_zoom_account_3",
+      "when": 1794758400001
+    },
+    {
+      "idx": 32,
+      "tag": "0037_weekly_lesson_note_reminders",
       "when": 1794844800000
     }
   ],

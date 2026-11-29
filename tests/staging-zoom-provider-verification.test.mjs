@@ -16,7 +16,7 @@ test("staging Zoom identity verification is aggregate-only and transactionally r
 });
 
 test("verification reports only counts, constraints, and secret binding names", () => {
-  for (const name of ["ZOOM_ACCOUNT_ID", "ZOOM_CLIENT_ID", "ZOOM_CLIENT_SECRET", "ZOOM_ACCOUNT_2_ACCOUNT_ID", "ZOOM_ACCOUNT_2_CLIENT_ID", "ZOOM_ACCOUNT_2_CLIENT_SECRET"]) assert.match(script, new RegExp(name));
+  for (const name of ["ZOOM_ACCOUNT_ID", "ZOOM_CLIENT_ID", "ZOOM_CLIENT_SECRET", "ZOOM_ACCOUNT_2_ACCOUNT_ID", "ZOOM_ACCOUNT_2_CLIENT_ID", "ZOOM_ACCOUNT_2_CLIENT_SECRET", "ZOOM_ACCOUNT_3_ACCOUNT_ID", "ZOOM_ACCOUNT_3_CLIENT_ID", "ZOOM_ACCOUNT_3_CLIENT_SECRET"]) assert.match(script, new RegExp(name));
   assert.doesNotMatch(script, /console\.log\([^)]*(?:connectionString|apiToken)/);
   assert.match(script, /duplicateProviderIdentities/);
   assert.match(script, /duplicateLinkedClasses/);

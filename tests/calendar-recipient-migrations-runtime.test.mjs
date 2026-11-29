@@ -8,7 +8,7 @@ const read=path=>readFile(new URL(`../${path}`,import.meta.url),'utf8');
 const sqliteFiles=(await readdir(new URL('../drizzle/',import.meta.url))).filter(name=>name.endsWith('.sql')).sort();
 test('SQLite additive migration preserves legacy event identity and accepts multiple recipient/calendar mappings',async()=>{
  const db=new DatabaseSync(':memory:');try{
-  for(const name of sqliteFiles.filter(name=>name!=='0015_calendar_recipients.sql'))db.exec(await read(`drizzle/${name}`));
+  for(const name of sqliteFiles.filter(name=>name<'0015_calendar_recipients.sql'))db.exec(await read(`drizzle/${name}`));
   db.exec(`INSERT INTO teachers(id,english_name,email)VALUES('alice','Alice','a@fake.test'),('bob','Bob','b@fake.test');
   INSERT INTO classes(id,name,subject,teacher_id,weekly_day,start_date,start_time,end_time,location)VALUES('class','Class','Math','alice',0,'2026-10-11','10:00','11:00','Room');
   INSERT INTO lesson_instances(id,class_id,teacher_id,type,lesson_date,start_time,end_time)VALUES('lesson','class','alice','REGULAR','2026-10-11','10:00','11:00');

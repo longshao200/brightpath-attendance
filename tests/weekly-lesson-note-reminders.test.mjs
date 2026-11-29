@@ -95,7 +95,7 @@ test('a weekly failure (for example, the ledger migration pending) cannot break 
 });
 
 test('weekly migration only widens the existing ledger constraint',async()=>{
- const sql=await readFile(new URL('../drizzle-postgres/0036_weekly_lesson_note_reminders.sql',import.meta.url),'utf8');
+ const sql=await readFile(new URL('../drizzle-postgres/0037_weekly_lesson_note_reminders.sql',import.meta.url),'utf8');
  assert.match(sql,/'MISSING_LESSON_NOTES_MONTHLY','MISSING_LESSON_NOTES_WEEKLY'/);assert.doesNotMatch(sql,/\b(?:DELETE|UPDATE|TRUNCATE|DROP TABLE|INSERT)\b/i);
- const journal=JSON.parse(await readFile(new URL('../drizzle-postgres/meta/_journal.json',import.meta.url),'utf8'));assert.ok(journal.entries.some(e=>e.tag==='0036_weekly_lesson_note_reminders'));
+ const journal=JSON.parse(await readFile(new URL('../drizzle-postgres/meta/_journal.json',import.meta.url),'utf8'));assert.ok(journal.entries.some(e=>e.tag==='0037_weekly_lesson_note_reminders'));
 });
