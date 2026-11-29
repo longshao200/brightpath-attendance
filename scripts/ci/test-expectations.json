@@ -393,6 +393,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/email-configuration-production.test.mjs": {
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/email-notifications-v1.test.mjs": {
       "tests": 3,
       "passed": 3,
@@ -1561,6 +1569,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/weekly-lesson-note-reminders.test.mjs": {
+      "tests": 8,
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/weekly-slot-assignment-migration.test.mjs": {
       "tests": 2,
       "passed": 2,
@@ -1618,8 +1634,8 @@
       "todo": 0
     },
     "tests/zoom-approval-email.test.mjs": {
-      "tests": 2,
-      "passed": 2,
+      "tests": 4,
+      "passed": 4,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1650,8 +1666,8 @@
       "todo": 0
     },
     "tests/zoom-booking-email.test.mjs": {
-      "tests": 13,
-      "passed": 13,
+      "tests": 15,
+      "passed": 15,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
