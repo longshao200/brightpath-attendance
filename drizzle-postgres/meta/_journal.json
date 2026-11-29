@@ -225,6 +225,13 @@
       "when": 1794758400001,
       "tag": "0036_zoom_account_3",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1794844800000,
+      "tag": "0037_weekly_lesson_note_reminders",
+      "breakpoints": true
     }
   ]
 }

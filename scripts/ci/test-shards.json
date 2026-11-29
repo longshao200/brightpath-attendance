@@ -2,8 +2,8 @@
   "sourceSha": "86c2fcf8458e02e4b31c0bb362f09efd4ca7c1ea",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    540158.2127799998,
-    540157.8860420001
+    540165.4061809998,
+    560783.9509430001
   ],
   "timingsMs": {
     "tests/zoom-lifecycle-v3.test.mjs": 53809.274037,
@@ -31,7 +31,7 @@
     "tests/qr-replacement-timeline.test.mjs": 15931.982661,
     "tests/qr-no-limit.test.mjs": 15573.538441,
     "tests/teacher-updates-workerd-runtime.test.mjs": 14356.371919,
-    "tests/zoom-booking-email.test.mjs": 13932.906479,
+    "tests/zoom-booking-email.test.mjs": 32039.482919,
     "tests/system-read-performance.test.mjs": 13749.390753,
     "tests/lesson-restore-display-freshness.test.mjs": 13611.897033,
     "tests/zoom-schedule-performance-regression.test.mjs": 13076.535423,
@@ -39,7 +39,7 @@
     "tests/zoom-repair-reconciliation.test.mjs": 12079.411601,
     "tests/teacher-update-api-runtime.test.mjs": 11530.711991,
     "tests/historical-removal-notice.test.mjs": 11001.921562,
-    "tests/zoom-approval-email.test.mjs": 10907.209315,
+    "tests/zoom-approval-email.test.mjs": 21777.690297,
     "tests/replacement-approval-latency.test.mjs": 10723.886631,
     "tests/reports-v2-runtime.test.mjs": 10614.018675,
     "tests/qr-reset-round.test.mjs": 10561.288815,
@@ -269,7 +269,9 @@
     "tests/teacher-password-reset.test.mjs": 6.256008,
     "tests/student-bulk-permanent-remove.test.mjs": 5.642395,
     "tests/attendance-window-student-edit.test.mjs": 5.586932,
-    "tests/teacher-permanent-delete.test.mjs": 5.300637
+    "tests/teacher-permanent-delete.test.mjs": 5.300637,
+    "tests/weekly-lesson-note-reminders.test.mjs": 20626.064901,
+    "tests/email-configuration-production.test.mjs": 7.193401
   },
   "shards": [
     [
@@ -299,6 +301,7 @@
       "tests/cross-midnight-lesson-time.test.mjs",
       "tests/dashboard-weekly-lessons.test.mjs",
       "tests/effective-occurrence-cancel.test.mjs",
+      "tests/email-configuration-production.test.mjs",
       "tests/email-password-reset.test.mjs",
       "tests/export-file-button-runtime.test.mjs",
       "tests/extra-replacement-calendar-preference.test.mjs",
@@ -504,6 +507,7 @@
       "tests/timetable-substitute-rendering.test.mjs",
       "tests/ui-components.test.mjs",
       "tests/unified-lesson-timeline.test.mjs",
+      "tests/weekly-lesson-note-reminders.test.mjs",
       "tests/weekly-slot-assignment-migration.test.mjs",
       "tests/weekly-slot-assignment.test.mjs",
       "tests/weekly-slot-end-date.test.mjs",

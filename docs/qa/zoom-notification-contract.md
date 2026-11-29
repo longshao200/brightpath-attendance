@@ -6,7 +6,10 @@ Both PRs intentionally contain the same helper, schema declarations, migrations
 reconcile journal ordering with other account migrations. Neither PR depends on
 merging the other's feature code. No migration has been applied remotely.
 
-- Existing staging/test Resend transport and environment restrictions remain.
+- Existing Resend transport remains. Real delivery is enabled for `ENVIRONMENT`
+  `staging` and `production` (amended 2026-11-29, see
+  `production-email-weekly-note-reminder.md`); `test` keeps its sandbox
+  transport; unset/unknown environments fail closed with a logged reason.
 - Identity is event + request ID + original recipient account ID. Address and
   message payload snapshots are immutable after the first claim.
 - Atomic SENDING claims prevent parallel/replay sends. Successful receipt is SENT.
@@ -21,7 +24,8 @@ merging the other's feature code. No migration has been applied remotely.
   is exposed there. Retrying notifications never creates a Zoom meeting.
 - Pending notification requires a saved PENDING request with an original Teacher
   source audit. Recipients are all currently ACTIVE MAIN_ADMIN recovery emails.
-- Approval requires BOOKED provider identity and persisted ACTIVE approved lesson,
+- Approval requires BOOKED provider identity and a persisted ACTIVE or COMPLETED
+  (Attendance closed) approved lesson; CANCELLED/REPLACED remain ineligible,
   plus original source audit account still ACTIVE and linked to that Teacher.
   Recipient is that Teacher's registered email. Verified join URL is included
   when the approval path has it; otherwise the email directs signed-in review.

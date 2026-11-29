@@ -85,7 +85,7 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
   const oneOff = compile(strip(oneOffSource), {...h.deps,...zoom}, 'return {createOrVerifyZoomBookingMeeting,savedZoomReplacementHost};');
   const deps = {...classFeedback,...h.deps,...auth,...zoom,...sync,...oneOff,...permissions,...scheduling,...replacement,...occupancy,...accounts,...projection,...importModel,mapWithConcurrency};
   const app = compile(strip(appSource), deps, 'return {POST,GET};');
-  const scheduleDeps = { ...deps, notifyPendingZoomBooking: async () => {}, notifyApprovedZoomBooking: async () => {}, ...notifications }; delete scheduleDeps.addDays;
+  const scheduleDeps = { ...deps, notifyPendingZoomBooking: async () => {}, notifyApprovedZoomBooking: async () => {}, emailConfigurationIssue: () => null, ...notifications }; delete scheduleDeps.addDays;
   const schedule = compile(strip(scheduleSource), scheduleDeps, 'return {POST,GET,approvalOriginalLesson,processApprovedZoomExtras};');
   const bookReplacement=compile(strip(await read('lib/zoom-replacement-booking-lifecycle.ts')),{...deps,...lifecycle},'return bookZoomReplacement;');
   const imports = compile(strip(importSource), deps, 'return {POST,GET};');

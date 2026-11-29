@@ -9,13 +9,13 @@ import {zoomBookingReviewTarget} from '../lib/zoom-booking-review.mjs';
 const read=p=>readFile(new URL(`../${p}`,import.meta.url),'utf8');
 const [mailSource,serviceSource,deliverySource]=await Promise.all(['lib/email-notifications.ts','lib/zoom-booking-email.ts','lib/zoom-notification-delivery.ts'].map(read));
 const runtime={ENVIRONMENT:'staging',RESEND_API_KEY:'fake-test-only',NOTIFICATION_FROM_EMAIL:'BrightPath <qa@example.test>',APP_BASE_URL:'https://qa.example.test'};
-async function setup(t,pg=false,fetcher){
+async function setup(t,pg=false,fetcher,serviceRuntime=runtime){
  const deliveries=[];
- const mail=compile(strip(mailSource),{fetch:async(url,init)=>{deliveries.push({url,init,body:JSON.parse(init.body)});return fetcher?fetcher(url,init):Response.json({id:'fake-message'});}},'return {deliverEmail,stagingEmailConfiguration,EmailDeliveryRejectedError};');
+ const mail=compile(strip(mailSource),{fetch:async(url,init)=>{deliveries.push({url,init,body:JSON.parse(init.body)});return fetcher?fetcher(url,init):Response.json({id:'fake-message'});}},'return {deliverEmail,stagingEmailConfiguration,emailConfigurationIssue,EmailDeliveryRejectedError};');
  const ledger=compile(strip(deliverySource),mail,'return {deliverZoomNotification,usableNotificationEmail};');
  const service=compile(strip(serviceSource),{...mail,...ledger,zoomProviderAccountLabel},'return notifyPendingZoomBooking;');
  let registrations=0;
- const h=await zoomRepairFixture(t,pg,false,{notifyPendingZoomBooking:(db,_env,id)=>{registrations++;return service(db,runtime,id);}});
+ const h=await zoomRepairFixture(t,pg,false,{notifyPendingZoomBooking:(db,_env,id)=>{registrations++;return service(db,serviceRuntime,id);},emailConfigurationIssue:()=>mail.emailConfigurationIssue(serviceRuntime)});
  // Existing recovery_email is PostgreSQL-only; mirror that column for SQLite
  // service fixtures without changing production's schema or staging gate.
  if(!pg)await h.exec('ALTER TABLE accounts ADD COLUMN recovery_email TEXT');
@@ -91,4 +91,21 @@ test('missing recipient or configuration is contained after the booking save',as
 });
 test('review links reject malformed IDs/dates and never contain an approval action',()=>{
  for(const search of ['', '?zoomBooking=not-a-uuid&zoomDate=2026-10-20',`?zoomBooking=${crypto.randomUUID()}&zoomDate=2026-02-30`,`?zoomBooking=${crypto.randomUUID()}&zoomDate=https://evil.test`])assert.equal(zoomBookingReviewTarget(search),null);
+});
+
+// Production is a separate live deployment from Staging; the notification gate
+// must not be Staging-only, and an unset environment must still fail closed.
+for(const pg of [false,true])test(`Production runtime sends the Admin request email; unset ENVIRONMENT sends nothing (${pg?'Postgres':'SQLite'})`,async t=>{
+ const production={...runtime,ENVIRONMENT:'production',APP_BASE_URL:'https://brightpath.example.test'};
+ const {h,body,deliveries}=await setup(t,pg,undefined,production);
+ const request=body();assert.equal((await h.call('ngck','zoom-schedule',request)).status,201);await h.drain();
+ assert.equal(deliveries.length,1);assert.deepEqual(deliveries[0].body.to,['admin@example.test']);assert.equal(deliveries[0].init.headers['Idempotency-Key'],`zoom/pending/${request.bookingId}/qa-admin`);
+ assert.ok(deliveries[0].body.text.includes('Review request: https://brightpath.example.test/?'));
+ const unset=await setup(t,pg,undefined,{...runtime,ENVIRONMENT:undefined});
+ const other=unset.body();assert.equal((await unset.h.call('ngck','zoom-schedule',other)).status,201,'booking still saves');await unset.h.drain();
+ assert.equal(unset.deliveries.length,0);assert.equal((await unset.h.exec('SELECT COUNT(*) n FROM zoom_notification_deliveries')).results[0].n,0,'nothing is claimed, so a later Admin retry can still send');
+ const status=await unset.h.call('qa-admin','zoom-schedule',{action:'pending_email_status',bookingId:other.bookingId});assert.equal(status.status,200);
+ assert.equal(status.body.emailConfiguration,'ENVIRONMENT_NOT_ENABLED');assert.deepEqual(status.body.deliveries,[]);
+ const ready=await h.call('qa-admin','zoom-schedule',{action:'pending_email_status',bookingId:request.bookingId});assert.equal(ready.body.emailConfiguration,'READY');
+ assert.doesNotMatch(JSON.stringify(status.body),/fake-test-only|qa@example|https?:/,'diagnostics never expose settings');
 });
