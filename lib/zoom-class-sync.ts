@@ -1,3 +1,4 @@
+import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import { normalizeZoomMeeting, zoomImportMutationId } from "@/lib/zoom-import.mjs";
 import {createFreshZoomRestoreMeeting,cancelRestoredZoomProvider} from "@/lib/zoom-restore-provider";
 import { zoomRestoreFailureReason } from "@/lib/class-lifecycle-feedback.mjs";
@@ -47,6 +48,10 @@ async function deleteSlotMeeting(row: Row) {
   const meetingId = Number(row.zoom_meeting_id);
   try {
     const token = await getZoomAccessToken(providerAccountKey);
+    if (providerAccountKey === "ZOOM_ACCOUNT_3") {
+      const meeting = (await getZoomMeeting(providerAccountKey, token, meetingId)).data;
+      if (!row.zoom_host_id || meeting.host_id !== row.zoom_host_id || String(meeting.id) !== String(row.zoom_meeting_id)) throw new Error("zoom_meeting_identity_changed");
+    }
     console.info("zoom_class_provider_request", { operation: "delete_meeting", providerAccountKey, zoomMeetingId: String(row.zoom_meeting_id), classId: String(row.class_id ?? ""), classSlotId: String(row.class_slot_id ?? "legacy") });
     const response = await deleteZoomMeeting(providerAccountKey, token, meetingId);
     console.info("zoom_class_provider_response", { operation: "delete_meeting", providerAccountKey, zoomMeetingId: String(row.zoom_meeting_id), providerStatus: response.status });
@@ -64,7 +69,7 @@ async function deleteSlotMeeting(row: Row) {
 async function updateMappedMeetingName(mapping: Row, topic: string, actedByAccountId: string, onRequest = () => {}) {
   const account = String(mapping.provider_account_key) as ZoomProviderAccountKey;
   const meetingId = Number(mapping.zoom_meeting_id);
-  if (!["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2"].includes(account) || !/^\d+$/.test(String(mapping.zoom_meeting_id)) || !Number.isSafeInteger(meetingId) || meetingId <= 0) throw new Error("zoom_meeting_identity_invalid");
+  if (!isZoomProviderAccountKey(account) || !/^\d+$/.test(String(mapping.zoom_meeting_id)) || !Number.isSafeInteger(meetingId) || meetingId <= 0) throw new Error("zoom_meeting_identity_invalid");
   const token = await getZoomAccessToken(account);
   onRequest();
   const original = (await getZoomMeeting(account, token, meetingId)).data;
@@ -100,6 +105,7 @@ function slotReferencesMeeting(reference: unknown, meetingId: unknown, slotId: u
 export async function prepareZoomClassImport(source: Row, slots: Row[]) {
   const account = String(source.providerAccountKey) as ZoomProviderAccountKey;
   const meetingId = String(source.meetingId);
+  if (account === "ZOOM_ACCOUNT_3" && !String(source.hostId ?? "").trim()) throw new Error("The imported Zoom host is required. Refresh Import from Zoom before retrying.");
   const token = await getZoomAccessToken(account);
   const meeting = (await getZoomMeeting(account, token, Number(meetingId))).data;
   if (String(meeting.id) !== meetingId || (source.hostId && source.hostId !== meeting.host_id)) throw new Error("The imported Zoom meeting identity changed. Refresh Import from Zoom before retrying.");
@@ -251,6 +257,8 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
         await updateMappedMeetingName(current, topic, actedByAccountId, () => { providerRequests += 1; });
         return { ok: true, meetingId: String(current.zoom_meeting_id) };
       }
+      // Validate a new Account 3 connection before retiring the old mapping.
+      const account3Token = account === "ZOOM_ACCOUNT_3" ? await getZoomAccessToken(account) : null;
       if (current && current.provider_account_key !== account) {
         providerRequests += 1;
         await deleteSlotMeeting(current);
@@ -258,7 +266,7 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
           .bind(current.provider_account_key, current.zoom_meeting_id, classId, slotId).run();
         current = undefined;
       }
-      const token = await getZoomAccessToken(account);
+      const token = account3Token ?? await getZoomAccessToken(account);
       const input = slotProviderInput(slot);
       if (!current && !imported) {
         // Pre-receipt imports may have arbitrary Class IDs. A linked multi-day
@@ -385,7 +393,7 @@ export async function verifyZoomClassRestore(classId: string, actorId: string) {
     const existing = candidates.length === 1 ? candidates[0] : null;
     const identity = {classSlotId:String(rule.class_slot_id ?? 'legacy'),providerAccountKey:String(existing?.provider_account_key ?? rule.expected_account ?? 'UNKNOWN')};
     let reason = !existing ? 'ORIGINAL_MAPPING_MISSING_OR_AMBIGUOUS' : '';
-    if (existing && (!['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'].includes(identity.providerAccountKey) || !/^\d+$/.test(String(existing.zoom_meeting_id)) || !Number.isSafeInteger(Number(existing.zoom_meeting_id)) || Number(existing.zoom_meeting_id)<=0 || !existing.zoom_host_id)) reason='ORIGINAL_MAPPING_INVALID';
+    if (existing && (!isZoomProviderAccountKey(identity.providerAccountKey) || !/^\d+$/.test(String(existing.zoom_meeting_id)) || !Number.isSafeInteger(Number(existing.zoom_meeting_id)) || Number(existing.zoom_meeting_id)<=0 || !existing.zoom_host_id)) reason='ORIGINAL_MAPPING_INVALID';
     if (reason || !existing) { failures.push({...identity,reason,status:'BLOCKED'}); continue; }
     try {
       const account = identity.providerAccountKey as ZoomProviderAccountKey;
@@ -420,7 +428,7 @@ export async function verifyZoomClassRestore(classId: string, actorId: string) {
     const state = typeof receipt.metadata==='string' ? JSON.parse(receipt.metadata) as Row : receipt.metadata as Row;
     const account=String(state.providerAccountKey) as ZoomProviderAccountKey;
     const identity={providerAccountKey:account,meetingId:state.meetingId};
-    if(state.phase!=='VERIFIED' || !['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'].includes(account) || !/^\d+$/.test(String(state.meetingId)) || !Number.isSafeInteger(Number(state.meetingId)) || Number(state.meetingId)<=0 || !state.hostId) {
+    if(state.phase!=='VERIFIED' || !isZoomProviderAccountKey(account) || !/^\d+$/.test(String(state.meetingId)) || !Number.isSafeInteger(Number(state.meetingId)) || Number(state.meetingId)<=0 || !state.hostId) {
       failures.push({...identity,status:'BLOCKED',reason:'ORIGINAL_MAPPING_INVALID'}); continue;
     }
     try {
@@ -725,6 +733,7 @@ export async function removeZoomClassOccurrence(classId: string, lessonDate: str
         console.info("zoom_class_provider_request", { operation: "get_occurrences", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), classId, classSlotId: String(existing.class_slot_id ?? "legacy"), lessonDate, startTime });
         const response = await getZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id));
         console.info("zoom_class_provider_response", { operation: "get_occurrences", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), providerStatus: response.status, occurrenceCount: response.data.occurrences?.length ?? 0 });
+        if (providerAccountKey === "ZOOM_ACCOUNT_3" && (!existing.zoom_host_id || response.data.host_id !== existing.zoom_host_id || String(response.data.id) !== String(existing.zoom_meeting_id))) throw new Error("zoom_original_identity_changed");
         if(replacementTarget&&(String(response.data.id)!==replacementTarget.meetingId||response.data.host_id!==replacementTarget.hostId||providerAccountKey!==replacementTarget.providerAccountKey))throw new Error("zoom_original_identity_changed");
         return response.data;
       },

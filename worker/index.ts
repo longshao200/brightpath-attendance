@@ -38,6 +38,9 @@ interface Env extends UpdatesEnvironment {
   ZOOM_ACCOUNT_2_ACCOUNT_ID?: string;
   ZOOM_ACCOUNT_2_CLIENT_ID?: string;
   ZOOM_ACCOUNT_2_CLIENT_SECRET?: string;
+  ZOOM_ACCOUNT_3_ACCOUNT_ID?: string;
+  ZOOM_ACCOUNT_3_CLIENT_ID?: string;
+  ZOOM_ACCOUNT_3_CLIENT_SECRET?: string;
   IMAGES: {
     input(stream: ReadableStream): {
       transform(options: Record<string, unknown>): {
@@ -152,7 +155,7 @@ const worker = {
       const capture=await captureUpdateRecipients(db,"/api/app",body,env.BRIGHTPATH_DATABASE === "postgres");
       await publishCommittedUpdate(db,env,capture,body,{ok:true},Date.now());
     }).catch(()=>console.error("scheduled_task_failed",{task:"attendance_auto_finalize"})));
-    if (env.ZOOM_ACCOUNT_ID || env.ZOOM_ACCOUNT_2_ACCOUNT_ID) ctx.waitUntil(processApprovedZoomExtras(db, async result => {
+    if (env.ZOOM_ACCOUNT_ID || env.ZOOM_ACCOUNT_2_ACCOUNT_ID || env.ZOOM_ACCOUNT_3_ACCOUNT_ID) ctx.waitUntil(processApprovedZoomExtras(db, async result => {
       const body = { action: "approve", bookingId: result.bookingId, classId: result.classId };
       await Promise.allSettled([
         syncLessonToGoogle(result.lessonId, { operation: "zoom_booking_approved" }),

@@ -297,8 +297,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   const extraSlotId = form.classSlotId || (extraSlots.length === 1 ? String(extraSlots[0].class_slot_id) : "");
   const missingExtraSlot = form.type === "EXTRA" && extraSlots.length > 1 && !extraSlotId;
   const selectedAvailability = zoomAccountAvailability(activeItems, { date: form.lessonDate, start: form.startTime, end: form.endTime });
-  const availableAccountKeys = selectedAvailability.states.filter((account) => !account.busy).map((account) => account.key);
-  const selectedAccountKey = availableAccountKeys.includes(form.providerAccountKey) ? form.providerAccountKey : "";
+  const selectedAccountKey = selectedAvailability.states.find((account) => account.key === form.providerAccountKey && !account.busy)?.key ?? "";
   const reviewAvailability = selected ? zoomAccountAvailability(activeItems.filter((row) => String(row.booking_id ?? "") !== String(selected.booking_id ?? "")), { date: String(selected.lesson_date), start: String(selected.start_time), end: String(selected.end_time) }) : null;
   const approvalAccountKey = reviewAvailability?.states.some((account) => account.key === approvalAccount && !account.busy) ? approvalAccount : "";
   const dates = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
@@ -326,7 +325,7 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
   function openSchedule() {
     setForm((current) => ({ ...clearZoomReplacementSource(current), bookingId: crypto.randomUUID(),
       type: "EXTRA", classId: "", teacherId: "", lessonDate: "", startTime: "16:00", endTime: "17:00",
-      providerAccountKey: "", notes: "", calendarSyncEnabled: false }));
+      providerAccountKey: boardAccount, notes: "", calendarSyncEnabled: false }));
     clearContext();
     releaseModalOrigin(drawerOrigin); setSelected(null); setDrawer(true);
   }

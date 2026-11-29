@@ -172,3 +172,25 @@ test('Add Schedule clears an existing Replacement source before opening a new ma
   assert.equal(runtime.select(tree,'Replacement for').props.value,'');
   assert.equal(runtime.context(),null);
 });
+
+test('Zoom Schedule selects Account 3, filters the board, and prefills Add Schedule', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-10-12T00:00:00Z')});
+  const h = await zoomRepairFixture(t);
+  await h.exec("UPDATE class_slot_provider_mappings SET provider_account_key='ZOOM_ACCOUNT_3' WHERE slot_id='qa-zoom-sibling-slot'");
+  await h.exec("UPDATE zoom_class_mappings SET provider_account_key='ZOOM_ACCOUNT_3' WHERE class_slot_id='qa-zoom-sibling-slot'");
+  const runtime = ui(h, null);
+  let tree = await runtime.settle();
+  const radios = () => elements(tree).filter(node => node.props.role === 'radio');
+  assert.deepEqual(radios().map(text), ['Zoom Account 1', 'Zoom Account 2', 'Zoom Account 3']);
+  radios()[2].props.onClick();
+  tree = runtime.draw();
+  assert.deepEqual(radios().map(node => node.props['aria-checked']), [false, false, true]);
+  const events = elements(tree).filter(node => node.props['data-zoom-card'] === 'true');
+  assert.ok(events.some(node => text(node).includes(formatters.displayTime('12:00'))));
+  assert.ok(events.every(node => !text(node).includes(formatters.displayTime('09:00'))));
+  elements(tree).find(node => node.type === 'Button' && text(node) === 'Add Schedule').props.onClick();
+  tree = runtime.draw();
+  runtime.select(tree, 'Lesson type').props.onValueChange('REPLACEMENT');
+  tree = runtime.draw();
+  assert.equal(runtime.select(tree, 'Zoom Account').props.value, 'ZOOM_ACCOUNT_3');
+});

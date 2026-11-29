@@ -1,3 +1,4 @@
+import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import type { ApplicationDatabase } from '@/lib/database';
 import { captureZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
 import { getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, type ZoomProviderAccountKey } from '@/lib/zoom-api';
@@ -60,7 +61,7 @@ export async function resolveExtraZoomSeries(db: ApplicationDatabase, classId: s
   if (mappings.length !== 1) return blocked('Repair the missing or ambiguous Class Zoom mapping before approving this Extra.');
   const { provider_account_key: account, zoom_meeting_id: id, zoom_host_id: host } = mappings[0];
   const meetingId = String(id ?? ''), hostId = String(host ?? '');
-  if ((account !== 'ZOOM_ACCOUNT_1' && account !== 'ZOOM_ACCOUNT_2') || !/^\d+$/.test(meetingId) || !Number.isSafeInteger(Number(meetingId)) || !hostId) {
+  if (!isZoomProviderAccountKey(account) || !/^\d+$/.test(meetingId) || !Number.isSafeInteger(Number(meetingId)) || !hostId) {
     return blocked('Repair the Class Zoom account, meeting or host identity.');
   }
   return { slotId, account, meetingId, hostId };

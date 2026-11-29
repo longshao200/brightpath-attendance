@@ -1,3 +1,4 @@
+import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import { getDb } from "@/lib/server-auth";
 import { createZoomMeeting, deleteZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomUsers, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
 
@@ -6,7 +7,7 @@ const MALAYSIA_TIMEZONE = "Asia/Kuala_Lumpur";
 
 const providerRoute = (key: ZoomProviderAccountKey) => key === "ZOOM_ACCOUNT_1"
   ? "ZOOM_ACCOUNT_ID/ZOOM_CLIENT_ID/ZOOM_CLIENT_SECRET"
-  : "ZOOM_ACCOUNT_2_ACCOUNT_ID/ZOOM_ACCOUNT_2_CLIENT_ID/ZOOM_ACCOUNT_2_CLIENT_SECRET";
+  : `${key}_ACCOUNT_ID/${key}_CLIENT_ID/${key}_CLIENT_SECRET`;
 
 function diagnostic(event: string, providerAccountKey: ZoomProviderAccountKey, details: Record<string, unknown> = {}) {
   console.info("zoom_one_off_provider", { event, providerAccountKey, providerRoute: providerRoute(providerAccountKey), ...details });
@@ -42,7 +43,7 @@ function providerInput(booking: Row) {
 }
 
 function accountKey(value: unknown): ZoomProviderAccountKey {
-  if (value !== "ZOOM_ACCOUNT_1" && value !== "ZOOM_ACCOUNT_2") throw new Error("zoom_provider_account_invalid");
+  if (!isZoomProviderAccountKey(value)) throw new Error("zoom_provider_account_invalid");
   return value;
 }
 
@@ -124,6 +125,17 @@ export async function createOrVerifyZoomBookingMeeting(booking: Row) {
   }
 }
 
+/** Account 3 one-off bookings carry a verified host in the Replacement receipt. */
+export async function savedZoomReplacementHost(bookingId: unknown, account: string, meetingId: string) {
+  const row = await getDb().prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_REPLACEMENT_BOOKING'")
+    .bind(`zoom-replacement-booking:${String(bookingId)}`).first<Row>();
+  const receipt = row ? JSON.parse(String(row.metadata)) as Row : null;
+  if (receipt?.account !== account || receipt.meetingId !== meetingId || typeof receipt.hostId !== "string" || !receipt.hostId.trim()) {
+    throw new Error("zoom_booking_provider_identity_mismatch");
+  }
+  return receipt.hostId;
+}
+
 /** Deletes only a booking's persisted, account-qualified one-off provider identity. */
 export async function removeZoomBookingMeeting(booking: Row) {
   const meetingId = String(booking.provider_meeting_id ?? "").trim();
@@ -132,6 +144,11 @@ export async function removeZoomBookingMeeting(booking: Row) {
   const providerAccountKey = accountKey(booking.provider_account_key);
   try {
     const token = await getZoomAccessToken(providerAccountKey);
+    if (providerAccountKey === "ZOOM_ACCOUNT_3") {
+      const hostId = await savedZoomReplacementHost(booking.id, providerAccountKey, meetingId);
+      const meeting = await verifyExactMeeting(providerAccountKey, token, meetingId);
+      if (meeting.host_id !== hostId) throw new Error("zoom_booking_provider_identity_mismatch");
+    }
     await deleteZoomMeeting(providerAccountKey, token, Number(meetingId));
   } catch (error) {
     if (!(error instanceof ZoomApiError) || (error.status !== 404 && error.zoomCode !== 3001)) throw error;

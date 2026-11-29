@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {component,hooks,elements,primitives,text} from './support/component-runtime.mjs';
+import {ZOOM_PROVIDER_ACCOUNTS} from '../lib/zoom-provider-accounts.mjs';
 import {zoomImportIdentity} from '../lib/zoom-import.mjs';
 import {forwardZoomImportReview} from '../lib/zoom-import-prefill.mjs';
 const raw=await readFile(new URL('../components/zoom-import.tsx',import.meta.url),'utf8');
@@ -9,7 +10,7 @@ const source=raw.replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 
 test('Import shows exact verified Class navigation, review-only residue, and independent Create controls',()=>{
   const state=hooks(),opened=[],drafts=[];
-  const render=component(source,{...primitives(source),...state,zoomImportIdentity,forwardZoomImportReview},'ZoomImport');
+  const render=component(source,{...primitives(source),...state,ZOOM_PROVIDER_ACCOUNTS,zoomImportIdentity,forwardZoomImportReview},'ZoomImport');
   const draw=()=>{state.reset();return render({notify(){},openClassDetail:id=>opened.push(id),openCreateClass:value=>drafts.push(value)});};
   draw();
   const candidate={providerAccountKey:'ZOOM_ACCOUNT_1',providerAccountLabel:'Zoom Account 1',supported:true,topic:'Same title',weeklyDays:[5],startTime:'19:30',endTime:'21:30',weeklySchedules:[{startDate:'2026-10-30',startTime:'19:30',endTime:'21:30'}],hostId:'host'};

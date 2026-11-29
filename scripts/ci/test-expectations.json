@@ -1842,8 +1842,8 @@
       "todo": 0
     },
     "tests/zoom-local-removal-reimport-runtime.test.mjs": {
-      "tests": 4,
-      "passed": 4,
+      "tests": 6,
+      "passed": 6,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1946,8 +1946,8 @@
       "todo": 0
     },
     "tests/zoom-replacement-components-runtime.test.mjs": {
-      "tests": 7,
-      "passed": 7,
+      "tests": 8,
+      "passed": 8,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2002,8 +2002,8 @@
       "todo": 0
     },
     "tests/zoom-retest-mapping-runtime.test.mjs": {
-      "tests": 9,
-      "passed": 9,
+      "tests": 10,
+      "passed": 10,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2090,8 +2090,8 @@
       "todo": 0
     },
     "tests/zoom-two-account-identity.test.mjs": {
-      "tests": 7,
-      "passed": 7,
+      "tests": 10,
+      "passed": 10,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

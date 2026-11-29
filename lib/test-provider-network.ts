@@ -1,9 +1,11 @@
+import { type ZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import { env } from 'cloudflare:workers';
 import { reviewedTestProviderPolicy } from '@/lib/test-provider-policy.mjs';
 import { validateTestIntegrationConfiguration } from '@/lib/test-resource-boundaries.mjs';
 import { createTestProviderExecutor } from '@/lib/test-provider-executor.mjs';
 
-export function testProviderConfiguration(runtime: Record<string, unknown> = env, accountKey: 'ZOOM_ACCOUNT_1'|'ZOOM_ACCOUNT_2' = 'ZOOM_ACCOUNT_1') {
+export function testProviderConfiguration(runtime: Record<string, unknown> = env, accountKey: ZoomProviderAccountKey = 'ZOOM_ACCOUNT_1') {
+  if (accountKey !== 'ZOOM_ACCOUNT_1' && accountKey !== 'ZOOM_ACCOUNT_2') throw new Error('TEST_ZOOM_ACCOUNT_NOT_CONFIGURED');
   validateTestIntegrationConfiguration(runtime, reviewedTestProviderPolicy);
   // Validation above rejects null; no identity can be supplied by a caller.
   if (!reviewedTestProviderPolicy) throw new Error('TEST_PROVIDER_POLICY_MISSING');
@@ -23,7 +25,7 @@ export function testProviderConfiguration(runtime: Record<string, unknown> = env
   return { runtime, policy: reviewedTestProviderPolicy };
 }
 
-export function testProviderFetch(provider: 'zoom' | 'zoomToken' | 'google' | 'email', url: string, init: RequestInit = {}, runtime: Record<string, unknown> = env, accountKey: 'ZOOM_ACCOUNT_1'|'ZOOM_ACCOUNT_2' = 'ZOOM_ACCOUNT_1'): Promise<Response> {
+export function testProviderFetch(provider: 'zoom' | 'zoomToken' | 'google' | 'email', url: string, init: RequestInit = {}, runtime: Record<string, unknown> = env, accountKey: ZoomProviderAccountKey = 'ZOOM_ACCOUNT_1'): Promise<Response> {
   const configuration = testProviderConfiguration(runtime,accountKey);
   return createTestProviderExecutor(configuration.runtime, configuration.policy)[provider](url, init);
 }

@@ -1,3 +1,4 @@
+import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import { getDb } from '@/lib/server-auth';
 import { createFreshZoomRestoreMeeting } from '@/lib/zoom-restore-provider';
 import { captureZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
@@ -17,7 +18,7 @@ const blocked = (reason: string): never => { throw new ZoomV3Blocked(reason); };
 const read = async (key: string) => getDb().prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(key).first<Row>();
 const pointerKey = (lessonId: unknown) => `zoom-v3-resource:${String(lessonId)}`;
 const decode = <T>(row: Row | null): T | null => row ? JSON.parse(String(row.metadata)) as T : null;
-const accountValid = (account: string): account is ZoomProviderAccountKey => ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'].includes(account);
+
 export function zoomV3Schedule(lesson: Row): Schedule {
   const date = String(lesson.lesson_date), start = String(lesson.start_time).slice(0,5), end = String(lesson.end_time).slice(0,5);
   if (!/^\d{4}-\d\d-\d\d$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(end)) return blocked('Invalid lesson schedule.');
@@ -101,11 +102,11 @@ async function resolve(lesson: Row, allowRestored=false): Promise<Pointer> {
   }else mappings=(await getDb().prepare("SELECT * FROM zoom_class_mappings WHERE class_id=? AND class_slot_id IS NULL AND disposition='LINKED'").bind(lesson.class_id).all<Row>()).results;
   if(mappings.length!==1)return blocked('The original recurring meeting mapping is missing or ambiguous.');
   const mapping=mappings[0],account=String(mapping.provider_account_key),meetingId=String(mapping.zoom_meeting_id);
-  if(!accountValid(account)||!/^\d+$/.test(meetingId)||!Number.isSafeInteger(Number(meetingId)))return blocked('Invalid account-qualified provider identity.');
+  if(!isZoomProviderAccountKey(account)||!/^\d+$/.test(meetingId)||!Number.isSafeInteger(Number(meetingId)))return blocked('Invalid account-qualified provider identity.');
   let resource: Resource={account,meetingId,hostId:String(mapping.zoom_host_id),joinUrl:'',occurrenceId:''};
   if(restoredRow){
     const restored=decode<Row>(restoredRow)!;
-    if(restored.phase!=='VERIFIED'||restored.classId!==lesson.class_id||!accountValid(String(restored.providerAccountKey))||!/^\d+$/.test(String(restored.meetingId)))return blocked('The restored Regular identity is unverified.');
+    if(restored.phase!=='VERIFIED'||restored.classId!==lesson.class_id||!isZoomProviderAccountKey(String(restored.providerAccountKey))||!/^\d+$/.test(String(restored.meetingId)))return blocked('The restored Regular identity is unverified.');
     resource={account:restored.providerAccountKey as ZoomProviderAccountKey,meetingId:String(restored.meetingId),hostId:String(restored.hostId),joinUrl:String(restored.joinUrl),occurrenceId:'',meetingType:2,restoreLessonId:String(lesson.id),origin:{account,meetingId,hostId:String(mapping.zoom_host_id)}};
   }
   const meeting=await getResourceMeeting(resource);
@@ -464,7 +465,7 @@ export async function withCrossAccountZoomV3<T>(booking: Row,actorId: string,get
   const legacy=existing?JSON.parse(String(existing.metadata)):null;
   const original=legacy?.original??await getOriginal();
   const account=String(legacy?.resource?.account??original?.original_provider_account_key??''),meetingId=String(legacy?.resource?.meetingId??original?.original_zoom_meeting_id??'');
-  if(!accountValid(account)||!/^\d+$/.test(meetingId)||booking.provider_account_key===account)return blocked('The cross-account source identity is unverified.');
+  if(!isZoomProviderAccountKey(account)||!/^\d+$/.test(meetingId)||booking.provider_account_key===account)return blocked('The cross-account source identity is unverified.');
   const pointer=original?decode<Pointer>(await read(pointerKey(original.id))):null;
   const resource: Resource=legacy?.resource??pointer?.resource??{account,meetingId,hostId:String(original?.zoom_host_id??''),joinUrl:'',occurrenceId:''};
   await lock({key,resource},actorId);
