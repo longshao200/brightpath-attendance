@@ -1,3 +1,4 @@
+import * as lessonPlatform from '../../lib/lesson-platform.mjs';
 import {timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings} from '../../lib/database-operation-timing.ts';
 import { captureZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '../../lib/zoom-occurrence-v3.mjs';
 import {readFileSync} from 'node:fs';
@@ -19,7 +20,7 @@ const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',impor
 const extraHelperSource=readFileSync(new URL('../../lib/zoom-extra-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const extraHelperNames=['approveExtraZoomBooking','extraZoomMeetingResource','processApprovedZoomExtras','processExtraZoomBooking','resolveExtraZoomSeries'];
 export function compile(source, dependencies = {}, result = '') {
-  dependencies = { isZoomProviderAccountKey, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
+  dependencies = { ...lessonPlatform, isZoomProviderAccountKey, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if (!dependencies.finalizeAttendanceStatements && /finalizeAttendanceStatements|attendanceSessionLocks/.test(source)) {
     const finalizationSource=readFileSync(new URL('../../lib/attendance-finalization.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
@@ -39,8 +40,8 @@ export function compile(source, dependencies = {}, result = '') {
     }
   }
 
-  if(source!==v3HelperSource&&(dependencies.getDb||dependencies.db)&&/zoomV3LessonAction|bookSameAccountZoomV3|zoomLifecycleStatus/.test(source)&&!dependencies.zoomV3LessonAction){
-    const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,zoomRegularSoftAction,bookSameAccountZoomV3,withCrossAccountZoomV3,zoomLifecycleStatus};');
+  if(source!==v3HelperSource&&(dependencies.getDb||dependencies.db)&&/zoomV3LessonAction|bookSameAccountZoomV3|zoomLifecycleStatus|createZoomSoftReplacement|removeZoomSoftReplacement|zoomSoftReplacementFor/.test(source)&&!dependencies.zoomV3LessonAction){
+    const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,zoomRegularSoftAction,bookSameAccountZoomV3,withCrossAccountZoomV3,zoomLifecycleStatus,createZoomSoftReplacement,removeZoomSoftReplacement,zoomSoftReplacementFor,zoomOccurrenceTimeBusy};');
     dependencies={...helpers,...dependencies};
   }
 
@@ -90,7 +91,7 @@ export function database() {
     CREATE TABLE class_teachers(class_id TEXT, teacher_id TEXT);
     CREATE TABLE class_weekly_slots(id TEXT PRIMARY KEY, class_id TEXT, weekday INTEGER, start_date TEXT, start_time TEXT, end_time TEXT, assignment_mode TEXT DEFAULT 'LEGACY', status TEXT DEFAULT 'ACTIVE', created_at TEXT);
     CREATE TABLE class_slot_teachers(slot_id TEXT, teacher_id TEXT, created_at TEXT);
-    CREATE TABLE lesson_instances(id TEXT PRIMARY KEY, class_id TEXT, class_slot_id TEXT, teacher_id TEXT, substitute_teacher_id TEXT, type TEXT, status TEXT DEFAULT 'ACTIVE', lesson_date TEXT, start_time TEXT, end_time TEXT, reason TEXT, updated_at TEXT);
+    CREATE TABLE lesson_instances(id TEXT PRIMARY KEY,platform_type TEXT,platform_other_name TEXT, class_id TEXT, class_slot_id TEXT, teacher_id TEXT, substitute_teacher_id TEXT, type TEXT, status TEXT DEFAULT 'ACTIVE', lesson_date TEXT, start_time TEXT, end_time TEXT, reason TEXT, updated_at TEXT);
     CREATE TABLE attendance_sessions(id TEXT, lesson_instance_id TEXT, status TEXT);
     INSERT INTO teachers(id,english_name) VALUES ('alice','Alice'),('bob','Bob'),('outsider','Outsider');
     INSERT INTO classes VALUES ('class','Class','alice','ACTIVE',4,'2026-10-01','20:00','21:00','OTHER');
