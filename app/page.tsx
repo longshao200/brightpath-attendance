@@ -52,7 +52,7 @@ import { ZoomSchedule, type ZoomBookingContext } from "@/components/zoom-schedul
 import { linkedPlatformLabel } from "@/lib/zoom-platform-label.mjs";
 import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/class-students-view.mjs";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
-import { classWeeklySchedule, classZoomMeetingMode, nextWeeklySlotTimes } from "@/lib/class-weekly-schedule.mjs";
+import { classWeeklySchedule } from "@/lib/class-weekly-schedule.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
 import { classDetailLessonAccess, isRetiredScheduleOccurrence } from "@/lib/class-detail-lessons.mjs";
 import { applyLessonCancellation } from "@/lib/lesson-cancellation-state.mjs";
@@ -98,8 +98,6 @@ type Data = {
   weeklySlots: Record<string, unknown>[];
   slotTeachers: Record<string, unknown>[];
   slotProviderMappings: Record<string, unknown>[];
-  /** Class Meeting V1 only: the Zoom Meeting Type locked when the Class was created. */
-  classZoomMeetingTypes?: Record<string, unknown>[];
   legacyZoomMappings: Record<string, unknown>[];
   substituteDuties: Record<string, unknown>[];
 };
@@ -135,10 +133,8 @@ function ZoomExpiryNotice({ expiry, endDate, startDate, derived }: { expiry?: Zo
   return <p className="mt-2 text-xs text-slate-500">{notice.text}</p>;
 }
 
-function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeacherId, zoomExpiry = {}, lockedZoomType = null }: { slots: WeeklySlotDraft[]; setSlots: (slots: WeeklySlotDraft[]) => void; teachers: Record<string, unknown>[]; team: string[]; preferredTeacherId?: string | null; zoomExpiry?: Record<string, ZoomSlotExpiry>; lockedZoomType?: 3 | 8 | null }) {
+function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeacherId, zoomExpiry = {} }: { slots: WeeklySlotDraft[]; setSlots: (slots: WeeklySlotDraft[]) => void; teachers: Record<string, unknown>[]; team: string[]; preferredTeacherId?: string | null; zoomExpiry?: Record<string, ZoomSlotExpiry> }) {
   const update = (index: number, values: Partial<WeeklySlotDraft>) => setSlots(slots.map((slot, position) => position === index ? { ...slot, ...values } : slot));
-  // Recalculated on every add, remove or time edit (Rule A → type 8, Rule B → type 3).
-  const zoomMode = classZoomMeetingMode(slots);
   return <section className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5">
     <div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">3</span><h3 className="font-semibold text-slate-900">Weekly Schedule</h3></div>
     <div className="space-y-2">{slots.map((slot, index) => <article key={slot.id} className={`rounded-xl border border-slate-200 bg-slate-50/60 p-3 ${slot.status === "DISABLED" ? "opacity-60" : ""}`}>
@@ -156,18 +152,7 @@ function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeache
       {slot.platformType === "ZOOM" && <ZoomExpiryNotice expiry={expiryForSlot(slot, zoomExpiry) ?? (slot.zoomExpiryDate ? { status: "RELIABLE", expiryDate: slot.zoomExpiryDate } : undefined)} endDate={slot.endDate} startDate={slot.startDate} derived={Boolean(slot.endDateFromZoom || (slot.zoomExpiryDate && slot.endDate === slot.zoomExpiryDate))} />}
       {slot.platformType === "OTHER" && <label className="mt-3 block text-sm font-medium text-slate-700">Platform name<Input required value={slot.platformOtherName} onChange={(event) => update(index, { platformOtherName: event.target.value })} className="mt-2 h-11 bg-white" /></label>}
     </article>)}</div>
-    {zoomMode && (lockedZoomType
-      // A V1 Class's Zoom Meeting Type was fixed at creation and can never change.
-      ? <p role="status" aria-live="polite" className={`rounded-lg px-3 py-2 text-xs ${zoomMode.zoomType !== lockedZoomType || zoomMode.accountMismatch ? "bg-rose-50 text-rose-700" : "bg-sky-50 text-sky-800"}`}>{zoomMode.zoomType !== lockedZoomType
-          ? `Unable to edit Class. The updated Weekly Schedule does not match the existing Zoom Meeting Type (${lockedZoomType === 8 ? "Fixed Time: every Zoom slot keeps the same Start and End Time" : "No Fixed Time: at least one Zoom slot keeps a different Start or End Time"}).`
-          : zoomMode.accountMismatch ? "Every Zoom Weekly Slot must use this Class's Zoom Account."
-          : `This Class uses one ${lockedZoomType === 8 ? "Fixed Time" : "No Fixed Time"} Zoom meeting (one Meeting ID). Its Zoom Meeting Type cannot change.`}</p>
-      : <p role="status" aria-live="polite" className={`rounded-lg px-3 py-2 text-xs ${zoomMode.accountMismatch ? "bg-rose-50 text-rose-700" : "bg-sky-50 text-sky-800"}`}>{zoomMode.accountMismatch
-      ? "All Zoom Weekly Slots in this Class share one Zoom Meeting ID, so they must use the same Zoom Account."
-      : zoomMode.mode === "FIXED_TIME"
-        ? `Zoom: one Fixed Time recurring meeting (one Meeting ID) for ${zoomMode.slotCount === 1 ? "this Weekly Slot" : `all ${zoomMode.slotCount} Zoom Weekly Slots`}. This type is fixed once the Class is created.`
-        : `Zoom: one No Fixed Time recurring meeting (one Meeting ID) for all ${zoomMode.slotCount} Zoom Weekly Slots, because their times differ. BrightPath keeps each slot's day and time. This type is fixed once the Class is created.`}</p>)}
-    <Button type="button" variant="outline" className="border-dashed" onClick={() => { const startDate = getMalaysiaDefaults().date; const teacherId = preferredTeacherId && team.includes(preferredTeacherId) ? preferredTeacherId : team[0]; const times = nextWeeklySlotTimes(slots); setSlots([...slots, { id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: times.startTime, endTime: times.endTime, platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", assignmentMode: teacherId ? "FIXED" : "TEAM", teacherIds: teacherId ? [teacherId] : [] }]); }}><Plus /> Add another weekly time</Button>
+    <Button type="button" variant="outline" className="border-dashed" onClick={() => { const startDate = getMalaysiaDefaults().date; const teacherId = preferredTeacherId && team.includes(preferredTeacherId) ? preferredTeacherId : team[0]; setSlots([...slots, { id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: "09:00", endTime: "10:00", platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", assignmentMode: teacherId ? "FIXED" : "TEAM", teacherIds: teacherId ? [teacherId] : [] }]); }}><Plus /> Add another weekly time</Button>
   </section>;
 }
 type View = "dashboard" | "timetable" | "zoom" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports" | "recovery" | "settings";
@@ -1411,9 +1396,6 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
   const [teacherIds, setTeacherIds] = useState<string[]>(initialTeam.length ? initialTeam : legacyTeacher ? [legacyTeacher] : []);
   const hasWeeklySlots = data.weeklySlots.some((row) => String(row.class_id) === classId);
   const legacyAccountKey = persistedClassZoomAccount({ classId, slotId: "legacy", platformType: String(classRow.platform_type ?? "OTHER"), hasWeeklySlots, mappings: data.slotProviderMappings, legacyMappings: data.legacyZoomMappings, allowLegacyFallback: true });
-  // Class Meeting V1 only; imported and pre-existing Classes have no locked type.
-  const lockedZoomTypeValue = Number(data.classZoomMeetingTypes?.find((row) => String(row.class_id) === classId)?.meeting_type);
-  const lockedZoomType: 3 | 8 | null = lockedZoomTypeValue === 3 || lockedZoomTypeValue === 8 ? lockedZoomTypeValue : null;
   const initialSlots = data.weeklySlots.filter((row) => String(row.class_id) === classId && row.status === "ACTIVE").map((row): WeeklySlotDraft => { const startDate = String(row.start_date ?? classRow.start_date); return { id: String(row.id), weekday: weekdayFromCalendarDate(startDate), startDate, endDate: row.end_date ? String(row.end_date).slice(0, 10) : "", startTime: String(row.start_time), endTime: String(row.end_time), platformType: String(row.platform_type), platformOtherName: String(row.platform_other_name ?? ""), providerAccountKey: persistedClassZoomAccount({ classId, slotId: row.id, platformType: String(row.platform_type), hasWeeklySlots, mappings: data.slotProviderMappings, legacyMappings: data.legacyZoomMappings }), status: "ACTIVE", assignmentMode: row.assignment_mode === "TEAM" ? "TEAM" : "FIXED", teacherIds: data.slotTeachers.filter((teacher) => String(teacher.slot_id) === String(row.id)).map((teacher) => String(teacher.teacher_id)).concat(row.assignment_mode === "LEGACY" && !data.slotTeachers.some((teacher) => String(teacher.slot_id) === String(row.id)) && legacyTeacher ? [legacyTeacher] : []) }; });
   const [slots, setSlots] = useState<WeeklySlotDraft[]>(initialSlots.length ? initialSlots : [{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(String(classRow.start_date)), startDate: String(classRow.start_date), startTime: String(classRow.start_time), endTime: String(classRow.end_time), platformType: String(classRow.platform_type ?? "OTHER"), platformOtherName: String(classRow.platform_other_name ?? ""), providerAccountKey: legacyAccountKey, legacyMappingSource: Boolean(legacyAccountKey), status: "ACTIVE", assignmentMode: legacyTeacher ? "FIXED" : "TEAM", teacherIds: legacyTeacher ? [legacyTeacher] : [] }]);
   const [busy, setBusy] = useState(false);
@@ -1456,7 +1438,7 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       {busy && <p role="status" className="text-sm text-slate-600 sm:col-span-2">{saveStage || "Saving Class and schedules…"}</p>}
       <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">1</span><h3 className="font-semibold text-slate-900">Basic Information</h3></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required defaultValue={String(classRow.name)} /><Field label="Subject *" name="subject" required defaultValue={String(classRow.subject)} /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" defaultValue={String(classRow.notes ?? "")} className="mt-2 min-h-16" /></label></div></section>
       <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><h3 className="font-semibold text-slate-900">Teachers</h3></div><TeacherPicker label="Teaching Team" selected={teacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(ids) => { setTeacherIds(ids); setSlots(slots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => ids.includes(id)) }))); }} /></section>
-      <WeeklyScheduleEditor slots={slots} setSlots={setSlots} teachers={data.teachers} team={teacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} zoomExpiry={zoomExpiry} lockedZoomType={lockedZoomType} />
+      <WeeklyScheduleEditor slots={slots} setSlots={setSlots} teachers={data.teachers} team={teacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} zoomExpiry={zoomExpiry} />
       <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value) => setCalendarSyncEnabled(value === true)} /> Sync future lessons to Google Calendar</label>
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 sm:col-span-2">{error}</p>}
       <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" onClick={() => close(false)}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>

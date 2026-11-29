@@ -30,7 +30,7 @@ test("Zoom helper exposes only ID-based CRUD operations", () => {
   assert.match(helper, /`\/meetings\/\$\{meetingId\}`/);
   assert.doesNotMatch(helper, /start_url/);
   const createOperation = helper.slice(helper.indexOf("export async function createZoomMeeting"), helper.indexOf("export async function getZoomMeeting"));
-  assert.match(createOperation, /type: input\.meetingType \?\? \(input\.recurrence \? 8 : 2\)/);
+  assert.match(createOperation, /type: input\.recurrence \? 8 : 2/);
   assert.match(createOperation, /repeat_interval/);
   assert.doesNotMatch(createOperation, /passcode|password|start_url/);
 });

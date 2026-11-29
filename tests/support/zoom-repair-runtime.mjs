@@ -34,8 +34,6 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
   await h.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,calendar_sync_enabled)VALUES('qa-zoom-source','qa-fixed','qa-fixed-slot','qa-junwei','REGULAR','ACTIVE',?,'09:00','10:00',0),('qa-zoom-sibling','qa-fixed','qa-zoom-sibling-slot',NULL,'REGULAR','ACTIVE',?,'12:00','13:00',0)", [date, date]);
   const meetings = new Map(), calls = [];
   let failure = null, nextMeetingId = 7000, losePatchResponse = false, lost = null, hook = null;
-  // Zoom type 3 (recurring, no fixed time) has no start_time, recurrence or occurrences.
-  const noFixedTime = meeting => { delete meeting.start_time; delete meeting.recurrence; meeting.occurrences = []; };
   for (const [slot, account, time] of [['qa-fixed-slot','ZOOM_ACCOUNT_1','09:00'], ['qa-zoom-sibling-slot','ZOOM_ACCOUNT_2','12:00']]) {
     await h.exec("INSERT INTO class_slot_provider_mappings(id,slot_id,provider,provider_account_key,external_resource_id,status)VALUES(?,?,'ZOOM',?,'5151','ACTIVE')", [`map-${slot}`, slot, account]);
     await h.exec("INSERT INTO zoom_class_mappings(provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id,zoom_topic_snapshot,disposition,reconciliation_state)VALUES(?,'5151','qa-fixed',?,'qa-host','QA Zoom · Math','LINKED','MATCHED')", [account, slot]);
@@ -62,9 +60,8 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
     if (target.pathname === '/v2/users') return Response.json({users:[{id:'qa-host',type:2,email:'qa@example.test'}]});
     if (target.pathname === '/v2/users/qa-host/meetings') {
       if (method === 'GET') return Response.json({meetings:[...meetings.entries()].filter(([key])=>key.startsWith(account+':')).map(([,meeting])=>meeting)});
-      const input = JSON.parse(init.body), meeting = {...input,...(input.start_time?{start_time:new Date(/[Zz]|[+-]\d\d:\d\d$/.test(input.start_time)?input.start_time:input.start_time+'+08:00').toISOString()}:{}),id:++nextMeetingId,host_id:'qa-host'};
+      const input = JSON.parse(init.body), meeting = {...input,start_time:new Date(/[Zz]|[+-]\d\d:\d\d$/.test(input.start_time)?input.start_time:input.start_time+'+08:00').toISOString(),id:++nextMeetingId,host_id:'qa-host'};
       if (input.type === 8) populateOccurrences(meeting);
-      if (input.type === 3) noFixedTime(meeting);
       meeting.join_url=`https://zoom.us/j/${meeting.id}`;
       meetings.set(`${account}:${meeting.id}`, meeting);
       if(lost==='POST'){lost=null;throw new Error('Synthetic lost POST response');}
