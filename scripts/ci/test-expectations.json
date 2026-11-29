@@ -1609,6 +1609,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/wrangler-strict-binding-patch.test.mjs": {
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-access-name-replacement-runtime.test.mjs": {
       "tests": 15,
       "passed": 15,
