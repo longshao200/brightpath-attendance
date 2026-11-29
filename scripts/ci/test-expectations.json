@@ -1721,6 +1721,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-cross-account-migration.test.mjs": {
+      "tests": 13,
+      "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-duplicate-cancel-evidence.test.mjs": {
       "tests": 9,
       "passed": 9,

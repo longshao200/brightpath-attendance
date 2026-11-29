@@ -2,7 +2,7 @@
   "sourceSha": "f993353a74fc74692a4307e3cf7b915008f7b360",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    495256.632315,
+    504350.55358,
     495256.7170410002
   ],
   "timingsMs": {
@@ -43,6 +43,7 @@
     "tests/optional-lesson-notes.test.mjs": 9847.986277,
     "tests/qr-replacement-timeline.test.mjs": 9687.326974,
     "tests/zoom-extra-recurring.test.mjs": 9524.750977,
+    "tests/zoom-cross-account-migration.test.mjs": 9093.921265,
     "tests/zoom-replacement-components-runtime.test.mjs": 8190.412254,
     "tests/qr-no-limit.test.mjs": 7819.618401,
     "tests/student-removal-supersession.test.mjs": 7513.520643,
@@ -384,6 +385,7 @@
       "tests/zoom-booking-email.test.mjs",
       "tests/zoom-class-restore-postgres.test.mjs",
       "tests/zoom-connectivity-runner.test.mjs",
+      "tests/zoom-cross-account-migration.test.mjs",
       "tests/zoom-evening-booking-runtime.test.mjs",
       "tests/zoom-import-existing-classes.test.mjs",
       "tests/zoom-import-released-meeting.test.mjs",

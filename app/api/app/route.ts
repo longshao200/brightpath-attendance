@@ -30,6 +30,7 @@ import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
+import { planZoomAccountMigrations, ZOOM_ACCOUNT_MIGRATION_ACTION } from "@/lib/zoom-account-migration.mjs";
 
 type Payload = Record<string, unknown> & { action?: string };
 
@@ -1222,7 +1223,7 @@ export async function POST(request: Request) {
         const updateClass = db.prepare("UPDATE classes SET name=?, subject=?, teacher_id=?, previous_teacher_id=NULL, weekly_day=?, start_date=?, start_time=?, end_time=?, location=?, platform_type=?, platform_other_name=?, calendar_sync_enabled=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
           .bind(required(body.name, "Class Name"), required(body.subject, "Subject"), assignedTeacherId ?? currentClass.teacher_id ?? null, weeklyDay, startDate, firstSlot?.startTime ?? required(body.startTime, "Start Time"), firstSlot?.endTime ?? required(body.endTime, "End Time"), platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null, classId);
         const dbStartedAt = performance.now();
-        const previousSlots = slots ? (await db.prepare(`SELECT ws.id,ws.weekday,ws.start_date,ws.end_date,ws.start_time,ws.end_time,ws.platform_type,ws.platform_other_name,pm.provider_account_key
+        const previousSlots = slots ? (await db.prepare(`SELECT ws.id,ws.weekday,ws.start_date,ws.end_date,ws.start_time,ws.end_time,ws.platform_type,ws.platform_other_name,pm.provider_account_key,pm.external_resource_id
           FROM class_weekly_slots ws LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
           WHERE ws.class_id=? AND ws.status='ACTIVE'`).bind(classId).all<Record<string, unknown>>()).results : [];
         const previousById = new Map(previousSlots.map((slot) => [String(slot.id), slot]));
@@ -1254,7 +1255,22 @@ export async function POST(request: Request) {
               && String(previous?.provider_account_key ?? "") === String(slot.providerAccountKey ?? "");
           })
           && (slots ?? []).some((slot) => String(previousById.get(slot.id)?.end_date ?? "").slice(0, 10) !== String(slot.endDate ?? ""));
+        // Zoom cross-account moves are recorded as durable migration requests in
+        // the same batch as the save; the provider work runs in the Zoom sync step.
+        const accountChanged = (slots ?? []).some((slot) => slot.platformType === "ZOOM" && previousById.has(slot.id)
+          && String(previousById.get(slot.id)?.platform_type) === "ZOOM" && String(previousById.get(slot.id)?.provider_account_key ?? "") !== String(slot.providerAccountKey ?? ""));
+        const migrationPlan = slots && accountChanged ? planZoomAccountMigrations({
+          classId, actorId: user.id, actorIsMainAdmin: user.role === "MAIN_ADMIN",
+          previousSlots: previousSlots.filter((slot) => slot.platform_type === "ZOOM"), submittedSlots: slots,
+          mappings: (await db.prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED'").bind(classId).all<Record<string, unknown>>()).results,
+          receipts: (await db.prepare("SELECT id,metadata FROM audit_logs WHERE action=? AND entity_type='CLASS' AND entity_id=?").bind(ZOOM_ACCOUNT_MIGRATION_ACTION, classId).all<Record<string, unknown>>()).results.map((row) => ({ id: String(row.id), state: JSON.parse(String(row.metadata)) })),
+        }) : { inserts: [], updates: [] };
+        if (migrationPlan.error) return Response.json({ error: migrationPlan.error.message }, { status: migrationPlan.error.status });
         const relationshipWrites = slots ? v2RelationshipStatements(db, classId, team, slots, true) : [];
+        for (const receipt of migrationPlan.inserts ?? []) relationshipWrites.push(db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,?,'CLASS',?,?) ON CONFLICT(id) DO NOTHING")
+          .bind(receipt.id, user.id, ZOOM_ACCOUNT_MIGRATION_ACTION, classId, JSON.stringify(receipt.state)));
+        for (const receipt of migrationPlan.updates ?? []) relationshipWrites.push(db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND action=? AND metadata=?")
+          .bind(JSON.stringify(receipt.state), receipt.id, ZOOM_ACCOUNT_MIGRATION_ACTION, JSON.stringify(receipt.before)));
         // Retain provider identities while making unsynced changes retryable even
         // if the browser closes before the separate projection request starts.
         for (const slotId of changedZoomSlotIds) relationshipWrites.push(
@@ -1297,7 +1313,7 @@ export async function POST(request: Request) {
             ? await safeReconcileZoomClassMeeting(classId, user.id)
             : { status: "SKIPPED" as const };
         console.info("brightpath_class_projection_result", { operation: "sync_saved_class_zoom", class_id: classId, class_saved: true, zoom_status: zoomSync.status });
-        return Response.json({ ok: zoomSync.status !== "FAILED", classSaved: true, classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...(zoomSync.status === "FAILED" ? { error: "Class saved. Zoom update is incomplete. Retry Zoom setup from Class details." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
+        return Response.json({ ok: zoomSync.status !== "FAILED", classSaved: true, classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...("migrations" in zoomSync && zoomSync.migrations.length ? { zoomMigrations: zoomSync.migrations } : {}), ...("failureReason" in zoomSync && zoomSync.failureReason ? { zoomFailureReason: zoomSync.failureReason } : {}), ...(zoomSync.status === "FAILED" ? { error: "Class saved. Zoom update is incomplete. Retry Zoom setup from Class details." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
       }
       case "retry_zoom_class_setup": {
         const classId = required(body.classId, "Class");
@@ -1308,7 +1324,7 @@ export async function POST(request: Request) {
         if (requestedHostId && user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can select a Zoom host." }, { status: 403 });
         const slotSync = await reconcileZoomClassSlots(classId, user.id, []);
         const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id, requestedHostId);
-        return Response.json({ ok: zoomSync.status !== "FAILED", classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...(zoomSync.status === "FAILED" ? { error: "failureReason" in zoomSync && zoomSync.failureReason ? zoomSync.failureReason : "Zoom setup is unconfirmed. The original association is retained. Review the saved meeting and account before retrying." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
+        return Response.json({ ok: zoomSync.status !== "FAILED", classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...("migrations" in zoomSync && zoomSync.migrations.length ? { zoomMigrations: zoomSync.migrations } : {}), ...(zoomSync.status === "FAILED" ? { error: "failureReason" in zoomSync && zoomSync.failureReason ? zoomSync.failureReason : "Zoom setup is unconfirmed. The original association is retained. Review the saved meeting and account before retrying." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
       }
       case "inspect_zoom_slot_expiry": {
         // Main Admin only. Read-only Zoom GET per exact linked account + meeting ID;
