@@ -57,13 +57,13 @@ export function compile(source, dependencies = {}, result = '') {
   // Source fixtures strip imports. Link the real new module so routes exercise
   // its actual SQL instead of inventing successful provider/receipt stubs.
   if(source!==restoreHelperSource&&(dependencies.getDb||dependencies.db)&&restoreHelperNames.some(name=>source.includes(name)&&!dependencies[name])){
-    const imports={getDb:dependencies.getDb??(()=>dependencies.db),zoomMeetingJoinUrl,...Object.fromEntries(['createZoomMeeting','getZoomAccessToken','getZoomMeeting','listZoomMeetings','listZoomUsers','deleteZoomMeeting','ZoomApiError','zoomLifecycleV3Enabled'].map(name=>[name,dependencies[name]]))};
+    const imports={getDb:dependencies.getDb??(()=>dependencies.db),zoomMeetingJoinUrl,isZoomProviderAccountKey,...Object.fromEntries(['createZoomMeeting','getZoomAccessToken','getZoomMeeting','listZoomMeetings','listZoomUsers','deleteZoomMeeting','ZoomApiError','zoomLifecycleV3Enabled'].map(name=>[name,dependencies[name]]))};
     const helpers=new Function(...Object.keys(imports),restoreHelperJavascript+'\nreturn {'+restoreHelperNames.join(',')+'};')(...Object.values(imports));
     dependencies={...helpers,...dependencies};
   }
   if(source!==replacementHelperSource&&source.includes('confirmZoomReplacementCancellation')&&!dependencies.confirmZoomReplacementCancellation&&(dependencies.getDb||dependencies.db)){
     const helper=replacementHelperSource;
-    const imports={getDb:dependencies.getDb??(()=>dependencies.db),...Object.fromEntries(['getZoomAccessToken','getZoomMeeting','deleteZoomMeeting','ZoomApiError'].map(name=>[name,dependencies[name]]))};
+    const imports={getDb:dependencies.getDb??(()=>dependencies.db),...Object.fromEntries(['getZoomAccessToken','getZoomMeeting','deleteZoomMeeting','ZoomApiError','savedZoomReplacementHost'].map(name=>[name,dependencies[name]]))};
     dependencies={...dependencies,confirmZoomReplacementCancellation:compile(helper,imports,'return confirmZoomReplacementCancellation;')};
   }
   const javascript = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
