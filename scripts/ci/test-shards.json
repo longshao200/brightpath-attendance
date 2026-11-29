@@ -2,8 +2,8 @@
   "sourceSha": "86c2fcf8458e02e4b31c0bb362f09efd4ca7c1ea",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    540158.2127799998,
-    540157.8860420001
+    564678.9970729998,
+    564376.2504300001
   ],
   "timingsMs": {
     "tests/zoom-lifecycle-v3.test.mjs": 53809.274037,
@@ -19,6 +19,8 @@
     "tests/zoom-regular-soft-cancel.test.mjs": 26664.929175,
     "tests/student-bulk-removal-runtime.test.mjs": 26464.661108,
     "tests/qr-future-start.test.mjs": 25900.116614,
+    "tests/zoom-class-meeting-legacy-parity.test.mjs": 24520.784293,
+    "tests/zoom-class-meeting-id-reuse.test.mjs": 24218.364388,
     "tests/legacy-permanent-remove-verification.test.mjs": 22175.229282,
     "tests/teacher-permanent-removal-runtime.test.mjs": 21898.251927,
     "tests/student-bulk-operations-runtime.test.mjs": 20621.908602,
@@ -376,6 +378,7 @@
       "tests/zoom-archive-account-cleanup-runtime.test.mjs",
       "tests/zoom-booking-email-presentation.test.mjs",
       "tests/zoom-booking-email.test.mjs",
+      "tests/zoom-class-meeting-legacy-parity.test.mjs",
       "tests/zoom-class-restore-postgres.test.mjs",
       "tests/zoom-class-schedule-integration.test.mjs",
       "tests/zoom-duplicate-cancel-evidence.test.mjs",
@@ -511,6 +514,7 @@
       "tests/zoom-api-connectivity.test.mjs",
       "tests/zoom-approval-email.test.mjs",
       "tests/zoom-archive-one-off-runtime.test.mjs",
+      "tests/zoom-class-meeting-id-reuse.test.mjs",
       "tests/zoom-class-provider-lifecycle.test.mjs",
       "tests/zoom-connectivity-runner.test.mjs",
       "tests/zoom-evening-booking-runtime.test.mjs",
