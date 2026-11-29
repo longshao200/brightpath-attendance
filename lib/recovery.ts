@@ -173,6 +173,11 @@ async function restoreClass(snapshot: Snapshot, retained = false) {
     await db.prepare(`INSERT INTO enrolments (id,class_id,student_id,status,enrolled_at,ended_at) VALUES (?,?,?,?,?,?) ON CONFLICT(class_id,student_id) DO NOTHING`).bind(enrolment.id, entity.id, enrolment.student_id, enrolment.status, enrolment.enrolled_at, enrolment.ended_at ?? null).run();
   }
   if (skippedStudents) warnings.push(`${skippedStudents} enrolment${skippedStudents === 1 ? " was" : "s were"} skipped because the Student no longer exists.`);
+  // Existing requests retain provider lifecycle ownership. Restore only frozen source metadata,
+  // and never synthesize a booked provider request from an old snapshot.
+  for(const booking of (snapshot.zoomBookings as Record<string,unknown>[] | undefined) ?? []) {
+    if(booking.original_platform_type !== undefined)await db.prepare("UPDATE zoom_booking_requests SET original_platform_type=? WHERE id=? AND class_id=?").bind(booking.original_platform_type ?? null,booking.id,entity.id).run();
+  }
   let skippedLessons = 0;
   const reconciliationLessonIds: string[] = [];
   for (const lesson of (snapshot.futureLessons as Record<string, unknown>[] | undefined) ?? []) {
@@ -184,8 +189,8 @@ async function restoreClass(snapshot: Snapshot, retained = false) {
     const conflict = await db.prepare("SELECT id FROM lesson_instances WHERE id=? OR (class_id=? AND COALESCE(class_slot_id,'')=? AND type=? AND lesson_date=? AND status='ACTIVE') LIMIT 1").bind(lesson.id, entity.id, lesson.class_slot_id ?? "", lesson.type, lesson.lesson_date).first();
     if (conflict) { skippedLessons += 1; continue; }
     const lessonTeacherId = lesson.teacher_id && await db.prepare("SELECT id FROM teachers WHERE id=? LIMIT 1").bind(lesson.teacher_id).first() ? lesson.teacher_id : lesson.class_slot_id ? null : teacherId;
-    await db.prepare(`INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,substitute_teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(lesson.id, entity.id, lesson.class_slot_id ?? null, lessonTeacherId, lesson.substitute_teacher_id ?? null, lesson.type, lesson.status, lesson.lesson_date, lesson.start_time, lesson.end_time, lesson.original_occurrence_date ?? null, lesson.replaces_lesson_id ?? null, lesson.reason ?? null, lesson.calendar_sync_enabled ? 1 : 0, lesson.created_at, lesson.updated_at).run();
+    await db.prepare(`INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,substitute_teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,platform_type,platform_other_name,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(lesson.id, entity.id, lesson.class_slot_id ?? null, lessonTeacherId, lesson.substitute_teacher_id ?? null, lesson.type, lesson.status, lesson.lesson_date, lesson.start_time, lesson.end_time, lesson.original_occurrence_date ?? null, lesson.replaces_lesson_id ?? null, lesson.reason ?? null, lesson.calendar_sync_enabled ? 1 : 0, lesson.platform_type ?? null, lesson.platform_other_name ?? null, lesson.created_at, lesson.updated_at).run();
     if (entity.calendar_sync_enabled && lesson.calendar_sync_enabled && lessonTeacherId && lesson.status === "ACTIVE") reconciliationLessonIds.push(String(lesson.id));
   }
   if (skippedLessons) warnings.push(`${skippedLessons} future lesson${skippedLessons === 1 ? " was" : "s were"} skipped because an active occurrence conflicts.`);

@@ -45,6 +45,7 @@ async function sourceFrames(original: Row,booking: Row): Promise<Frame[]> {
 
 /** Only used when a Replacement actually becomes booked; PENDING submission never calls it. */
 export async function bookZoomReplacement(booking: Row,actorId: string,getOriginal: ()=>Promise<Row|null>,teacherAllowed: ()=>Promise<boolean>) {
+  if(booking.original_platform_type && booking.original_platform_type!=='ZOOM')return bookNonZoomSourceReplacement(booking,actorId,getOriginal,teacherAllowed);
   const prior=decode(await read(`zoom-replacement-booking:${String(booking.id)}`));
   // A cross-account operation keeps its frozen target even if the request's
   // account selection changes or its source becomes ineligible during retry.
@@ -221,5 +222,75 @@ async function bookZoomReplacementLegacy(booking: Row,actorId: string,getOrigina
     if(after?.phase==='PUBLISHED'){state=after;return result(false);}
     throw error;
   }
+  return result(false);
+}
+
+/** A frozen non-Zoom source owns no Zoom resource. Only the new Replacement meeting is created. */
+async function bookNonZoomSourceReplacement(booking: Row, actorId: string, getOriginal: ()=>Promise<Row|null>, teacherAllowed: ()=>Promise<boolean>) {
+  const db=getDb(), key=`zoom-replacement-booking:${String(booking.id)}`;
+  const fields=['id','class_id','teacher_id','lesson_type','lesson_date','start_time','end_time','notes','calendar_sync_enabled','original_lesson_id','original_platform_type'];
+  const payload=Object.fromEntries(fields.map(field=>[field,booking[field]??null]));
+  let state=decode(await read(key));
+  if(!state){
+    const original=await getOriginal();
+    if(!original||!await teacherAllowed())throw new Error('The original Regular or Teaching Team changed.');
+    const initial={phase:'PREPARED',payload,original,account:booking.provider_account_key,lessonId:crypto.randomUUID()};
+    await db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_REPLACEMENT_BOOKING','ZOOM_BOOKING',?,?) ON CONFLICT(id) DO NOTHING").bind(key,actorId,booking.id,JSON.stringify(initial)).run();
+    state=decode(await read(key));
+  }
+  if(!same(state.payload,payload)||state.account!==booking.provider_account_key)throw new Error('The saved Replacement identity changed. Retry its original account and schedule.');
+  const result=(retried: boolean)=>({ok:true,id:booking.id,status:'BOOKED',lessonId:state.lessonId,providerStatus:'BOOKED',providerAccountKey:state.account,providerMeetingId:state.meetingId,retried});
+  if(state.phase==='PUBLISHED')return result(true);
+  const guard=async()=>{
+    const current=await db.prepare("SELECT * FROM zoom_booking_requests WHERE id=? AND status='PENDING'").bind(booking.id).first<Row>();
+    return Boolean(current&&current.provider_account_key===state.account&&same(payload,Object.fromEntries(fields.map(field=>[field,current[field]??null])))&&await teacherAllowed()&&same(await getOriginal(),state.original));
+  };
+  if(!await guard())throw new Error('The source changed; the saved provider receipt remains recoverable.');
+  const minutes=(value:unknown)=>Number(String(value).slice(0,2))*60+Number(String(value).slice(3,5));
+  // Reuse the current durable create/GET/reconcile lifecycle; never inspect or mutate the non-Zoom source at Zoom.
+  let created;
+  try {
+    created=await createFreshZoomRestoreMeeting({key:`zoom-replacement-provider:${String(booking.id)}`,entityId:String(booking.id),entityType:'ZOOM_BOOKING',classId:String(booking.class_id),actorId,providerAccountKey:String(state.account),oldMeetingId:'0',
+    input:{topic:`${String(booking.class_name)} · Replacement`,startTime:`${String(booking.lesson_date)}T${String(booking.start_time).slice(0,5)}:00`,duration:minutes(booking.end_time)-minutes(booking.start_time),timezone:'Asia/Kuala_Lumpur'},guard});
+  } catch(error) {
+    const receipt=await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(`zoom-replacement-provider:${String(booking.id)}`).first<Row>();
+    const partial=receipt?JSON.parse(String(receipt.metadata)):null;
+    if(partial&&['CREATED','VERIFIED'].includes(partial.phase)&&partial.classId===booking.class_id&&partial.providerAccountKey===state.account&&/^\d+$/.test(String(partial.meetingId)))await db.prepare("UPDATE zoom_booking_requests SET provider_meeting_id=? WHERE id=? AND status='PENDING' AND provider_account_key=? AND (provider_meeting_id IS NULL OR provider_meeting_id=?)").bind(String(partial.meetingId),booking.id,state.account,String(partial.meetingId)).run();
+    throw error;
+  }
+  await db.prepare("UPDATE zoom_booking_requests SET provider_meeting_id=?,provider_status='CREATING',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND provider_account_key=? AND (provider_meeting_id IS NULL OR provider_meeting_id=?)").bind(created.zoomMeetingId,booking.id,state.account,created.zoomMeetingId).run();
+  if(!await guard())throw new Error('The source changed; the created Zoom meeting is retained for recovery.');
+  const original=state.original, next={...state,phase:'PUBLISHED',meetingId:created.zoomMeetingId};
+  const sourceGuard=`id=? AND class_id=? AND type='REGULAR' AND status='ACTIVE' AND COALESCE(class_slot_id,'')=? AND lesson_date=? AND start_time=? AND end_time=?
+    AND COALESCE(teacher_id,'')=?
+    AND EXISTS(SELECT 1 FROM classes c WHERE c.id=lesson_instances.class_id AND c.status='ACTIVE')
+    AND (class_slot_id IS NULL OR EXISTS(SELECT 1 FROM class_weekly_slots ws WHERE ws.id=lesson_instances.class_slot_id AND ws.class_id=lesson_instances.class_id AND ws.status='ACTIVE'))
+    AND NOT EXISTS(SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=lesson_instances.id AND status IN ('OPEN','CLOSED'))
+    AND NOT EXISTS(SELECT 1 FROM lesson_instances r WHERE r.replaces_lesson_id=lesson_instances.id AND r.type='REPLACEMENT' AND r.status!='CANCELLED')`;
+  const sourceValues=[original.id,booking.class_id,original.class_slot_id??'',original.lesson_date,original.start_time,original.end_time,original.teacher_id??''];
+  const bookingPredicate=fields.map(field=>`(${field}=? OR (${field} IS NULL AND CAST(? AS TEXT) IS NULL))`).join(' AND ');
+  const bookingValues=fields.flatMap(field=>[payload[field],payload[field]]);
+  await db.batch([
+    db.prepare(`UPDATE zoom_booking_requests SET updated_at=CURRENT_TIMESTAMP WHERE ${bookingPredicate} AND status='PENDING' AND provider_account_key=? AND provider_meeting_id=?`).bind(...bookingValues,state.account,created.zoomMeetingId),
+    db.prepare(`UPDATE audit_logs SET action=CASE WHEN EXISTS(SELECT 1 FROM zoom_booking_requests WHERE ${bookingPredicate} AND status='PENDING' AND provider_account_key=? AND provider_meeting_id=?) THEN action ELSE NULL END WHERE id=?`).bind(...bookingValues,state.account,created.zoomMeetingId,key),
+    db.prepare("UPDATE classes SET id=id WHERE id=? AND status='ACTIVE'").bind(booking.class_id),
+    db.prepare("UPDATE class_weekly_slots SET id=id WHERE id=? AND class_id=?").bind(original.class_slot_id??null,booking.class_id),
+    db.prepare("UPDATE class_teachers SET teacher_id=teacher_id WHERE class_id=? AND teacher_id=?").bind(booking.class_id,booking.teacher_id),
+    db.prepare(`UPDATE lesson_instances SET id=id WHERE ${sourceGuard}`).bind(...sourceValues),
+    db.prepare(`UPDATE audit_logs SET action=CASE WHEN EXISTS(SELECT 1 FROM lesson_instances WHERE ${sourceGuard}) THEN action ELSE NULL END WHERE id=?`).bind(...sourceValues,key),
+    db.prepare(`UPDATE lesson_instances SET status='REPLACED',reason='Replacement scheduled',updated_at=CURRENT_TIMESTAMP WHERE ${sourceGuard}`).bind(...sourceValues),
+    db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,platform_type)
+      SELECT ?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,?,'ZOOM' WHERE EXISTS(SELECT 1 FROM lesson_instances WHERE id=? AND status='REPLACED')
+      AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND ct.teacher_id=? AND t.status='ACTIVE')
+      AND NOT EXISTS(SELECT 1 FROM lesson_instances r WHERE r.replaces_lesson_id=? AND r.type='REPLACEMENT' AND r.status!='CANCELLED')`)
+      .bind(state.lessonId,booking.class_id,original.class_slot_id??null,booking.teacher_id,booking.lesson_date,booking.start_time,booking.end_time,original.lesson_date,original.id,booking.notes??null,booking.calendar_sync_enabled??0,original.id,booking.class_id,booking.teacher_id,original.id),
+    db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',provider_status='BOOKED',approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND provider_meeting_id=? AND provider_account_key=? AND EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)")
+      .bind(state.lessonId,actorId,booking.id,created.zoomMeetingId,state.account,state.lessonId),
+    db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?").bind(JSON.stringify(next),key,JSON.stringify(state)),
+    // A failed source/team/request CAS rolls back the complete publication, leaving the provider receipt for retry.
+    db.prepare(`UPDATE audit_logs SET action=NULL WHERE id=? AND (metadata<>? OR NOT EXISTS(SELECT 1 FROM lesson_instances WHERE id=? AND status='ACTIVE') OR NOT EXISTS(SELECT 1 FROM zoom_booking_requests WHERE id=? AND status='BOOKED' AND approved_lesson_id=?))`)
+      .bind(key,JSON.stringify(next),state.lessonId,booking.id,state.lessonId),
+  ]);
+  state=next;
   return result(false);
 }

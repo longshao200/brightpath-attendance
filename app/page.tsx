@@ -49,6 +49,7 @@ import { TeacherTimetable } from "@/components/teacher-timetable";
 import { TeacherWeeklyBoard } from "@/components/teacher-weekly-board";
 import { ClassStudentsDialog } from "@/components/class-students-dialog";
 import { ZoomSchedule, type ZoomBookingContext } from "@/components/zoom-schedule";
+import { defaultScheduleLessonPlatform } from "@/lib/lesson-platform.mjs";
 import { linkedPlatformLabel } from "@/lib/zoom-platform-label.mjs";
 import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/class-students-view.mjs";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
@@ -1797,7 +1798,9 @@ function TeacherDetail({ teacher, data, close, edit, enterView, copyActivationLi
   );
 }
 
-function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, replacementOnly = false, initialReason = "" }: { classRow: Record<string, unknown>; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void; originalLesson?: Record<string, unknown>; replacementOnly?: boolean; initialReason?: string }) {
+export type ZoomSlotRequestHandoff = { type: "REPLACEMENT" | "EXTRA"; originalLesson?: Record<string, unknown>; teacherId: string; lessonDate: string; startTime: string; endTime: string; calendarSyncEnabled: boolean };
+function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, replacementOnly = false, canRequestZoom = true, requestZoomSlot }: { classRow: Record<string, unknown>; data: Data; submit: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void; originalLesson?: Record<string, unknown>; replacementOnly?: boolean; canRequestZoom?: boolean; requestZoomSlot?: (handoff: ZoomSlotRequestHandoff) => void }) {
+  const LESSON_PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["GOOGLE_MEET", "Google Meet"], ["MICROSOFT_TEAMS", "Microsoft Teams"], ["OTHER", "Other"]] as const;
   const [type, setType] = useState("REPLACEMENT");
   const [originalOccurrenceId, setOriginalOccurrenceId] = useState(String(originalLesson?.replaces_lesson_id ?? originalLesson?.occurrence_id ?? originalLesson?.id ?? ""));
   const [lessonDate, setLessonDate] = useState(getMalaysiaDefaults().date);
@@ -1816,6 +1819,15 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
     .filter((row) => row.class_id === classRow.id && row.type === "REGULAR" && String(row.occurrence_status ?? row.status) === "ACTIVE")
     .filter((row) => Boolean(row.occurrence_id ?? row.id));
   const selectedOriginal = originalLessons.find((row) => String(row.occurrence_id ?? row.id) === originalOccurrenceId);
+  // Confirmed default rule: Replacement = exact original Regular's effective Platform;
+  // Extra = Class / Weekly Slot effective Platform. The choice affects only this lesson.
+  const defaultPlatform = defaultScheduleLessonPlatform({ type, originalLesson: type === "REPLACEMENT" ? selectedOriginal ?? (replacementOnly ? originalLesson : null) : null, classRow, weeklySlots: data.weeklySlots });
+  // null keeps following the default (it updates with Lesson Type / Original Regular) until the Teacher overrides it.
+  const [platformChoice, setPlatformChoice] = useState<{ type: string; otherName: string } | null>(null);
+  const savedPlatformOtherName = String(defaultPlatform?.platformOtherName ?? (type === "REPLACEMENT" ? selectedOriginal?.platform_other_name : null) ?? classRow.platform_other_name ?? "");
+  const platformType = platformChoice?.type ?? (defaultPlatform?.platformType === "ZOOM" && !canRequestZoom ? "" : defaultPlatform?.platformType ?? "");
+  const platformOtherName = platformChoice?.otherName ?? savedPlatformOtherName;
+  const zoomSelected = platformType === "ZOOM";
   async function submitLesson(payload: Record<string, unknown>) {
     if (submissionInFlight.current) return;
     submissionInFlight.current = true;
@@ -1841,6 +1853,15 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
       setError("Select the original Regular lesson being replaced.");
       return;
     }
+    if (!platformType) { setError("Select Platform for this lesson."); return; }
+    if (platformType === "OTHER" && !platformOtherName.trim()) { setError("Enter the Platform name."); return; }
+    const fields = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
+    if (zoomSelected) {
+      // Zoom always uses the existing Zoom Slot Request: account, availability and approval stay there.
+      requestZoomSlot?.({ type: type === "EXTRA" ? "EXTRA" : "REPLACEMENT", originalLesson: type === "REPLACEMENT" ? selectedOriginal : undefined, teacherId,
+        lessonDate: String(fields.lessonDate ?? lessonDate), startTime: String(fields.startTime ?? ""), endTime: String(fields.endTime ?? ""), calendarSyncEnabled });
+      return;
+    }
     setSimilarLesson(null);
     setPendingPayload(null);
     await submitLesson({
@@ -1850,7 +1871,9 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
       type,
       originalOccurrenceId: type === "REPLACEMENT" ? originalOccurrenceId : undefined,
       originalOccurrenceDate: type === "REPLACEMENT" ? selectedOriginal?.lesson_date : undefined,
-      ...Object.fromEntries(new FormData(event.currentTarget)),
+      ...fields,
+      platformType,
+      platformOtherName: platformType === "OTHER" ? platformOtherName.trim() : undefined,
     });
   }
   return (
@@ -1877,7 +1900,8 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
           <label className="block text-sm font-medium text-slate-700">{replacementOnly ? "Replacement Date *" : "New Lesson Date *"}<Input name="lessonDate" type="date" required value={lessonDate} onChange={(event) => { setLessonDate(event.target.value); setError(""); }} className="mt-2 h-11 rounded-xl" /></label>
           <Field label="Start Time *" name="startTime" type="time" required defaultValue={String(classRow.start_time)} />
           <Field label="End Time *" name="endTime" type="time" required defaultValue={String(classRow.end_time)} />
-          <Field label="Reason" name="reason" defaultValue={String(initialReason)} />
+          <label className="block text-sm font-medium text-slate-700">Platform *<Select value={platformType} onValueChange={(value) => { setPlatformChoice({ type: value, otherName: platformOtherName }); setError(""); }}><SelectTrigger className="mt-2 h-11 w-full rounded-xl" aria-label="Platform"><SelectValue placeholder="Select Platform" /></SelectTrigger><SelectContent>{LESSON_PLATFORM_OPTIONS.map(([value, label]) => <SelectItem key={value} value={value} disabled={value === "ZOOM" && !canRequestZoom}>{label}{value === "ZOOM" && <span className="ml-2 text-xs font-medium text-sky-700">Zoom Slot Request</span>}</SelectItem>)}</SelectContent></Select></label>
+          {platformType === "OTHER" && <label className="block text-sm font-medium text-slate-700">Platform name *<Input value={platformOtherName} onChange={(event) => { setPlatformChoice({ type: "OTHER", otherName: event.target.value }); setError(""); }} className="mt-2 h-11 rounded-xl" /></label>}
           <div className="sm:col-span-2"><label className="flex items-center gap-3 text-sm font-medium text-slate-700"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} disabled={!teacherCalendarConnected} onCheckedChange={(value)=>setCalendarSyncEnabled(value===true)} /> Sync to Google Calendar</label></div>
           {similarLesson && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 sm:col-span-2"><p className="font-semibold">Another lesson already exists on this date.</p><p className="mt-1">{String(similarLesson.start_time ?? "")}{similarLesson.end_time ? `–${String(similarLesson.end_time)}` : ""} {similarLesson.type ? `· ${String(similarLesson.type)}` : ""}</p><div className="mt-3 flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={close}><Eye /> View Existing Lesson</Button><Button type="button" size="sm" disabled={busy || !pendingPayload} onClick={() => pendingPayload && void submitLesson({ ...pendingPayload, allowSimilar: true })}><Plus /> Create Anyway</Button></div></div>}
           {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 sm:col-span-2">{error}</p>}
@@ -1885,7 +1909,7 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
             <Button type="button" variant="outline" onClick={close}>
               Cancel
             </Button>
-            <Button disabled={busy}>{busy ? "Saving…" : replacementOnly ? "Create Replacement" : "Schedule"}</Button>
+            <Button disabled={busy}>{busy ? "Saving…" : zoomSelected ? "Request Zoom Slot" : replacementOnly ? "Create Replacement" : "Schedule"}</Button>
           </div>
         </form>
       </DialogContent>
@@ -2453,6 +2477,11 @@ function ClassDetail({ classRow, data, post, refresh, close, schedule, scheduleR
     if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button>{row.lesson_action_state === "AVAILABLE" && <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>}</>;
     if (state === "UPCOMING") return <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>;
     if (state === "OPEN" && session) return <Button size="sm" onClick={()=>{close();openLive(session);}}><Eye/> Continue Attendance</Button>;
+    if(state==='CANCELLED'&&row.type==='REPLACEMENT'&&row.zoom_soft_replacement){
+      // Removed non-Zoom Replacement of a Zoom Regular: never restorable; only retry the exact original's recovery.
+      const original=[...rowsByOccurrence.values()].find((candidate)=>String(candidate.occurrence_id ?? candidate.id)===String(row.replaces_lesson_id));
+      return String(original?.occurrence_status ?? original?.status)==='REPLACED' ? <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row,true)}><RotateCcw/>{busy===String(row.occurrence_key)?'Recovering…':'Retry original Regular recovery'}</Button> : <span className="px-2 py-1 text-sm text-slate-500">No Attendance action</span>;
+    }
     if(state==='CANCELLED'&&row.type==='REPLACEMENT'&&row.platform_type==='ZOOM')return <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row,true)}><RotateCcw/>{busy===String(row.occurrence_key)?'Recovering…':'Retry original Regular recovery'}</Button></div>;
     if ((state === "CANCELLED" || (state === "REPLACED" && !linkedReplacement(row))) && (row.type === "REGULAR" || row.platform_type !== "ZOOM")) return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
     if (state === "REPLACED") { const replacement=linkedReplacement(row); return replacement ? <Button size="sm" variant="outline" onClick={()=>setReplacedLessonTarget({original:row,replacement})}><Eye/> View Replacement</Button> : <span className="px-2 py-1 text-sm text-slate-500">Replacement unavailable</span>; }
@@ -2547,7 +2576,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const [restoreClassTarget, setRestoreClassTarget] = useState<Record<string, unknown> | null>(null);
   const [deleteClassTarget, setDeleteClassTarget] = useState<Record<string, unknown> | null>(null);
   const [manageClass, setManageClass] = useState<Record<string, unknown> | null>(null);
-  const [scheduleLessonTarget, setScheduleLessonTarget] = useState<{ classRow: Record<string, unknown>; originalLesson?: Record<string, unknown>; replacementOnly?: boolean; reason?: string } | null>(null);
+  const [scheduleLessonTarget, setScheduleLessonTarget] = useState<{ classRow: Record<string, unknown>; originalLesson?: Record<string, unknown>; replacementOnly?: boolean } | null>(null);
   const [zoomContext, setZoomContext] = useState<ZoomBookingContext>(null);
   const [historyClassFilter, setHistoryClassFilter] = useState<string | null>(null);
   const [historyTeacherFilter, setHistoryTeacherFilter] = useState("all");
@@ -2949,6 +2978,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     const lifecycleNotice = ["restore_class","cancel_lesson","retry_calendar_sync"].includes(String(payload.action)) ? calendarLifecycleNotice(payload.action, result) : null;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
     if (payload.action === "edit_class" && result.classSaved === true) showNotice(classSaveNotice(result), result.zoomSync === "FAILED" || result.calendarSync === "FAILED" ? "error" : "success");
+    else if (result.zoomOriginalNotice) showNotice(String(result.zoomOriginalNotice));
     else if (result.refreshWarning) showNotice(String(result.refreshWarning), "error");
     else if (result.zoomCancellationWarning) showNotice([result.zoomCancellationWarning,result.calendarCleanupWarning].filter(Boolean).join(" "),result.calendarCleanupWarning?"error":"success");
     else if (result.originalRestoreStatus === "NOT_RESTORED" && result.originalRestoreWarning) showNotice(String(result.originalRestoreWarning));
@@ -3856,31 +3886,14 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
             setReturnClassId(null);
           }}
           schedule={() => {
-            const activeSlots = data.weeklySlots.filter((slot) => String(slot.class_id) === String(selectedClass.id) && slot.status === "ACTIVE");
-            const usesZoom = activeSlots.length ? activeSlots.some((slot) => slot.platform_type === "ZOOM") : selectedClass.platform_type === "ZOOM";
-            if (usesZoom) {
-              if (user.role === "TEACHER" && !user.zoomSchedulingEnabled) { showNotice("Zoom Schedule access is disabled. Ask the Main Admin for access.", "error"); return; }
-              setZoomContext({ classId: String(selectedClass.id), type: "EXTRA" });
-              setSelectedClass(null);
-              setView("zoom");
-              return;
-            }
+            // Both entry points use the same Schedule Lesson form; Zoom is chosen there as a Zoom Slot Request.
             setReturnClassId(String(selectedClass.id));
             setScheduleLessonTarget({ classRow: selectedClass });
             setSelectedClass(null);
           }}
-          scheduleReplacement={(lesson, reason) => {
-            const occurrenceSlot = data.weeklySlots.find((slot) => String(slot.id) === String(lesson.class_slot_id ?? ""));
-            const occurrencePlatform = String(lesson.platform_type ?? occurrenceSlot?.platform_type ?? selectedClass.platform_type);
-            if (occurrencePlatform === "ZOOM") {
-              if (user.role === "TEACHER" && !user.zoomSchedulingEnabled) { showNotice("Zoom Schedule access is disabled. Ask the Main Admin for access.", "error"); return; }
-              setZoomContext(zoomReplacementContext(lesson, data.slotProviderMappings, reason));
-              setSelectedClass(null);
-              setView("zoom");
-              return;
-            }
+          scheduleReplacement={(lesson) => {
             setReturnClassId(String(selectedClass.id));
-            setScheduleLessonTarget({ classRow: selectedClass, originalLesson: lesson, replacementOnly: true, reason });
+            setScheduleLessonTarget({ classRow: selectedClass, originalLesson: lesson, replacementOnly: true });
             setSelectedClass(null);
           }}
           edit={() => {
@@ -3991,7 +4004,20 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
       }} close={() => {
         setManageClass(null);
         restoreClassContext();
-      }} />} {scheduleLessonTarget && <ScheduleLessonDialog classRow={scheduleLessonTarget.classRow} data={data} submit={post} originalLesson={scheduleLessonTarget.originalLesson} replacementOnly={scheduleLessonTarget.replacementOnly} initialReason={scheduleLessonTarget.reason} close={() => {
+      }} />} {scheduleLessonTarget && <ScheduleLessonDialog classRow={scheduleLessonTarget.classRow} data={data} submit={post} originalLesson={scheduleLessonTarget.originalLesson} replacementOnly={scheduleLessonTarget.replacementOnly}
+        canRequestZoom={user.role === "MAIN_ADMIN" || Boolean(user.zoomSchedulingEnabled)}
+        requestZoomSlot={(handoff) => {
+          const classId = String(scheduleLessonTarget.classRow.id);
+          const timing = { teacherId: handoff.teacherId, lessonDate: handoff.lessonDate, startTime: handoff.startTime, endTime: handoff.endTime, calendarSyncEnabled: handoff.calendarSyncEnabled };
+          // Existing Request Zoom Slot interface: account choice, occupancy checks, Submit Request and Main Admin approval.
+          setZoomContext(handoff.type === "REPLACEMENT" && handoff.originalLesson
+            ? { ...zoomReplacementContext(handoff.originalLesson, data.slotProviderMappings, ""), ...timing }
+            : { classId, type: "EXTRA", ...timing });
+          setScheduleLessonTarget(null);
+          setReturnClassId(null);
+          setView("zoom");
+        }}
+        close={() => {
         setScheduleLessonTarget(null);
         restoreClassContext();
       }} />}

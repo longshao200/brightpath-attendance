@@ -25,9 +25,11 @@ All 32 existing PostgreSQL artifacts are replayed in filename order, followed by
 | 0019–0022 | Calendar recipient uniqueness/receipts, Teacher access/removal and Student removal receipts |
 | 0023–0026 | QR credential tables/functions/triggers, provider meeting kind, exact replacement identity and effective QR lesson routing |
 | 0027–0031 | Monthly reminder payload/type, separate parent phones, QR no-limit/manual activation and attendance ALL MARKED timestamp |
+| 0032–0037 | Account preferences/activity, Zoom notifications, account-qualified recurring provider identity, Zoom Account 3 and weekly Lesson Note reminders |
+| 0038 | Nullable Replacement/Extra Platform overrides and frozen request source Platform; no backfill. Current plan and schema digests are pinned in `scripts/test-bootstrap-manifest.json` and `lib/test-resource-boundaries.mjs`. Existing live bootstrap receipts are not updated by this source change. |
 | `test_teacher_activation_default_v1` | Sets the Test Teacher status default to PENDING_ACTIVATION, matching the application schema and the 0003 check constraint. Historical 0003 changes the check but leaves an invalid PENDING default. Existing migration files are not edited. |
 
-The historical SQL contains upgrade/backfill statements. On a verified new schema they operate on zero application rows; no teacher records, provider IDs, tokens or backups are imported. Initialization verifies that all 32 application tables are still empty before committing. Synthetic test records exist only in the offline tests. No login/admin account or seed is created by this initializer.
+The historical SQL contains upgrade/backfill statements. On a verified new schema they operate on zero application rows; no teacher records, provider IDs, tokens or backups are imported. Initialization verifies that all application tables are still empty before committing. Synthetic test records exist only in the offline tests. No login/admin account or seed is created by this initializer.
 
 ## Atomicity, history and repeatability
 

@@ -257,8 +257,8 @@ async function publish(db: ApplicationDatabase, booking: Row, state: Receipt) {
     db.prepare(`UPDATE audit_logs SET action=CASE WHEN EXISTS (SELECT 1 FROM zoom_booking_requests WHERE id=? AND ${activeApproval})
       AND EXISTS(SELECT 1 FROM lesson_instances li WHERE li.id=? AND ${eligibleSource}) THEN action ELSE NULL END WHERE id=?`)
       .bind(booking.id, state.sourceId, ...sourceParams(booking, resource), state.key),
-    db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled)
-      VALUES (?,?,?,?,'EXTRA','ACTIVE',?,?,?,?,?)`)
+    db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type)
+      VALUES (?,?,?,?,'EXTRA','ACTIVE',?,?,?,?,?,'ZOOM')`)
       .bind(state.lessonId, booking.class_id, resource.slotId, booking.teacher_id, booking.lesson_date, booking.start_time, booking.end_time, booking.notes ?? null, booking.calendar_sync_enabled ?? 0),
     db.prepare("UPDATE zoom_booking_requests SET provider_meeting_id=?,provider_status='BOOKED',approved_lesson_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .bind(resource.meetingId, state.lessonId, booking.id),
