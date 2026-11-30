@@ -1897,6 +1897,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-migration-center.test.mjs": {
+      "tests": 18,
+      "passed": 18,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-new-restore-runtime.test.mjs": {
       "tests": 14,
       "passed": 14,

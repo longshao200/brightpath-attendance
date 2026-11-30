@@ -34,6 +34,7 @@ Apply order on staging: PostgreSQL 0039 must be applied before a build with this
    - Other Zoom receipts that mention Account 2 are counted by action and kept as history.
    - `liveDependenciesRemain` says whether anything live still points at old Account 2. It is not approval to retire it.
 2. Main Admin opens Edit Class, changes the Weekly Schedule's Zoom account to "Zoom Account 2 (New)" and saves. This is the PR #355 flow: receipt in the same batch as the save, then create on Account 4, read back (ID, host, operation marker, link, status, topic, duration, start time, weekly recurrence), then one guarded mapping switch. Teachers get 403. Slots sharing one meeting must move together.
+   The temporary Zoom Migration Center (Issue #358, `docs/qa/zoom-migration-center.md`) does the same per selected Class without editing the Class, using the same receipt and engine.
 3. If the Class shows "Sync failed" after a move, Retry Zoom setup follows the PR #356 recovery: read-back only, no POST/PATCH/DELETE.
 4. The old Account 2 meeting is never PATCHed, cancelled or deleted. The COMMITTED receipt keeps `fromAccount`, `fromMeetingId`, `fromHostId` and `oldMeetingRetained: true` for a separate, approved cleanup.
 

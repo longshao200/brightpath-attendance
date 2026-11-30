@@ -1,0 +1,77 @@
+# Zoom Migration Center (temporary, Main Admin)
+
+Requirement: GitHub Issue #358 and the Notion Decision Log entries of 2026-11-30 ("Approved: temporary in-system Zoom Account Migration Center (Option A)", the two soft-retention clarifications, and "Migration copy must preserve the same Class name and basic information").
+Baseline main: `1a390745a3e8556c356d1066eff88fb49c7ff535` (PR #357 merged).
+
+Status: source implemented with automated regression tests. No database migration is needed. Staging deployment and real Zoom provider QA are NOT RUN.
+
+## What it does
+
+Main Admin opens "Zoom Migration Center" in the sidebar. The page lists every Class that still uses the old Zoom Account 2 (`ZOOM_ACCOUNT_2`) or has a migration receipt toward the new Zoom Account 2 (`ZOOM_ACCOUNT_4`), with counts for Ready to migrate, In progress, Completed and Needs review. The owner selects Classes and starts the move. Nothing migrates automatically.
+
+For each selected Class the browser sends one request. The server:
+
+1. Re-reads the Class from the database and classifies it with `lib/zoom-account-inventory.mjs` (through `lib/zoom-migration-center.mjs`). Only `classId` comes from the client. Source and target accounts are server constants.
+2. For a Ready Class, writes the same receipt Edit Class writes (`planZoomAccountMigrations`, deterministic ID per Class + old meeting + target) and moves the Weekly Slot pointer to Account 4 as DISABLED, in one guarded batch. The batch aborts if the Class is no longer ACTIVE, the old mapping or host changed, or a concurrent request wrote a different receipt; in that last case the request resumes the receipt that won.
+3. Runs only those receipts through the existing engine (`runZoomAccountMigrations` in `lib/zoom-class-sync.ts`, which calls the PR #355 `migrateZoomClassAccount` and its PR #356 recovery). It does not PATCH, retire or create any other meeting of the Class.
+4. Returns the Class row re-read from the database, so the page shows persisted state, not an optimistic one. The Main Admin's views reload in place, and the Class's Teachers get the same live refresh a saved Class's Zoom sync sends (`worker/index.ts`).
+
+A batch is a sequence of these single-Class requests. One Class failing does not stop or change the next one.
+
+## What is preserved
+
+The Class record is never written by this flow: same Class ID, name, subject, notes, Teaching Team, Students, Weekly Slot IDs, lessons, Attendance, Lesson Notes and Google Calendar links. Only `zoom_class_mappings`, `class_slot_provider_mappings` and the receipt change, and only after the new meeting is read back and verified (ID, host, operation marker, join link, schedule).
+
+The new meeting uses BrightPath's own data: topic "Class name · subject" and the active Weekly Slot schedule. The page lists what is not copied: the old Meeting ID, link and passcode, the old host, the old agenda (the new agenda holds the verification marker) and meeting settings such as waiting room, recording, alternative hosts and registration.
+
+The old Account 2 meeting is never PATCHed, cancelled or deleted. The old provider key, credentials and receipts stay.
+
+## Not migrated here
+
+- REVIEW Classes (archived, missing host, legacy Class-level mapping, pointer on another account, several open receipts). Shown with reasons, no action.
+- A Class with an open Edit Class move from old Account 2 to any account other than Account 4. Shown for review; the page never resumes or redirects it.
+- Occurrence-specific Replacement and Extra Bookings on old Account 2. Counted per Class and in the summary, left on the old account.
+- Orphan slot pointers. Counted only.
+
+## Hiding the page later
+
+Delete the `zoomMigration` nav entry in `app/page.tsx` (and optionally the route and component). No data is tied to the page: receipts, mappings, provider identities and Zoom meetings stay.
+
+## Known limits
+
+- Meeting settings are not read from the old meeting or copied. This follows the current engine; extending it would change the #355 verification contract and needs its own decision.
+- The topic is BrightPath's "name · subject", not the old meeting's own topic if someone renamed it in Zoom.
+- A Class with two old Account 2 meetings gets one receipt and one new meeting per old meeting, all in one request.
+- The limits in `docs/qa/zoom-cross-account-migration.md` still apply (old occurrence edits are not copied; the old meeting becomes importable once the move commits).
+
+## Regression coverage
+
+`tests/zoom-migration-center.test.mjs` (18 tests, SQLite and PostgreSQL fixtures with a fake Zoom API):
+
+- Teacher, Main Admin in Teacher View and signed-out requests get 403/401 on GET and POST with no write and no Zoom call.
+- GET writes nothing and calls no provider.
+- One Class: one POST on Account 4, read-back before the switch, same Class and history, client-supplied accounts/IDs ignored, old meeting untouched, repeated click makes no call.
+- Two Classes in one batch: the failing one keeps its old mapping with an open receipt, the other completes; retry creates no extra meeting.
+- Lost POST response, concurrent clicks, superseded receipt: never more than one meeting.
+- Host or schedule mismatch on read-back keeps the old active mapping; only the new unlinked meeting is PATCHed.
+- REVIEW, unknown Class, empty `classId` and unknown action are refused without writes.
+- Open 2 -> 3 move is left alone.
+- #356 recovery commits with GETs only.
+- Bookings on old Account 2 are untouched.
+
+## Staging provider QA (handoff, all NOT RUN)
+
+Needs separate approval for a staging deployment of this branch and real Zoom writes. PostgreSQL 0039 (Account 4 CHECK) must already be applied. Record environment, deployed SHA, role, timestamp, steps, observed vs expected and evidence for each.
+
+| ID | Steps | Expected | Result |
+| --- | --- | --- | --- |
+| MC-01 | Teacher account: open `/api/zoom-migration-center` and POST `migrate_class` | 403 both, no receipt written | NOT RUN |
+| MC-02 | Main Admin: open Zoom Migration Center | Rows and counts match the "Inventory staging Zoom account migration" workflow output | NOT RUN |
+| MC-03 | Migrate one Ready test Class | One new meeting on the new account with the Class topic and schedule; Class Detail shows it; old meeting unchanged in Zoom | NOT RUN |
+| MC-04 | Click Migrate again, refresh, click Resume | No second meeting on the new account | NOT RUN |
+| MC-05 | Select two Ready test Classes, migrate | Each completes or fails on its own; summary counts match | NOT RUN |
+| MC-06 | Attendance History, Lesson Notes, Students, Teacher and Google Calendar events of the moved Class | Unchanged | NOT RUN |
+| MC-07 | Zoom Schedule join link for a future lesson of the moved Class | New account meeting link | NOT RUN |
+| MC-08 | A REVIEW row (for example an archived Class) | No action offered; POST returns 409 | NOT RUN |
+
+Notion writeback: pending.

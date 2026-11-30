@@ -2,7 +2,7 @@
   "sourceSha": "f993353a74fc74692a4307e3cf7b915008f7b360",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    504350.55358,
+    522215.057242,
     505175.7278190002
   ],
   "timingsMs": {
@@ -24,6 +24,7 @@
     "tests/monthly-lesson-note-reminders.test.mjs": 19864.729672,
     "tests/student-bulk-operations-runtime.test.mjs": 19394.204724,
     "tests/zoom-access-name-replacement-runtime.test.mjs": 18907.536576,
+    "tests/zoom-migration-center.test.mjs": 17864.503662,
     "tests/replacement-cancel-after-start.test.mjs": 16865.467037,
     "tests/test-database-bootstrap.test.mjs": 16439.130004,
     "tests/zoom-approval-email.test.mjs": 15356.640332,
@@ -396,6 +397,7 @@
       "tests/zoom-lifecycle-sync-stabilization.test.mjs",
       "tests/zoom-lifecycle-v3.test.mjs",
       "tests/zoom-local-removal-reimport-runtime.test.mjs",
+      "tests/zoom-migration-center.test.mjs",
       "tests/zoom-new-restore-runtime.test.mjs",
       "tests/zoom-phase4-schema-foundation.test.mjs",
       "tests/zoom-platform-label.test.mjs",

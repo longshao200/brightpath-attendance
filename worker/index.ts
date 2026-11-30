@@ -117,6 +117,17 @@ const worker = {
         }
       } catch { /* Notification preparation must not change mutation semantics. */ }
     }
+    if (env.TEACHER_UPDATES && request.method === "POST" && url.pathname === "/api/zoom-migration-center") {
+      try {
+        const submitted = await request.clone().json() as Record<string, unknown>;
+        if (submitted.action === "migrate_class" && typeof submitted.classId === "string") {
+          const actor = await requireUser(request);
+          // A committed move changes the Class's join link: refresh its Teachers as a saved Class's Zoom sync does.
+          body = { action: "sync_saved_class_zoom", classId: submitted.classId };
+          capture = await captureUpdateRecipients(getDb(), "/api/app", body, env.BRIGHTPATH_DATABASE === "postgres", actor.id);
+        }
+      } catch { /* Notification preparation must not change mutation semantics. */ }
+    }
     if (env.TEACHER_UPDATES && request.method === "POST" && ["/api/app", "/api/zoom-schedule"].includes(url.pathname)) {
       try {
         body = await request.clone().json() as Record<string, unknown>;
