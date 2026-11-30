@@ -1769,6 +1769,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-host-routing.test.mjs": {
+      "tests": 8,
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-import-create-class-review.test.mjs": {
       "tests": 9,
       "passed": 9,
@@ -1898,8 +1906,8 @@
       "todo": 0
     },
     "tests/zoom-migration-center.test.mjs": {
-      "tests": 21,
-      "passed": 21,
+      "tests": 24,
+      "passed": 24,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

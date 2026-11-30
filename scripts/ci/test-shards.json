@@ -2,8 +2,8 @@
   "sourceSha": "f993353a74fc74692a4307e3cf7b915008f7b360",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    522215.057242,
-    505175.7278190002
+    542216.1271810001,
+    505823.3190440002
   ],
   "timingsMs": {
     "tests/zoom-lifecycle-v3.test.mjs": 58133.426487,
@@ -24,7 +24,7 @@
     "tests/monthly-lesson-note-reminders.test.mjs": 19864.729672,
     "tests/student-bulk-operations-runtime.test.mjs": 19394.204724,
     "tests/zoom-access-name-replacement-runtime.test.mjs": 18907.536576,
-    "tests/zoom-migration-center.test.mjs": 17864.503662,
+    "tests/zoom-migration-center.test.mjs": 37865.573601,
     "tests/replacement-cancel-after-start.test.mjs": 16865.467037,
     "tests/test-database-bootstrap.test.mjs": 16439.130004,
     "tests/zoom-approval-email.test.mjs": 15356.640332,
@@ -93,6 +93,7 @@
     "tests/zoom-scheduling-board.test.mjs": 1835.010447,
     "tests/cancelled-lesson-display.test.mjs": 1734.725893,
     "tests/weekly-slot-end-date.test.mjs": 1691.461245,
+    "tests/zoom-host-routing.test.mjs": 647.591225,
     "tests/zoom-import-create-class-review.test.mjs": 1597.720369,
     "tests/class-edit-save-sync-runtime.test.mjs": 1413.140503,
     "tests/shared-class-components-runtime.test.mjs": 1188.074818,
@@ -530,6 +531,7 @@
       "tests/zoom-duplicate-cancel-evidence.test.mjs",
       "tests/zoom-expiry-end-date-autofill.test.mjs",
       "tests/zoom-extra-recurring.test.mjs",
+      "tests/zoom-host-routing.test.mjs",
       "tests/zoom-import-create-class-review.test.mjs",
       "tests/zoom-import-duplicate-provider.test.mjs",
       "tests/zoom-import-interaction-performance.test.mjs",
