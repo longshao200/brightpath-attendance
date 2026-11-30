@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import ts from 'typescript';
 import * as importModel from '../lib/zoom-import.mjs';
 import {mapWithConcurrency} from '../lib/bounded-concurrency.mjs';
-import {ZOOM_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, zoomProviderAccountLabel} from '../lib/zoom-provider-accounts.mjs';
+import {ZOOM_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, zoomProviderAccountLabel} from '../lib/zoom-provider-accounts.mjs';
 
 const source=(await readFile(new URL('../app/api/zoom-import/route.ts',import.meta.url),'utf8')).replace(/\r\n/g,'\n').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const javascript=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
@@ -22,7 +22,7 @@ const fixture=()=>({id:83465877569,host_id:'qa-host',topic:'BP-QA-PATCH-A1',type
 function harness(options={}){
   const calls=[],logs=[],meeting=fixture();options.mutate?.(meeting);
   const env={ENVIRONMENT:'staging',ZOOM_OCCURRENCE_QA_ENABLED:'true',ZOOM_OCCURRENCE_QA_EXPIRES_AT:'2026-10-18T04:00:00Z',...options.env};
-  const deps={env,Date:Clock,...importModel,mapWithConcurrency,ZOOM_PROVIDER_ACCOUNTS,isZoomProviderAccountKey,zoomProviderAccountLabel,ZoomApiError,ZOOM_ACCOUNT_1:'ZOOM_ACCOUNT_1',ZOOM_ACCOUNT_2:'ZOOM_ACCOUNT_2',
+  const deps={env,Date:Clock,...importModel,mapWithConcurrency,ZOOM_PROVIDER_ACCOUNTS,isZoomProviderAccountKey,zoomAccountRequiresHostIdentity,zoomProviderAccountLabel,ZoomApiError,ZOOM_ACCOUNT_1:'ZOOM_ACCOUNT_1',ZOOM_ACCOUNT_2:'ZOOM_ACCOUNT_2',
     console:{info:(...args)=>logs.push(args),error:(...args)=>logs.push(args)},
     requireUser:async()=>{calls.push('auth');if(options.authError)throw options.authError;return options.user??admin;},
     currentSessionHash:async()=>options.sessionHash===undefined?'synthetic-private-session-hash':options.sessionHash,
@@ -119,13 +119,13 @@ test('detailed GET failure never falls back to meeting-list data '+error.name,as
 test('OAuth error is sanitized and no meeting is read',async()=>{const h=harness({tokenError:new Error('DO_NOT_EXPOSE_CLIENT_SECRET')});assert.equal((await h.get()).status,502);assert.equal(providerCalls(h).length,1);assert.deepEqual(h.logs,[]);});
 test('non-200 detail response is not a verified snapshot',async()=>{assert.equal((await harness({detailStatus:206}).get()).status,502);});
 
-test('ordinary Import GET keeps the same meeting ID separate across all three accounts and never exposes diagnostic fields',async()=>{
+test('ordinary Import GET keeps the same meeting ID separate across all four accounts and never exposes diagnostic fields',async()=>{
   const h=harness({env:{ZOOM_OCCURRENCE_QA_ENABLED:'false'}});
   h.deps.getDb=()=>({prepare:()=>({bind(){return this;},all:async()=>({results:[]})})});
   h.deps.listZoomMeetings=async()=>({data:{meetings:[fixture()]}});
   const route=new Function(...Object.keys(h.deps),javascript+'\nreturn {GET};')(...Object.values(h.deps));
   const response=await route.GET(new Request(origin+'/api/zoom-import')),body=await response.json();
-  assert.equal(response.status,200);assert.deepEqual(body.accounts.map(row=>row.providerAccountKey), ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2','ZOOM_ACCOUNT_3']);
+  assert.equal(response.status,200);assert.deepEqual(body.accounts.map(row=>row.providerAccountKey), ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2','ZOOM_ACCOUNT_3','ZOOM_ACCOUNT_4']);
   assert.deepEqual(body.meetings.map(row=>[row.providerAccountKey,row.meetingId,row.hostId]), body.accounts.map(row=>[row.providerAccountKey,'83465877569','qa-host']));
   assert.deepEqual(Object.keys(body.meetings[0].occurrences[0]).sort(),['duration','startTime','status']);
   assert.equal(body.meetings[0].targetOccurrenceId,undefined);assert.equal(body.meetings[0].joinLink,undefined);
@@ -137,8 +137,8 @@ test('ordinary Import GET keeps the same meeting ID separate across all three ac
   const partialRoute=new Function(...Object.keys(h.deps),javascript+'\nreturn {GET};')(...Object.values(h.deps));
   const partial=await (await partialRoute.GET(new Request(origin+'/api/zoom-import'))).json();
   assert.equal(partial.partial,true);
-  assert.deepEqual(partial.accounts.map(row=>row.status), ['LOADED','LOADED','ERROR']);
-  assert.deepEqual(partial.meetings.map(row=>row.providerAccountKey), ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2']);
+  assert.deepEqual(partial.accounts.map(row=>row.status), ['LOADED','LOADED','ERROR','LOADED']);
+  assert.deepEqual(partial.meetings.map(row=>row.providerAccountKey), ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2','ZOOM_ACCOUNT_4']);
   assert.doesNotMatch(JSON.stringify(partial), /DO_NOT_EXPOSE/);
 });
 test('staging configuration ships disabled without an active expiry',async()=>{

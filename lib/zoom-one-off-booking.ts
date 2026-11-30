@@ -1,4 +1,4 @@
-import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
+import { isZoomProviderAccountKey, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 import { getDb } from "@/lib/server-auth";
 import { createZoomMeeting, deleteZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomUsers, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
 
@@ -125,7 +125,7 @@ export async function createOrVerifyZoomBookingMeeting(booking: Row) {
   }
 }
 
-/** Account 3 one-off bookings carry a verified host in the Replacement receipt. */
+/** Host-verified accounts (3 and the new Account 2): one-off bookings carry a verified host in the Replacement receipt. */
 export async function savedZoomReplacementHost(bookingId: unknown, account: string, meetingId: string) {
   const row = await getDb().prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_REPLACEMENT_BOOKING'")
     .bind(`zoom-replacement-booking:${String(bookingId)}`).first<Row>();
@@ -144,7 +144,7 @@ export async function removeZoomBookingMeeting(booking: Row) {
   const providerAccountKey = accountKey(booking.provider_account_key);
   try {
     const token = await getZoomAccessToken(providerAccountKey);
-    if (providerAccountKey === "ZOOM_ACCOUNT_3") {
+    if (zoomAccountRequiresHostIdentity(providerAccountKey)) {
       const hostId = await savedZoomReplacementHost(booking.id, providerAccountKey, meetingId);
       const meeting = await verifyExactMeeting(providerAccountKey, token, meetingId);
       if (meeting.host_id !== hostId) throw new Error("zoom_booking_provider_identity_mismatch");

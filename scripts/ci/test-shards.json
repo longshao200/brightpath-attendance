@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     504350.55358,
-    495256.7170410002
+    505175.7278190002
   ],
   "timingsMs": {
     "tests/zoom-lifecycle-v3.test.mjs": 58133.426487,
@@ -40,6 +40,7 @@
     "tests/system-read-performance.test.mjs": 10642.156615,
     "tests/zoom-retest-mapping-runtime.test.mjs": 10501.014008,
     "tests/legacy-permanent-remove-verification.test.mjs": 9979.964158,
+    "tests/zoom-account-4-migration.test.mjs": 9919.010778,
     "tests/optional-lesson-notes.test.mjs": 9847.986277,
     "tests/qr-replacement-timeline.test.mjs": 9687.326974,
     "tests/zoom-extra-recurring.test.mjs": 9524.750977,
@@ -518,6 +519,7 @@
       "tests/weekly-lesson-note-reminders.test.mjs",
       "tests/weekly-slot-assignment-migration.test.mjs",
       "tests/wrangler-strict-binding-patch.test.mjs",
+      "tests/zoom-account-4-migration.test.mjs",
       "tests/zoom-account2-fixed-lanes-regression.test.mjs",
       "tests/zoom-approval-email.test.mjs",
       "tests/zoom-archive-account-cleanup-runtime.test.mjs",

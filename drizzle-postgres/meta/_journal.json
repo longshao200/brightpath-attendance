@@ -239,6 +239,13 @@
       "when": 1795900800000,
       "tag": "0038_lesson_platform_override",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795987200000,
+      "tag": "0039_zoom_account_4",
+      "breakpoints": true
     }
   ]
 }

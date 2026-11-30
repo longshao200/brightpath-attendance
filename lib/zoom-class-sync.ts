@@ -1,4 +1,4 @@
-import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
+import { isZoomProviderAccountKey, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 import { normalizeZoomMeeting, zoomImportMutationId } from "@/lib/zoom-import.mjs";
 import {createFreshZoomRestoreMeeting,cancelRestoredZoomProvider} from "@/lib/zoom-restore-provider";
 import { zoomRestoreFailureReason } from "@/lib/class-lifecycle-feedback.mjs";
@@ -49,7 +49,7 @@ async function deleteSlotMeeting(row: Row) {
   const meetingId = Number(row.zoom_meeting_id);
   try {
     const token = await getZoomAccessToken(providerAccountKey);
-    if (providerAccountKey === "ZOOM_ACCOUNT_3") {
+    if (zoomAccountRequiresHostIdentity(providerAccountKey)) {
       const meeting = (await getZoomMeeting(providerAccountKey, token, meetingId)).data;
       if (!row.zoom_host_id || meeting.host_id !== row.zoom_host_id || String(meeting.id) !== String(row.zoom_meeting_id)) throw new Error("zoom_meeting_identity_changed");
     }
@@ -106,7 +106,7 @@ function slotReferencesMeeting(reference: unknown, meetingId: unknown, slotId: u
 export async function prepareZoomClassImport(source: Row, slots: Row[]) {
   const account = String(source.providerAccountKey) as ZoomProviderAccountKey;
   const meetingId = String(source.meetingId);
-  if (account === "ZOOM_ACCOUNT_3" && !String(source.hostId ?? "").trim()) throw new Error("The imported Zoom host is required. Refresh Import from Zoom before retrying.");
+  if (zoomAccountRequiresHostIdentity(account) && !String(source.hostId ?? "").trim()) throw new Error("The imported Zoom host is required. Refresh Import from Zoom before retrying.");
   const token = await getZoomAccessToken(account);
   const meeting = (await getZoomMeeting(account, token, Number(meetingId))).data;
   if (String(meeting.id) !== meetingId || (source.hostId && source.hostId !== meeting.host_id)) throw new Error("The imported Zoom meeting identity changed. Refresh Import from Zoom before retrying.");
@@ -947,7 +947,7 @@ export async function removeZoomClassOccurrence(classId: string, lessonDate: str
         console.info("zoom_class_provider_request", { operation: "get_occurrences", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), classId, classSlotId: String(existing.class_slot_id ?? "legacy"), lessonDate, startTime });
         const response = await getZoomMeeting(providerAccountKey, token, Number(existing.zoom_meeting_id));
         console.info("zoom_class_provider_response", { operation: "get_occurrences", providerAccountKey, zoomMeetingId: String(existing.zoom_meeting_id), providerStatus: response.status, occurrenceCount: response.data.occurrences?.length ?? 0 });
-        if (providerAccountKey === "ZOOM_ACCOUNT_3" && (!existing.zoom_host_id || response.data.host_id !== existing.zoom_host_id || String(response.data.id) !== String(existing.zoom_meeting_id))) throw new Error("zoom_original_identity_changed");
+        if (zoomAccountRequiresHostIdentity(providerAccountKey) && (!existing.zoom_host_id || response.data.host_id !== existing.zoom_host_id || String(response.data.id) !== String(existing.zoom_meeting_id))) throw new Error("zoom_original_identity_changed");
         if(replacementTarget&&(String(response.data.id)!==replacementTarget.meetingId||response.data.host_id!==replacementTarget.hostId||providerAccountKey!==replacementTarget.providerAccountKey))throw new Error("zoom_original_identity_changed");
         return response.data;
       },

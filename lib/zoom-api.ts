@@ -21,6 +21,9 @@ export type ZoomEnvironment = {
   ZOOM_ACCOUNT_3_ACCOUNT_ID?: string;
   ZOOM_ACCOUNT_3_CLIENT_ID?: string;
   ZOOM_ACCOUNT_3_CLIENT_SECRET?: string;
+  ZOOM_ACCOUNT_4_ACCOUNT_ID?: string;
+  ZOOM_ACCOUNT_4_CLIENT_ID?: string;
+  ZOOM_ACCOUNT_4_CLIENT_SECRET?: string;
 };
 
 type ZoomTokenResponse = {
@@ -87,11 +90,15 @@ export function zoomConfig(providerAccountKey: ZoomProviderAccountKey, runtime: 
     const { runtime: isolated } = testProviderConfiguration(runtime as Record<string, unknown>,providerAccountKey);
     return { accountId: String(isolated.TEST_ZOOM_ACCOUNT_ID), clientId: String(isolated.TEST_ZOOM_CLIENT_ID), clientSecret: String(isolated.TEST_ZOOM_CLIENT_SECRET) };
   }
-  const values = providerAccountKey === ZOOM_ACCOUNT_1
-    ? { accountId: runtime.ZOOM_ACCOUNT_ID, clientId: runtime.ZOOM_CLIENT_ID, clientSecret: runtime.ZOOM_CLIENT_SECRET }
-    : providerAccountKey === ZOOM_ACCOUNT_2
-      ? { accountId: runtime.ZOOM_ACCOUNT_2_ACCOUNT_ID, clientId: runtime.ZOOM_ACCOUNT_2_CLIENT_ID, clientSecret: runtime.ZOOM_ACCOUNT_2_CLIENT_SECRET }
-      : { accountId: runtime.ZOOM_ACCOUNT_3_ACCOUNT_ID, clientId: runtime.ZOOM_ACCOUNT_3_CLIENT_ID, clientSecret: runtime.ZOOM_ACCOUNT_3_CLIENT_SECRET };
+  // Each key reads only its own bindings. ZOOM_ACCOUNT_4 (the new Zoom Account 2)
+  // never falls back to the legacy ZOOM_ACCOUNT_2_* credentials, or vice versa.
+  const credentials: Record<ZoomProviderAccountKey, { accountId?: string; clientId?: string; clientSecret?: string }> = {
+    ZOOM_ACCOUNT_1: { accountId: runtime.ZOOM_ACCOUNT_ID, clientId: runtime.ZOOM_CLIENT_ID, clientSecret: runtime.ZOOM_CLIENT_SECRET },
+    ZOOM_ACCOUNT_2: { accountId: runtime.ZOOM_ACCOUNT_2_ACCOUNT_ID, clientId: runtime.ZOOM_ACCOUNT_2_CLIENT_ID, clientSecret: runtime.ZOOM_ACCOUNT_2_CLIENT_SECRET },
+    ZOOM_ACCOUNT_3: { accountId: runtime.ZOOM_ACCOUNT_3_ACCOUNT_ID, clientId: runtime.ZOOM_ACCOUNT_3_CLIENT_ID, clientSecret: runtime.ZOOM_ACCOUNT_3_CLIENT_SECRET },
+    ZOOM_ACCOUNT_4: { accountId: runtime.ZOOM_ACCOUNT_4_ACCOUNT_ID, clientId: runtime.ZOOM_ACCOUNT_4_CLIENT_ID, clientSecret: runtime.ZOOM_ACCOUNT_4_CLIENT_SECRET },
+  };
+  const values = credentials[providerAccountKey];
   const accountId = values.accountId?.trim();
   const clientId = values.clientId?.trim();
   const clientSecret = values.clientSecret?.trim();
