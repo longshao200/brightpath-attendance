@@ -21,7 +21,7 @@ test("Account 2 routing, creation, persistence and verification remain account-q
   assert.match(lifecycle, /createZoomMeeting\(providerAccountKey/);
   assert.match(lifecycle, /provider_meeting_id=\?,provider_status='CREATING'/);
   assert.match(lifecycle, /verifyExactMeeting\(providerAccountKey/);
-  assert.match(api, /providerAccountKey === ZOOM_ACCOUNT_1[\s\S]*ZOOM_ACCOUNT_2_ACCOUNT_ID/);
+  assert.match(api, /ZOOM_ACCOUNT_2: \{ accountId: runtime\.ZOOM_ACCOUNT_2_ACCOUNT_ID, clientId: runtime\.ZOOM_ACCOUNT_2_CLIENT_ID, clientSecret: runtime\.ZOOM_ACCOUNT_2_CLIENT_SECRET \}/);
 });
 
 test("provider diagnostics expose outcomes and routes without credential values", async () => {

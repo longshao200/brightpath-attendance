@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import pg from "pg";
 
-const VALID_KEYS = ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2", "ZOOM_ACCOUNT_3"];
+const VALID_KEYS = ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_2", "ZOOM_ACCOUNT_3", "ZOOM_ACCOUNT_4"];
 const REQUIRED_SECRET_BINDINGS = [
   "ZOOM_ACCOUNT_ID",
   "ZOOM_CLIENT_ID",
@@ -12,6 +12,9 @@ const REQUIRED_SECRET_BINDINGS = [
   "ZOOM_ACCOUNT_3_ACCOUNT_ID",
   "ZOOM_ACCOUNT_3_CLIENT_ID",
   "ZOOM_ACCOUNT_3_CLIENT_SECRET",
+  "ZOOM_ACCOUNT_4_ACCOUNT_ID",
+  "ZOOM_ACCOUNT_4_CLIENT_ID",
+  "ZOOM_ACCOUNT_4_CLIENT_SECRET",
 ];
 
 const scalar = (result, key) => Number(result.rows[0]?.[key] ?? 0);
@@ -29,7 +32,8 @@ async function verifyRemoteSecretBindings(accountId, apiToken) {
     checked: true,
     account1BindingsPresent: REQUIRED_SECRET_BINDINGS.slice(0, 3).every((name) => secretNames.has(name)),
     account2BindingsPresent: REQUIRED_SECRET_BINDINGS.slice(3, 6).every((name) => secretNames.has(name)),
-    account3BindingsPresent: REQUIRED_SECRET_BINDINGS.slice(6).every((name) => secretNames.has(name)),
+    account3BindingsPresent: REQUIRED_SECRET_BINDINGS.slice(6, 9).every((name) => secretNames.has(name)),
+    account4BindingsPresent: REQUIRED_SECRET_BINDINGS.slice(9).every((name) => secretNames.has(name)),
   };
 }
 
@@ -49,7 +53,7 @@ export async function verifyStagingZoomProviderIdentity({
       client.query(`SELECT table_name,column_name,is_nullable FROM information_schema.columns WHERE table_schema='brightpath' AND table_name IN ('zoom_class_mappings','zoom_booking_requests') AND column_name='provider_account_key' ORDER BY table_name`),
       client.query(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='brightpath.zoom_class_mappings'::regclass AND contype='p'`),
       client.query(`SELECT indexname,indexdef FROM pg_indexes WHERE schemaname='brightpath' AND tablename='zoom_class_mappings' ORDER BY indexname`),
-      client.query(`SELECT COUNT(*)::bigint AS total, COUNT(*) FILTER (WHERE provider_account_key='ZOOM_ACCOUNT_1')::bigint AS account_1, COUNT(*) FILTER (WHERE provider_account_key='ZOOM_ACCOUNT_2')::bigint AS account_2, COUNT(*) FILTER (WHERE provider_account_key='ZOOM_ACCOUNT_3')::bigint AS account_3 FROM brightpath.zoom_class_mappings`),
+      client.query(`SELECT COUNT(*)::bigint AS total, COUNT(*) FILTER (WHERE provider_account_key='ZOOM_ACCOUNT_1')::bigint AS account_1, COUNT(*) FILTER (WHERE provider_account_key='ZOOM_ACCOUNT_2')::bigint AS account_2, COUNT(*) FILTER (WHERE provider_account_key='ZOOM_ACCOUNT_3')::bigint AS account_3, COUNT(*) FILTER (WHERE provider_account_key='ZOOM_ACCOUNT_4')::bigint AS account_4 FROM brightpath.zoom_class_mappings`),
       client.query(`SELECT COUNT(*)::bigint AS count FROM brightpath.zoom_class_mappings WHERE provider_account_key IS NULL OR provider_account_key <> ALL($1::text[])`, [VALID_KEYS]),
       client.query(`SELECT COUNT(*)::bigint AS count FROM (SELECT provider_account_key,zoom_meeting_id FROM brightpath.zoom_class_mappings GROUP BY provider_account_key,zoom_meeting_id HAVING COUNT(*)>1) duplicates`),
       client.query(`SELECT COUNT(*)::bigint AS count FROM (SELECT class_id FROM brightpath.zoom_class_mappings WHERE disposition='LINKED' GROUP BY class_id HAVING COUNT(*)>1) duplicates`),
@@ -74,6 +78,7 @@ export async function verifyStagingZoomProviderIdentity({
         account1: scalar(mappingCounts, "account_1"),
         account2: scalar(mappingCounts, "account_2"),
         account3: scalar(mappingCounts, "account_3"),
+        account4: scalar(mappingCounts, "account_4"),
         invalidOrNull: scalar(invalidMappings, "count"),
         duplicateProviderIdentities: scalar(duplicateIdentities, "count"),
         duplicateLinkedClasses: scalar(duplicateClasses, "count"),
@@ -86,7 +91,8 @@ export async function verifyStagingZoomProviderIdentity({
       providerConfiguration: {
         account1BindingsDeclared: REQUIRED_SECRET_BINDINGS.slice(0, 3).every((name) => declaredSecrets.has(name)),
         account2BindingsDeclared: REQUIRED_SECRET_BINDINGS.slice(3, 6).every((name) => declaredSecrets.has(name)),
-        account3BindingsDeclared: REQUIRED_SECRET_BINDINGS.slice(6).every((name) => declaredSecrets.has(name)),
+        account3BindingsDeclared: REQUIRED_SECRET_BINDINGS.slice(6, 9).every((name) => declaredSecrets.has(name)),
+        account4BindingsDeclared: REQUIRED_SECRET_BINDINGS.slice(9).every((name) => declaredSecrets.has(name)),
         remote: remoteSecrets,
       },
     };

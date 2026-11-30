@@ -43,7 +43,10 @@
        "ZOOM_ACCOUNT_2_CLIENT_SECRET",
        "ZOOM_ACCOUNT_3_ACCOUNT_ID",
        "ZOOM_ACCOUNT_3_CLIENT_ID",
-       "ZOOM_ACCOUNT_3_CLIENT_SECRET"
+       "ZOOM_ACCOUNT_3_CLIENT_SECRET",
+       "ZOOM_ACCOUNT_4_ACCOUNT_ID",
+       "ZOOM_ACCOUNT_4_CLIENT_ID",
+       "ZOOM_ACCOUNT_4_CLIENT_SECRET"
     ]
   },
   "durable_objects": { "bindings": [{ "name": "TEACHER_UPDATES", "class_name": "TeacherUpdates" }] },

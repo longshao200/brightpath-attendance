@@ -29,7 +29,7 @@ import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mj
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
-import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
+import { ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 import { planZoomAccountMigrations, ZOOM_ACCOUNT_MIGRATION_ACTION } from "@/lib/zoom-account-migration.mjs";
 
 type Payload = Record<string, unknown> & { action?: string };
@@ -1103,7 +1103,7 @@ export async function POST(request: Request) {
           if (importingExistingZoomMeeting) {
             const linkedSource = await db.prepare(`${zoomImportOwnershipSelect} WHERE m.class_id=? AND m.provider_account_key=? AND m.zoom_meeting_id=? AND m.disposition='LINKED' LIMIT 1`)
               .bind(classId, importedProviderAccountKey, importedMeetingId).first<Record<string, unknown>>();
-            if (!linkedSource || (importedProviderAccountKey === "ZOOM_ACCOUNT_3" && (!text(importSource?.hostId) || text(importSource?.hostId) !== linkedSource.zoom_host_id))) return Response.json({ error: "This Class mutation ID belongs to a different imported Zoom meeting.", code: "ZOOM_IMPORT_SOURCE_CHANGED" }, { status: 409 });
+            if (!linkedSource || (zoomAccountRequiresHostIdentity(importedProviderAccountKey) && (!text(importSource?.hostId) || text(importSource?.hostId) !== linkedSource.zoom_host_id))) return Response.json({ error: "This Class mutation ID belongs to a different imported Zoom meeting.", code: "ZOOM_IMPORT_SOURCE_CHANGED" }, { status: 409 });
             if (zoomImportDisposition(linkedSource) !== "LINKED") return Response.json({ error: "This Zoom meeting mapping needs review before importing. No ownership was changed.", code: "ZOOM_IMPORT_MAPPING_REVIEW_REQUIRED" }, { status: 409 });
             const nameSync = await syncZoomClassMeetingNames(classId, user.id);
             return Response.json({ ok: true, classSaved: true, id: classId, classId, class: { ...existing, zoom_meeting_id: importedMeetingId }, retried: true, zoomSync: nameSync.status });

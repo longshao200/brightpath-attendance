@@ -1,4 +1,4 @@
-import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
+import { isZoomProviderAccountKey, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 import {zoomMeetingJoinUrl} from "@/lib/zoom-schedule-projection.mjs";
 import { getDb } from "@/lib/server-auth";
 import { createZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey, type CreateZoomMeetingInput } from "@/lib/zoom-api";
@@ -87,7 +87,7 @@ export async function cancelRestoredZoomProvider(occurrenceId:string,guard?:()=>
   const account=state.providerAccountKey as ZoomProviderAccountKey,token=await getZoomAccessToken(account);
   if(guard&&!await guard())throw new Error("The exact original restored meeting changed before cancellation.");
   try {
-    if (account === "ZOOM_ACCOUNT_3") {
+    if (zoomAccountRequiresHostIdentity(account)) {
       const meeting = (await getZoomMeeting(account, token, Number(state.meetingId))).data;
       if (!state.hostId || meeting.host_id !== state.hostId || String(meeting.id) !== String(state.meetingId)) throw new Error("zoom_restored_provider_identity_mismatch");
     }

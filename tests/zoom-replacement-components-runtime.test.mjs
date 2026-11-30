@@ -181,10 +181,10 @@ test('Zoom Schedule selects Account 3, filters the board, and prefills Add Sched
   const runtime = ui(h, null);
   let tree = await runtime.settle();
   const radios = () => elements(tree).filter(node => node.props.role === 'radio');
-  assert.deepEqual(radios().map(text), ['Zoom Account 1', 'Zoom Account 2', 'Zoom Account 3']);
+  assert.deepEqual(radios().map(text), ['Zoom Account 1', 'Zoom Account 2', 'Zoom Account 3', 'Zoom Account 2 (New)']);
   radios()[2].props.onClick();
   tree = runtime.draw();
-  assert.deepEqual(radios().map(node => node.props['aria-checked']), [false, false, true]);
+  assert.deepEqual(radios().map(node => node.props['aria-checked']), [false, false, true, false]);
   const events = elements(tree).filter(node => node.props['data-zoom-card'] === 'true');
   assert.ok(events.some(node => text(node).includes(formatters.displayTime('12:00'))));
   assert.ok(events.every(node => !text(node).includes(formatters.displayTime('09:00'))));

@@ -3,7 +3,7 @@ import { currentSessionHash, getDb, requireUser } from "@/lib/server-auth";
 import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, ZoomApiError, type ZoomProviderAccountKey } from "@/lib/zoom-api";
 import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch, zoomImportOwnershipSelect, zoomImportDisposition, zoomImportMutationId } from "@/lib/zoom-import.mjs";
 import { mapWithConcurrency } from "@/lib/bounded-concurrency.mjs";
-import { isZoomProviderAccountKey, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
+import { isZoomProviderAccountKey, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 
 type Row = Record<string, unknown>;
 type ImportStage = "user_authorization" | "database_initialization" | "zoom_oauth_token_acquisition" | "list_zoom_users" | "list_zoom_meetings" | "get_zoom_meeting_details" | "query_zoom_class_mappings" | "query_classes" | "query_teachers" | "meeting_normalization";
@@ -90,7 +90,7 @@ async function loadProviderAccount(providerAccountKey: ZoomProviderAccountKey) {
     if (listedMeeting.type === 8 && Number.isSafeInteger(Number(parentMeetingId))) {
       try {
         const detailedMeeting = (await getZoomMeeting(providerAccountKey, token, Number(parentMeetingId))).data;
-        if (String(detailedMeeting.id) !== String(parentMeetingId) || (providerAccountKey === "ZOOM_ACCOUNT_3" && detailedMeeting.host_id !== host.id)) {
+        if (String(detailedMeeting.id) !== String(parentMeetingId) || (zoomAccountRequiresHostIdentity(providerAccountKey) && detailedMeeting.host_id !== host.id)) {
           return null;
         }
         logRecurrenceShape("detail", detailedMeeting as unknown as Row);
@@ -104,7 +104,7 @@ async function loadProviderAccount(providerAccountKey: ZoomProviderAccountKey) {
   return hydratedEntries.flatMap((entry) => {
     if (!entry) return [];
     const { host, meeting } = entry;
-    if (providerAccountKey === "ZOOM_ACCOUNT_3" && (!host.id || meeting.host_id !== host.id)) return [];
+    if (zoomAccountRequiresHostIdentity(providerAccountKey) && (!host.id || meeting.host_id !== host.id)) return [];
     const hostName = host.display_name || `${host.first_name ?? ""} ${host.last_name ?? ""}`.trim() || host.email || "Unknown Zoom host";
     return [normalizeZoomMeeting(meeting, hostName, providerAccountKey)];
   });
@@ -224,7 +224,7 @@ export async function GET(request: Request) {
       // A released meeting may retain its original deterministic Class as history.
       // Only that collision needs a fresh review ID; retries retain the saved draft.
       const importMutationId = zoomImportDisposition(mapping) === "UNLINKED" && occupied.has(zoomImportMutationId(normalized.providerAccountKey, normalized.meetingId)) ? crypto.randomUUID() : undefined;
-      const disposition = normalized.providerAccountKey === "ZOOM_ACCOUNT_3" && mapping?.zoom_host_id !== normalized.hostId && zoomImportDisposition(mapping) === "LINKED"
+      const disposition = zoomAccountRequiresHostIdentity(normalized.providerAccountKey) && mapping?.zoom_host_id !== normalized.hostId && zoomImportDisposition(mapping) === "LINKED"
         ? "REVIEW_REQUIRED" : zoomImportDisposition(mapping);
       const verified = disposition === "LINKED";
       const linkedClass = verified && mapping?.class_id ? classes.results.find((row) => row.id === mapping.class_id) : null;
@@ -248,7 +248,7 @@ export async function POST(request: Request) {
     const body = await request.json() as Row;
     const action = clean(body.action), meetingId = clean(body.meetingId), hostId = clean(body.hostId), topic = clean(body.topic);
     const providerAccountKey = providerAccount(body.providerAccountKey);
-    if (!meetingId || !providerAccountKey || (providerAccountKey === "ZOOM_ACCOUNT_3" && !hostId)) return Response.json({ error: "Zoom provider identity is required." }, { status: 400 });
+    if (!meetingId || !providerAccountKey || (zoomAccountRequiresHostIdentity(providerAccountKey) && !hostId)) return Response.json({ error: "Zoom provider identity is required." }, { status: 400 });
     const db = getDb();
     const existing = await db.prepare(`${zoomImportOwnershipSelect} WHERE m.provider_account_key=? AND m.zoom_meeting_id=? LIMIT 1`).bind(providerAccountKey, meetingId).first<Row>();
     if (existing) {

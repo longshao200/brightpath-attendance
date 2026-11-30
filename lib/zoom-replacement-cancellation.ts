@@ -1,4 +1,4 @@
-import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
+import { isZoomProviderAccountKey, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 import { savedZoomReplacementHost } from "@/lib/zoom-one-off-booking";
 import { getDb } from "@/lib/server-auth";
 import { getZoomAccessToken, getZoomMeeting, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey } from "@/lib/zoom-api";
@@ -49,7 +49,7 @@ export async function confirmZoomReplacementCancellation(replacement: Row, actor
       if (state.phase==='READY') {
         state = await save(state,{...state,phase:'CANCELLING'});
         if(state.phase!=='CONFIRMED')try {
-          if (account === "ZOOM_ACCOUNT_3") {
+          if (zoomAccountRequiresHostIdentity(account)) {
             const hostId = override ? override.hostId : await savedZoomReplacementHost(booking?.id, account, meetingId);
             const meeting = (await getZoomMeeting(providerAccountKey, token, Number(meetingId))).data;
             if (!hostId || meeting.host_id !== hostId || String(meeting.id) !== meetingId) throw new ZoomApiError(409);
