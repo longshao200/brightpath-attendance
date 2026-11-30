@@ -17,9 +17,10 @@ import * as projection from '../../lib/zoom-schedule-projection.mjs';
 import { ZoomTokenCache } from '../../lib/zoom-token-cache.mjs';
 import { shouldReconcileZoomSlot } from '../../lib/zoom-slot-reconciliation.mjs';
 import { mapWithConcurrency } from '../../lib/bounded-concurrency.mjs';
+import * as migrationCenter from '../../lib/zoom-migration-center.mjs';
 const read = name => readFile(new URL(`../../${name}`, import.meta.url), 'utf8');
-const [authSource, zoomSource, syncSource, oneOffSource, appSource, scheduleSource, importSource] = await Promise.all([
-  'lib/server-auth.ts', 'lib/zoom-api.ts', 'lib/zoom-class-sync.ts', 'lib/zoom-one-off-booking.ts', 'app/api/app/route.ts', 'app/api/zoom-schedule/route.ts', 'app/api/zoom-import/route.ts',
+const [authSource, zoomSource, syncSource, oneOffSource, appSource, scheduleSource, importSource, migrationCenterSource] = await Promise.all([
+  'lib/server-auth.ts', 'lib/zoom-api.ts', 'lib/zoom-class-sync.ts', 'lib/zoom-one-off-booking.ts', 'app/api/app/route.ts', 'app/api/zoom-schedule/route.ts', 'app/api/zoom-import/route.ts', 'app/api/zoom-migration-center/route.ts',
 ].map(read));
 
 export async function zoomRepairFixture(t, postgres = false, v3 = false, notifications = {}) {
@@ -81,7 +82,7 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
     throw new Error(`Unexpected fake Zoom call: ${method} ${target.pathname}`);
   };
   const zoom = compile(strip(zoomSource), {env:{ZOOM_LIFECYCLE_V3:v3?'true':undefined,ZOOM_ACCOUNT_ID:'account-1',ZOOM_CLIENT_ID:'qa-client',ZOOM_CLIENT_SECRET:'qa-secret',ZOOM_ACCOUNT_2_ACCOUNT_ID:'account-2',ZOOM_ACCOUNT_2_CLIENT_ID:'qa-client-2',ZOOM_ACCOUNT_2_CLIENT_SECRET:'qa-secret-2',ZOOM_ACCOUNT_3_ACCOUNT_ID:'account-3',ZOOM_ACCOUNT_3_CLIENT_ID:'qa-client-3',ZOOM_ACCOUNT_3_CLIENT_SECRET:'qa-secret-3',ZOOM_ACCOUNT_4_ACCOUNT_ID:'account-4',ZOOM_ACCOUNT_4_CLIENT_ID:'qa-client-4',ZOOM_ACCOUNT_4_CLIENT_SECRET:'qa-secret-4'},ZoomTokenCache,fetch}, 'return {getZoomAccessToken,getZoomMeeting,updateZoomMeeting,createZoomMeeting,deleteZoomMeeting,deleteZoomMeetingOccurrence,listZoomUsers,listZoomMeetings,ZOOM_ACCOUNT_1,ZOOM_ACCOUNT_2,ZoomApiError,zoomLifecycleV3Enabled,patchZoomMeetingOccurrence};');
-  const sync = compile(strip(syncSource), {...classFeedback,...h.deps,...zoom,...recurrence,...lifecycle,...importModel,shouldReconcileZoomSlot}, 'return {prepareZoomClassImport,reconcileZoomClassSlots,syncZoomClassMeetingNames,safeReconcileZoomClassMeeting,removeZoomClassOccurrence,restoreZoomClassOccurrence};');
+  const sync = compile(strip(syncSource), {...classFeedback,...h.deps,...zoom,...recurrence,...lifecycle,...importModel,shouldReconcileZoomSlot}, 'return {prepareZoomClassImport,reconcileZoomClassSlots,runZoomAccountMigrations,syncZoomClassMeetingNames,safeReconcileZoomClassMeeting,removeZoomClassOccurrence,restoreZoomClassOccurrence};');
   const oneOff = compile(strip(oneOffSource), {...h.deps,...zoom}, 'return {createOrVerifyZoomBookingMeeting,savedZoomReplacementHost};');
   const deps = {...classFeedback,...h.deps,...auth,...zoom,...sync,...oneOff,...permissions,...scheduling,...replacement,...occupancy,...accounts,...projection,...importModel,mapWithConcurrency};
   const app = compile(strip(appSource), deps, 'return {POST,GET};');
@@ -89,13 +90,14 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
   const schedule = compile(strip(scheduleSource), scheduleDeps, 'return {POST,GET,approvalOriginalLesson,processApprovedZoomExtras};');
   const bookReplacement=compile(strip(await read('lib/zoom-replacement-booking-lifecycle.ts')),{...deps,...lifecycle},'return bookZoomReplacement;');
   const imports = compile(strip(importSource), deps, 'return {POST,GET};');
+  const migrations = compile(strip(migrationCenterSource), {...deps,...migrationCenter}, 'return {POST,GET};');
   const teacherView = async actor => {
     const cookie = await auth.createTeacherViewCookie(h.request('qa-admin','/api/auth/teacher-view'), `qa-${actor}`);
     return `${h.cookies['qa-admin']}; ${cookie.split(';')[0]}`;
   };
   const call = async (actor, route, body, cookie = h.cookies[actor]) => {
     const req = new Request(`https://qa.local/api/${route}?weekStart=${date}`, {method:body?'POST':'GET',headers:{cookie:cookie??'',...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
-    const handlers = route === 'app' ? app : route === 'zoom-import' ? imports : schedule;
+    const handlers = route === 'app' ? app : route === 'zoom-import' ? imports : route === 'zoom-migration-center' ? migrations : schedule;
     const response = await handlers[body?'POST':'GET'](req);
     return {status:response.status,body:await response.json()};
   };

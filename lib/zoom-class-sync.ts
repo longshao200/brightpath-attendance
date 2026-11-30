@@ -339,6 +339,39 @@ async function migrateZoomClassAccount(receipt: { id: string; raw: string; state
   }
 }
 
+/** The Class's ACTIVE Zoom Weekly Schedules and LINKED slot mappings, as the migration engine reads them. */
+async function zoomMigrationFrame(classId: string) {
+  const db = getDb();
+  const desired = await db.prepare(`SELECT ws.id AS class_slot_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,ws.platform_type,ws.status,
+    c.id AS class_id,c.name,c.subject,pm.provider_account_key,pm.status AS provider_mapping_status,pm.external_resource_id
+    FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
+    LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
+    WHERE ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'
+    ORDER BY ws.created_at,ws.id`).bind(classId).all<Row>();
+  const linked = await db.prepare("SELECT class_id,provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id,zoom_topic_snapshot,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' AND class_slot_id IS NOT NULL").bind(classId).all<Row>();
+  return { desired: desired.results, linked: linked.results };
+}
+
+/**
+ * Migration Center (Issue #358): run only the named open migration receipts of
+ * one Class through the same verified engine Edit Class uses. Unlike
+ * reconcileZoomClassSlots it does not PATCH, retire or create any other
+ * meeting of the Class. Receipts that are not open are skipped, so a repeated
+ * request after a commit makes no provider call.
+ */
+export async function runZoomAccountMigrations(classId: string, actedByAccountId: string, migrationIds: string[]) {
+  const wanted = new Set(migrationIds.map(String));
+  const results: ZoomAccountMigrationResult[] = [];
+  let providerRequests = 0;
+  for (const receipt of await openZoomAccountMigrations(classId)) {
+    if (!wanted.has(receipt.id)) continue;
+    // Re-read per receipt: an earlier commit in this loop changed the mappings.
+    const frame = await zoomMigrationFrame(classId);
+    results.push(await migrateZoomClassAccount(receipt, frame.desired, frame.linked, actedByAccountId, () => { providerRequests += 1; }));
+  }
+  return { results, providerRequests };
+}
+
 /** One shared provider resource is reconciled once, with all of its proven slots. */
 async function reconcileSharedZoomSlots(mapping: Row, slots: Row[], actorId: string, changedSlotIds: string[] | undefined, onRequest: () => void) {
   const account = String(mapping.provider_account_key) as ZoomProviderAccountKey;

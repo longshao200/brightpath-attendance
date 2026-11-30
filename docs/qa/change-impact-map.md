@@ -22,6 +22,7 @@ Canonical project brain:
 | Create/Edit Class and Weekly Slots | Class Model V2, slot identity, future recurrence, teacher/platform | Zoom and Calendar if applicable, Timetable, Attendance, Reports, UI refresh | CLS, LES, TIM, RF, CAL, ZM, HIS, RPT, QR |
 | Regular / Replacement / Extra / Substitute | exact occurrence lifecycle, source linkage, assigned teacher | Zoom provider resource, Google event, Attendance, Timetable | LES, ZM, CAL, QR, TIM, HIS |
 | Zoom Import / booking / approvals / restore | account + meeting ID, slots, provider lifecycle, idempotency | imported siblings, Class Detail, Timetable, Calendar, Attendance | ZM, CLS, LES, RF |
+| Zoom Migration Center (temporary, old Zoom Account 2 -> new, Issue #358) | Main Admin only, per-Class receipt and idempotency, verified create -> read-back -> mapping switch, old meeting untouched | Class Detail, Zoom Schedule join link, Timetable refresh; Bookings and REVIEW Classes stay on old account (see `docs/qa/zoom-migration-center.md`, MC-01..MC-08) | ZM, CLS, AUTH, RF |
 | Start QR / manual check-in / finalize | valid lesson, OPEN/CLOSED session, QR token, eligible enrolments | History, Reports, Lesson Note, teacher live updates | QR, HIS, RPT, RF |
 | Attendance corrections and History | session/student identity, permission, original QR provenance | reports PDF, counts, lessons closed state | HIS, QR, RPT |
 | Reports / Class Student List | scope/period, active roster vs historical attendance, PDF and XLSX | Class/student identity, history filters, permission | RPT, HIS, STU |

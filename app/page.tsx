@@ -49,6 +49,7 @@ import { TeacherTimetable } from "@/components/teacher-timetable";
 import { TeacherWeeklyBoard } from "@/components/teacher-weekly-board";
 import { ClassStudentsDialog } from "@/components/class-students-dialog";
 import { ZoomSchedule, type ZoomBookingContext } from "@/components/zoom-schedule";
+import { ZoomMigrationCenter } from "@/components/zoom-migration-center";
 import { defaultScheduleLessonPlatform } from "@/lib/lesson-platform.mjs";
 import { linkedPlatformLabel } from "@/lib/zoom-platform-label.mjs";
 import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/class-students-view.mjs";
@@ -156,7 +157,7 @@ function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeache
     <Button type="button" variant="outline" className="border-dashed" onClick={() => { const startDate = getMalaysiaDefaults().date; const teacherId = preferredTeacherId && team.includes(preferredTeacherId) ? preferredTeacherId : team[0]; setSlots([...slots, { id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(startDate), startDate, startTime: "09:00", endTime: "10:00", platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", assignmentMode: teacherId ? "FIXED" : "TEAM", teacherIds: teacherId ? [teacherId] : [] }]); }}><Plus /> Add another weekly time</Button>
   </section>;
 }
-type View = "dashboard" | "timetable" | "zoom" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports" | "recovery" | "settings";
+type View = "dashboard" | "timetable" | "zoom" | "students" | "teachers" | "classes" | "attendance" | "history" | "reports" | "recovery" | "zoomMigration" | "settings";
 
 function activeRosterForClass(data: Data, classId: unknown) {
   const classStudents = Array.isArray(data.classStudents) ? data.classStudents : [];
@@ -183,6 +184,7 @@ const labels: Record<View, string> = {
   history: "Attendance History",
   reports: "Reports",
   recovery: "Recovery Center",
+  zoomMigration: "Zoom Migration Center",
   settings: "Settings",
 };
 
@@ -3329,6 +3331,8 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     { id: "history", icon: History },
     { id: "reports", icon: BarChart3 },
     { id: "recovery", icon: RotateCcw, admin: true },
+    // Temporary (Issue #358): remove this entry to hide the page; no data goes with it.
+    { id: "zoomMigration", icon: Video, admin: true },
     { id: "settings", icon: Settings },
   ];
   const visible = nav.filter((item) => (!item.admin || user.role === "MAIN_ADMIN") && (item.id !== "zoom" || user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled));
@@ -3753,6 +3757,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
           )}
           {view === "reports" && <ReportsPanel onRun={()=>setReportResults(true)} onBack={()=>setReportResults(false)} results={reportResults} data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
           {view === "recovery" && user.role === "MAIN_ADMIN" && <RecoveryCenter refreshApp={load} />}
+          {view === "zoomMigration" && user.role === "MAIN_ADMIN" && <ZoomMigrationCenter refreshApp={load} />}
         </div>
       </main>
       {dialog && dialog !== "teacher" && <RecordDialog key={dialog === "class" && importClassQueue.length ? `zoom-import-${importClassIndex}` : dialog} kind={dialog} open data={data} calendarConnection={calendarConnection} classPrefill={dialog === "class" ? importClassQueue[importClassIndex] ?? null : null} reviewPosition={importClassIndex + 1} reviewTotal={importClassQueue.length || 1} initialClassId={dialog === "student" ? returnClassId ?? "" : ""} onClose={(saved) => {
