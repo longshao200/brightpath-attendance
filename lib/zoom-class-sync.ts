@@ -196,12 +196,12 @@ function migrationGuard(db: ReturnType<typeof getDb>, id: string, actorId: strin
  * one guarded transaction. Never POSTs, PATCHes or deletes either meeting and
  * never rewrites the valid target mapping's account, meeting or host.
  */
-async function completeAppliedZoomMigration(id: string, raw: string, state: Row, applied: Row, slots: Row[], ordered: Row[], input: CreateZoomMeetingInput & { recurrence: NonNullable<CreateZoomMeetingInput["recurrence"]> }, token: string, actorId: string, onRequest: () => void) {
+async function completeAppliedZoomMigration(id: string, raw: string, state: Row, applied: Row, slots: Row[], ordered: Row[], input: CreateZoomMeetingInput & { recurrence: NonNullable<CreateZoomMeetingInput["recurrence"]> }, token: string, actorId: string, onRequest: () => void, copyAndSwitch = false) {
   const to = String(state.toAccount) as ZoomProviderAccountKey, meetingId = String(state.meetingId), hostId = String(state.hostId);
   onRequest();
   const meeting = (await getZoomMeeting(to, token, Number(meetingId))).data as unknown as Row;
   const issues = zoomMigrationMeetingIssues(meeting, { meetingId, hostId, agenda: zoomAccountMigrationAgenda(String(state.operationId)), account: to, topic: input.topic, duration: input.duration,
-    startTime: String(ordered[0].start_time).slice(0,5), weeklyDays: input.recurrence.weeklyDays, startDates: slots.map(slot => String(slot.start_date)) });
+    startTime: String(ordered[0].start_time).slice(0,5), weeklyDays: input.recurrence.weeklyDays, startDates: slots.map(slot => String(slot.start_date)) }, { identityOnly: copyAndSwitch });
   const fields = [...issues.identity, ...issues.schedule];
   if (fields.length) throw new ZoomMigrationError(`The linked Zoom meeting on the target account could not be verified (${fields.join(", ")}). Nothing was changed; the saved mapping and both meetings are retained.`);
   const db = getDb(), commitId = crypto.randomUUID(), classId = applied.class_id;
@@ -229,7 +229,7 @@ async function completeAppliedZoomMigration(id: string, raw: string, state: Row,
  * swap commits. Every phase is recorded before the next provider call, so a
  * retry resumes the same operation and never POSTs a second meeting.
  */
-async function migrateZoomClassAccount(receipt: { id: string; raw: string; state: Row }, desired: Row[], existing: Row[], actorId: string, onRequest: () => void): Promise<ZoomAccountMigrationResult> {
+async function migrateZoomClassAccount(receipt: { id: string; raw: string; state: Row }, desired: Row[], existing: Row[], actorId: string, onRequest: () => void, copyAndSwitch = false): Promise<ZoomAccountMigrationResult> {
   let { raw, state } = receipt;
   const from = String(state.fromAccount), to = String(state.toAccount) as ZoomProviderAccountKey;
   const slotIds = (state.slotIds as string[]).map(String);
@@ -255,7 +255,7 @@ async function migrateZoomClassAccount(receipt: { id: string; raw: string; state
     step = "token";
     const token = await getZoomAccessToken(to);
     step = "read_back";
-    if (applied) return { ...base, status: "COMMITTED", meetingId: await completeAppliedZoomMigration(receipt.id, raw, state, applied, slots, ordered, input, token, actorId, onRequest) };
+    if (applied) return { ...base, status: "COMMITTED", meetingId: await completeAppliedZoomMigration(receipt.id, raw, state, applied, slots, ordered, input, token, actorId, onRequest, copyAndSwitch) };
     if (!owner) throw new ZoomMigrationError("The original Zoom meeting mapping changed. Refresh Class details before retrying; nothing was migrated.");
     if (state.phase === "READY") {
       step = "host_list";
@@ -315,9 +315,9 @@ async function migrateZoomClassAccount(receipt: { id: string; raw: string; state
       }
     };
     let meeting = await readBack();
-    let issues = zoomMigrationMeetingIssues(meeting, expected);
+    let issues = zoomMigrationMeetingIssues(meeting, expected, { identityOnly: copyAndSwitch });
     if (issues.identity.length) throw new ZoomMigrationError(`The new Zoom meeting identity could not be verified (${issues.identity.join(", ")}). It was not linked; the original association is retained.`);
-    if (issues.schedule.length) {
+    if (!copyAndSwitch && issues.schedule.length) {
       // Our own unlinked meeting only. The original meeting is never PATCHed.
       step = "update_new_meeting";
       onRequest();
@@ -373,7 +373,8 @@ async function zoomMigrationFrame(classId: string) {
 
 /**
  * Migration Center (Issue #358): run only the named open migration receipts of
- * one Class through the same verified engine Edit Class uses. Unlike
+ * one Class through the existing engine, checking only target identity for
+ * Copy & Switch. Schedule equivalence is not checked and no PATCH is sent. Unlike
  * reconcileZoomClassSlots it does not PATCH, retire or create any other
  * meeting of the Class. Receipts that are not open are skipped, so a repeated
  * request after a commit makes no provider call.
@@ -386,7 +387,7 @@ export async function runZoomAccountMigrations(classId: string, actedByAccountId
     if (!wanted.has(receipt.id)) continue;
     // Re-read per receipt: an earlier commit in this loop changed the mappings.
     const frame = await zoomMigrationFrame(classId);
-    results.push(await migrateZoomClassAccount(receipt, frame.desired, frame.linked, actedByAccountId, () => { providerRequests += 1; }));
+    results.push(await migrateZoomClassAccount(receipt, frame.desired, frame.linked, actedByAccountId, () => { providerRequests += 1; }, true));
   }
   return { results, providerRequests };
 }
