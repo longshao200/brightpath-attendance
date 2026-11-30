@@ -4,12 +4,10 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("Account 2 accepts Basic hosts while deterministically preferring licensed hosts", async () => {
+test("Account 2 one-off booking delegates host selection to the provider-scoped resolver", async () => {
   const lifecycle = await read("lib/zoom-one-off-booking.ts");
-  assert.match(lifecycle, /user\.id\.trim\(\)\.length > 0/);
-  assert.match(lifecycle, /right\.type === 2/);
-  assert.doesNotMatch(lifecycle, /user\.type === undefined \|\| user\.type === 2/);
-  assert.ok(lifecycle.indexOf("licensedPreference") < lifecycle.indexOf("localeCompare"));
+  assert.match(lifecycle, /resolveZoomMeetingHost\(providerAccountKey, token\)/);
+  assert.doesNotMatch(lifecycle, /listZoomUsers|licensedPreference/);
 });
 
 test("Account 2 routing, creation, persistence and verification remain account-qualified", async () => {

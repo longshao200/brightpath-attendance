@@ -253,8 +253,11 @@ export async function resolveZoomMeetingHost(
 
   if (matches.length !== 1) throw fail(matches.length ? "the intended host matched multiple users" : "the intended host was not found among active users");
   const [host] = matches;
-  if (!host.id?.trim() || (host.status && host.status.toLowerCase() !== "active")
-    || (host.type !== 2 && host.type !== 3)) {
+  // Preserve Basic support for the standalone account and the isolated test
+  // host. The three shared-tenant providers require a licensed/on-prem host.
+  const eligible = host.type === 2 || host.type === 3
+    || (host.type === 1 && (providerAccountKey === ZOOM_ACCOUNT_2 || isolated));
+  if (!host.id?.trim() || (host.status && host.status.toLowerCase() !== "active") || !eligible) {
     throw fail("the intended host is inactive or ineligible");
   }
   if (requireSavedHost && host.id !== savedHostId) throw fail("the saved Zoom host is unavailable for this operation");

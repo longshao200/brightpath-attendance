@@ -77,11 +77,16 @@ test('each provider uses its OAuth credentials, matches its Gmail after the owne
   assert.equal(requests.filter(([, method]) => method === 'GET').length, 6);
 });
 
-test('legacy explicit host lookup stays inside Account 2 and ignores Account 4 configuration', async () => {
-  const { api, requests } = fixture({ overrides: { ZOOM_ACCOUNT_4_HOST_EMAIL: '' } });
+test('legacy Account 2 can use its Basic host and ignores Account 4 configuration', async () => {
+  const { api, requests } = fixture({
+    overrides: { ZOOM_ACCOUNT_4_HOST_EMAIL: '' },
+    pages: { 2: { first: { users: [owner, { ...expectedUser(2), type: 1 }] } } },
+  });
   const token = await api.getZoomAccessToken('ZOOM_ACCOUNT_2');
-  const { host } = await api.resolveZoomMeetingHost('ZOOM_ACCOUNT_2', token, { savedHostId: 'host-2', requireSavedHost: true });
+  const { host } = await api.resolveZoomMeetingHost('ZOOM_ACCOUNT_2', token);
   assert.equal(host.id, 'host-2');
+  assert.equal(host.type, 1);
+  assert.equal((await api.resolveZoomMeetingHost('ZOOM_ACCOUNT_2', token, { savedHostId: 'host-2', requireSavedHost: true })).host.id, host.id);
   await assert.rejects(api.resolveZoomMeetingHost('ZOOM_ACCOUNT_2', token, { savedHostId: 'host-4' }), /not found/);
   assert.ok(requests.every(([slot]) => slot === 2));
 });

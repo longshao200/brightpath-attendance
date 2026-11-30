@@ -105,7 +105,7 @@ Add these plain-text vars to `brightpath-attendance-staging` at the next approve
 | `ZOOM_ACCOUNT_3_HOST_EMAIL` | `onlinezoomtuition03@gmail.com` |
 | `ZOOM_ACCOUNT_4_HOST_EMAIL` | `onlinezoomtuition02@gmail.com` |
 
-Keep each provider's existing S2S Account ID, Client ID and Client Secret. Account 2 has no new binding. Its default Gmail happens to be the same as Account 4's, and it resolves that user with its own Account 2 token. An explicit saved legacy host is checked against its own account's active user list. A fresh meeting requires a unique active, eligible host in the selected account. Existing imported/linked meetings keep their stored provider identity.
+Keep each provider's existing S2S Account ID, Client ID and Client Secret. Account 2 has no new binding. Its default Gmail happens to be the same as Account 4's, and it resolves that user with its own Account 2 token. It still supports a Basic host, and an explicit saved legacy host is checked against its own account's active user list. A fresh meeting requires a unique active, eligible host in the selected account. Existing imported/linked meetings keep their stored provider identity.
 
 After an approved staging deployment and authorization to create a real Zoom test meeting:
 
