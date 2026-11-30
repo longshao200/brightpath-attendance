@@ -53,11 +53,11 @@ test("normal save maps the existing meeting before materialization without dupli
   assert.match(appRoute, /materializeFutureRegularLessons\(db, classId, malaysia\.date, 8\)/);
 });
 
-test("legacy provider creation validates a host while V2 uses schedule-level static accounts", async () => {
+test("legacy creation resolves the provider host while V2 uses schedule-level accounts", async () => {
   const [sync, page, hosts] = await Promise.all([read("lib/zoom-class-sync.ts"), read("app/page.tsx"), read("app/api/zoom-hosts/route.ts")]);
-  assert.doesNotMatch(sync, /\?\? users\[0\]/);
-  assert.match(sync, /if \(!requiredHostId\) throw new Error\("zoom_host_required"\)/);
-  assert.match(sync, /users\.find\(\(user\) => user\.id === requiredHostId\)/);
+  const legacy = sync.slice(sync.indexOf("export async function reconcileZoomClassMeeting"), sync.indexOf("export async function safeReconcileZoomClassMeeting"));
+  assert.match(legacy, /getZoomAccessToken\(providerAccountKey\)[\s\S]*?resolveZoomMeetingHost\(providerAccountKey, token, \{ savedHostId \}\)[\s\S]*?createZoomMeeting\(providerAccountKey, token, host\.id/);
+  assert.match(hosts, /resolveZoomMeetingHost\(ZOOM_ACCOUNT_1, await getZoomAccessToken\(ZOOM_ACCOUNT_1\)\)/);
   assert.doesNotMatch(page, /name="zoomHostId" required/);
   assert.match(page, /ZOOM_PROVIDER_ACCOUNTS\.map/);
   assert.match(hosts, /Only the Main Admin can select a Zoom host/);
