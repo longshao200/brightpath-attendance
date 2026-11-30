@@ -21,6 +21,26 @@ Status: source implemented with automated regression tests. Staging deployment a
 - A lost POST response leaves CREATING. The retry looks for the meeting by its operation marker on the recorded host and never POSTs again. If it can't find exactly one, the migration stays pending and reports that.
 - Reverting the account before commit marks the receipt superseded. Choosing the same target again reopens it and reuses any meeting it already created.
 
+## Existing migrated Class recovery (stale Sync failed)
+
+Symptom: Class Detail shows `Zoom · <day> · ZOOM_ACCOUNT_3 · Sync failed` and Retry Zoom setup fails with "The original Zoom meeting mapping changed" or another "original association is retained" message.
+
+The account in that label comes from `class_slot_provider_mappings.provider_account_key`, which the Edit Class save sets to the target account before any Zoom call. It does not prove the mapping moved. "Sync failed" means that pointer is not `ACTIVE` (or the topic snapshot differs).
+
+Cause found in source: the commit batch checked the receipt in its first guard and wrote it in its last statement. On PostgreSQL (READ COMMITTED) a concurrent retry could rewrite the receipt (`VERIFIED` again, new `verifiedAt`) between the two, so the mapping moved to Account 3 while the receipt stayed open. Every later Retry then found an open receipt whose original mapping was gone and failed closed. The receipt is now written first in the batch and the guard checks that it landed, so the swap and the receipt commit together.
+
+Repair: when an open receipt's recorded target meeting and host are already the Class's LINKED mapping on the target account, and the original mapping is no longer linked to the Class, Retry reads that meeting back (GET only) and checks identity, host, operation marker, status, join link, topic, duration, start time and weekly recurrence. If it all matches, one guarded transaction marks the receipt COMMITTED (`reconciledFromPhase` records the old phase), sets the mapping to MATCHED and re-enables the slot pointers that already name the target account. No POST, PATCH or DELETE on either meeting, and the target mapping's account, meeting and host are not rewritten. If the read-back does not match, nothing changes and the error names the mismatched fields.
+
+Read-only staging checks for one Class (replace `:class_id`; run as a read-only DB session):
+
+```sql
+SELECT id, metadata FROM audit_logs WHERE action='ZOOM_ACCOUNT_MIGRATION' AND entity_id=:class_id;
+SELECT provider_account_key, zoom_meeting_id, zoom_host_id, class_slot_id, disposition, reconciliation_state, zoom_topic_snapshot FROM zoom_class_mappings WHERE class_id=:class_id;
+SELECT pm.slot_id, pm.provider_account_key, pm.external_resource_id, pm.status FROM class_slot_provider_mappings pm JOIN class_weekly_slots ws ON ws.id=pm.slot_id WHERE ws.class_id=:class_id AND pm.provider='ZOOM';
+```
+
+Then GET the receipt's `meetingId` on Account 3 (`GET /v2/meetings/{id}`) and confirm `host_id` equals the receipt's `hostId` and `agenda` is `BrightPath Account Migration <operationId>`. The repair applies only when the mapping row is `ZOOM_ACCOUNT_3` + receipt `meetingId` + receipt `hostId`, LINKED, with no LINKED Account 2 row for that meeting. If the mapping is still on Account 2, the migration is genuinely pending and Retry resumes it with the same new meeting.
+
 ## Permissions and scope
 
 - Only the Main Admin can change the Zoom account of a Weekly Schedule that already has a linked meeting (server-side 403 for Teachers and Teacher View). Choosing an account for a slot without a linked meeting is unchanged.
@@ -37,7 +57,7 @@ Status: source implemented with automated regression tests. Staging deployment a
 
 ## Regression coverage
 
-Automated: `tests/zoom-cross-account-migration.test.mjs` (SQLite and PostgreSQL), `tests/zoom-class-provider-lifecycle.test.mjs` (inventory updated to three guarded create sites).
+Automated: `tests/zoom-cross-account-migration.test.mjs` (SQLite and PostgreSQL, including the Account 2 to Account 3 stale-receipt recovery with CREATED and VERIFIED receipts and a fail-closed host mismatch), `tests/zoom-class-provider-lifecycle.test.mjs` (inventory updated to three guarded create sites).
 
 QA families: ZM-08, CLS-03, CLS-04, LES-02, HIS-03, RF-01, CAL-03.
 
@@ -52,6 +72,7 @@ Needs a staging deployment of this branch and separate approval for real Zoom wr
 | MIG-03 | Teacher: try to change a linked slot's account | 403, nothing saved | NOT RUN |
 | MIG-04 | Imported two-weekday meeting, move both slots | One new meeting with both weekdays | NOT RUN |
 | MIG-05 | Check Attendance History, Lesson Notes, Calendar events after MIG-01 | Unchanged | NOT RUN |
+| MIG-07 | Main Admin: existing Account 2 to Account 3 Class showing Sync failed; run the read-only checks above, then Retry Zoom setup once | Receipt COMMITTED, slot shows Account 3 + meeting, no new meeting on Account 3, Account 2 meeting unchanged, Attendance and Lesson Notes unchanged | NOT RUN |
 | MIG-06 | Join link from Zoom Schedule for a future lesson after MIG-01 | New Account 3 meeting link | NOT RUN |
 
 Notion writeback: pending.
