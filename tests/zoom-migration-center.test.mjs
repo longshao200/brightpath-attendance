@@ -536,3 +536,72 @@ test('Tarran recovery rejects non-admins, unrelated classes and stale pointers, 
   assert.match(stale.body.failureReason, /no longer owns/);
   assert.equal(posts(h).length, 0);
 });
+
+for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'} CREATED wrong-host recovery preserves both meetings and atomically switches after lost POST retry`, async t => {
+  const { h, originalId } = await completedTarran(t, postgres);
+  await h.exec("DELETE FROM audit_logs WHERE id=?", [originalId]);
+  const oldId = '82704222860', wrongId = '83637823619';
+  const old = structuredClone(h.meetings.get(`${SOURCE}:${tarranSource}`));
+  const wrong = structuredClone(h.meetings.get(`${TARGET}:${tarranWrong}`));
+  h.meetings.set(`${SOURCE}:${oldId}`, { ...old, id: Number(oldId) });
+  h.meetings.set(`${TARGET}:${wrongId}`, { ...wrong, id: Number(wrongId) });
+  await h.exec("UPDATE classes SET name='2027 S1C 高一商科经济学补习 [许老师]',subject='Economics' WHERE id='qa-fixed'");
+  await h.exec("UPDATE zoom_class_mappings SET provider_account_key=?,zoom_meeting_id=?,zoom_host_id='qa-host' WHERE class_slot_id='qa-fixed-slot'", [SOURCE, oldId]);
+  await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='DISABLED' WHERE slot_id='qa-fixed-slot'", [oldId]);
+  const id = zoomAccountMigrationId('qa-fixed', SOURCE, oldId, TARGET);
+  const initial = { phase:'CREATED',operationId:'incorrect-attempt',classId:'qa-fixed',fromAccount:SOURCE,toAccount:TARGET,
+    fromMeetingId:oldId,fromHostId:'qa-host',meetingId:wrongId,hostId:'shared-owner',slotIds:['qa-fixed-slot'] };
+  await h.exec("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,'qa-admin','ZOOM_ACCOUNT_MIGRATION','CLASS','qa-fixed',?)", [id,JSON.stringify(initial)]);
+  const recover = () => h.call('qa-admin','zoom-migration-center',{action:'recover_created_host',classId:'qa-fixed'});
+  const before = await preserved(h), meetings = structuredClone(h.meetings);
+  const originalMapping = await mapping(h), originalPointer = await pointer(h);
+  h.loseResponse('POST');
+  assert.equal((await recover()).status,502);
+  assert.deepEqual(await mapping(h),originalMapping);
+  assert.deepEqual(await pointer(h),originalPointer);
+  // A changed pointer blocks reconciliation and leaves both mapping and receipt pending.
+  await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='changed' WHERE slot_id='qa-fixed-slot'");
+  assert.equal((await recover()).status,409);
+  await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id=? WHERE slot_id='qa-fixed-slot'",[oldId]);
+  // Change the pointer after the engine reads its frame but before publication.
+  // The transaction guard must roll back both the receipt and mapping switch.
+  let raced = false;
+  h.hook(async call => {
+    if (!raced && call.method==='GET' && call.path.startsWith('/v2/meetings/') && call.path!==`/v2/meetings/${wrongId}`) {
+      raced = true;
+      await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='raced' WHERE slot_id='qa-fixed-slot'");
+    }
+  });
+  assert.equal((await recover()).status,502);
+  h.hook(null);
+  assert.ok(raced);
+  assert.deepEqual(await mapping(h),originalMapping);
+  assert.notEqual((await receipt(h,id)).phase,'COMMITTED');
+  await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id=? WHERE slot_id='qa-fixed-slot'",[oldId]);
+  const observations = [];
+  h.hook(async call => {
+    if(call.method==='GET' && call.path.startsWith('/v2/meetings/') && call.path!==`/v2/meetings/${wrongId}`)
+      observations.push([await mapping(h),await pointer(h)]);
+  });
+  const result = await recover();
+  h.hook(null);
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  const meetingId = result.body.meetingId;
+  assert.ok(observations.length && observations.every(([m,p])=>m.zoom_meeting_id===oldId && p.external_resource_id===oldId && p.status==='DISABLED'));
+  assert.equal((await mapping(h)).zoom_meeting_id,meetingId);
+  assert.equal((await mapping(h)).zoom_host_id,'tarran-target-host');
+  assert.equal((await mapping(h)).provider_account_key,TARGET);
+  assert.equal((await pointer(h)).external_resource_id,meetingId);
+  assert.equal((await pointer(h)).status,'ACTIVE');
+  assert.deepEqual(await preserved(h),before);
+  for(const [key,value] of meetings) assert.deepEqual(h.meetings.get(key),value);
+  assert.deepEqual(posts(h).map(call=>[call.account,call.path]),[[TARGET,'/v2/users/tarran-target-host/meetings']]);
+  assert.ok(h.calls.every(call=>call.account===TARGET && ['GET','POST'].includes(call.method)));
+  assert.deepEqual((await receipt(h,id)).previousAttempt,initial);
+  assert.equal((await receipt(h,id)).phase,'COMMITTED');
+  assert.equal(rowOf((await center(h)).body,'qa-fixed').state,'COMPLETED');
+  const calls = h.calls.length;
+  assert.equal((await recover()).body.meetingId,meetingId);
+  assert.equal(h.calls.length,calls);
+  assert.equal(h.providerCalls(),0);
+});

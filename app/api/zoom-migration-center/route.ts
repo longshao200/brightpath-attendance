@@ -1,5 +1,5 @@
 import { getDb, requireUser } from "@/lib/server-auth";
-import { recoverTarranZoomHost, runZoomAccountMigrations, ZoomMigrationError } from "@/lib/zoom-class-sync";
+import { recoverCreatedZoomHost, recoverTarranZoomHost, runZoomAccountMigrations, ZoomMigrationError } from "@/lib/zoom-class-sync";
 import { ZOOM_ACCOUNT_MIGRATION_ACTION } from "@/lib/zoom-account-migration.mjs";
 import { planZoomMigrationCenterStart, zoomMigrationCenter, ZOOM_MIGRATION_CENTER_SOURCE, ZOOM_MIGRATION_CENTER_TARGET, type ZoomMigrationCenterStartPlan } from "@/lib/zoom-migration-center.mjs";
 
@@ -124,15 +124,16 @@ export async function POST(request: Request) {
   try {
     const user = await requireMainAdmin(request);
     const body = await request.json().catch(() => ({})) as Row;
-    if (body.action !== "migrate_class" && body.action !== "recover_tarran_host") return Response.json({ error: "Unsupported Migration Center action." }, { status: 400, headers: noStore });
+    if (body.action !== "migrate_class" && body.action !== "recover_tarran_host" && body.action !== "recover_created_host") return Response.json({ error: "Unsupported Migration Center action." }, { status: 400, headers: noStore });
     // One Class per request: a batch in the browser is a sequence of these.
     if (typeof body.classId !== "string" || !body.classId.trim()) return Response.json({ error: "Select one Class to migrate." }, { status: 400, headers: noStore });
     const classId = body.classId.trim();
-    if (body.action === "recover_tarran_host") {
+    if (body.action === "recover_tarran_host" || body.action === "recover_created_host") {
       if (request.headers.get("origin") !== new URL(request.url).origin) {
         return Response.json({ error: "Same-origin request required." }, { status: 403, headers: noStore });
       }
-      const result = await recoverTarranZoomHost(classId, String(user.id));
+      const recover = body.action === "recover_created_host" ? recoverCreatedZoomHost : recoverTarranZoomHost;
+      const result = await recover(classId, String(user.id));
       const ok = result.status === "COMMITTED";
       return Response.json({ ok, classId, ...result }, { status: ok ? 200 : 502, headers: noStore });
     }

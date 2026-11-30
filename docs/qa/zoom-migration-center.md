@@ -124,3 +124,22 @@ console.log(response.status, await response.json());
 
 4. If creation or verification is interrupted, repeat the same request for the same Class. The durable receipt retains the target ID or lets the server find the meeting by its operation marker under the intended host. An uncertain POST, a missing recorded target, or a changed mapping requires review if retry cannot confirm the target. Recovery does not issue another create in those cases.
 5. Reload Migration Center, Class Detail, Zoom Schedule and Timetable. Verify the corrected meeting ID and future Join link, and confirm the meeting opens under `onlinezoomtuition02@gmail.com` in Zoom. Verify both existing meetings still exist with their original hosts. Check the Class, Teacher and Students, Weekly Slot IDs, Attendance, Lesson Notes and Google Calendar against the pre-run snapshot. Repeat the recovery request to verify it returns the same meeting ID. Leave both existing Zoom meetings in place for owner review.
+
+### Recovery of the second CREATED pilot
+
+For Class “2027 S1C 高一商科经济学补习 [许老师]”, the existing CREATED receipt names old Account 2 meeting `82704222860` and wrong-host Account 4 meeting `83637823619`. Normal verification rejects its previous host ID after host routing is corrected.
+
+After an approved release, an authorized Main Admin can send the same-origin request below using the existing Class ID.
+
+```js
+const response = await fetch("/api/zoom-migration-center", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ action: "recover_created_host", classId: "<existing Economics Class ID>" }),
+});
+console.log(response.status, await response.json());
+```
+
+The action validates the exact CREATED receipt, old Account 2 mapping and disabled Account 4 Weekly Slot pointers. It resolves Gmail 02 through Account 4's OAuth context and confirms the existing target has the recorded wrong host. It retains the previous attempt inside the durable receipt before creating a replacement with a new operation marker. A lost POST response resumes that marker under the correct host. Repeated completed requests return the same target. The verified replacement and slot pointers publish in the existing guarded transaction.
+
+Manual QA must confirm both existing meetings retain their original settings, the replacement belongs to Gmail 02, and the Class ID, basic information, Teacher, Students, Weekly Slot IDs, Attendance, Lesson Notes and Google Calendar match the pre-recovery snapshot. Check interrupted recovery, repeated requests and Class Detail/Zoom Schedule links. The Tarran action remains `recover_tarran_host`.
