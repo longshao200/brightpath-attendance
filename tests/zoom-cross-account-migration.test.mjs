@@ -241,3 +241,87 @@ test('verification separates identity from schedule issues', () => {
   assert.deepEqual(zoomMigrationMeetingIssues({id:9,host_id:'h',agenda:'someone else',join_url:'https://zoom.us/j/9'},expected).identity, ['operation']);
   assert.deepEqual(zoomMigrationMeetingIssues({id:10,host_id:'h',agenda:expected.agenda,join_url:'https://zoom.us/j/10'},expected).identity, ['identity']);
 });
+
+// Existing migrated Class recovery: the Class was moved Zoom Account 2 -> Account 3, the
+// Account 3 meeting exists and BrightPath already points at it, but the receipt never
+// reached COMMITTED (a concurrent retry rewrote it between the guard and the receipt
+// update) and the Weekly Schedule still shows "Sync failed". Retry must reconcile the
+// existing meeting: no POST, no PATCH/DELETE of either meeting, no change to a valid mapping.
+const fromAccount2 = async h => {
+  h.meetings.set('ZOOM_ACCOUNT_2:6262', {...structuredClone(h.meetings.get('ZOOM_ACCOUNT_1:5151')),id:6262,join_url:'https://zoom.us/j/6262?pwd=qa'});
+  await h.exec("UPDATE zoom_class_mappings SET provider_account_key='ZOOM_ACCOUNT_2',zoom_meeting_id='6262' WHERE class_id='qa-fixed' AND class_slot_id='qa-fixed-slot'");
+  await h.exec("UPDATE class_slot_provider_mappings SET provider_account_key='ZOOM_ACCOUNT_2',external_resource_id='6262' WHERE slot_id='qa-fixed-slot'");
+};
+const migrationId23 = zoomAccountMigrationId('qa-fixed','ZOOM_ACCOUNT_2','6262','ZOOM_ACCOUNT_3');
+const untouched23 = h => h.calls.filter(call => call.method!=='GET' && (call.account==='ZOOM_ACCOUNT_2' || /^\/v2\/meetings\//.test(call.path)));
+// The Class Detail projection: "Sync failed" unless the pointer is ACTIVE and the snapshot matches the Class name.
+const slotView = async h => { const response = await h.call('qa-admin','app'); assert.equal(response.status, 200); return plain(response.body.slotProviderMappings.find(row => row.slot_id==='qa-fixed-slot')); };
+// Mapping on Account 3, receipt left open at the given phase, slot pointer DISABLED.
+const staleMigratedClass = async (t, postgres, stalePhase) => {
+  const h = await zoomRepairFixture(t, postgres);
+  await fromAccount2(h);
+  assert.equal((await edit(h, {'qa-fixed-slot':'ZOOM_ACCOUNT_3'})).status, 200);
+  assert.equal((await sync(h, ['qa-fixed-slot'])).status, 200);
+  const committed = await receipt(h, migrationId23);
+  assert.equal(committed.phase, 'COMMITTED');
+  const stale = {...committed, phase: stalePhase}; delete stale.committedAt; delete stale.committedBy; delete stale.oldMeetingRetained;
+  if (stalePhase === 'CREATED') { delete stale.joinUrl; delete stale.verifiedAt; }
+  await h.exec('UPDATE audit_logs SET metadata=? WHERE id=?', [JSON.stringify(stale), migrationId23]);
+  await h.exec("UPDATE class_slot_provider_mappings SET status='DISABLED' WHERE slot_id='qa-fixed-slot'");
+  return {h, created: committed.meetingId};
+};
+
+for (const postgres of [false,true]) for (const stalePhase of ['CREATED','VERIFIED']) test(`${postgres?'PostgreSQL':'SQLite'} existing Account 2 -> Account 3 Class with a valid mapped meeting but a ${stalePhase} receipt: Retry repairs the stale Sync failed status without another migration`, async t => {
+  const {h, created} = await staleMigratedClass(t, postgres, stalePhase);
+  const original2 = structuredClone(h.meetings.get('ZOOM_ACCOUNT_2:6262')), mapped = await mapping(h);
+  assert.deepEqual(mapped, {provider_account_key:'ZOOM_ACCOUNT_3',zoom_meeting_id:created,zoom_host_id:'qa-host',class_slot_id:'qa-fixed-slot',disposition:'LINKED'});
+  const before = await attendance(h), lessons = await schedule(h), sibling = await mapping(h,'qa-zoom-sibling-slot');
+  // Class Detail shows ZOOM_ACCOUNT_3 · Sync failed.
+  assert.deepEqual(await slotView(h), {slot_id:'qa-fixed-slot',provider:'ZOOM',provider_account_key:'ZOOM_ACCOUNT_3',external_resource_id:created,status:'DISABLED',zoom_topic_snapshot:'QA Zoom · Math'});
+  h.calls.length = 0;
+
+  const repaired = await retry(h);
+  assert.equal(repaired.status, 200, JSON.stringify(repaired.body));
+  assert.equal(repaired.body.zoomSync, 'MATCHED');
+  assert.equal(repaired.body.zoomMeetingId, created);
+  assert.deepEqual(repaired.body.zoomMigrations.map(row => [row.status,row.fromAccount,row.fromMeetingId,row.toAccount,row.meetingId]), [['COMMITTED','ZOOM_ACCOUNT_2','6262','ZOOM_ACCOUNT_3',created]]);
+  // Only read-backs: no new meeting, no PATCH or DELETE of either meeting.
+  assert.deepEqual(h.calls.filter(call => call.method!=='GET'), []);
+  assert.ok(h.calls.some(call => call.account==='ZOOM_ACCOUNT_3' && call.method==='GET' && call.path===`/v2/meetings/${created}`));
+  assert.equal([...h.meetings.keys()].filter(key => key.startsWith('ZOOM_ACCOUNT_3:')).length, 1);
+  assert.deepEqual(h.meetings.get('ZOOM_ACCOUNT_2:6262'), original2);
+
+  // The valid Account 3 mapping is kept; the stale status and receipt are repaired.
+  assert.deepEqual(await mapping(h), mapped);
+  assert.deepEqual(await pointer(h), {provider_account_key:'ZOOM_ACCOUNT_3',external_resource_id:created,status:'ACTIVE'});
+  const done = await receipt(h, migrationId23);
+  assert.equal(done.phase, 'COMMITTED'); assert.equal(done.meetingId, created); assert.equal(done.oldMeetingRetained, true);
+  assert.equal(done.fromAccount, 'ZOOM_ACCOUNT_2'); assert.equal(done.fromMeetingId, '6262'); assert.equal(done.reconciledFromPhase, stalePhase);
+
+  assert.deepEqual(await slotView(h), {slot_id:'qa-fixed-slot',provider:'ZOOM',provider_account_key:'ZOOM_ACCOUNT_3',external_resource_id:created,status:'ACTIVE',zoom_topic_snapshot:'QA Zoom · Math'});
+
+  // Attendance, Lesson Notes, lessons, stable Weekly Slot IDs and the other slot are unchanged.
+  assert.deepEqual(await attendance(h), before);
+  assert.deepEqual(await schedule(h), lessons);
+  assert.deepEqual(await mapping(h,'qa-zoom-sibling-slot'), sibling);
+
+  // Further retries and saves stay idempotent.
+  for (const response of [await retry(h), await sync(h,[])]) assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal([...h.meetings.keys()].filter(key => key.startsWith('ZOOM_ACCOUNT_3:')).length, 1);
+  assert.deepEqual(untouched23(h).filter(call => call.account==='ZOOM_ACCOUNT_2'), []);
+});
+
+test('an existing migrated Class whose linked Account 3 meeting no longer verifies is not repaired, re-migrated or rewritten', async t => {
+  const {h, created} = await staleMigratedClass(t, false, 'VERIFIED');
+  h.meetings.get(`ZOOM_ACCOUNT_3:${created}`).host_id = 'someone-else';
+  const mapped = await mapping(h), pending = await receipt(h, migrationId23);
+  h.calls.length = 0;
+  const failed = await retry(h);
+  assert.equal(failed.status, 502);
+  assert.match(failed.body.error, /could not be verified \(host\)\. Nothing was changed/);
+  assert.deepEqual(h.calls.filter(call => call.method!=='GET'), []);
+  assert.deepEqual(await mapping(h), mapped);
+  assert.equal((await pointer(h)).status, 'DISABLED');
+  assert.deepEqual(await receipt(h, migrationId23), pending);
+  assert.ok(h.meetings.has('ZOOM_ACCOUNT_2:6262'));
+});

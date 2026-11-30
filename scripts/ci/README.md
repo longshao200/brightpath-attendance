@@ -17,7 +17,7 @@ Only the exact existing Windows-only helper skip is approved on Ubuntu.
 
 The manifest covers all 269 files, including lesson Platform overrides, Student QR page revalidation,
 `tests/qr-restart-download.test.mjs` for restarted-lesson downloads and
-`tests/zoom-cross-account-migration.test.mjs` (added by hand from a measured local run: 13/13, no skips;
+`tests/zoom-cross-account-migration.test.mjs` (added by hand from a measured local run: 13/13, no skips; raised by hand to 18/18 for the migrated-Class recovery cases;
 regenerate the full manifest at the next complete control). Future file additions/removals
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
