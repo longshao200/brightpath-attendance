@@ -75,3 +75,22 @@ Needs separate approval for a staging deployment of this branch and real Zoom wr
 | MC-08 | A REVIEW row (for example an archived Class) | No action offered; POST returns 409 | NOT RUN |
 
 Notion writeback: pending.
+
+## Diagnosing a stuck Class (Staging incident 2026-11-30)
+
+Class "2027 S1-S3 高中英文 (English)补习【Tarran老师】" (`9c569f34-…`), old meeting `89136577092`, showed IN_PROGRESS / READY / "Zoom could not complete the migration request." on deployed `e2b945f`.
+
+Read-only database evidence (12:17:46 UTC): one attempt; receipt still exactly the original READY state with no `hostId` or `meetingId`; old Account 2 mapping LINKED and MATCHED; slot pointer moved to Account 4 and DISABLED; no Account 4 meeting, mapping, booking or other receipt anywhere on staging. Account 4 had never completed a provider call before this attempt.
+
+What the code allows from that state: a Zoom error with an HTTP status other than 401, 403 or 429 while getting the Account 4 token or listing its hosts, or an explicit 400/404/422 rejection of the create call (which resets the receipt to READY). In every case no Account 4 meeting was created; a lost or timed-out create would have left the receipt in CREATING.
+
+The exact status and Zoom code are only in the Worker logs (`zoom_class_account_migration_failed`: `phase`, `providerStatus`, `providerCode`; `brightpath_zoom_http_timing` with `providerAccountKey: "ZOOM_ACCOUNT_4"`; `zoom_token_scope_check` appears only if the token call succeeded). From this change on, the failure reason itself names the step and carries the HTTP status and Zoom code.
+
+Recovery, in order, without resetting the receipt or touching mappings:
+
+1. Read the Worker log lines above for 12:17-12:18 UTC.
+2. Read-only check: Main Admin opens Import from Zoom. It makes the same Account 4 token and host-list calls with GET only. "Zoom Account 2 (New)" must load.
+3. In the Zoom Marketplace, check the Account 4 Server-to-Server OAuth app is activated and has the same scopes as the working Account 3 app (user list, meeting read, meeting write). This checks create permission without creating a meeting.
+4. After fixing the account, press Resume once for this Class. The READY receipt is reused; the compare-and-swap allows one create at most.
+
+Leave the Class IN_PROGRESS until then. Its first lesson is 2027-01-02, so nothing is affected before that date. Moving it back to Account 2 through Edit Class is not recommended, because the follow-up Zoom sync may PATCH the old meeting.
