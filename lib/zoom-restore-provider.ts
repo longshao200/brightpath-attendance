@@ -1,7 +1,7 @@
 import { isZoomProviderAccountKey, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 import {zoomMeetingJoinUrl} from "@/lib/zoom-schedule-projection.mjs";
 import { getDb } from "@/lib/server-auth";
-import { createZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey, type CreateZoomMeetingInput } from "@/lib/zoom-api";
+import { createZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomMeetings, resolveZoomMeetingHost, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey, type CreateZoomMeetingInput } from "@/lib/zoom-api";
 
 type Row=Record<string,unknown>;
 type RestoreInput={key:string;entityId:string;entityType:string;classId:string;actorId:string;providerAccountKey:string;oldMeetingId:string;oldHostId?:string;input:CreateZoomMeetingInput;guard:()=>Promise<boolean>;replacementRecoveryId?:string;supersededMeetingId?:string;requireSavedHost?:boolean;restoreTarget?:Row;singleRegularRestore?:boolean};
@@ -41,9 +41,10 @@ export async function createFreshZoomRestoreMeeting(options:RestoreInput){
   if((options.requireSavedHost&&(state.input as Row)?.topic!==input.topic)||(options.replacementRecoveryId&&state.replacementRecoveryId!==options.replacementRecoveryId)||state.providerAccountKey!==account||state.oldMeetingId!==oldMeetingId||['startTime','duration','timezone','recurrence'].some(field=>JSON.stringify((state!.input as Row)?.[field])!==JSON.stringify((input as unknown as Row)[field])))throw new Error("The Zoom restore identity or schedule changed. No additional meeting was created.");
   const providerAccountKey=account as ZoomProviderAccountKey,token=await providerStep('TOKEN',()=>getZoomAccessToken(providerAccountKey));
   if(state.phase==="READY"){
-    const users=(await providerStep('HOSTS',()=>listZoomUsers(providerAccountKey,token))).data.users;
-    const host=users.find(user=>user.id===options.oldHostId)??(requireSavedHost?undefined:users.filter(user=>user.id).sort((a,b)=>Number(b.type===2)-Number(a.type===2)||String(a.id).localeCompare(String(b.id)))[0]);
-    if(!host?.id)throw Object.assign(new Error("The saved Zoom host is not available in the selected account. Restore remains incomplete."),{restoreCode:"SAVED_HOST_UNAVAILABLE",restorePhase:"HOSTS"});
+    const { host } = await providerStep('HOSTS', () => resolveZoomMeetingHost(providerAccountKey, token, {
+      savedHostId: options.oldHostId,
+      requireSavedHost,
+    }));
     if(!await options.guard())throw Object.assign(new Error("The exact restore target changed before meeting creation."),{restoreConflict:true});
     const creating={...state,phase:"CREATING",hostId:host.id};await save(key,state,creating);state=creating;
     try{

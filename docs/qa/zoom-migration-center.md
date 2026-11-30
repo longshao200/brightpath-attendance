@@ -94,3 +94,52 @@ Recovery, in order, without resetting the receipt or touching mappings:
 4. After fixing the account, press Resume once for this Class. The READY receipt is reused; the compare-and-swap allows one create at most.
 
 Leave the Class IN_PROGRESS until then. Its first lesson is 2027-01-02, so nothing is affected before that date. Moving it back to Account 2 through Edit Class is not recommended, because the follow-up Zoom sync may PATCH the old meeting.
+
+## Issue #364 host routing and Tarran recovery
+
+Add these plain-text vars to `brightpath-attendance-staging` at the next approved release. They are declared under `vars` in `wrangler.staging.jsonc`.
+
+| Worker variable | Value |
+| --- | --- |
+| `ZOOM_ACCOUNT_1_HOST_EMAIL` | `onlinezoomtuition@gmail.com` |
+| `ZOOM_ACCOUNT_3_HOST_EMAIL` | `onlinezoomtuition03@gmail.com` |
+| `ZOOM_ACCOUNT_4_HOST_EMAIL` | `onlinezoomtuition02@gmail.com` |
+
+Keep each provider's existing S2S Account ID, Client ID and Client Secret. Account 2 has no new binding. Its default Gmail happens to be the same as Account 4's, and it resolves that user with its own Account 2 token. It still supports a Basic host, and an explicit saved legacy host is checked against its own account's active user list. A fresh meeting requires a unique active, eligible host in the selected account. Existing imported/linked meetings keep their stored provider identity.
+
+After an approved staging deployment and authorization to create a real Zoom test meeting:
+
+1. Verify the three Worker vars and each provider's existing Zoom app access to list users, create meetings for its configured host and read back the result. Create approved test meetings through the normal paths and confirm their hosts in Zoom. Confirm old Account 2 and new Account 2 requests return the intended user under their own credentials, even when the Gmail matches.
+2. As Main Admin in Admin View, open the Migration Center and use its read-only response to obtain the existing Tarran Class ID. Verify the completed row shows source `89136577092` and target `87401425288`. Record the current Weekly Slot IDs, join link, Attendance, Lesson Notes and Calendar records.
+3. In that signed-in staging tab, run the explicit recovery request below with the verified Class ID. The server requires the completed migration receipt, the exact linked misrouted meeting and its active Weekly Slot pointers. It checks the current misrouted host, creates under Account 4's configured Gmail, and verifies the new meeting's host, operation marker, schedule and join link before switching the mapping. Both existing meetings and the original completed receipt are retained.
+
+```js
+const response = await fetch("/api/zoom-migration-center", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ action: "recover_tarran_host", classId: "<existing Tarran Class ID>" }),
+});
+console.log(response.status, await response.json());
+```
+
+4. If creation or verification is interrupted, repeat the same request for the same Class. The durable receipt retains the target ID or lets the server find the meeting by its operation marker under the intended host. An uncertain POST, a missing recorded target, or a changed mapping requires review if retry cannot confirm the target. Recovery does not issue another create in those cases.
+5. Reload Migration Center, Class Detail, Zoom Schedule and Timetable. Verify the corrected meeting ID and future Join link, and confirm the meeting opens under `onlinezoomtuition02@gmail.com` in Zoom. Verify both existing meetings still exist with their original hosts. Check the Class, Teacher and Students, Weekly Slot IDs, Attendance, Lesson Notes and Google Calendar against the pre-run snapshot. Repeat the recovery request to verify it returns the same meeting ID. Leave both existing Zoom meetings in place for owner review.
+
+### Recovery of the second CREATED pilot
+
+For Class “2027 S1C 高一商科经济学补习 [许老师]”, the existing CREATED receipt names old Account 2 meeting `82704222860` and wrong-host Account 4 meeting `83637823619`. Normal verification rejects its previous host ID after host routing is corrected.
+
+After an approved release, an authorized Main Admin can send the same-origin request below using the existing Class ID.
+
+```js
+const response = await fetch("/api/zoom-migration-center", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ action: "recover_created_host", classId: "<existing Economics Class ID>" }),
+});
+console.log(response.status, await response.json());
+```
+
+The action validates the exact CREATED receipt, old Account 2 mapping and disabled Account 4 Weekly Slot pointers. It resolves Gmail 02 through Account 4's OAuth context and confirms the existing target has the recorded wrong host. It retains the previous attempt inside the durable receipt before creating a replacement with a new operation marker. A lost POST response resumes that marker under the correct host. Repeated completed requests return the same target. The verified replacement and slot pointers publish in the existing guarded transaction.
+
+Manual QA must confirm both existing meetings retain their original settings, the replacement belongs to Gmail 02, and the Class ID, basic information, Teacher, Students, Weekly Slot IDs, Attendance, Lesson Notes and Google Calendar match the pre-recovery snapshot. Check interrupted recovery, repeated requests and Class Detail/Zoom Schedule links. The Tarran action remains `recover_tarran_host`.

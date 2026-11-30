@@ -67,7 +67,7 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
       const accountId = new URLSearchParams(init.body).get('account_id');
       return Response.json({ access_token: `fake-${accountId}`, expires_in: 3600 });
     }
-    if (path === '/v2/users') return Response.json({ users: [{ id: 'licensed-fixture-host', type: 2 }] });
+    if (path === '/v2/users') return Response.json({ users: [{ id: 'licensed-fixture-host', type: 2, email: account === 'ZOOM_ACCOUNT_1' ? 'onlinezoomtuition@gmail.com' : 'onlinezoomtuition02@gmail.com' }] });
     if (path === '/v2/users/licensed-fixture-host/meetings' && init.method==='POST') {
       if (failure) return Response.json({ code: 300, message: 'mock provider rejection' }, { status: 400 });
       const input=JSON.parse(init.body);
@@ -80,9 +80,10 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
     throw new Error(`Unexpected mocked provider request: ${path}`);
   };
   const zoom = compile(zoomSource, { env: {
+    ZOOM_ACCOUNT_1_HOST_EMAIL: 'onlinezoomtuition@gmail.com',
     ZOOM_ACCOUNT_ID: 'account-1', ZOOM_CLIENT_ID: 'fake-client-1', ZOOM_CLIENT_SECRET: 'fake-secret-1',
     ZOOM_ACCOUNT_2_ACCOUNT_ID: 'account-2', ZOOM_ACCOUNT_2_CLIENT_ID: 'fake-client-2', ZOOM_ACCOUNT_2_CLIENT_SECRET: 'fake-secret-2',
-  }, ZoomTokenCache, fetch: fakeFetch }, 'return {getZoomAccessToken,listZoomUsers,createZoomMeeting,getZoomMeeting,listZoomMeetings,deleteZoomMeeting,deleteZoomMeetingOccurrence,ZoomApiError,zoomLifecycleV3Enabled,patchZoomMeetingOccurrence};');
+  }, ZoomTokenCache, fetch: fakeFetch }, 'return {getZoomAccessToken,resolveZoomMeetingHost,listZoomUsers,createZoomMeeting,getZoomMeeting,listZoomMeetings,deleteZoomMeeting,deleteZoomMeetingOccurrence,ZoomApiError,zoomLifecycleV3Enabled,patchZoomMeetingOccurrence};');
   const provider = compile(providerSource, { ...zoom, getDb: () => h.db }, 'return {createOrVerifyZoomBookingMeeting};');
   const sync=compile(awaitSyncSource,{...h.deps,...zoom,...lifecycle},'return {removeZoomClassOccurrence};');
   const api = compile(apiSource, {

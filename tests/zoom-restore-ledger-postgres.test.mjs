@@ -12,7 +12,7 @@ test('PostgreSQL restore ledger survives response loss/recreated service and CAS
  const pg=new PGlite();t.after(()=>pg.close());await pg.exec('CREATE TABLE audit_logs(id text PRIMARY KEY,account_id text,action text,entity_type text,entity_id text,metadata text);');
  const db={prepare(sql){let values=[];const query=async()=>{const r=await pg.query(translateSqlForPostgres(sql),values);return{results:r.rows,meta:{changes:r.affectedRows??0}};};return{bind(...v){values=v;return this;},first:async()=> (await query()).results[0]??null,all:query,run:query};}};
  const meetings=new Map();let posts=0,lost=true;
- const deps={getDb:()=>db,zoomMeetingJoinUrl,getZoomAccessToken:async()=> 'synthetic',listZoomUsers:async()=>({data:{users:[{id:'synthetic-host',type:2}]}}),
+ const deps={getDb:()=>db,zoomMeetingJoinUrl,getZoomAccessToken:async()=> 'synthetic',resolveZoomMeetingHost:async()=>({host:{id:'synthetic-host',type:2}}),
   createZoomMeeting:async(account,token,host,input)=>{posts++;const meeting={id:1001,host_id:host,agenda:input.agenda,type:2,duration:60,start_time:'2099-10-18T02:00:00Z',join_url:'https://zoom.us/j/1001'};meetings.set(1001,meeting);if(lost){lost=false;throw new Error('Synthetic lost response');}return{data:meeting};},
   listZoomMeetings:async()=>({data:{meetings:[...meetings.values()]}}),getZoomMeeting:async(account,token,id)=>({data:meetings.get(id)}),ZoomApiError:class extends Error{},
  };

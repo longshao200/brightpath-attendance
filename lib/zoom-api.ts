@@ -24,6 +24,9 @@ export type ZoomEnvironment = {
   ZOOM_ACCOUNT_4_ACCOUNT_ID?: string;
   ZOOM_ACCOUNT_4_CLIENT_ID?: string;
   ZOOM_ACCOUNT_4_CLIENT_SECRET?: string;
+  ZOOM_ACCOUNT_1_HOST_EMAIL?: string;
+  ZOOM_ACCOUNT_3_HOST_EMAIL?: string;
+  ZOOM_ACCOUNT_4_HOST_EMAIL?: string;
 };
 
 type ZoomTokenResponse = {
@@ -39,6 +42,7 @@ export type ZoomUser = {
   display_name?: string;
   email?: string;
   type?: number;
+  status?: string;
 };
 
 export type ZoomMeeting = {
@@ -58,6 +62,7 @@ export type ZoomMeeting = {
 
 type ZoomUsersResponse = {
   users?: ZoomUser[];
+  next_page_token?: string;
 };
 
 export type CreateZoomMeetingInput = {
@@ -193,16 +198,70 @@ export async function getZoomAccessToken(providerAccountKey: ZoomProviderAccount
   return (await getZoomAccessTokenResult(providerAccountKey, runtime)).token;
 }
 
-export async function listZoomUsers(providerAccountKey: ZoomProviderAccountKey, token: string) {
-  const result = await zoomRequest<ZoomUsersResponse>(providerAccountKey, "/users?status=active&page_size=100", token);
+export async function listZoomUsers(providerAccountKey: ZoomProviderAccountKey, token: string, pageToken?: string) {
+  const query = new URLSearchParams({ status: "active", page_size: "100" });
+  if (pageToken) query.set("next_page_token", pageToken);
+  const result = await zoomRequest<ZoomUsersResponse>(providerAccountKey, `/users?${query}`, token);
   return {
     status: result.status,
     data: {
-      users: (result.data.users ?? []).map(({ id, first_name, last_name, display_name, email, type }) => ({
-        id, first_name, last_name, display_name, email, type,
+      users: (result.data.users ?? []).map(({ id, first_name, last_name, display_name, email, type, status }) => ({
+        id, first_name, last_name, display_name, email, type, status,
       })),
+      nextPageToken: result.data.next_page_token,
     },
   };
+}
+
+export class ZoomHostConfigurationError extends Error {
+  constructor(providerAccountKey: ZoomProviderAccountKey, reason: string) {
+    super(`Zoom host configuration for ${providerAccountKey}: ${reason}.`);
+    this.name = "ZoomHostConfigurationError";
+  }
+}
+
+/** Resolve the host using only the selected provider's OAuth token and active users. */
+export async function resolveZoomMeetingHost(
+  providerAccountKey: ZoomProviderAccountKey,
+  token: string,
+  options: { savedHostId?: string; requireSavedHost?: boolean } = {},
+) {
+  const runtime = env as ZoomEnvironment;
+  const isolated = runtime.ENVIRONMENT === "test";
+  const { savedHostId, requireSavedHost } = options;
+  const emailKey = providerAccountKey === "ZOOM_ACCOUNT_2" ? undefined : `${providerAccountKey}_HOST_EMAIL` as const;
+  const hostId = isolated ? testProviderConfiguration(runtime, providerAccountKey).policy.zoomHost
+    : providerAccountKey === ZOOM_ACCOUNT_2 ? savedHostId : undefined;
+  // Old Account 2 is standalone. Its default Gmail is resolved independently
+  // of Account 4, and an explicit legacy host stays scoped to Account 2.
+  const email = (emailKey ? runtime[emailKey] : "onlinezoomtuition02@gmail.com")?.trim().toLowerCase();
+  const fail = (reason: string) => new ZoomHostConfigurationError(providerAccountKey, reason);
+  if (!hostId && !email) throw fail(`set ${emailKey}`);
+
+  const matches: ZoomUser[] = [];
+  const seen = new Set<string>();
+  let pageToken: string | undefined;
+  let status: number;
+  do {
+    const result = await listZoomUsers(providerAccountKey, token, pageToken);
+    status = result.status;
+    matches.push(...result.data.users.filter((user) => hostId ? user.id === hostId : user.email?.trim().toLowerCase() === email));
+    pageToken = result.data.nextPageToken;
+    if (pageToken && seen.has(pageToken)) throw fail("Zoom returned an incomplete active user list");
+    if (pageToken) seen.add(pageToken);
+  } while (pageToken);
+
+  if (matches.length !== 1) throw fail(matches.length ? "the intended host matched multiple users" : "the intended host was not found among active users");
+  const [host] = matches;
+  // Preserve Basic support for the standalone account and the isolated test
+  // host. The three shared-tenant providers require a licensed/on-prem host.
+  const eligible = host.type === 2 || host.type === 3
+    || (host.type === 1 && (providerAccountKey === ZOOM_ACCOUNT_2 || isolated));
+  if (!host.id?.trim() || (host.status && host.status.toLowerCase() !== "active") || !eligible) {
+    throw fail("the intended host is inactive or ineligible");
+  }
+  if (requireSavedHost && host.id !== savedHostId) throw fail("the saved Zoom host is unavailable for this operation");
+  return { host, status };
 }
 
 function safeMeeting(meeting: ZoomMeeting): ZoomMeeting {

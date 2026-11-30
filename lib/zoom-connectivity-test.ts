@@ -3,7 +3,7 @@ import {
   deleteZoomMeeting,
   getZoomAccessTokenResult,
   getZoomMeeting,
-  listZoomUsers,
+  resolveZoomMeetingHost,
   updateZoomMeeting,
   ZoomApiError,
   type ZoomMeeting,
@@ -54,12 +54,6 @@ function assertMeeting(
   ) throw new Error("zoom_meeting_verification_failed");
 }
 
-function selectHost(users: ZoomUser[]) {
-  const valid = users.filter((user) => typeof user.id === "string" && user.id.length > 0);
-  // Prefer a licensed/on-prem host, while still allowing a Basic user to prove connectivity.
-  return valid.find((user) => typeof user.type === "number" && user.type > 1) ?? valid[0];
-}
-
 /**
  * Runs one isolated Zoom CRUD probe. The caller must enforce staging and Main Admin access.
  * If any post-create stage fails, cleanup still targets only the returned meeting ID.
@@ -67,9 +61,7 @@ function selectHost(users: ZoomUser[]) {
 export async function runZoomConnectivityTest(): Promise<ZoomConnectivityResult> {
   const oauth = await getZoomAccessTokenResult(ZOOM_ACCOUNT_1);
   const token = oauth.token;
-  const listed = await listZoomUsers(ZOOM_ACCOUNT_1, token);
-  const host = selectHost(listed.data.users);
-  if (!host) throw new Error("zoom_no_active_host");
+  const { host, status: usersStatus } = await resolveZoomMeetingHost(ZOOM_ACCOUNT_1, token);
 
   const startTime = new Date(Date.now() + 15 * 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
   let meetingId: number | null = null;
@@ -106,7 +98,7 @@ export async function runZoomConnectivityTest(): Promise<ZoomConnectivityResult>
 
     return {
       oauth: { status: "PASS", httpStatus: oauth.status },
-      users: { status: "PASS", httpStatus: listed.status },
+      users: { status: "PASS", httpStatus: usersStatus },
       selectedHost: {
         id: host.id,
         display_name: host.display_name,

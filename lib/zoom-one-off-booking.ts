@@ -1,6 +1,6 @@
 import { isZoomProviderAccountKey, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 import { getDb } from "@/lib/server-auth";
-import { createZoomMeeting, deleteZoomMeeting, getZoomAccessToken, getZoomMeeting, listZoomUsers, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
+import { createZoomMeeting, deleteZoomMeeting, getZoomAccessToken, getZoomMeeting, resolveZoomMeetingHost, type ZoomProviderAccountKey, ZoomApiError } from "@/lib/zoom-api";
 
 type Row = Record<string, unknown>;
 const MALAYSIA_TIMEZONE = "Asia/Kuala_Lumpur";
@@ -11,15 +11,6 @@ const providerRoute = (key: ZoomProviderAccountKey) => key === "ZOOM_ACCOUNT_1"
 
 function diagnostic(event: string, providerAccountKey: ZoomProviderAccountKey, details: Record<string, unknown> = {}) {
   console.info("zoom_one_off_provider", { event, providerAccountKey, providerRoute: providerRoute(providerAccountKey), ...details });
-}
-
-export function selectZoomBookingHost(users: Array<{ id?: unknown; type?: unknown }>) {
-  return users
-    .filter((user) => typeof user.id === "string" && user.id.trim().length > 0)
-    .sort((left, right) => {
-      const licensedPreference = Number(right.type === 2) - Number(left.type === 2);
-      return licensedPreference || String(left.id).localeCompare(String(right.id));
-    })[0];
 }
 
 function durationMinutes(start: unknown, end: unknown) {
@@ -85,10 +76,8 @@ export async function createOrVerifyZoomBookingMeeting(booking: Row) {
     }
   }
 
-  const users = (await listZoomUsers(providerAccountKey, token)).data.users;
-  diagnostic("host_discovery", providerAccountKey, { count: users.length });
-  const host = selectZoomBookingHost(users);
-  if (!host) throw new Error("zoom_host_unavailable");
+  const { host } = await resolveZoomMeetingHost(providerAccountKey, token);
+  diagnostic("host_discovery", providerAccountKey);
   const created = await createZoomMeeting(providerAccountKey, token, host.id, providerInput(booking));
   const meetingId = String(created.data.id);
   diagnostic("meeting_create", providerAccountKey, { httpStatus: created.status, meetingIdPresent: Boolean(meetingId) });

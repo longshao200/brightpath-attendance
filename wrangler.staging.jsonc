@@ -26,6 +26,9 @@
   "vars": {
     "BRIGHTPATH_DATABASE": "postgres",
     "ENVIRONMENT": "staging",
+    "ZOOM_ACCOUNT_1_HOST_EMAIL": "onlinezoomtuition@gmail.com",
+    "ZOOM_ACCOUNT_3_HOST_EMAIL": "onlinezoomtuition03@gmail.com",
+    "ZOOM_ACCOUNT_4_HOST_EMAIL": "onlinezoomtuition02@gmail.com",
     "ZOOM_OCCURRENCE_QA_ENABLED": "false",
     "ZOOM_OCCURRENCE_QA_EXPIRES_AT": "",
     "APPLICATION_VERSION": "2026-09-system-recovery-v1",
