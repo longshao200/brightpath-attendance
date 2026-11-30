@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, ArrowRight, CheckCircle2, LoaderCircle, RotateCcw, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { runZoomMigrationBatch, zoomMigrationPhaseLabel, zoomMigrationReasonLabel } from "@/lib/zoom-migration-center-client.mjs";
 
 type Row = Record<string, unknown>;
@@ -39,7 +38,6 @@ export function ZoomMigrationCenter({ refreshApp }: { refreshApp: () => Promise<
   const [selected, setSelected] = useState<string[]>([]);
   const [running, setRunning] = useState<string[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
-  const [confirm, setConfirm] = useState<string[] | null>(null);
   const inFlight = useRef(new Set<string>());
 
   // State is set only in the response callback; the Refresh button shows its own spinner.
@@ -62,7 +60,6 @@ export function ZoomMigrationCenter({ refreshApp }: { refreshApp: () => Promise<
   });
 
   async function start(classIds: string[]) {
-    setConfirm(null);
     setRunning((value) => [...new Set([...value, ...classIds])]);
     await runZoomMigrationBatch({
       classIds, inFlight: inFlight.current,
@@ -74,7 +71,7 @@ export function ZoomMigrationCenter({ refreshApp }: { refreshApp: () => Promise<
         const classId = String(result.classId);
         if (result.skipped) return;
         replaceRow((result.class as ClassRow | null) ?? null, classId);
-        setOutcomes((value) => ({ ...value, [classId]: result.ok ? { ok: true, message: "Migrated. The new meeting was verified and the Class now uses it." } : { ok: false, message: String(result.error ?? "The migration did not complete. The original meeting and association are retained.") } }));
+        setOutcomes((value) => ({ ...value, [classId]: result.ok ? { ok: true, message: "Switched. The Class now uses the target meeting. Schedule equivalence was not checked." } : { ok: false, message: String(result.error ?? "The migration did not complete. The original meeting and association are retained.") } }));
         setRunning((value) => value.filter((item) => item !== classId));
         setSelected((value) => value.filter((item) => item !== classId));
       },
@@ -93,7 +90,7 @@ export function ZoomMigrationCenter({ refreshApp }: { refreshApp: () => Promise<
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
         <h2 className="text-xl font-semibold">Zoom Migration Center</h2>
-        <p className="mt-1 max-w-3xl text-sm text-slate-500">Temporary page. Choose which Classes move to the new Zoom account. Each Class keeps its BrightPath record, name, Weekly Slots, Teacher, Students, Attendance and Lesson Notes. The old Zoom meeting is never changed or deleted.</p>
+        <p className="mt-1 max-w-3xl text-sm text-slate-500">Temporary page. Choose which Classes move to the new Zoom account. Each Class keeps its BrightPath record, name, Weekly Slots, Teacher, Students, Attendance and Lesson Notes. The old Zoom meeting is never changed or deleted. The saved Class schedule is sent when creating a meeting; Zoom schedule equivalence is not checked.</p>
       </div>
       <Button variant="outline" disabled={loading} onClick={() => { setLoading(true); void load(); }}><RotateCcw className={loading ? "animate-spin" : ""} /> Refresh</Button>
     </div>
@@ -121,7 +118,7 @@ export function ZoomMigrationCenter({ refreshApp }: { refreshApp: () => Promise<
           <Checkbox checked={selectable.length > 0 && selectable.every((row) => selected.includes(row.classId))} disabled={!selectable.length}
             onCheckedChange={(checked) => setSelected(checked ? selectable.map((row) => row.classId) : [])} /> Select all that can be migrated
         </label>
-        <Button disabled={!selectedRows.length || running.length > 0} onClick={() => setConfirm(selectedRows.map((row) => row.classId))}>Migrate selected ({selectedRows.length})</Button>
+        <Button disabled={!selectedRows.length || running.length > 0} onClick={() => void start(selectedRows.map((row) => row.classId))}>Copy &amp; Switch selected ({selectedRows.length})</Button>
       </div>
       <div className="overflow-hidden rounded-2xl border bg-white">
         {rows.length ? rows.map((row) => {
@@ -141,24 +138,12 @@ export function ZoomMigrationCenter({ refreshApp }: { refreshApp: () => Promise<
               {row.liveBookings > 0 && <p className="text-xs text-amber-800">{row.liveBookings} upcoming Replacement or Extra booking(s) stay on the old account and are not moved.</p>}
               {outcome && <p role={outcome.ok ? "status" : "alert"} className={`flex items-start gap-1.5 text-sm ${outcome.ok ? "text-emerald-700" : "text-rose-700"}`}>{outcome.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <AlertCircle className="mt-0.5 size-4 shrink-0" />}{outcome.message}</p>}
             </div>
-            {row.action && <Button size="sm" variant={row.action === "RESUME" ? "outline" : "default"} disabled={busy} onClick={() => setConfirm([row.classId])}>
-              {busy ? <><LoaderCircle className="animate-spin" /> Working…</> : row.action === "RESUME" ? "Resume" : "Migrate"}
+            {row.action && <Button size="sm" variant={row.action === "RESUME" ? "outline" : "default"} disabled={busy} onClick={() => void start([row.classId])}>
+              {busy ? <><LoaderCircle className="animate-spin" /> Working…</> : row.action === "RESUME" ? "Resume" : "Copy & Switch"}
             </Button>}
           </article>;
         }) : <p className="p-8 text-center text-sm text-slate-500">No Class uses the old Zoom account.</p>}
       </div>
     </>}
-    <AlertDialog open={Boolean(confirm)} onOpenChange={(open) => !open && setConfirm(null)}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Migrate {confirm?.length ?? 0} Class{confirm?.length === 1 ? "" : "es"}?</AlertDialogTitle>
-          <AlertDialogDescription className="leading-6">A new meeting is created on {center?.targetLabel ?? "the new account"} for each Class and checked before the Class switches to it. The old meeting stays in Zoom unchanged. Classes are processed one at a time; a failure leaves that Class on its old meeting.</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <Button onClick={() => confirm && void start(confirm)}>Start migration</Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   </div>;
 }

@@ -249,9 +249,9 @@ test('a superseded receipt from an earlier Edit Class attempt is reopened and it
   assert.equal((await receipt(h)).superseded, undefined);
 });
 
-test('a target host mismatch or schedule mismatch on read-back keeps the old active mapping; retry links the same verified meeting', async t => {
+test('Copy & Switch blocks a host mismatch but reuses the CREATED target despite topic, duration, time and recurrence differences', async t => {
   const h = await legacyClass(t);
-  const legacy = h.legacy();
+  const legacy = h.legacy(), before = await preserved(h);
   h.hook(call => { const id = call.path.match(/^\/v2\/meetings\/(\d+)$/)?.[1]; if (call.account === TARGET && call.method === 'GET' && id) h.meetings.get(`${TARGET}:${id}`).host_id = 'someone-else'; });
   const hostMismatch = await migrate(h, 'qa-fixed');
   h.hook(null);
@@ -262,23 +262,37 @@ test('a target host mismatch or schedule mismatch on read-back keeps the old act
   assert.notEqual((await receipt(h)).phase, 'COMMITTED');
   assert.equal(hostMismatch.body.class.state, 'IN_PROGRESS');
 
-  // Schedule mismatch that our own PATCH cannot fix: still not linked.
-  const id = targetMeetings(h)[0].split(':')[1];
-  h.meetings.get(`${TARGET}:${id}`).host_id = 'qa-host';
-  h.hook(call => { if (call.account === TARGET && call.method === 'GET' && call.path === `/v2/meetings/${id}`) h.meetings.get(`${TARGET}:${id}`).duration = 45; });
-  const scheduleMismatch = await migrate(h, 'qa-fixed');
-  h.hook(null);
-  assert.equal(scheduleMismatch.status, 502);
-  assert.match(scheduleMismatch.body.error, /duration/);
-  assert.equal((await mapping(h)).provider_account_key, SOURCE);
-  // Only the new, unlinked meeting was ever PATCHed.
-  assert.deepEqual(h.calls.filter(call => call.method === 'PATCH').map(call => [call.account, call.path]), [[TARGET, `/v2/meetings/${id}`]]);
+  // Identity, marker, status and a usable join link remain hard guards.
+  const targetKey = targetMeetings(h)[0];
+  const originalTarget = {...h.meetings.get(targetKey), host_id: 'qa-host'};
+  for (const change of [{id: 999}, {agenda: 'another operation'}, {join_url: ''}, {status: 'deleted'}]) {
+    h.meetings.set(targetKey, {...originalTarget, ...change});
+    assert.equal((await migrate(h, 'qa-fixed')).status, 502);
+    assert.equal((await mapping(h)).provider_account_key, SOURCE);
+    assert.equal(posts(h).length, 1);
+    assert.equal(h.calls.some(call => call.method === 'PATCH'), false);
+  }
+  h.meetings.set(targetKey, originalTarget);
 
-  const fixed = await migrate(h, 'qa-fixed');
-  assert.equal(fixed.status, 200, JSON.stringify(fixed.body));
-  assert.equal(posts(h).length, 1);
+  // Tarran English regression: the target exists already. Zoom reports a
+  // different schedule, but no PATCH, new POST or repeated GET is needed.
+  const id = targetMeetings(h)[0].split(':')[1];
+  Object.assign(h.meetings.get(`${TARGET}:${id}`), {
+    host_id: 'qa-host', topic: 'Zoom retained topic', duration: 45,
+    start_time: '2030-01-01T15:00:00Z', type: 2, recurrence: undefined,
+  });
+  h.calls.length = 0;
+  const switched = await migrate(h, 'qa-fixed');
+  assert.equal(switched.status, 200, JSON.stringify(switched.body));
+  assert.equal(posts(h).length, 0);
+  assert.equal(targetMeetings(h).length, 1);
+  assert.deepEqual(h.calls.filter(call => call.method !== 'GET'), []);
+  assert.equal(h.calls.filter(call => call.path === `/v2/meetings/${id}`).length, 1);
   assert.equal((await mapping(h)).zoom_meeting_id, id);
+  assert.equal((await receipt(h)).phase, 'COMMITTED');
+  assert.equal((await pointer(h)).status, 'ACTIVE');
   assert.deepEqual(legacyWrites(h), []); assert.deepEqual(h.legacy(), legacy);
+  assert.deepEqual(await preserved(h), before);
 });
 
 test('REVIEW Classes are visible with reasons and cannot be migrated: archived Class, missing host, and an open move to another account', async t => {
@@ -330,6 +344,7 @@ test('#356 recovery: a Class whose mapping already switched but whose receipt st
   await h.exec("UPDATE class_slot_provider_mappings SET status='DISABLED' WHERE slot_id='qa-fixed-slot'");
   const row = rowOf((await center(h)).body, 'qa-fixed');
   assert.deepEqual([row.state, row.action, row.reasons], ['IN_PROGRESS', 'RESUME', ['MAPPING_SWITCHED_RECEIPT_OPEN']]);
+  Object.assign(h.meetings.get(`${TARGET}:${committed.meetingId}`), {duration: 45, topic: 'Different', recurrence: undefined});
   h.calls.length = 0;
   const resumed = await migrate(h, 'qa-fixed');
   assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
@@ -441,4 +456,8 @@ test('source pins: the page is Main Admin only and temporary; the route takes on
   assert.doesNotMatch(route, /body\.(sourceAccount|targetAccount|meetingId|mappingId|status|fromAccount|toAccount)/);
   assert.doesNotMatch(route, /deleteZoomMeeting|DELETE FROM|cancel/i);
   assert.doesNotMatch(component, /\/api\/app/);
+  assert.doesNotMatch(component, /AlertDialog|setConfirm/);
+  assert.match(component, /onClick=\{\(\) => void start\(\[row.classId\]\)/);
+  assert.match(component, /Copy & Switch/);
+  assert.match(component, /schedule equivalence is not checked/i);
 });
