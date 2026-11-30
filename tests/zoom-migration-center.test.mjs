@@ -461,3 +461,78 @@ test('source pins: the page is Main Admin only and temporary; the route takes on
   assert.match(component, /Copy & Switch/);
   assert.match(component, /schedule equivalence is not checked/i);
 });
+
+const tarranSource = '89136577092', tarranWrong = '87401425288';
+const recoverTarran = (h, classId = 'qa-fixed', actor = 'qa-admin', cookie) =>
+  h.call(actor, 'zoom-migration-center', { action: 'recover_tarran_host', classId }, cookie);
+
+async function completedTarran(t, postgres) {
+  const h = await legacyClass(t, postgres);
+  const old = h.meetings.get(`${SOURCE}:6262`);
+  h.meetings.delete(`${SOURCE}:6262`);
+  h.meetings.set(`${SOURCE}:${tarranSource}`, { ...old, id: Number(tarranSource) });
+  h.meetings.set(`${TARGET}:${tarranWrong}`, { ...old, id: Number(tarranWrong), host_id: 'shared-owner' });
+  h.usersByAccount.set(TARGET, [
+    { id: 'shared-owner', email: 'onlinezoomtuition@gmail.com', type: 2 },
+    { id: 'tarran-target-host', email: 'onlinezoomtuition02@gmail.com', type: 2 },
+  ]);
+  await h.exec("UPDATE classes SET name='Tarran',subject='English' WHERE id='qa-fixed'");
+  await h.exec("UPDATE zoom_class_mappings SET provider_account_key=?,zoom_meeting_id=?,zoom_host_id='shared-owner' WHERE class_slot_id='qa-fixed-slot'", [TARGET, tarranWrong]);
+  await h.exec("UPDATE class_slot_provider_mappings SET provider_account_key=?,external_resource_id=? WHERE slot_id='qa-fixed-slot'", [TARGET, tarranWrong]);
+  const originalId = zoomAccountMigrationId('qa-fixed', SOURCE, tarranSource, TARGET);
+  const original = { phase: 'COMMITTED', operationId: 'previous-attempt', classId: 'qa-fixed', fromAccount: SOURCE, toAccount: TARGET,
+    fromMeetingId: tarranSource, meetingId: tarranWrong, hostId: 'shared-owner', slotIds: ['qa-fixed-slot'], oldMeetingRetained: true };
+  await h.exec("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,'qa-admin','ZOOM_ACCOUNT_MIGRATION','CLASS','qa-fixed',?)", [originalId, JSON.stringify(original)]);
+  return { h, originalId, original };
+}
+
+for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'} Tarran recovery reconciles a lost POST, verifies the correct host and preserves the original meetings and history`, async t => {
+  const { h, originalId, original } = await completedTarran(t, postgres);
+  const before = await preserved(h);
+  const existingMeetings = structuredClone(h.meetings);
+  h.loseResponse('POST');
+  const lost = await recoverTarran(h);
+  assert.equal(lost.status, 502, JSON.stringify(lost.body));
+  assert.equal((await mapping(h)).zoom_meeting_id, tarranWrong);
+  assert.equal((await pointer(h)).external_resource_id, tarranWrong);
+  assert.equal((await migrate(h, 'qa-fixed')).body.class.state, 'COMPLETED');
+  assert.equal(posts(h).length, 1);
+
+  const retry = await recoverTarran(h);
+  assert.equal(retry.status, 200, JSON.stringify(retry.body));
+  const meetingId = retry.body.meetingId;
+  assert.deepEqual(posts(h).map(call => [call.account, call.path]), [[TARGET, '/v2/users/tarran-target-host/meetings']]);
+  assert.equal(h.meetings.get(`${TARGET}:${meetingId}`).host_id, 'tarran-target-host');
+  assert.deepEqual(await mapping(h), { provider_account_key: TARGET, zoom_meeting_id: meetingId, zoom_host_id: 'tarran-target-host', class_slot_id: 'qa-fixed-slot', disposition: 'LINKED' });
+  assert.deepEqual(await pointer(h), { provider_account_key: TARGET, external_resource_id: meetingId, status: 'ACTIVE' });
+  assert.deepEqual(await preserved(h), before);
+  assert.deepEqual(await receipt(h, originalId), original);
+  assert.equal(h.providerCalls(), 0);
+  for (const [key, meeting] of existingMeetings) assert.deepEqual(h.meetings.get(key), meeting);
+  assert.ok(h.calls.every(call => call.account === TARGET && ['GET', 'POST'].includes(call.method)));
+  assert.deepEqual(rowOf((await center(h)).body, 'qa-fixed').completed.map(row => [row.newMeetingId, row.activeOnTarget]), [[meetingId, true]]);
+
+  const providerCallCount = h.calls.length;
+  assert.equal((await recoverTarran(h)).body.meetingId, meetingId);
+  assert.equal(h.calls.length, providerCallCount);
+});
+
+test('Tarran recovery rejects non-admins, unrelated classes and stale pointers, and stops for an ineligible host', async t => {
+  const { h } = await completedTarran(t);
+  const before = await everything(h);
+  assert.equal((await recoverTarran(h, 'qa-fixed', 'ngck')).status, 403);
+  assert.equal((await recoverTarran(h, 'qa-fixed', 'qa-admin', await h.teacherView('ngck'))).status, 403);
+  assert.equal((await recoverTarran(h, 'qa-team')).status, 409);
+  assert.deepEqual(await everything(h), before);
+  assert.equal(h.calls.length, 0);
+  h.usersByAccount.set(TARGET, [{ id: 'wrong', email: 'onlinezoomtuition02@gmail.com', type: 1 }]);
+  const blocked = await recoverTarran(h);
+  assert.equal(blocked.status, 502);
+  assert.match(blocked.body.failureReason, /inactive or ineligible/);
+  assert.equal((await mapping(h)).zoom_meeting_id, tarranWrong);
+  await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='changed' WHERE slot_id='qa-fixed-slot'");
+  const stale = await recoverTarran(h);
+  assert.equal(stale.status, 502);
+  assert.match(stale.body.failureReason, /no longer owns/);
+  assert.equal(posts(h).length, 0);
+});

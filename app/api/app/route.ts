@@ -1109,7 +1109,7 @@ export async function POST(request: Request) {
             return Response.json({ ok: true, classSaved: true, id: classId, classId, class: { ...existing, zoom_meeting_id: importedMeetingId }, retried: true, zoomSync: nameSync.status });
           }
           const slotSync = await reconcileZoomClassSlots(classId, user.id);
-          const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id, text(body.zoomHostId));
+          const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id);
           return Response.json({ ok: true, id: classId, class: { ...existing, zoom_meeting_id: zoomSync.meetingId ?? null }, retried: true, zoomSync: zoomSync.status });
         }
         for (const slot of slots ?? []) {
@@ -1163,7 +1163,6 @@ export async function POST(request: Request) {
           EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=t.id AND tc.provider='GOOGLE') AS calendar_connected,
           COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=t.id AND tc.provider='GOOGLE' LIMIT 1),0) AS calendar_sync_default_enabled
           FROM teachers t WHERE t.id=? LIMIT 1`).bind(assignedTeacherId).first<Record<string, unknown>>() : null;
-        const selectedZoomHostId = user.role === "MAIN_ADMIN" ? text(body.zoomHostId) : "";
         const hasV2ZoomSlots = Boolean(slots?.some((slot) => slot.platformType === "ZOOM"));
         const providerStartedAt = performance.now();
         const zoomSync = importingExistingZoomMeeting
@@ -1171,7 +1170,7 @@ export async function POST(request: Request) {
           : hasV2ZoomSlots
           ? await reconcileZoomClassSlots(classId, user.id)
           : platform.platformType === "ZOOM"
-            ? await safeReconcileZoomClassMeeting(classId, user.id, selectedZoomHostId)
+            ? await safeReconcileZoomClassMeeting(classId, user.id)
             : { status: "SKIPPED" as const };
         const providerCompletedAt = performance.now();
         const createdClass = { id: classId, name: className, subject, teacher_id: assignedTeacherId, teacher_name: teacher?.english_name ?? null, teacher_ids: team, weekly_slots: slots ?? [], teacher_calendar_connected: Boolean(teacher?.calendar_connected), teacher_calendar_sync_default_enabled: Boolean(teacher?.calendar_sync_default_enabled), weekly_day: weeklyDay, start_date: startDate, start_time: startTime, end_time: endTime, location: platform.platformOtherName ?? platform.platformType, platform_type: platform.platformType, platform_other_name: platform.platformOtherName, calendar_sync_enabled: calendarSyncEnabled ? 1 : 0, notes: text(body.notes) || null, status: "ACTIVE", student_count: 0, active_enrolment_count: 0, zoom_meeting_id: zoomSync.meetingId ?? null };
@@ -1323,7 +1322,7 @@ export async function POST(request: Request) {
         const requestedHostId = text(body.zoomHostId);
         if (requestedHostId && user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can select a Zoom host." }, { status: 403 });
         const slotSync = await reconcileZoomClassSlots(classId, user.id, []);
-        const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id, requestedHostId);
+        const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id);
         return Response.json({ ok: zoomSync.status !== "FAILED", classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...("migrations" in zoomSync && zoomSync.migrations.length ? { zoomMigrations: zoomSync.migrations } : {}), ...(zoomSync.status === "FAILED" ? { error: "failureReason" in zoomSync && zoomSync.failureReason ? zoomSync.failureReason : "Zoom setup is unconfirmed. The original association is retained. Review the saved meeting and account before retrying." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
       }
       case "inspect_zoom_slot_expiry": {

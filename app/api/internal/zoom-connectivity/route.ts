@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { requireUser } from "@/lib/server-auth";
 import { runZoomConnectivityTest, ZoomConnectivityCleanupError } from "@/lib/zoom-connectivity-test";
-import { ZoomApiError } from "@/lib/zoom-api";
+import { ZoomApiError, ZoomHostConfigurationError } from "@/lib/zoom-api";
 
 const CONFIRMATION = "RUN_ZOOM_CONNECTIVITY_TEST";
 
@@ -50,9 +50,9 @@ export async function POST(request: Request) {
     if (error instanceof ZoomApiError) {
       return noStoreJson({ status: "FAIL", providerStatus: error.status, providerCode: error.zoomCode }, { status: 502 });
     }
+    if (error instanceof ZoomHostConfigurationError) return noStoreJson({ status: "FAIL", reason: error.message }, { status: 503 });
     const safeReasons = new Set([
       "zoom_not_configured",
-      "zoom_no_active_host",
       "zoom_meeting_verification_failed",
       "zoom_deleted_meeting_still_available",
     ]);

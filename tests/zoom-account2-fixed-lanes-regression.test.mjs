@@ -27,7 +27,7 @@ test("Account 2 routing, creation, persistence and verification remain account-q
 test("provider diagnostics expose outcomes and routes without credential values", async () => {
   const lifecycle = await read("lib/zoom-one-off-booking.ts");
   for (const field of ["providerAccountKey", "providerRoute", "token_acquisition", "host_discovery", "meeting_create", "meetingIdPresent", "verification", "lifecycle_complete"]) assert.match(lifecycle, new RegExp(field));
-  const logger = lifecycle.slice(lifecycle.indexOf("function diagnostic"), lifecycle.indexOf("export function selectZoomBookingHost"));
+  const logger = lifecycle.slice(lifecycle.indexOf("function diagnostic"), lifecycle.indexOf("function durationMinutes"));
   assert.doesNotMatch(logger, /token\b|clientSecret|authorization|credentials/);
 });
 

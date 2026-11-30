@@ -62,7 +62,7 @@ function qa(t) {
   }) }));
   h.sync = (overrides={}) => {
     const meetings=new Map();let next=9000;
-    const sdk={ZoomApiError,getZoomAccessToken:async account=>{h.providerCalls.push({token:account});return 'qa-token';},listZoomUsers:async()=>({data:{users:[{id:'qa-host',type:2}]}}),
+    const sdk={ZoomApiError,getZoomAccessToken:async account=>{h.providerCalls.push({token:account});return 'qa-token';},resolveZoomMeetingHost:async()=>({host:{id:'qa-host',type:2}}),
       createZoomMeeting:async(account,token,host,input)=>{const meeting={id:++next,host_id:host,type:2,start_time:new Date(input.startTime+'+08:00').toISOString(),duration:input.duration,agenda:input.agenda,join_url:`https://zoom.us/j/${next}`};meetings.set(`${account}:${next}`,meeting);h.providerCalls.push({created:true,account,id:next});return{status:201,data:meeting};},
       getZoomMeeting:async(account,token,id)=>{const meeting=meetings.get(`${account}:${id}`);if(meeting){await overrides.getZoomMeeting?.(account,token,id);return{status:200,data:overrides.verifyMeeting?overrides.verifyMeeting(structuredClone(meeting)):structuredClone(meeting)};}return overrides.getZoomMeeting?overrides.getZoomMeeting(account,token,id):{status:200,data:{occurrences:[occurrence()]}};},
       listZoomMeetings:async account=>({data:{meetings:[...meetings.entries()].filter(([key])=>key.startsWith(account+':')).map(([,value])=>value)}}),deleteZoomMeeting:async(account,token,id)=>{meetings.delete(`${account}:${id}`);return{status:204};},
@@ -85,7 +85,7 @@ function qa(t) {
 // Older authorization fixtures also execute the real durable booking lifecycle.
 function bookingProvider(h){
  const meetings=new Map([['ZOOM_ACCOUNT_2:202',{id:202,host_id:'qa-host',type:8,duration:60,occurrences:[{...occurrence(),duration:60}]}]]);let next=8000;
- const sdk={ZoomApiError,getZoomAccessToken:async()=> 'qa-token',listZoomUsers:async()=>({data:{users:[{id:'qa-host',type:2}]}}),
+ const sdk={ZoomApiError,getZoomAccessToken:async()=> 'qa-token',resolveZoomMeetingHost:async()=>({host:{id:'qa-host',type:2}}),
  createZoomMeeting:async(account,token,host,input)=>{const id=++next,meeting={id,host_id:host,type:2,topic:input.topic,agenda:input.agenda,start_time:new Date(input.startTime+'+08:00').toISOString(),duration:input.duration,join_url:`https://zoom.us/j/${id}`};meetings.set(`${account}:${id}`,meeting);h.providerCalls.push({created:true,account,id});return{status:201,data:meeting};},
  getZoomMeeting:async(account,token,id)=>({status:200,data:structuredClone(meetings.get(`${account}:${id}`))}),
  listZoomMeetings:async()=>({data:{meetings:[...meetings.values()]}}),

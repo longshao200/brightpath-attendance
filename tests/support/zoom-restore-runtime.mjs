@@ -36,7 +36,12 @@ export function zoomRestoreFixture(t){
  const before=async(method,account,id)=>{h.calls.push({method,account,id});if(h.delay)await new Promise(r=>setTimeout(r,h.delay));const error=h.fail?.({method,account,id});if(error)throw error;};
  const sdk={ZoomApiError:FakeZoomError,
   getZoomAccessToken:async account=>{await before('TOKEN',account);return `synthetic-${account}`;},
-  listZoomUsers:async(account)=>{await before('HOSTS',account);return{status:200,data:{users:h.users?.[account]??[{id:'synthetic-host',type:2}]}};},
+  resolveZoomMeetingHost:async(account,token,{savedHostId,requireSavedHost}={})=>{
+   await before('HOSTS',account);
+   const host=(h.users?.[account]??[{id:'synthetic-host',type:2}]).find(user=>!requireSavedHost||user.id===savedHostId);
+   if(!host)throw Object.assign(new Error('Synthetic missing Zoom host'),{restoreCode:'SAVED_HOST_UNAVAILABLE'});
+   return {status:200,host};
+  },
   createZoomMeeting:async(account,token,host,input)=>{await before('CREATE',account);const id=++h.next,meeting={id,host_id:host,topic:input.topic,agenda:input.agenda,start_time:new Date(`${input.startTime}+08:00`).toISOString(),duration:input.duration,timezone:input.timezone,type:input.recurrence?8:2,join_url:`https://zoom.us/j/${id}`};
    if(input.recurrence){meeting.recurrence={type:2,repeat_interval:1,weekly_days:input.recurrence.weeklyDays};meeting.occurrences=Array.from({length:input.recurrence.endTimes},(_,i)=>{const date=new Date(meeting.start_time);date.setUTCDate(date.getUTCDate()+i*7);return{occurrence_id:`synthetic-new-${id}-${i}`,start_time:date.toISOString(),duration:input.duration,status:'available'};});}
    h.meetings.set(resource(account,id),meeting);if(h.loseCreate){h.loseCreate=false;throw new Error('Synthetic lost creation response');}return{status:201,data:structuredClone(meeting)};},
