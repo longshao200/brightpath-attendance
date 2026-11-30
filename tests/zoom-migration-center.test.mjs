@@ -370,6 +370,48 @@ test('a Class with two old Account 2 meetings gets one receipt and one new meeti
   assert.equal(targetMeetings(h).length, 2);
 });
 
+test('staging shape: a Zoom rejection while listing hosts on Account 4 names the step, HTTP status and Zoom code, leaves READY and creates nothing', async t => {
+  const h = await legacyClass(t);
+  const legacy = h.legacy(), before = await preserved(h);
+  h.fail(call => call.account === TARGET && call.path === '/v2/users' && { status: 400, code: 4711 });
+  const failed = await migrate(h, 'qa-fixed');
+  assert.equal(failed.status, 502);
+  assert.equal(failed.body.results[0].failureReason, 'Zoom could not complete the migration request (step: list hosts on the target Zoom account; HTTP 400, Zoom code 4711). The original meeting and association are retained; retry safely, no duplicate meeting will be created.');
+  assert.equal(failed.body.error, failed.body.results[0].failureReason);
+  // Same persisted state as observed on staging: READY, no hostId, IN_PROGRESS / Resume.
+  const state = await receipt(h);
+  assert.equal(state.phase, 'READY'); assert.equal(state.hostId, undefined); assert.equal(state.meetingId, undefined);
+  assert.deepEqual([failed.body.class.state, failed.body.class.action, failed.body.class.meetings[0].phase], ['IN_PROGRESS', 'RESUME', 'READY']);
+  assert.equal(posts(h).length, 0); assert.equal(targetMeetings(h).length, 0);
+  assert.equal((await mapping(h)).provider_account_key, SOURCE);
+  assert.deepEqual(legacyWrites(h), []); assert.deepEqual(h.legacy(), legacy); assert.deepEqual(await preserved(h), before);
+  // Once the account is fixed, one Resume creates exactly one meeting.
+  h.fail(null);
+  assert.equal((await migrate(h, 'qa-fixed')).status, 200);
+  assert.equal(posts(h).length, 1); assert.equal(targetMeetings(h).length, 1);
+});
+
+test('staging shape: an explicit Zoom rejection of the create call resets to READY, names the create step and code, and creates nothing', async t => {
+  const h = await legacyClass(t);
+  h.fail(call => call.account === TARGET && call.method === 'POST' && { status: 400, code: 4711 });
+  const failed = await migrate(h, 'qa-fixed');
+  assert.equal(failed.status, 502);
+  assert.match(failed.body.error, /\(step: create the new meeting; HTTP 400, Zoom code 4711\)/);
+  const state = await receipt(h);
+  assert.equal(state.phase, 'READY'); assert.equal(state.hostId, undefined);
+  assert.equal(targetMeetings(h).length, 0);
+  assert.equal((await mapping(h)).provider_account_key, SOURCE);
+  assert.deepEqual(legacyWrites(h), []);
+});
+
+test('access denied on Account 4 keeps its own wording and adds the failing step and Zoom code', async t => {
+  const h = await legacyClass(t);
+  h.fail(call => call.account === TARGET && call.path === '/v2/users' && { status: 401, code: 124 });
+  const denied = await migrate(h, 'qa-fixed');
+  assert.equal(denied.body.error, 'Zoom denied access to the target account (step: list hosts on the target Zoom account; HTTP 401, Zoom code 124). The original meeting and association are retained.');
+  assert.equal((await receipt(h)).phase, 'READY');
+});
+
 test('pure planner: source and target are fixed server constants, and only ELIGIBLE meetings get a receipt', () => {
   assert.equal(ZOOM_MIGRATION_CENTER_SOURCE, SOURCE); assert.equal(ZOOM_MIGRATION_CENTER_TARGET, TARGET);
   const input = {

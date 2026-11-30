@@ -59,7 +59,9 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
     const account = `ZOOM_ACCOUNT_${slot}`;
     calls.push({account,method,path:target.pathname,query:target.search,body:init.body ? JSON.parse(init.body) : null,cache:init.cache});
     await hook?.({account,method,path:target.pathname,query:target.search});
-    if (failure?.({account,method,path:target.pathname})) return Response.json({code:400,message:'QA simulated provider failure'}, {status:502});
+    // A failure rule may return {status, code} to simulate a specific Zoom rejection.
+    const failed = failure?.({account,method,path:target.pathname});
+    if (failed) return Response.json({code:failed.code ?? 400,message:'QA simulated provider failure'}, {status:failed.status ?? 502});
     if (target.pathname === '/v2/users') return Response.json({users:[{id:'qa-host',type:2,email:'qa@example.test'}]});
     if (target.pathname === '/v2/users/qa-host/meetings') {
       if (method === 'GET') return Response.json({meetings:[...meetings.entries()].filter(([key])=>key.startsWith(account+':')).map(([,meeting])=>meeting)});

@@ -159,12 +159,22 @@ async function saveMigrationState(id: string, before: string, after: Row) {
   return next;
 }
 
-function migrationFailure(error: unknown) {
+/** Provider steps of one migration, named so a failure says which Zoom call failed. */
+const MIGRATION_STEPS = {
+  prepare: "check the saved schedule", token: "sign in to the target Zoom account", host_list: "list hosts on the target Zoom account",
+  create: "create the new meeting", find_created: "find the new meeting", read_back: "read back the new meeting",
+  update_new_meeting: "correct the new meeting's schedule", commit: "switch the Class to the new meeting",
+} as const;
+type MigrationStep = keyof typeof MIGRATION_STEPS;
+
+function migrationFailure(error: unknown, step: MigrationStep = "prepare") {
   if (error instanceof ZoomMigrationError) return error.message;
   if (error instanceof ZoomApiError) {
-    if (error.status === 401 || error.status === 403) return "Zoom denied access to the target account. The original meeting and association are retained.";
-    if (error.status === 429) return "Zoom is rate limiting the target account. The original meeting and association are retained; retry later.";
-    return "Zoom could not complete the migration request. The original meeting and association are retained; retry safely, no duplicate meeting will be created.";
+    // Numbers only: never provider text, IDs, links or credentials.
+    const detail = ` (step: ${MIGRATION_STEPS[step]}; HTTP ${error.status}${error.zoomCode === null ? "" : `, Zoom code ${error.zoomCode}`})`;
+    if (error.status === 401 || error.status === 403) return `Zoom denied access to the target account${detail}. The original meeting and association are retained.`;
+    if (error.status === 429) return `Zoom is rate limiting the target account${detail}. The original meeting and association are retained; retry later.`;
+    return `Zoom could not complete the migration request${detail}. The original meeting and association are retained; retry safely, no duplicate meeting will be created.`;
   }
   const message = error instanceof Error ? error.message : "";
   if (message === "zoom_shared_meeting_schedule_conflict") return syncFailure(error).message;
@@ -224,6 +234,7 @@ async function migrateZoomClassAccount(receipt: { id: string; raw: string; state
   const from = String(state.fromAccount), to = String(state.toAccount) as ZoomProviderAccountKey;
   const slotIds = (state.slotIds as string[]).map(String);
   const base = { id: receipt.id, fromAccount: from, fromMeetingId: String(state.fromMeetingId), toAccount: to, slotIds, oldMeetingRetained: true as const };
+  let step: MigrationStep = "prepare";
   try {
     if (from === to || !isZoomProviderAccountKey(from) || !isZoomProviderAccountKey(to)) throw new ZoomMigrationError("The Zoom account migration identity is invalid. The original association is retained.");
     const owner = existing.find(row => row.provider_account_key === from && String(row.zoom_meeting_id) === String(state.fromMeetingId));
@@ -241,16 +252,20 @@ async function migrateZoomClassAccount(receipt: { id: string; raw: string; state
     const input: CreateZoomMeetingInput & { recurrence: NonNullable<CreateZoomMeetingInput["recurrence"]> } = { ...scheduled, recurrence: { ...scheduled.recurrence, type: 2,
       weeklyDays: [...new Set(slots.map(slot => Number(slot.weekday) + 1))].sort((a,b) => a-b).join(",") } };
     const agenda = zoomAccountMigrationAgenda(String(state.operationId));
+    step = "token";
     const token = await getZoomAccessToken(to);
+    step = "read_back";
     if (applied) return { ...base, status: "COMMITTED", meetingId: await completeAppliedZoomMigration(receipt.id, raw, state, applied, slots, ordered, input, token, actorId, onRequest) };
     if (!owner) throw new ZoomMigrationError("The original Zoom meeting mapping changed. Refresh Class details before retrying; nothing was migrated.");
     if (state.phase === "READY") {
+      step = "host_list";
       onRequest();
       const host = zoomMigrationHost((await listZoomUsers(to, token)).data.users);
       if (!host) throw new ZoomMigrationError("No Zoom host is available on the target account. The original association is retained.");
       state = { ...state, phase: "CREATING", hostId: host.id };
       raw = await saveMigrationState(receipt.id, raw, state);
       try {
+        step = "create";
         onRequest();
         const created = await createZoomMeeting(to, token, host.id, { ...input, agenda });
         if (!Number.isSafeInteger(Number(created.data.id)) || Number(created.data.id) <= 0) throw new ZoomMigrationError("Zoom did not return a new meeting identity. The migration remains pending verification; no duplicate will be created.");
@@ -268,6 +283,7 @@ async function migrateZoomClassAccount(receipt: { id: string; raw: string; state
     }
     if (state.phase === "CREATING") {
       // A lost POST response: find the meeting by this operation's marker. Absence never permits another POST.
+      step = "find_created";
       const matches: Row[] = [];
       let pageToken: string | undefined;
       for (let page = 0; page < 10; page++) {
@@ -284,6 +300,7 @@ async function migrateZoomClassAccount(receipt: { id: string; raw: string; state
     const meetingId = Number(state.meetingId);
     const expected = { meetingId: state.meetingId, hostId: state.hostId, agenda, account: to, topic: input.topic, duration: input.duration, startTime: String(ordered[0].start_time).slice(0,5), weeklyDays: input.recurrence.weeklyDays, startDates: slots.map(slot => String(slot.start_date)) };
     const readBack = async () => {
+      step = "read_back";
       onRequest();
       try { return (await getZoomMeeting(to, token, meetingId)).data as unknown as Row; }
       catch (error) {
@@ -302,6 +319,7 @@ async function migrateZoomClassAccount(receipt: { id: string; raw: string; state
     if (issues.identity.length) throw new ZoomMigrationError(`The new Zoom meeting identity could not be verified (${issues.identity.join(", ")}). It was not linked; the original association is retained.`);
     if (issues.schedule.length) {
       // Our own unlinked meeting only. The original meeting is never PATCHed.
+      step = "update_new_meeting";
       onRequest();
       await updateZoomMeeting(to, token, meetingId, input);
       meeting = await readBack();
@@ -311,6 +329,7 @@ async function migrateZoomClassAccount(receipt: { id: string; raw: string; state
     state = { ...state, phase: "VERIFIED", joinUrl: String(meeting.join_url), verifiedAt: new Date().toISOString() };
     raw = await saveMigrationState(receipt.id, raw, state);
     // Swap the association only if the verified local frame is unchanged.
+    step = "commit";
     const db = getDb(), commitId = crypto.randomUUID();
     const anchor = slots.some(slot => slot.class_slot_id === owner.class_slot_id) ? String(owner.class_slot_id) : String(ordered[0].class_slot_id);
     const committed = JSON.stringify({ ...state, phase: "COMMITTED", committedAt: new Date().toISOString(), committedBy: actorId, oldMeetingRetained: true });
@@ -334,8 +353,8 @@ async function migrateZoomClassAccount(receipt: { id: string; raw: string; state
     console.info("zoom_class_account_migrated", { classId: String(owner.class_id), fromAccount: from, fromMeetingId: String(owner.zoom_meeting_id), toAccount: to, zoomMeetingId: String(state.meetingId), slotCount: slots.length, oldMeetingRetained: true });
     return { ...base, status: "COMMITTED", meetingId: String(state.meetingId) };
   } catch (error) {
-    console.error("zoom_class_account_migration_failed", { migrationId: receipt.id, fromAccount: from, toAccount: to, phase: String(state.phase), errorName: error instanceof Error ? error.name : typeof error, ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : {}) });
-    return { ...base, status: "FAILED", ...(state.meetingId ? { meetingId: String(state.meetingId) } : {}), failureReason: migrationFailure(error) };
+    console.error("zoom_class_account_migration_failed", { migrationId: receipt.id, fromAccount: from, toAccount: to, phase: String(state.phase), step, errorName: error instanceof Error ? error.name : typeof error, ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : {}) });
+    return { ...base, status: "FAILED", ...(state.meetingId ? { meetingId: String(state.meetingId) } : {}), failureReason: migrationFailure(error, step) };
   }
 }
 
