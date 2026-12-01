@@ -122,6 +122,11 @@ test('non-200 detail response is not a verified snapshot',async()=>{assert.equal
 test('ordinary Import GET keeps the same meeting ID separate across all four accounts and never exposes diagnostic fields',async()=>{
   const h=harness({env:{ZOOM_OCCURRENCE_QA_ENABLED:'false'}});
   h.deps.getDb=()=>({prepare:()=>({bind(){return this;},all:async()=>({results:[]})})});
+  h.deps.resolveZoomMeetingHost=async(account,token)=>{
+    assert.ok(ZOOM_PROVIDER_ACCOUNTS.some(row=>row.key===account));
+    assert.equal(token,'synthetic-private-token');
+    return{host:{id:'qa-host',display_name:'Online Zoom Tuition'}};
+  };
   h.deps.listZoomMeetings=async()=>({data:{meetings:[fixture()]}});
   const route=new Function(...Object.keys(h.deps),javascript+'\nreturn {GET};')(...Object.values(h.deps));
   const response=await route.GET(new Request(origin+'/api/zoom-import')),body=await response.json();

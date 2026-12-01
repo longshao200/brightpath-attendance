@@ -101,6 +101,7 @@ async function zoomApiHarness() {
     ZOOM_ACCOUNT_ID: "synthetic-1", ZOOM_CLIENT_ID: "client-1", ZOOM_CLIENT_SECRET: "fixture-1",
     ZOOM_ACCOUNT_2_ACCOUNT_ID: "synthetic-2", ZOOM_ACCOUNT_2_CLIENT_ID: "client-2", ZOOM_ACCOUNT_2_CLIENT_SECRET: "fixture-2",
     ZOOM_ACCOUNT_3_ACCOUNT_ID: "synthetic-3", ZOOM_ACCOUNT_3_CLIENT_ID: "client-3", ZOOM_ACCOUNT_3_CLIENT_SECRET: "fixture-3",
+    ZOOM_ACCOUNT_3_HOST_EMAIL: "onlinezoomtuition03@gmail.com",
   };
   const calls = [];
   const fetch = async (url, options) => {
@@ -117,7 +118,7 @@ async function zoomApiHarness() {
     assert.equal(target.hostname, "api.zoom.us");
     assert.equal(options.headers.authorization, "Bearer token-3");
     const meeting = { id: 42, host_id: "host-three", topic: "Fixture", type: 8 };
-    if (target.pathname === "/v2/users") return Response.json({ users: [{ id: "host-three", type: 2 }] });
+    if (target.pathname === "/v2/users") return Response.json({ users: [{ id: "host-three", type: 2, email: env.ZOOM_ACCOUNT_3_HOST_EMAIL }] });
     if (options.method === "POST") return Response.json(meeting, { status: 201 });
     if (target.pathname.endsWith("/users/host-three/meetings")) return Response.json({ meetings: [meeting] });
     if (["DELETE", "PATCH"].includes(options.method)) return new Response(null, { status: 204 });
@@ -125,7 +126,7 @@ async function zoomApiHarness() {
   };
   const source = (await read("lib/zoom-api.ts")).replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
   const api = compile(source, { env, ZoomTokenCache, fetch, console: { info() {} } },
-    "return {getZoomAccessToken, listZoomUsers, listZoomMeetings, createZoomMeeting, getZoomMeeting, updateZoomMeeting, deleteZoomMeeting, patchZoomMeetingOccurrence, deleteZoomMeetingOccurrence, ZoomApiError};");
+    "return {getZoomAccessToken, resolveZoomMeetingHost, listZoomUsers, listZoomMeetings, createZoomMeeting, getZoomMeeting, updateZoomMeeting, deleteZoomMeeting, patchZoomMeetingOccurrence, deleteZoomMeetingOccurrence, ZoomApiError};");
   return { api, calls, env };
 }
 
@@ -180,5 +181,5 @@ test("Account 3 import checks the saved host before associating a Class", async 
   await assert.rejects(prepare(identity, []), /imported Zoom host is required/);
   assert.equal(calls.length, 0);
   await assert.rejects(prepare({ ...identity, hostId: "different-host" }, []), /identity changed/);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });

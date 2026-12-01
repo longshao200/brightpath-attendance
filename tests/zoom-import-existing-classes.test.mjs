@@ -59,7 +59,7 @@ test("import preview is Main Admin only and never assigns a Teacher from the Zoo
   const [route, api, ui, prefill] = await Promise.all([read("app/api/zoom-import/route.ts"), read("lib/zoom-api.ts"), read("components/zoom-import.tsx"), read("lib/zoom-import-prefill.mjs")]);
   assert.match(route, /user\.role !== "MAIN_ADMIN" \|\| user\.actorRole !== "MAIN_ADMIN"/);
   assert.match(route, /getZoomAccessToken\(providerAccountKey\)/);
-  assert.match(route, /listZoomMeetings\(providerAccountKey, token, host\.id\)/);
+  assert.match(route, /listZoomMeetings\(providerAccountKey, token, host\.id, pageToken\)/);
   assert.match(api, /type=upcoming&page_size=100/);
   assert.match(prefill, /teacherIds: \[\]/);
   assert.doesNotMatch(ui, /teacherId:.*hostId|access_token|clientSecret/);
