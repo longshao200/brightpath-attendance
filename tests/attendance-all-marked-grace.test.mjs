@@ -56,14 +56,15 @@ for(const pg of [false,true]){
 }
 for(const pg of [false,true]){
  const label=pg?'Postgres':'SQLite';
- test(`${label}: future Extra/Replacement grace is capped by existing bounded early activation`,async t=>{
+ test(`${label}: future Extra/Replacement early activation preserves five-minute ALL MARKED grace`,async t=>{
   const h=await qrHarness(t,{pg});await h.exec("UPDATE lesson_instances SET status='REPLACED' WHERE id='lesson'");
   await h.exec("INSERT INTO lesson_instances(id,class_id,teacher_id,type,lesson_date,start_time,end_time,replaces_lesson_id)VALUES('replacement','class','alice','REPLACEMENT','2026-11-02','18:00','18:01','lesson'),('extra','class','alice','EXTRA','2026-11-03','18:00','18:01',NULL)");
   for(const occurrence of ['extra','replacement']){
    h.clock('2026-10-19T10:00:00Z');const start=await h.start(occurrence);assert.equal(start.status,200);h.clock('2026-10-19T10:14:00Z');await mark(h,start.body.sessionId,['a','b','other'],'ABSENT');
   }
-  h.clock('2026-10-19T10:15:59.999Z');assert.deepEqual(await h.auto(),{finalized:0});
-  h.clock('2026-10-19T10:16:00Z');assert.deepEqual(await h.auto(),{finalized:2});assert.equal((await h.exec("SELECT status FROM lesson_instances WHERE id='lesson'")).results[0].status,'REPLACED');
+  h.clock('2026-10-19T10:16:00Z');assert.deepEqual(await h.auto(),{finalized:0});
+  h.clock('2026-10-19T10:18:59.999Z');assert.deepEqual(await h.auto(),{finalized:0});
+  h.clock('2026-10-19T10:19:00Z');assert.deepEqual(await h.auto(),{finalized:2});assert.equal((await h.exec("SELECT status FROM lesson_instances WHERE id='lesson'")).results[0].status,'REPLACED');
  });
  test(`${label}: late database failure rolls back last mark and ALL MARKED timestamp together`,async t=>{
   const h=await qrHarness(t,{pg});const start=await h.start('lesson');const id=start.body.sessionId;await mark(h,id,['a','b'],'ABSENT');h.failAt(14);

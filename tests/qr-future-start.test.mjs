@@ -24,7 +24,7 @@ for(const pg of [false,true]){
   await h.settings(10);const qr=await h.issue();assert.equal((await h.get(qr.access_code)).status,410);
   const results=await Promise.all([h.start('lesson'),h.start('lesson')]);assert.ok(results.every(r=>r.status===200),JSON.stringify(results));
   assert.equal(new Set(results.map(r=>r.body.sessionId)).size,1);
-  let row=(await query(h,'SELECT * FROM lesson_qr_credentials'))[0];assert.equal(row.first_check_in_at,null);assert.equal(row.manual_cutoff_at,'2026-10-19T10:45:00.000Z');
+  let row=(await query(h,'SELECT * FROM lesson_qr_credentials'))[0];assert.equal(row.first_check_in_at,null);assert.equal(row.manual_cutoff_at,'2026-11-02T10:45:00.000Z');
   const audit=await query(h,"SELECT * FROM audit_logs WHERE action='QR_MANUALLY_ACTIVATED'");assert.equal(audit.length,1);assert.equal(JSON.parse(audit[0].metadata).operatorTeacherId,'alice');
   const names=(await h.get(qr.access_code)).body.students;h.clock('2026-10-19T10:01:00Z');
   assert.equal((await h.post({token:qr.access_code,selection:names[0].selection})).status,201);
@@ -36,10 +36,12 @@ for(const pg of [false,true]){
   assert.equal((await query(h,'SELECT status FROM attendance_sessions'))[0].status,'CLOSED');assert.equal((await query(h,"SELECT COUNT(*) n FROM attendance_records WHERE status='ABSENT'"))[0].n,2);
   assert.equal((await query(h,'SELECT lesson_date FROM lesson_instances'))[0].lesson_date,'2026-11-02');assert.equal((await h.start('lesson')).status,409);
  });
- test(`${label}: no scans and no-limit early activation expire by activation duration, with no premature finalize`,async t=>{
+ test(`${label}: no scans and no-limit early activation retain the scheduled cutoff, with no premature finalize`,async t=>{
   const h=await qrHarness(t,{pg});await h.exec("UPDATE lesson_instances SET lesson_date='2027-01-04' WHERE id='lesson'");
-  assert.equal((await h.start('lesson')).status,200);h.clock('2026-10-19T10:44:59Z');assert.deepEqual(await h.auto(),{finalized:0});
-  h.clock('2026-10-19T10:45:00Z');assert.deepEqual(await h.auto(),{finalized:1});assert.deepEqual(await h.auto(),{finalized:0});
+  await h.settings(0);assert.equal((await h.start('lesson')).status,200);
+  h.clock('2026-10-19T10:45:00Z');assert.deepEqual(await h.auto(),{finalized:0});
+  h.clock('2027-01-04T10:44:59.999Z');assert.deepEqual(await h.auto(),{finalized:0});
+  h.clock('2027-01-04T10:45:00Z');assert.deepEqual(await h.auto(),{finalized:1});assert.deepEqual(await h.auto(),{finalized:0});
  });
  test(`${label}: today direct Start and exact Substitute, Extra and Replacement reuse authoritative credentials`,async t=>{
   const h=await qrHarness(t,{pg});h.clock('2026-10-19T09:00:00Z');
@@ -95,12 +97,14 @@ test('future persisted sessions enter the authoritative Class Detail projection 
  const rows=await query(h,'SELECT * FROM lesson_instances');const sessions=await query(h,'SELECT * FROM attendance_sessions');
  let result=project(rows,'2026-10-19',Date.parse('2026-10-19T10:00:00Z'),sessions,[],'2026-10-19','2026-10-25');
  assert.equal(result.length,1);assert.equal(result[0].attendance_state,'OPEN');assert.equal(result[0].session_id,sessions[0].id);assert.equal(result[0].lesson_date,'2027-01-04');
- h.clock('2026-10-19T10:45:00Z');await h.auto();const closed=await query(h,'SELECT * FROM attendance_sessions');
+ h.clock('2026-10-19T10:45:00Z');assert.deepEqual(await h.auto(),{finalized:0});
+ assert.equal((await h.app({action:'close_session',sessionId:sessions[0].id})).status,200);const closed=await query(h,'SELECT * FROM attendance_sessions');
  result=project(await query(h,'SELECT * FROM lesson_instances'),'2026-10-19',Date.parse('2026-10-19T10:45:00Z'),[],closed,'2026-10-19','2026-10-25');assert.equal(result[0].attendance_state,'CLOSED');assert.equal(result[0].session_id,sessions[0].id);
 });
 for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'}: credential rotation on the same early session cannot discard or extend activation bounds`,async t=>{
  const h=await qrHarness(t,{pg});await h.exec("UPDATE lesson_instances SET lesson_date='2027-01-04' WHERE id='lesson'");assert.equal((await h.start('lesson')).status,200);
  const before=(await query(h,'SELECT * FROM lesson_qr_credentials'))[0];await h.exec('UPDATE lesson_qr_credentials SET revoked=1');h.clock('2026-10-19T10:05:00Z');
  const rotated=await h.issue();assert.notEqual(rotated.access_code,before.access_code);assert.equal(rotated.manual_activated_at,before.manual_activated_at);assert.equal(rotated.manual_cutoff_at,before.manual_cutoff_at);assert.equal((await h.get(before.access_code)).status,404);assert.equal((await h.get(rotated.access_code)).status,200);
- h.clock('2026-10-19T10:45:00Z');assert.equal((await h.get(rotated.access_code)).status,410);assert.deepEqual(await h.auto(),{finalized:1});
+ h.clock('2026-10-19T10:45:00Z');assert.equal((await h.get(rotated.access_code)).status,200);assert.deepEqual(await h.auto(),{finalized:0});
+ h.clock('2027-01-04T10:45:00Z');assert.equal((await h.get(rotated.access_code)).status,410);assert.deepEqual(await h.auto(),{finalized:1});
 });
