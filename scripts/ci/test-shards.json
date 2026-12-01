@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     542216.1271810001,
-    505823.3190440002
+    561106.2770440002
   ],
   "timingsMs": {
     "tests/zoom-lifecycle-v3.test.mjs": 58133.426487,
@@ -277,7 +277,8 @@
     "tests/october-staging-followup.test.mjs": 5.984555,
     "tests/student-bulk-permanent-remove.test.mjs": 5.781877,
     "tests/staging-zoom-provider-verification.test.mjs": 5.601369,
-    "tests/regular-zoom-occurrence-actions.test.mjs": 5.375706
+    "tests/regular-zoom-occurrence-actions.test.mjs": 5.375706,
+    "tests/zoom-import-host-routing.test.mjs": 55282.958
   },
   "shards": [
     [
@@ -534,6 +535,7 @@
       "tests/zoom-host-routing.test.mjs",
       "tests/zoom-import-create-class-review.test.mjs",
       "tests/zoom-import-duplicate-provider.test.mjs",
+      "tests/zoom-import-host-routing.test.mjs",
       "tests/zoom-import-interaction-performance.test.mjs",
       "tests/zoom-import-ownership-components.test.mjs",
       "tests/zoom-import-qa-occurrence.test.mjs",
