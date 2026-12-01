@@ -31,10 +31,15 @@ Existing host-routing and import regressions also cover resolver configuration e
 
 - Focused routing/import/provider regressions: **50 passed**, 0 failed.
 - Final new routing test file (including foreign-host list/detail responses): **6 passed**, 0 failed.
+- Updated legacy Import diagnostic and Account 3 identity fixtures: **82 passed**, 0 failed.
 - Separate `npm run build`: **PASS**.
 - Changed-file ESLint: **PASS**.
 - `git diff --check` and conflict-marker scan: **PASS**.
-- Full `npm test`: running; Windows failures reported so far in migration-integrity, PDF parsing, staging migration runner and an existing Vite UI test. Final counts/errors and hosted CI are pending. These are not labeled PASS.
+- Full `npm test`: **FAIL**, 2,769 passed / 7 failed / 1 skipped. Two failures were legacy fixtures missing the newly required resolver; both were corrected and their 82-test focused rerun passed. The final fixture-only changes were not followed by another full-suite run.
+- All five remaining failures were independently reproduced on unchanged baseline main in `outputs/zoom-import-host-routing/baseline`: missing `sqlite3` executable (`class-model-v2-foundation`), missing Chinese text in PDF extraction (`report-design-runtime`), staging migration runner exit-code expectation, and Windows Vite path resolution for Import and Zoom Schedule components. They remain baseline validation blockers, not PASS.
+- Initial PR CI failed before the legacy fixture updates. Final-head hosted CI must be checked independently; no CI or staging PASS is inferred from local focused results.
+
+Local logs (ignored artifacts): `outputs/zoom-import-host-routing/`. Draft review: https://github.com/longshao200/brightpath-attendance/pull/368. No merge/deploy. Next gate: final-head CI and owner review, then separately authorized staging deployment and provider QA.
 
 ## ChatGPT Work staging handoff — NOT RUN
 
