@@ -130,22 +130,23 @@ for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'} mig
   assert.deepEqual(h.meetings.get('ZOOM_ACCOUNT_1:5151'), original);
 });
 
-for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'} migration fails closed on conflicting occurrence durations and keeps the original mapping`, async t => {
+// Copy & Switch: an unresolvable duration on the target is a schedule warning, not an identity failure.
+for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'} migration commits with a warning on conflicting occurrence durations and never PATCHes`, async t => {
   const h = await zoomRepairFixture(t, postgres);
   const original = structuredClone(h.meetings.get('ZOOM_ACCOUNT_1:5151'));
   onTargetRead(h, meeting => { meeting.occurrences[2].duration = 45; });
   const synced = await migrate(h);
-  assert.equal(synced.status, 502, JSON.stringify(synced.body));
-  const failure = synced.body.zoomMigrations[0];
-  assert.equal(failure.status, 'FAILED');
-  assert.match(failure.failureReason, /duration: expected 60 min; Zoom occurrences have different durations, occurrences 60\/45 min/);
-  assert.match(synced.body.zoomFailureReason ?? synced.body.error, /different durations/);
-  assert.doesNotMatch(JSON.stringify(synced.body), /pwd=|https:\/\/zoom\.us\/j\/[0-9]+\?/);
-  assert.notEqual((await receipt(h)).phase, 'COMMITTED');
-  assert.deepEqual(await mapping(h), {provider_account_key:'ZOOM_ACCOUNT_1',zoom_meeting_id:'5151'});
-  // A retry reuses the same receipt and meeting: no second POST.
-  await h.call('qa-admin','app',{action:'retry_zoom_class_setup',classId:'qa-fixed'});
   h.hook(null);
+  assert.equal(synced.status, 200, JSON.stringify(synced.body));
+  const migration = synced.body.zoomMigrations[0];
+  assert.equal(migration.status, 'COMMITTED');
+  assert.match(migration.scheduleWarning, /duration: expected 60 min; Zoom occurrences have different durations, occurrences 60\/45 min/);
+  assert.doesNotMatch(JSON.stringify(synced.body), /pwd=|https:\/\/zoom\.us\/j\/[0-9]+\?/);
+  assert.equal((await receipt(h)).phase, 'COMMITTED');
+  assert.equal((await mapping(h)).provider_account_key, 'ZOOM_ACCOUNT_3');
+  assert.deepEqual(h.calls.filter(call => call.method === 'PATCH'), []);
+  // A retry is a no-op: no second POST.
+  assert.equal((await h.call('qa-admin','app',{action:'retry_zoom_class_setup',classId:'qa-fixed'})).status, 200);
   assert.equal(h.calls.filter(call => call.method === 'POST').length, 1);
   assert.deepEqual(h.meetings.get('ZOOM_ACCOUNT_1:5151'), original);
 });
