@@ -10,7 +10,9 @@ export async function startDownloadQr(user:AppUser,occurrenceId:string) {
   const now=new Date().toISOString();const nowMs=new Date(now).getTime();
   const scheduled=malaysiaLessonWindow(String(row.lesson_date),String(row.start_time),String(row.end_time));
   const early=nowMs<scheduled.start.getTime();
-  const cutoff=new Date(early?Math.min(scheduled.end.getTime()+15*60_000,nowMs+scheduled.end.getTime()-scheduled.start.getTime()+15*60_000):qrWindow(row).cutoff).toISOString();
+  // Early activation changes only the opening time; retain the scheduled cutoff
+  // (and any already persisted bound on an existing activation).
+  const cutoff=new Date(qrWindow(row).cutoff).toISOString();
   const db=getDb();const sessionId=crypto.randomUUID();
   // Match existing operational Class-team rights, plus this exact Substitute.
   const permission=`(?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR li.substitute_teacher_id=?)`;
