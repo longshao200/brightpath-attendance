@@ -76,3 +76,19 @@ Needs a staging deployment of this branch and separate approval for real Zoom wr
 | MIG-06 | Join link from Zoom Schedule for a future lesson after MIG-01 | New Account 3 meeting link | NOT RUN |
 
 Notion writeback: pending.
+
+## Duration resolution (repair/zoom-migration-duration-resolver)
+
+Import and Account Migration now share `resolveZoomMeetingDuration` (`lib/zoom-recurrence.mjs`). Previously, Migration read-back compared only the top-level `duration`, while Import used the first occurrence's duration and silently dropped occurrences with invalid durations.
+
+- Every non-deleted, non-cancelled occurrence counts. Its own positive duration wins; a missing one falls back to a valid top-level duration.
+- Any explicit invalid duration (occurrence or top-level) fails closed. Conflicting effective occurrence durations fail closed.
+- With no applicable occurrences, a valid top-level duration is used; recurrence validation is unchanged.
+- A top-level duration that differs from consistent occurrence durations is diagnostic only (`topLevelMismatch`).
+- Diagnostics (`expectedDuration`, `topLevelDuration`, `occurrenceDurations`, `resolvedDuration`, `reason`) are numbers and reason codes only. They appear in the `zoom_class_account_migration_failed` server log and, summarized, in Class Save feedback, for example `duration: expected 60 min; Zoom occurrences have different durations, occurrences 60/45 min`. No provider text, join URLs or credentials are included.
+
+Automated: `tests/zoom-duration-resolver.test.mjs` (SQLite and PostgreSQL end to end).
+
+| ID | Steps | Expected | Result |
+| --- | --- | --- | --- |
+| MIG-08 | Main Admin: Retry Zoom setup on a migration that failed with `duration` (read-only receipt check first) | Commits if every occurrence is the saved duration; otherwise the failure names the expected and occurrence minutes, and the original mapping is retained | NOT RUN |

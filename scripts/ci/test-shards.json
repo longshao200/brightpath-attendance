@@ -2,7 +2,7 @@
   "sourceSha": "f993353a74fc74692a4307e3cf7b915008f7b360",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    561815.017481,
+    568524.686981,
     614773.1430440002
   ],
   "timingsMs": {
@@ -280,7 +280,8 @@
     "tests/regular-zoom-occurrence-actions.test.mjs": 5.375706,
     "tests/zoom-import-host-routing.test.mjs": 55282.958,
     "tests/qr-activation-cutoff.test.mjs": 19598.8903,
-    "tests/team-class-reminder-recipients.test.mjs": 53666.866
+    "tests/team-class-reminder-recipients.test.mjs": 53666.866,
+    "tests/zoom-duration-resolver.test.mjs": 6709.6695
   },
   "shards": [
     [
@@ -393,6 +394,7 @@
       "tests/zoom-class-restore-postgres.test.mjs",
       "tests/zoom-connectivity-runner.test.mjs",
       "tests/zoom-cross-account-migration.test.mjs",
+      "tests/zoom-duration-resolver.test.mjs",
       "tests/zoom-evening-booking-runtime.test.mjs",
       "tests/zoom-import-existing-classes.test.mjs",
       "tests/zoom-import-released-meeting.test.mjs",
