@@ -1425,6 +1425,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/team-class-reminder-recipients.test.mjs": {
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/test-admin-operator-setup.test.mjs": {
       "tests": 4,
       "passed": 4,
