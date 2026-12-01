@@ -85,18 +85,45 @@ export function reminderMessage(row: Occurrence, type: ReminderType, baseUrl = n
   return { subject: "BrightPath — Class ends in 10 minutes", text: `${row.class_name}\n\nBefore finishing:\n\nReview attendance\nAdd a Lesson Note (optional)\nClose Attendance`, html: shell("Class ends in 10 minutes", `<p><strong>${escapeHtml(row.class_name)}</strong></p><p>Before finishing:</p><ul><li>Review attendance</li><li>Add a Lesson Note (optional)</li><li>Close Attendance</li></ul>`, { label: "Open Live Attendance", url: url.href }) };
 }
 
+type ReminderRecipient = Occurrence & { teacher_id: string; recipient_teacher_id: string; team_slot: boolean };
+
+/**
+ * Ledger key for one recipient of one occurrence. The Class Teacher keeps the
+ * original per-occurrence key (FIXED/LEGACY rows are unchanged and in-flight
+ * reminders are not re-sent after deploy); other Teaching Team members of a
+ * TEAM occurrence each get their own key under the existing unique constraint.
+ */
+export const reminderDeliveryKey = (row: Pick<ReminderRecipient, "occurrence_key" | "teacher_id" | "recipient_teacher_id" | "team_slot">) =>
+  row.team_slot && row.recipient_teacher_id !== row.teacher_id ? `${row.occurrence_key}:teacher:${row.recipient_teacher_id}` : row.occurrence_key;
+
 export async function processDueReminders(db: ApplicationDatabase, configuration: EmailConfiguration, now = new Date()) {
   // PostgreSQL-only query: this module is invoked solely by the staging Hyperdrive scheduled handler.
+  // A Regular occurrence of a Weekly Slot assigned to Teaching Team (TEAM) goes to every
+  // active saved Teaching Team member; every other occurrence keeps c.teacher_id as before.
+  // Substitute routing is intentionally unchanged.
   const result = await db.prepare(`WITH dates AS (SELECT generate_series((?::timestamptz AT TIME ZONE 'Asia/Kuala_Lumpur')::date - 1, (?::timestamptz AT TIME ZONE 'Asia/Kuala_Lumpur')::date + 1, interval '1 day')::date AS lesson_date),
-  explicit AS (SELECT 'instance:' || li.id AS occurrence_key, c.name AS class_name, li.lesson_date::text, li.start_time::text, li.end_time::text, li.type AS lesson_type, c.teacher_id FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE c.status='ACTIVE' AND li.status NOT IN ('CANCELLED','REPLACED')),
-  regular AS (SELECT 'regular:' || c.id || ':' || d.lesson_date::text AS occurrence_key, c.name AS class_name, d.lesson_date::text, c.start_time::text, c.end_time::text, 'REGULAR' AS lesson_type, c.teacher_id FROM classes c CROSS JOIN dates d WHERE c.status='ACTIVE' AND d.lesson_date>=c.start_date AND extract(dow from d.lesson_date)=c.weekly_day AND NOT EXISTS (SELECT 1 FROM lesson_instances li WHERE li.class_id=c.id AND (li.lesson_date=d.lesson_date AND li.type='REGULAR' OR li.type='REPLACEMENT' AND li.original_occurrence_date=d.lesson_date AND li.status!='CANCELLED')))
-  SELECT o.*, t.english_name AS teacher_name, t.email AS teacher_email FROM (SELECT * FROM explicit UNION ALL SELECT * FROM regular) o JOIN teachers t ON t.id=o.teacher_id WHERE t.status='ACTIVE' AND t.email IS NOT NULL AND btrim(t.email) ~ '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'`).bind(now.toISOString(), now.toISOString()).all<Occurrence>();
+  explicit AS (SELECT 'instance:' || li.id AS occurrence_key, c.name AS class_name, li.lesson_date::text, li.start_time::text, li.end_time::text, li.type AS lesson_type, c.teacher_id, c.id AS class_id,
+    (li.type='REGULAR' AND EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.id=li.class_slot_id AND ws.class_id=c.id AND ws.assignment_mode='TEAM')) AS team_slot
+    FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE c.status='ACTIVE' AND li.status NOT IN ('CANCELLED','REPLACED')),
+  regular AS (SELECT 'regular:' || c.id || ':' || d.lesson_date::text AS occurrence_key, c.name AS class_name, d.lesson_date::text, c.start_time::text, c.end_time::text, 'REGULAR' AS lesson_type, c.teacher_id, c.id AS class_id,
+    EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.class_id=c.id AND ws.status='ACTIVE' AND ws.assignment_mode='TEAM' AND ws.weekday=extract(dow from d.lesson_date) AND ws.start_time=c.start_time AND ws.end_time=c.end_time AND COALESCE(ws.start_date,c.start_date)<=d.lesson_date AND (ws.end_date IS NULL OR ws.end_date>=d.lesson_date)) AS team_slot
+    FROM classes c CROSS JOIN dates d WHERE c.status='ACTIVE' AND d.lesson_date>=c.start_date AND extract(dow from d.lesson_date)=c.weekly_day AND NOT EXISTS (SELECT 1 FROM lesson_instances li WHERE li.class_id=c.id AND (li.lesson_date=d.lesson_date AND li.type='REGULAR' OR li.type='REPLACEMENT' AND li.original_occurrence_date=d.lesson_date AND li.status!='CANCELLED')))
+  SELECT o.*, t.id AS recipient_teacher_id, t.english_name AS teacher_name, t.email AS teacher_email FROM (SELECT * FROM explicit UNION ALL SELECT * FROM regular) o
+    JOIN teachers t ON (NOT o.team_slot AND t.id=o.teacher_id) OR (o.team_slot AND EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=o.class_id AND ct.teacher_id=t.id))
+    WHERE t.status='ACTIVE' AND t.email IS NOT NULL AND btrim(t.email) ~ '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'
+    ORDER BY o.occurrence_key, (t.id=o.teacher_id) DESC, t.id`).bind(now.toISOString(), now.toISOString()).all<ReminderRecipient>();
   let sent = 0, failed = 0;
-  for (const row of result.results) for (const type of REMINDER_TYPES) {
+  // One email per address per occurrence, even if two Teacher records share an inbox.
+  const addressed = new Set<string>();
+  const recipients = result.results.filter((row) => {
+    const recipient = `${row.occurrence_key}\n${row.teacher_email.trim().toLowerCase()}`;
+    return !addressed.has(recipient) && Boolean(addressed.add(recipient));
+  });
+  for (const row of recipients) for (const type of REMINDER_TYPES) {
     const due = targetTime(row, type).getTime();
     if (now.getTime() < due || now.getTime() >= due + 10 * 60_000) continue;
     const deliveryId = crypto.randomUUID();
-    const claim = await db.prepare(`INSERT INTO email_deliveries (id, occurrence_key, reminder_type, recipient_email, status, scheduled_for, attempt_count, last_attempt_at) VALUES (?, ?, ?, ?, 'SENDING', ?, 1, CURRENT_TIMESTAMP) ON CONFLICT (occurrence_key, reminder_type) DO UPDATE SET status='SENDING', attempt_count=email_deliveries.attempt_count+1, last_attempt_at=CURRENT_TIMESTAMP WHERE email_deliveries.status='FAILED' RETURNING id`).bind(deliveryId, row.occurrence_key, type, row.teacher_email, new Date(due).toISOString()).all();
+    const claim = await db.prepare(`INSERT INTO email_deliveries (id, occurrence_key, reminder_type, recipient_email, status, scheduled_for, attempt_count, last_attempt_at) VALUES (?, ?, ?, ?, 'SENDING', ?, 1, CURRENT_TIMESTAMP) ON CONFLICT (occurrence_key, reminder_type) DO UPDATE SET status='SENDING', attempt_count=email_deliveries.attempt_count+1, last_attempt_at=CURRENT_TIMESTAMP WHERE email_deliveries.status='FAILED' RETURNING id`).bind(deliveryId, reminderDeliveryKey(row), type, row.teacher_email, new Date(due).toISOString()).all();
     if (!claim.results.length) continue;
     const id = String(claim.results[0].id);
     try {

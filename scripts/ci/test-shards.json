@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     561815.017481,
-    561106.2770440002
+    614773.1430440002
   ],
   "timingsMs": {
     "tests/zoom-lifecycle-v3.test.mjs": 58133.426487,
@@ -279,7 +279,8 @@
     "tests/staging-zoom-provider-verification.test.mjs": 5.601369,
     "tests/regular-zoom-occurrence-actions.test.mjs": 5.375706,
     "tests/zoom-import-host-routing.test.mjs": 55282.958,
-    "tests/qr-activation-cutoff.test.mjs": 19598.8903
+    "tests/qr-activation-cutoff.test.mjs": 19598.8903,
+    "tests/team-class-reminder-recipients.test.mjs": 53666.866
   },
   "shards": [
     [
@@ -516,6 +517,7 @@
       "tests/teacher-update-client-runtime.test.mjs",
       "tests/teacher-updates-workerd-runtime.test.mjs",
       "tests/teacher-zoom-import-permissions.test.mjs",
+      "tests/team-class-reminder-recipients.test.mjs",
       "tests/test-database-bootstrap.test.mjs",
       "tests/test-integration-readiness.test.mjs",
       "tests/test-runtime-capability.test.mjs",
