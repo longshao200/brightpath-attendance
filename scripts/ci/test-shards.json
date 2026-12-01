@@ -2,7 +2,7 @@
   "sourceSha": "f993353a74fc74692a4307e3cf7b915008f7b360",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    542216.1271810001,
+    561815.017481,
     561106.2770440002
   ],
   "timingsMs": {
@@ -278,7 +278,8 @@
     "tests/student-bulk-permanent-remove.test.mjs": 5.781877,
     "tests/staging-zoom-provider-verification.test.mjs": 5.601369,
     "tests/regular-zoom-occurrence-actions.test.mjs": 5.375706,
-    "tests/zoom-import-host-routing.test.mjs": 55282.958
+    "tests/zoom-import-host-routing.test.mjs": 55282.958,
+    "tests/qr-activation-cutoff.test.mjs": 19598.8903
   },
   "shards": [
     [
@@ -325,6 +326,7 @@
       "tests/post-v3-regressions.test.mjs",
       "tests/postgres-staging-contract.test.mjs",
       "tests/postgres-transaction-roundtrips.test.mjs",
+      "tests/qr-activation-cutoff.test.mjs",
       "tests/qr-enlarge-notification.test.mjs",
       "tests/qr-future-start.test.mjs",
       "tests/qr-no-limit.test.mjs",

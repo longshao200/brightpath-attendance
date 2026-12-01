@@ -32,6 +32,13 @@ saved earlier deadlines and enforce the scheduled hard cap. See
 
 ## Local validation
 
+- CI follow-up: run `46616686071` failed at inventory verification before lint,
+  build or business tests because the new cutoff file was omitted from both CI
+  manifests. Registered it once in shard 0 with measured 13/13 expected passes,
+  zero skips and 19,598.8903 ms on Windows Node 24 at `c9477c8`. No existing
+  assignment, expected count, skip identity, assertion or gate was changed.
+  Inventory verification now covers 274 files; all 16 CI contract tests pass.
+  This is an incremental registration, not a claimed full Linux rebalance.
 - Focused six-file suite: 77 passed, zero failures/skips. The final future-session
   projection additionally verifies immediate manual closure before its scheduled
   cutoff rather than relying on the superseded activation-relative finalization.

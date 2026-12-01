@@ -705,6 +705,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/qr-activation-cutoff.test.mjs": {
+      "tests": 13,
+      "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/qr-download-selection.test.mjs": {
       "tests": 3,
       "passed": 3,
