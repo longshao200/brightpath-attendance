@@ -77,7 +77,16 @@ async function importUser(request: Request) {
 async function loadProviderAccount(providerAccountKey: ZoomProviderAccountKey) {
   const token = await getZoomAccessToken(providerAccountKey);
   const { host } = await resolveZoomMeetingHost(providerAccountKey, token);
-  const meetings = (await listZoomMeetings(providerAccountKey, token, host.id)).data.meetings;
+  const meetings: Awaited<ReturnType<typeof listZoomMeetings>>["data"]["meetings"] = [];
+  const seenPageTokens = new Set<string>();
+  let pageToken: string | undefined;
+  do {
+    const page = (await listZoomMeetings(providerAccountKey, token, host.id, pageToken)).data;
+    meetings.push(...page.meetings);
+    pageToken = page.nextPageToken;
+    if (pageToken && seenPageTokens.has(pageToken)) throw new Error("zoom_import_meeting_pagination_repeated");
+    if (pageToken) seenPageTokens.add(pageToken);
+  } while (pageToken);
   const listedEntries = meetings.map((meeting) => ({ host, hostIndex: 0, meeting }));
   const hydratedEntries = await mapWithConcurrency(listedEntries, ZOOM_REQUEST_CONCURRENCY, async ({ host, hostIndex, meeting: listedMeeting }) => {
     logRecurrenceShape("list", listedMeeting as unknown as Row);

@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { zoomRepairFixture } from './support/zoom-repair-runtime.mjs';
 import { compile } from './support/route-runtime.mjs';
 import { constructZoomClassPrefill } from '../lib/zoom-import-prefill.mjs';
+import * as importModel from '../lib/zoom-import.mjs';
+import { mapWithConcurrency } from '../lib/bounded-concurrency.mjs';
 
 const emails = { 1: 'onlinezoomtuition@gmail.com', 2: 'onlinezoomtuition02@gmail.com',
   3: 'onlinezoomtuition03@gmail.com', 4: 'onlinezoomtuition02@gmail.com' };
@@ -53,6 +55,89 @@ for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'
   const after = await h.identity();
   for (const row of original.results) assert.ok(after.results.some(current => JSON.stringify(current) === JSON.stringify(row)));
   assert.deepEqual(providerWrites(h), []);
+});
+
+async function paginationPreview(pages) {
+  const source = (await readFile(new URL('../app/api/zoom-import/route.ts', import.meta.url), 'utf8'))
+    .replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
+  const calls = [];
+  const route = compile(source, { ...importModel, mapWithConcurrency, env: {},
+    requireUser: async () => ({ id: 'admin', role: 'MAIN_ADMIN', actorRole: 'MAIN_ADMIN' }),
+    getDb: () => ({ prepare: () => ({ bind() { return this; }, all: async () => ({ results: [] }) }) }),
+    getZoomAccessToken: async key => `token:${key}`,
+    resolveZoomMeetingHost: async key => ({ host: { id: `host:${key}` } }),
+    listZoomMeetings: async (key, token, hostId, cursor) => {
+      assert.equal(token, `token:${key}`);
+      assert.equal(hostId, `host:${key}`);
+      calls.push([key, cursor]);
+      return { data: await pages(key, cursor) };
+    },
+    getZoomMeeting: async () => { assert.fail('one-time meeting pages need no detail hydration'); },
+    ZoomApiError: class extends Error {},
+  }, 'return {GET};');
+  const response = await route.GET(new Request('https://example.test/api/zoom-import'));
+  assert.equal(response.status, 200);
+  return { body: await response.json(), calls };
+}
+
+const pagedMeeting = (key, id) => ({ id, host_id: `host:${key}`, topic: `Meeting ${id}`,
+  type: 2, timezone: 'Asia/Kuala_Lumpur', start_time: '2027-01-07T18:00:00+08:00', duration: 60 });
+
+test('Import Preview collects every meeting page for each resolved provider host', async () => {
+  const { body, calls } = await paginationPreview((key, cursor) => {
+    if (!cursor) return { meetings: [pagedMeeting(key, 101)], nextPageToken: 'second' };
+    if (cursor === 'second') return { meetings: [pagedMeeting(key, 102)], nextPageToken: 'last' };
+    assert.equal(cursor, 'last');
+    return { meetings: [pagedMeeting(key, 103), { ...pagedMeeting(key, 104), host_id: 'wrong-host' }], nextPageToken: '' };
+  });
+  assert.equal(body.partial, false);
+  for (const slot of [1, 2, 3, 4]) {
+    const key = account(slot);
+    assert.deepEqual(calls.filter(([provider]) => provider === key).map(([, cursor]) => cursor), [undefined, 'second', 'last']);
+    assert.deepEqual(body.meetings.filter(row => row.providerAccountKey === key).map(row => [row.meetingId, row.hostId]),
+      ['101', '102', '103'].map(id => [id, `host:${key}`]));
+  }
+});
+
+test('Import Preview stops at the final meeting page even when that page is empty', async () => {
+  const { body, calls } = await paginationPreview((key, cursor) => {
+    if (!cursor) return { meetings: [pagedMeeting(key, 101)], nextPageToken: 'final' };
+    assert.equal(cursor, 'final');
+    return { meetings: [] };
+  });
+  assert.equal(body.partial, false);
+  assert.equal(body.meetings.length, 4);
+  for (const slot of [1, 2, 3, 4]) assert.deepEqual(calls.filter(([key]) => key === account(slot)).map(([, cursor]) => cursor), [undefined, 'final']);
+});
+
+test('Import Preview rejects repeated meeting pagination tokens without returning incomplete account candidates', async () => {
+  for (const cycle of [false, true]) {
+    const { body, calls } = await paginationPreview((key, cursor) => {
+      if (key !== account(3)) return { meetings: [pagedMeeting(key, 101)] };
+      if (!cursor) return { meetings: [pagedMeeting(key, 101)], nextPageToken: 'repeat' };
+      return { meetings: [pagedMeeting(key, 102)], nextPageToken: cycle && cursor === 'repeat' ? 'cycle' : 'repeat' };
+    });
+    assert.equal(body.partial, true);
+    assert.equal(body.accounts.find(row => row.providerAccountKey === account(3)).status, 'ERROR');
+    assert.ok(body.meetings.every(row => row.providerAccountKey !== account(3)));
+    assert.equal(body.meetings.length, 3);
+    assert.deepEqual(calls.filter(([key]) => key === account(3)).map(([, cursor]) => cursor),
+      cycle ? [undefined, 'repeat', 'cycle'] : [undefined, 'repeat']);
+  }
+});
+
+test('Import Preview reports a later meeting page API failure and discards that account\'s first page', async () => {
+  const { body, calls } = await paginationPreview((key, cursor) => {
+    if (key !== account(3)) return { meetings: [pagedMeeting(key, 101)] };
+    if (!cursor) return { meetings: [pagedMeeting(key, 101)], nextPageToken: 'failed-page' };
+    assert.equal(cursor, 'failed-page');
+    throw new Error('simulated later-page API failure');
+  });
+  assert.equal(body.partial, true);
+  assert.equal(body.accounts.find(row => row.providerAccountKey === account(3)).status, 'ERROR');
+  assert.ok(body.meetings.every(row => row.providerAccountKey !== account(3)));
+  assert.equal(body.meetings.length, 3);
+  assert.deepEqual(calls.filter(([key]) => key === account(3)).map(([, cursor]) => cursor), [undefined, 'failed-page']);
 });
 
 test('Import fails closed for missing, ambiguous, inactive and ineligible hosts on every provider without user fallback', async t => {
