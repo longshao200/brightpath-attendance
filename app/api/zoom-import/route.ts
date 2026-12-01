@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { currentSessionHash, getDb, requireUser } from "@/lib/server-auth";
-import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, ZOOM_ACCOUNT_1, ZoomApiError, type ZoomProviderAccountKey } from "@/lib/zoom-api";
+import { getZoomAccessToken, getZoomMeeting, listZoomMeetings, listZoomUsers, resolveZoomMeetingHost, ZOOM_ACCOUNT_1, ZoomApiError, type ZoomProviderAccountKey } from "@/lib/zoom-api";
 import { groupZoomImportCandidates, normalizeZoomMeeting, schedulesMatch, zoomImportOwnershipSelect, zoomImportDisposition, zoomImportMutationId } from "@/lib/zoom-import.mjs";
 import { mapWithConcurrency } from "@/lib/bounded-concurrency.mjs";
 import { isZoomProviderAccountKey, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
@@ -76,13 +76,9 @@ async function importUser(request: Request) {
 
 async function loadProviderAccount(providerAccountKey: ZoomProviderAccountKey) {
   const token = await getZoomAccessToken(providerAccountKey);
-  const users = (await listZoomUsers(providerAccountKey, token)).data.users;
-  const listedGroups = await mapWithConcurrency(users, ZOOM_REQUEST_CONCURRENCY, async (host, hostIndex) => ({
-    host,
-    hostIndex,
-    meetings: (await listZoomMeetings(providerAccountKey, token, host.id)).data.meetings,
-  }));
-  const listedEntries = listedGroups.flatMap(({ host, hostIndex, meetings }) => meetings.map((meeting) => ({ host, hostIndex, meeting })));
+  const { host } = await resolveZoomMeetingHost(providerAccountKey, token);
+  const meetings = (await listZoomMeetings(providerAccountKey, token, host.id)).data.meetings;
+  const listedEntries = meetings.map((meeting) => ({ host, hostIndex: 0, meeting }));
   const hydratedEntries = await mapWithConcurrency(listedEntries, ZOOM_REQUEST_CONCURRENCY, async ({ host, hostIndex, meeting: listedMeeting }) => {
     logRecurrenceShape("list", listedMeeting as unknown as Row);
     const listed = listedMeeting as unknown as Row;
@@ -90,7 +86,7 @@ async function loadProviderAccount(providerAccountKey: ZoomProviderAccountKey) {
     if (listedMeeting.type === 8 && Number.isSafeInteger(Number(parentMeetingId))) {
       try {
         const detailedMeeting = (await getZoomMeeting(providerAccountKey, token, Number(parentMeetingId))).data;
-        if (String(detailedMeeting.id) !== String(parentMeetingId) || (zoomAccountRequiresHostIdentity(providerAccountKey) && detailedMeeting.host_id !== host.id)) {
+        if (String(detailedMeeting.id) !== String(parentMeetingId) || detailedMeeting.host_id !== host.id) {
           return null;
         }
         logRecurrenceShape("detail", detailedMeeting as unknown as Row);
@@ -104,7 +100,7 @@ async function loadProviderAccount(providerAccountKey: ZoomProviderAccountKey) {
   return hydratedEntries.flatMap((entry) => {
     if (!entry) return [];
     const { host, meeting } = entry;
-    if (zoomAccountRequiresHostIdentity(providerAccountKey) && (!host.id || meeting.host_id !== host.id)) return [];
+    if (!host.id || meeting.host_id !== host.id) return [];
     const hostName = host.display_name || `${host.first_name ?? ""} ${host.last_name ?? ""}`.trim() || host.email || "Unknown Zoom host";
     return [normalizeZoomMeeting(meeting, hostName, providerAccountKey)];
   });

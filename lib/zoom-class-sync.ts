@@ -108,8 +108,9 @@ export async function prepareZoomClassImport(source: Row, slots: Row[]) {
   const meetingId = String(source.meetingId);
   if (zoomAccountRequiresHostIdentity(account) && !String(source.hostId ?? "").trim()) throw new Error("The imported Zoom host is required. Refresh Import from Zoom before retrying.");
   const token = await getZoomAccessToken(account);
+  const { host } = await resolveZoomMeetingHost(account, token);
   const meeting = (await getZoomMeeting(account, token, Number(meetingId))).data;
-  if (String(meeting.id) !== meetingId || (source.hostId && source.hostId !== meeting.host_id)) throw new Error("The imported Zoom meeting identity changed. Refresh Import from Zoom before retrying.");
+  if (String(meeting.id) !== meetingId || source.hostId !== host.id || meeting.host_id !== host.id) throw new Error("The imported Zoom meeting identity changed. Refresh Import from Zoom before retrying.");
   const preview = normalizeZoomMeeting(meeting, "", account);
   const candidates = slots.filter(slot => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === account);
   const imported = candidates.filter(slot => preview.supported && preview.weeklyDays.includes(Number(slot.weekday))
