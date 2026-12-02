@@ -5,6 +5,10 @@ import { zoomRepairFixture } from './support/zoom-repair-runtime.mjs';
 import { zoomAccountMigrationId } from '../lib/zoom-account-migration.mjs';
 import { planZoomMigrationCenterStart, zoomMigrationCenter, ZOOM_MIGRATION_CENTER_SOURCE, ZOOM_MIGRATION_CENTER_TARGET } from '../lib/zoom-migration-center.mjs';
 import { runZoomMigrationBatch } from '../lib/zoom-migration-center-client.mjs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import * as icons from 'lucide-react';
+import { component } from './support/component-runtime.mjs';
 
 // Issue #358 / Decision Log 2026-11-30: the temporary Main Admin Zoom
 // Migration Center moves owner-selected Classes from the old Zoom Account 2
@@ -451,7 +455,7 @@ test('source pins: the page is Main Admin only and temporary; the route takes on
   // Teachers of a migrated Class get the same live refresh as a saved Class's Zoom sync.
   assert.match(worker, /url\.pathname === "\/api\/zoom-migration-center"[\s\S]*?body = \{ action: "sync_saved_class_zoom", classId: submitted\.classId \}/);
   assert.match(page, /\{ id: "zoomMigration", icon: Video, admin: true \}/);
-  assert.match(page, /view === "zoomMigration" && user\.role === "MAIN_ADMIN" && <ZoomMigrationCenter/);
+  assert.match(page, /view === "zoomMigration" && canOpenZoomMigrationCenter && <ZoomMigrationCenter/);
   assert.match(route, /user\.role !== "MAIN_ADMIN" \|\| user\.actorRole !== "MAIN_ADMIN"/);
   assert.doesNotMatch(route, /body\.(sourceAccount|targetAccount|meetingId|mappingId|status|fromAccount|toAccount)/);
   assert.doesNotMatch(route, /deleteZoomMeeting|DELETE FROM|cancel/i);
@@ -460,6 +464,81 @@ test('source pins: the page is Main Admin only and temporary; the route takes on
   assert.match(component, /onClick=\{\(\) => void start\(\[row.classId\]\)/);
   assert.match(component, /Copy & Switch/);
   assert.match(component, /schedule equivalence is not checked/i);
+});
+
+// Exercise the actual page navigation/filter/render expressions and shared
+// desktop/mobile sidebar without mounting the migration component or calling APIs.
+async function migrationUiFixture(enabled, role) {
+  const page = await read('app/page.tsx');
+  const navSource = page.match(/  const canOpenZoomMigrationCenter = [\s\S]*?  const visible = [^\n]+;/)?.[0];
+  assert.ok(navSource, 'page visibility and navigation declarations found');
+  const user = { username: 'QA', role, zoomSchedulingEnabled: true };
+  const navIcons = ['LayoutDashboard', 'CalendarDays', 'Video', 'Users', 'UserRoundPlus', 'BookOpen', 'QrCode', 'History', 'BarChart3', 'RotateCcw', 'Settings'];
+  const deps = { ...Object.fromEntries(navIcons.map(name => [name, icons[name]])), UI_FEATURE_FLAGS: { zoomMigrationCenter: enabled }, user };
+  const navigation = component(navSource, deps, '{visible, canOpenZoomMigrationCenter}');
+  const sidebar = component(await read('components/application-sidebar.tsx'), {}, 'exports.ApplicationSidebar');
+  return { page, deps, user, sidebar, ...navigation };
+}
+
+test('Migration Center UI flag defaults off and does not load backend code', async () => {
+  const source = await read('lib/ui-feature-flags.ts');
+  const flags = component(source, {}, 'exports.UI_FEATURE_FLAGS');
+  assert.equal(flags.zoomMigrationCenter, false);
+  assert.doesNotMatch(source, /\bimport\b|fetch\(|process\.env|localStorage/);
+  assert.match(await read('app/page.tsx'), /import \{ UI_FEATURE_FLAGS \} from "@\/lib\/ui-feature-flags"/);
+});
+
+test('desktop and mobile sidebar hide Migration Center by default and restore it only for Main Admin', async () => {
+  for (const role of ['MAIN_ADMIN', 'TEACHER']) {
+    for (const enabled of [false, true]) {
+      const ui = await migrationUiFixture(enabled, role);
+      const allowed = enabled && role === 'MAIN_ADMIN';
+      for (const mobileNav of [false, true]) {
+        const html = renderToStaticMarkup(createElement(ui.sidebar, {
+          items: ui.visible.map(item => ({ ...item, label: item.id === 'zoomMigration' ? 'Zoom Migration Center' : item.id })),
+          active: 'dashboard', mobileNav, user: ui.user, onNavigate() {}, onLogout() {},
+        }));
+        assert.equal(html.includes('Zoom Migration Center'), allowed, `${role}, enabled=${enabled}, mobile=${mobileNav}`);
+        assert.match(html, />zoom<\/button>/, 'Zoom Schedule remains visible');
+        for (const id of ['classes', 'timetable', 'attendance', 'history', 'settings']) assert.ok(ui.visible.some(item => item.id === id));
+      }
+    }
+    const off = await migrationUiFixture(false, role), on = await migrationUiFixture(true, role);
+    assert.deepEqual(off.visible.map(item => item.id), on.visible.filter(item => item.id !== 'zoomMigration').map(item => item.id));
+  }
+});
+
+test('hidden Migration Center rejects navigation and rendering; flag-on retains Main Admin-only access', async () => {
+  for (const role of ['MAIN_ADMIN', 'TEACHER']) {
+    for (const enabled of [false, true]) {
+      const ui = await migrationUiFixture(enabled, role);
+      const allowed = enabled && role === 'MAIN_ADMIN';
+      const navigated = [];
+      const callback = ui.page.match(/onNavigate=\{(target=>\{[\s\S]*?)\}\}/)?.[1];
+      assert.ok(callback);
+      const navigate = component(`const navigate = ${callback}};`, {
+        canOpenZoomMigrationCenter: ui.canOpenZoomMigrationCenter,
+        reportPage: false, view: 'dashboard',
+        setHistoryContextClassId() {}, setReturnClassId() {}, setMobileNav() {},
+        setView: id => navigated.push(id),
+      }, 'navigate');
+      navigate('zoomMigration');
+      assert.deepEqual(navigated, allowed ? ['zoomMigration'] : []);
+      navigate('zoom');
+      assert.equal(navigated.at(-1), 'zoom', 'normal Zoom navigation unchanged');
+
+      const renderExpression = ui.page.match(/\{(view === "zoomMigration"[^\n]+<ZoomMigrationCenter[^\n]+)\}/)?.[1];
+      assert.ok(renderExpression);
+      let mounted = 0;
+      const render = component(`const render = () => (${renderExpression});`, {
+        view: 'zoomMigration', canOpenZoomMigrationCenter: ui.canOpenZoomMigrationCenter,
+        load() { throw new Error('UI check must not load data'); },
+        ZoomMigrationCenter() { mounted++; return createElement('div', null, 'Migration page'); },
+      }, 'render');
+      assert.equal(renderToStaticMarkup(render()), allowed ? '<div>Migration page</div>' : '');
+      assert.equal(mounted, allowed ? 1 : 0);
+    }
+  }
 });
 
 const tarranSource = '89136577092', tarranWrong = '87401425288';

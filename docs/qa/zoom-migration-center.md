@@ -7,6 +7,8 @@ Status: source implemented with automated regression tests. No database migratio
 
 ## What it does
 
+The UI is hidden by default. When re-enabled using the flag below, the following flow is available to Main Admin only.
+
 Main Admin opens "Zoom Migration Center" in the sidebar. The page lists every Class that still uses the old Zoom Account 2 (`ZOOM_ACCOUNT_2`) or has a migration receipt toward the new Zoom Account 2 (`ZOOM_ACCOUNT_4`), with counts for Ready to migrate, In progress, Completed and Needs review. The owner selects Classes and clicks Copy & Switch (or Resume) directly, with no confirmation dialog or verification screen. Nothing migrates automatically.
 
 For each selected Class the browser sends one request. The server:
@@ -33,9 +35,15 @@ The old Account 2 meeting is never PATCHed, cancelled or deleted. The old provid
 - Occurrence-specific Replacement and Extra Bookings on old Account 2. Counted per Class and in the summary, left on the old account.
 - Orphan slot pointers. Counted only.
 
-## Hiding the page later
+## Reversible UI visibility
 
-Delete the `zoomMigration` nav entry in `app/page.tsx` (and optionally the route and component). No data is tied to the page: receipts, mappings, provider identities and Zoom meetings stay.
+`lib/ui-feature-flags.ts` sets `UI_FEATURE_FLAGS.zoomMigrationCenter` to `false` by default. This hides the shared desktop/mobile sidebar item and blocks navigation and rendering of the internal `zoomMigration` view in `app/page.tsx`. There is no standalone Migration Center page route or query-string entry point.
+
+To restore the UI, set the flag to `true` and rebuild through the normal reviewed release process. The existing Main Admin role restriction still applies, including Teacher View exclusion. This flag controls UI availability only; the existing authenticated API and internal recovery actions remain available under their unchanged server authorization.
+
+Do not remove the component, backend route or migration helpers. Receipts (including unresolved and archived records), mappings, account/meeting IDs, migration status, recovery logic and provider records remain unchanged. Toggling the flag performs no database write or Zoom call.
+
+Visibility handoff (MC-01, MC-02, MC-08 / AUTH, RF): on the exact approved deployed SHA, record environment, role, timestamp and screenshots for desktop and mobile with the flag off; confirm no sidebar item or migration-page request. In a separately approved flag-on build, verify Main Admin can open the page while Teacher and Main Admin in Teacher View cannot. Inspect existing unresolved/archived rows read-only; do not click Copy & Switch, Resume or recovery actions. Staging/provider validation for this visibility change is NOT RUN.
 
 ## Known limits
 
