@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { classWeeklySchedule } from '../lib/class-weekly-schedule.mjs';
 import { linkedPlatformLabel } from '../lib/zoom-platform-label.mjs';
 import { component, primitives, text, elements } from './support/component-runtime.mjs';
+import { buildTeacherLabelColorIndex, teacherLabelColor } from '../lib/teacher-label-colors.ts';
 
 // 2027-01-03 is a Sunday, 2027-01-05 a Tuesday, 2027-01-07 a Thursday.
 const slots = [
@@ -39,14 +40,18 @@ const data = { weeklySlots: slots, slotProviderMappings: [], legacyZoomMappings:
 
 for (const role of ['MAIN_ADMIN', 'TEACHER']) test(`actual Class card shows Weekly Schedule lines for ${role} and keeps Teacher/Students/Platform`, () => {
   const opened = [];
-  const render = component(source, { ...primitives(source), classWeeklySchedule, linkedPlatformLabel, data, user: { role }, openClassDetail: (c) => opened.push(c.id) }, 'ClassCard');
-  const tree = render({ id: 'c1', name: 'History 1', subject: '历史', status: 'ACTIVE', teacher_name: 'CHEOK SIM LIU', student_count: 0, platform_type: 'GOOGLE_MEET', start_time: '21:00', end_time: '22:00' });
+  const colors = buildTeacherLabelColorIndex([{ id: 't-cheok', username: 'khorre' }]);
+  const render = component(source, { ...primitives(source), classWeeklySchedule, linkedPlatformLabel, data, user: { role }, openClassDetail: (c) => opened.push(c.id), teacherColorFor: (id) => teacherLabelColor(colors, id) }, 'ClassCard');
+  const tree = render({ id: 'c1', name: 'History 1', subject: '历史', status: 'ACTIVE', teacher_id: 't-cheok', teacher_name: 'CHEOK SIM LIU', student_count: 0, platform_type: 'GOOGLE_MEET', start_time: '21:00', end_time: '22:00' });
   const all = text(tree);
   assert.match(all, /Weekly Schedule/);
   assert.doesNotMatch(all, /\bTime\b/);
   const lines = elements(tree).filter((node) => node.type === 'li').map(text);
   assert.deepEqual(lines, ['Sunday21:00–22:00', 'Tuesday21:00–22:00']);
   for (const label of ['Teacher', 'CHEOK SIM LIU', 'Students', 'Platform', 'Google Meet']) assert.ok(all.includes(label), label);
+  const teacherLabel = elements(tree).find((node) => node.type === 'TeacherColorLabel');
+  assert.equal(text(teacherLabel), 'CHEOK SIM LIU');
+  assert.equal(teacherLabel.props.color.background, '#F9FFDB');
   elements(tree).find((node) => node.type === 'Button' && text(node).includes('Open Class Detail')).props.onClick();
   assert.deepEqual(opened, ['c1']);
 });

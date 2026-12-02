@@ -6,17 +6,16 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, timetableClassColorIndex, TIMETABLE_DAYS, timetableWeekStart, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
+import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, TIMETABLE_DAYS, timetableWeekStart, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
 import { timetableDateHeaderOffset, timetableGridTemplate, timetableIntervalPixels } from "@/lib/timetable-geometry.mjs";
+import type { TeacherLabelColor } from "@/lib/teacher-label-colors";
 
 const HOUR_COLUMN_WIDTH = 88;
 const DAY_COLUMN_WIDTH = 84;
 const LANE_HEIGHT = 84;
-const CLASS_TONES = [
-  "border-sky-200 bg-sky-50 text-sky-950", "border-teal-200 bg-teal-50 text-teal-950",
-  "border-violet-200 bg-violet-50 text-violet-950", "border-amber-200 bg-amber-50 text-amber-950",
-  "border-indigo-200 bg-indigo-50 text-indigo-950", "border-emerald-200 bg-emerald-50 text-emerald-950",
-] as const;
+// Neutral card used when no teacher color resolver is supplied.
+const TEACHER_TONE_FALLBACK = "border-slate-300 bg-slate-50 text-slate-900";
+type TeacherColorResolver = (teacherId: string | null | undefined) => TeacherLabelColor;
 
 function rangeLabel(start: string, end: string) {
   const options: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" };
@@ -36,12 +35,17 @@ function compactTimeRange(lesson: TimetableLesson) {
   return `${start.slice(-2) === end.slice(-2) ? start.slice(0, -3) : start}–${end}`;
 }
 
-function tone(lesson: TimetableLesson) {
-  if (lesson.status === "CANCELLED") return "border-slate-300 bg-slate-100 text-slate-500";
-  if (lesson.attendanceState === "NOT_RECORDED") return "border-orange-300 bg-orange-50 text-orange-950";
-  if (lesson.attendanceState === "AVAILABLE" || lesson.attendanceState === "OPEN") return "border-emerald-500 bg-emerald-50 text-emerald-950 ring-2 ring-emerald-200";
-  if (lesson.attendanceState === "CLOSED") return "border-slate-200 bg-slate-50 text-slate-600";
-  return CLASS_TONES[timetableClassColorIndex(lesson.classId, CLASS_TONES.length)];
+// Lesson status and Attendance state tones take precedence; otherwise the card
+// uses the assigned Teacher's color (by teacher_id), replacing the old
+// class-ID palette.
+function tone(lesson: TimetableLesson, teacherColor?: TeacherColorResolver): { className: string; style?: CSSProperties; teacherColor?: string } {
+  if (lesson.status === "CANCELLED") return { className: "border-slate-300 bg-slate-100 text-slate-500" };
+  if (lesson.attendanceState === "NOT_RECORDED") return { className: "border-orange-300 bg-orange-50 text-orange-950" };
+  if (lesson.attendanceState === "AVAILABLE" || lesson.attendanceState === "OPEN") return { className: "border-emerald-500 bg-emerald-50 text-emerald-950 ring-2 ring-emerald-200" };
+  if (lesson.attendanceState === "CLOSED") return { className: "border-slate-200 bg-slate-50 text-slate-600" };
+  if (!teacherColor) return { className: TEACHER_TONE_FALLBACK, teacherColor: "fallback" };
+  const color = teacherColor(lesson.teacherId);
+  return { className: "", style: { backgroundColor: color.background, borderColor: color.border, color: color.text }, teacherColor: color.known ? color.background : "fallback" };
 }
 
 function typeBadge(lesson: TimetableLesson) {
@@ -66,7 +70,7 @@ function LessonContent({ lesson }: { lesson: TimetableLesson }) {
   </>;
 }
 
-export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teachers, classes, upcoming, attendanceLessons, weekStart, setWeekStart }: { role: "MAIN_ADMIN" | "TEACHER"; effectiveTeacherId: string | null; setTeacherId: (value: string) => void; teachers: Record<string, unknown>[]; classes: Record<string, unknown>[]; upcoming: Record<string, unknown>[]; attendanceLessons: Record<string, unknown>[]; weekStart: string; setWeekStart: (value: string) => void; openLesson?: (lesson: TimetableLesson) => void }) {
+export function TeacherTimetable({ teacherColor, role, effectiveTeacherId, setTeacherId, teachers, classes, upcoming, attendanceLessons, weekStart, setWeekStart }: { role: "MAIN_ADMIN" | "TEACHER"; effectiveTeacherId: string | null; setTeacherId: (value: string) => void; teachers: Record<string, unknown>[]; classes: Record<string, unknown>[]; upcoming: Record<string, unknown>[]; attendanceLessons: Record<string, unknown>[]; weekStart: string; setWeekStart: (value: string) => void; openLesson?: (lesson: TimetableLesson) => void; teacherColor?: TeacherColorResolver }) {
   const [today, setToday] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" }));
   useEffect(() => { const timer = window.setInterval(() => setToday(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" })), 60000); return () => window.clearInterval(timer); }, []);
   const [exporting, setExporting] = useState(false); const [exportError, setExportError] = useState("");
@@ -133,7 +137,7 @@ export function TeacherTimetable({ role, effectiveTeacherId, setTeacherId, teach
               return <div key={date} data-timetable-day-row data-date={date} data-lanes={lanes} className="grid border-b border-slate-200 last:border-b-0" style={{ gridTemplateColumns }}>
                 <div data-timetable-day-axis data-browser-date-focus={date === focusDate || date === today || undefined} data-selected-day-header={date === focusDate || undefined} data-today={date === today || undefined} aria-current={date === today ? "date" : undefined} className={`sticky left-0 z-20 flex items-center justify-center border-r border-slate-200 px-2 text-center ${date === focusDate || date === today ? "browser-selected-date bg-sky-100 ring-1 ring-inset ring-sky-200" : "bg-slate-50"}`} style={{ height: rowHeight }}><div><strong className="block text-sm text-slate-700">{day}{date === today && <span data-timetable-today-label className="block text-[9px] text-sky-700">Today</span>}</strong><span className="text-[10px] tabular-nums text-slate-400">{date.slice(8)}</span></div></div>
                 <div data-browser-date-focus={date === focusDate || date === today || undefined} data-selected-day-body={date === focusDate || undefined} className={`relative ${date === focusDate || date === today ? "browser-selected-date bg-sky-50/40" : ""}`} style={{ height: rowHeight, backgroundImage: "repeating-linear-gradient(to right, rgb(226 232 240 / .8) 0, rgb(226 232 240 / .8) 1px, transparent 1px, transparent 44px)", backgroundSize: "44px 100%" }}>
-                  {dayLessons.map((lesson) => { const geometry = timetableIntervalPixels(lesson.startTime, lesson.endTime, start, end, timeGridWidth); return <article data-timetable-lesson data-lane={lesson.lane} key={lesson.key} className={`absolute z-10 overflow-hidden rounded-[3px] border px-1.5 py-1 text-left shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${tone(lesson)}`} style={{ left: geometry.offset + 1, width: Math.max(22, geometry.span - 2), top: lesson.lane * LANE_HEIGHT + 1, height: LANE_HEIGHT - 2 }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} /></article>; })}
+                  {dayLessons.map((lesson) => { const geometry = timetableIntervalPixels(lesson.startTime, lesson.endTime, start, end, timeGridWidth); const lessonTone = tone(lesson, teacherColor); return <article data-timetable-lesson data-lane={lesson.lane} data-teacher-color={lessonTone.teacherColor} key={lesson.key} className={`absolute z-10 overflow-hidden rounded-[3px] border px-1.5 py-1 text-left shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${lessonTone.className}`} style={{ ...lessonTone.style, left: geometry.offset + 1, width: Math.max(22, geometry.span - 2), top: lesson.lane * LANE_HEIGHT + 1, height: LANE_HEIGHT - 2 }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} /></article>; })}
                 </div>
               </div>;
             })}

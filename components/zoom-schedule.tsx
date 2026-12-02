@@ -6,6 +6,8 @@ import { zoomBookingReviewTarget } from "@/lib/zoom-booking-review.mjs";
 import { reconcileLessonRequest } from "@/lib/lesson-request-reconciliation.mjs";
 
 import { subscribeTeacherUpdates, beginUpdateMutation, createUpdateRefresh, isPassiveUpdate } from "@/lib/teacher-update-client.mjs";
+import { TEACHER_LABEL_FALLBACK, type TeacherLabelColor } from "@/lib/teacher-label-colors";
+import { TeacherColorLabel } from "@/components/teacher-color-label";
 import { LessonCalendarIndicator, LessonTeacherBadge } from "@/components/lesson-card-meta";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -38,13 +40,15 @@ const HOURS = Array.from({ length: END_HOUR - START_HOUR }, (_, index) => index 
 const TIME_LABELS = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, index) => index + START_HOUR);
 const timeValue = (total: number) => `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 const lessonType = (row: Row) => String(row.booking_type ?? row.type).replace("REGULAR", "Regular Class").replace("REPLACEMENT", "Replacement").replace("EXTRA", "Extra Lesson");
+// Card background and border keep the lesson status tone. The left accent bar
+// belongs to the assigned Teacher's color (see TeacherColorLabel).
 const eventTone = (row: Row) => {
   const status = String(row.status);
-  if (["CANCELLED", "REPLACED"].includes(status)) return "border-slate-300 bg-slate-100 text-slate-500 before:bg-slate-400";
-  if (status === "PENDING") return "border-amber-200 bg-[#fff9e9] text-amber-950 before:bg-amber-400";
-  if (String(row.booking_type ?? row.type) === "REPLACEMENT") return "border-violet-200 bg-violet-50 text-violet-950 before:bg-violet-500";
-  if (String(row.booking_type ?? row.type) === "EXTRA") return "border-teal-200 bg-teal-50 text-teal-950 before:bg-teal-500";
-  return "border-sky-200 bg-[#eef8ff] text-sky-950 before:bg-sky-500";
+  if (["CANCELLED", "REPLACED"].includes(status)) return "border-slate-300 bg-slate-100 text-slate-500";
+  if (status === "PENDING") return "border-amber-200 bg-[#fff9e9] text-amber-950";
+  if (String(row.booking_type ?? row.type) === "REPLACEMENT") return "border-violet-200 bg-violet-50 text-violet-950";
+  if (String(row.booking_type ?? row.type) === "EXTRA") return "border-teal-200 bg-teal-50 text-teal-950";
+  return "border-sky-200 bg-[#eef8ff] text-sky-950";
 };
 const eventLabel = (row: Row) => ["CANCELLED", "REPLACED"].includes(String(row.status)) ? "Cancelled" : String(row.status) === "PENDING" ? "Pending" : lessonType(row);
 const APP_MUTATION_SIGNAL = "brightpath:authoritative-mutation";
@@ -155,7 +159,7 @@ function ApprovalAccountSelector({ availability, value, onChange }: { availabili
   return <label className="block text-sm font-medium text-slate-700">Approval Zoom account<Select value={value} onValueChange={onChange}><SelectTrigger className="mt-1.5 w-full bg-white"><SelectValue placeholder="Select an available account"/></SelectTrigger><SelectContent>{availability.states.map((account) => <SelectItem key={account.key} value={account.key} disabled={account.busy}>{account.label}{account.busy ? " — unavailable" : ""}</SelectItem>)}</SelectContent></Select></label>;
 }
 
-export function ZoomSchedule({ currentUser, initialContext, clearContext, notify, openClassDetail, createClassFromZoom, createReplacement, openAttendance, onOccurrenceCancelled }: { currentUser?: ZoomScheduleUser | null; initialContext: Context; clearContext: () => void; notify: (message: string, kind?: "success" | "error") => void; openClassDetail?: (classId: string) => void; createClassFromZoom?: (drafts: ZoomClassPrefill[]) => void; createReplacement?: (lesson: Row) => void; openAttendance?: (lesson: Row) => void; onOccurrenceCancelled?: (response: Record<string, unknown>) => void }) {
+export function ZoomSchedule({ teacherColor = () => TEACHER_LABEL_FALLBACK, currentUser, initialContext, clearContext, notify, openClassDetail, createClassFromZoom, createReplacement, openAttendance, onOccurrenceCancelled }: { currentUser?: ZoomScheduleUser | null; initialContext: Context; clearContext: () => void; notify: (message: string, kind?: "success" | "error") => void; openClassDetail?: (classId: string) => void; createClassFromZoom?: (drafts: ZoomClassPrefill[]) => void; createReplacement?: (lesson: Row) => void; openAttendance?: (lesson: Row) => void; onOccurrenceCancelled?: (response: Record<string, unknown>) => void; teacherColor?: (teacherId: unknown) => TeacherLabelColor }) {
   const permissions = zoomSchedulePermissions(currentUser);
   const reviewRequest = permissions.canApprove && typeof window !== "undefined" && window.location ? zoomBookingReviewTarget(window.location.search) : null;
   const today = malaysiaToday();
@@ -541,10 +545,12 @@ export function ZoomSchedule({ currentUser, initialContext, clearContext, notify
                 const geometry = zoomScheduleGeometry(start, end);
                 if (!geometry) return null;
                 const { top, height } = geometry;
-                return <button key={String(row.id)} type="button" data-zoom-card="true" onClick={() => inspect(row)} className={`before:absolute before:inset-y-0 before:left-0 before:w-[3px] absolute left-1 right-1 z-20 overflow-hidden rounded-[6px] border py-1.5 pl-2.5 pr-1.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition-[transform,box-shadow] hover:-translate-y-px hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600 ${eventTone(row)}`} style={{ top, height }}>
+                const rowTeacherColor = teacherColor(row.teacher_id);
+                return <button key={String(row.id)} type="button" data-zoom-card="true" data-teacher-color={rowTeacherColor.known ? rowTeacherColor.background : "fallback"} onClick={() => inspect(row)} className={`absolute left-1 right-1 z-20 overflow-hidden rounded-[6px] border py-1.5 pl-2.5 pr-1.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition-[transform,box-shadow] hover:-translate-y-px hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600 ${eventTone(row)}`} style={{ top, height }}>
+                  <span aria-hidden="true" data-zoom-teacher-accent className="absolute inset-y-0 left-0 w-[4px]" style={{ backgroundColor: rowTeacherColor.background, boxShadow: `inset -1px 0 0 ${rowTeacherColor.accent}` }}/>
                   <span className="line-clamp-2 block text-[10px] font-semibold leading-3" title={lessonIdentity(row)}>{lessonIdentity(row)}</span>
                   <span className="block whitespace-nowrap text-[8px] font-medium leading-3 tabular-nums">{displayTime(row.start_time)}–{displayTime(row.end_time)}</span>
-                  <span className="block truncate text-[8px] leading-3 opacity-80">{String(row.teacher_name ?? "Unassigned")}</span>
+                  <span className="block truncate leading-3"><TeacherColorLabel color={rowTeacherColor} size="xs" title={String(row.teacher_name ?? "Unassigned")}>{String(row.teacher_name ?? "Unassigned")}</TeacherColorLabel></span>
                   <span className="mt-px inline-block max-w-full truncate rounded-sm bg-white/55 px-1 text-[7px] font-semibold leading-2.5 tracking-[0.04em] opacity-75">{eventLabel(row)}</span>
                 </button>;
               })}

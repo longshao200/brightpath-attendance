@@ -69,6 +69,8 @@ import type { TeacherRemovalPreview } from "@/lib/teacher-permanent-removal";
 import { applyAttendanceFinalization, attendanceMethodLabel } from "@/lib/attendance-occurrence.mjs";
 import type { ZoomClassPrefill } from "@/components/zoom-import";
 import { queueZoomClassReview } from "@/lib/zoom-import-prefill.mjs";
+import { buildTeacherLabelColorIndex, teacherLabelColor } from "@/lib/teacher-label-colors";
+import { TeacherColorLabel } from "@/components/teacher-color-label";
 
 type User = {
   id: string;
@@ -3435,6 +3437,8 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     setHistoryStartDate("");
     setHistoryEndDate("");
   }
+  const teacherLabelIndex = buildTeacherLabelColorIndex(data.teachers);
+  const teacherColorFor = (teacherId: unknown) => teacherLabelColor(teacherLabelIndex, teacherId);
   return (
     <div className="min-h-screen bg-background">
       <AccountThemeSession accountId={user.id} />
@@ -3507,8 +3511,8 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
               </section>}
             </div>
           )}
-          {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
-          {view === "zoom" && (user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled) && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createClassFromZoom={reviewZoomClasses} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} onOccurrenceCancelled={applyZoomCancellation} />}
+          {view === "timetable" && <TeacherTimetable teacherColor={teacherColorFor} role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} />}
+          {view === "zoom" && (user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled) && <ZoomSchedule teacherColor={teacherColorFor} currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createClassFromZoom={reviewZoomClasses} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} onOccurrenceCancelled={applyZoomCancellation} />}
           {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>
@@ -3604,8 +3608,8 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                         .map((t) => (
                           <TableRow key={String(t.id)}>
                             <TableCell>
-                              <button className="font-medium text-sky-800 hover:underline" onClick={() => setSelectedTeacher(t)}>
-                                {String(t.english_name)}
+                              <button className="max-w-full font-medium hover:underline" onClick={() => setSelectedTeacher(t)}>
+                                <TeacherColorLabel color={teacherColorFor(t.id)}>{String(t.english_name)}</TeacherColorLabel>
                               </button>
                             </TableCell>
                             <TableCell>{String(t.email)}</TableCell>
@@ -3691,7 +3695,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                       <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
                         <div>
                           <dt className="text-slate-400">Teacher</dt>
-                          <dd className="mt-1 font-medium">{String(c.teacher_name ?? "Unassigned")}</dd>
+                          <dd className="mt-1 font-medium"><TeacherColorLabel color={teacherColorFor(c.teacher_id)}>{String(c.teacher_name ?? "Unassigned")}</TeacherColorLabel></dd>
                         </div>
                         <div>
                           <dt className="text-slate-400">Students</dt>
