@@ -152,7 +152,8 @@ for(const mismatch of ['topic','duration','weekly_days','occurrence_dates'])test
   if(call.method==='PATCH')patched=true;
   if(call.method==='GET'&&patched){const m=h.meetings.get('ZOOM_ACCOUNT_1:9191');
    if(mismatch==='topic')m.topic='Provider returned an old title';
-   if(mismatch==='duration')m.duration=61;
+   // Occurrence durations are authoritative (resolveZoomMeetingDuration); a stale top-level value alone is not a mismatch.
+   if(mismatch==='duration'){m.duration=61;for(const o of m.occurrences)o.duration=61;}
    if(mismatch==='weekly_days')m.recurrence.weekly_days='1';
    if(mismatch==='occurrence_dates')m.occurrences=m.occurrences.slice(8);
   }

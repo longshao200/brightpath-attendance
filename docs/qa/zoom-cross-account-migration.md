@@ -9,10 +9,28 @@ Status: source implemented with automated regression tests. Staging deployment a
 
 1. A Main Admin saves Edit Class with a linked Weekly Schedule moved to another Zoom account. The save writes a durable migration receipt (`audit_logs.action = 'ZOOM_ACCOUNT_MIGRATION'`) in the same batch as the Class save. It makes no Zoom call.
 2. The Zoom sync step (`sync_saved_class_zoom` or `retry_zoom_class_setup`) runs the receipt through these phases: READY, CREATING (host chosen, recorded before POST), CREATED (new meeting ID recorded), VERIFIED (read back through the target account), COMMITTED.
-3. Verification checks meeting ID, host, the operation marker in `agenda`, join URL, status, topic, duration, start time and weekly recurrence. A schedule mismatch on the new, unlinked meeting gets one PATCH and a second read-back. An identity mismatch is never adopted.
+3. Verification is strict on identity only: meeting ID, the host resolved by `resolveZoomMeetingHost()` on the target account, the operation marker in `agenda`, join URL and status. An identity mismatch is never adopted. Topic, duration, start time and weekly recurrence are compared too, but a difference is a non-blocking `scheduleWarning` on the migration result. Nothing is PATCHed because of it (see "Simplified architecture" below).
 4. The mapping swap is one guarded transaction. It updates `zoom_class_mappings` and `class_slot_provider_mappings` to the new account, meeting ID and host, but only if the original mapping, slot schedule and receipt are unchanged since verification.
 5. The original meeting is never PATCHed, deleted or cancelled. The COMMITTED receipt keeps `fromAccount`, `fromMeetingId` and `fromHostId` with `oldMeetingRetained: true` for a separate, manually approved cleanup.
-6. Any failure keeps the original mapping. The response carries `zoomFailureReason` (save sync) or `error` (retry), plus `zoomMigrations`.
+6. Any failure keeps the original mapping. The response carries `zoomMigrations` (one entry per switch: `status`, `failureReason`, `scheduleWarning`), `zoomScheduleSync` / `zoomScheduleFailureReason` for every other Weekly Schedule, and `zoomFailureReason` (save sync) or `error` (retry).
+
+## Simplified architecture (PR #371): Strict Zoom Identity + Simple Schedule Sync
+
+BrightPath is the source of truth for the schedule.
+
+| Operation | Path | Provider writes |
+| --- | --- | --- |
+| Switch Zoom Account (Class Save, Retry, Migration Center) | One Copy & Switch engine (`migrateZoomClassAccount`). Create or reuse the receipt's target meeting from the saved schedule, verify identity, switch the mapping in one guarded transaction | One POST per receipt, never a PATCH. Schedule differences become `scheduleWarning` |
+| Edit Date/Time | PATCH the linked meeting, read it back, verify identity and schedule (`zoomScheduleIssues`, duration via `resolveZoomMeetingDuration`) | PATCH on the same Meeting ID; a mismatch fails and keeps the mapping |
+| Switch Account + Edit Time | The Class save is written first, so the target is created from the latest saved schedule | One POST, no PATCH |
+| Import from Zoom | Unchanged: reuses the exact account + meeting ID | None |
+| Pilot host recovery (`RECOVER_HOST`) | Unchanged and strict: a schedule difference blocks the commit | Unchanged |
+
+Removed: the Class Save migration mode that PATCHed the new meeting on a schedule mismatch (`update_new_meeting` step) and the separate `identityOnly` Copy & Switch flag. Class Save and Migration Center now run the same path.
+
+If a receipt created its target before a later time edit (for example, read-back failed, then the time was edited and saved), the retry reuses that meeting and reports the start time as a warning. It does not create a second meeting or PATCH it. A later Edit Date/Time save updates it through the normal PATCH path.
+
+Class Save feedback reports each switch apart from schedule sync, for example `Class saved. Zoom account switched to Zoom Account 3. Warning: the Zoom meeting schedule differs from the saved schedule (duration: expected 60 min; Zoom has 45 min); it was not changed automatically.` A committed switch is never reported as "Zoom sync failed".
 
 ## Idempotency
 
@@ -29,7 +47,7 @@ The account in that label comes from `class_slot_provider_mappings.provider_acco
 
 Cause found in source: the commit batch checked the receipt in its first guard and wrote it in its last statement. On PostgreSQL (READ COMMITTED) a concurrent retry could rewrite the receipt (`VERIFIED` again, new `verifiedAt`) between the two, so the mapping moved to Account 3 while the receipt stayed open. Every later Retry then found an open receipt whose original mapping was gone and failed closed. The receipt is now written first in the batch and the guard checks that it landed, so the swap and the receipt commit together.
 
-Repair: when an open receipt's recorded target meeting and host are already the Class's LINKED mapping on the target account, and the original mapping is no longer linked to the Class, Retry reads that meeting back (GET only) and checks identity, host, operation marker, status, join link, topic, duration, start time and weekly recurrence. If it all matches, one guarded transaction marks the receipt COMMITTED (`reconciledFromPhase` records the old phase), sets the mapping to MATCHED and re-enables the slot pointers that already name the target account. No POST, PATCH or DELETE on either meeting, and the target mapping's account, meeting and host are not rewritten. If the read-back does not match, nothing changes and the error names the mismatched fields.
+Repair: when an open receipt's recorded target meeting and host are already the Class's LINKED mapping on the target account, and the original mapping is no longer linked to the Class, Retry reads that meeting back (GET only) and checks identity, host, operation marker, status and join link. A schedule difference is reported as a warning only. If identity matches, one guarded transaction marks the receipt COMMITTED (`reconciledFromPhase` records the old phase), sets the mapping to MATCHED and re-enables the slot pointers that already name the target account. No POST, PATCH or DELETE on either meeting, and the target mapping's account, meeting and host are not rewritten. If the read-back does not match, nothing changes and the error names the mismatched fields.
 
 Read-only staging checks for one Class (replace `:class_id`; run as a read-only DB session):
 
@@ -57,7 +75,7 @@ Then GET the receipt's `meetingId` on Account 3 (`GET /v2/meetings/{id}`) and co
 
 ## Regression coverage
 
-Automated: `tests/zoom-cross-account-migration.test.mjs` (SQLite and PostgreSQL, including the Account 2 to Account 3 stale-receipt recovery with CREATED and VERIFIED receipts and a fail-closed host mismatch), `tests/zoom-class-provider-lifecycle.test.mjs` (inventory updated to three guarded create sites).
+Automated: `tests/zoom-copy-and-switch-sync.test.mjs` (Account 1 to Account 3 and to Account 2 (New), Account 3 to Account 1, Edit Date/Time PATCH, Switch + Edit Time, wrong-host rejection, no arbitrary host, safe retries, Class Save feedback), `tests/zoom-cross-account-migration.test.mjs` (SQLite and PostgreSQL, including the Account 2 to Account 3 stale-receipt recovery with CREATED and VERIFIED receipts and a fail-closed host mismatch), `tests/zoom-class-provider-lifecycle.test.mjs` (inventory updated to three guarded create sites).
 
 QA families: ZM-08, CLS-03, CLS-04, LES-02, HIS-03, RF-01, CAL-03.
 
@@ -76,3 +94,22 @@ Needs a staging deployment of this branch and separate approval for real Zoom wr
 | MIG-06 | Join link from Zoom Schedule for a future lesson after MIG-01 | New Account 3 meeting link | NOT RUN |
 
 Notion writeback: pending.
+
+## Duration resolution (repair/zoom-migration-duration-resolver)
+
+Import, Account Migration and Edit Date/Time verification now share `resolveZoomMeetingDuration` (`lib/zoom-recurrence.mjs`). Previously, Migration read-back compared only the top-level `duration`, while Import used the first occurrence's duration and silently dropped occurrences with invalid durations.
+
+- Every non-deleted, non-cancelled occurrence counts. Its own positive duration wins; a missing one falls back to a valid top-level duration.
+- Any explicit invalid duration (occurrence or top-level) fails closed. Conflicting effective occurrence durations fail closed.
+- With no applicable occurrences, a valid top-level duration is used; recurrence validation is unchanged.
+- A top-level duration that differs from consistent occurrence durations is diagnostic only (`topLevelMismatch`).
+- In Account Migration a duration difference is a warning (see above); after an Edit Date/Time PATCH it fails the sync.
+- Diagnostics (`expectedDuration`, `topLevelDuration`, `occurrenceDurations`, `resolvedDuration`, `reason`) are numbers and reason codes only. They appear in the `zoom_class_account_migration_failed` server log and, summarized, in Class Save feedback, for example `duration: expected 60 min; Zoom occurrences have different durations, occurrences 60/45 min`. No provider text, join URLs or credentials are included.
+
+Automated: `tests/zoom-duration-resolver.test.mjs` (SQLite and PostgreSQL end to end).
+
+| ID | Steps | Expected | Result |
+| --- | --- | --- | --- |
+| MIG-08 | Main Admin: Retry Zoom setup on a migration that failed with `duration` (read-only receipt check first) | Commits; if the target's occurrences differ from the saved duration the notice shows a schedule warning naming expected and occurrence minutes, and the target meeting is not PATCHed | NOT RUN |
+| MIG-09 | Main Admin: Edit Class, move a linked slot Account 1 to Account 3 and change its time in one Save | One new Account 3 meeting at the new time; no PATCH on either meeting; notice says "Zoom account switched to Zoom Account 3." | NOT RUN |
+| MIG-10 | Main Admin or Teacher: Edit Date/Time of a linked slot (no account change) | Same Meeting ID PATCHed to the new time; slot shows Synced | NOT RUN |

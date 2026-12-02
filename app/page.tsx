@@ -26,7 +26,7 @@ import { LessonCalendarIndicator, LessonTeacherBadge } from "@/components/lesson
 
 import { calendarLifecycleNotice } from "@/lib/calendar-lifecycle-feedback.mjs";
 
-import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh } from "@/lib/class-save-feedback.mjs";
+import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh, zoomSyncNotice } from "@/lib/class-save-feedback.mjs";
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -2395,6 +2395,8 @@ function ClassDetail({ classRow, data, post, refresh, close, schedule, scheduleR
       const result = await post({ action: "retry_zoom_class_setup", classId: classRow.id, zoomHostId: retryZoomHostId }, false);
       if (!["MATCHED", "CREATED", "UPDATED"].includes(String(result.zoomSync))) throw new Error("Zoom setup was not confirmed. Please review the Class schedule.");
       setZoomMeetingId(String(result.zoomMeetingId ?? zoomMeetingId)); setZoomProviderState("HEALTHY");
+      // A committed account switch and its non-blocking schedule warning are reported, not hidden behind "verified".
+      if (Array.isArray(result.zoomMigrations) && result.zoomMigrations.length) feedback = { message: zoomSyncNotice(result), failed: false };
     } catch (err) {
       setZoomProviderState("FAILED");
       feedback = { message: err instanceof Error ? err.message : "Zoom setup could not be verified. The original meeting association has been retained.", failed: true };

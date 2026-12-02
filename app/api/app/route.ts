@@ -134,6 +134,21 @@ async function validateTeachingTeam(db: ReturnType<typeof getDb>, rawTeacherIds:
   if (team.some((teacherId) => !activeIds.has(teacherId))) throw new Response(JSON.stringify({ error: "The Teaching Team contains an inactive or unauthorized Teacher." }), { status: 403 });
 }
 
+/**
+ * Zoom sync detail for Class Save and Retry. Account switches (zoomMigrations,
+ * each with its own status, failureReason and non-blocking scheduleWarning)
+ * are reported apart from the schedule sync of every other Weekly Schedule
+ * (zoomScheduleSync), so a committed switch is never shown as a sync failure.
+ */
+function zoomSyncDetail(zoomSync: { status: string; migrations?: unknown[]; scheduleSync?: string; scheduleFailureReason?: string; failureReason?: string }) {
+  return {
+    ...(zoomSync.migrations?.length ? { zoomMigrations: zoomSync.migrations } : {}),
+    ...(zoomSync.scheduleSync ? { zoomScheduleSync: zoomSync.scheduleSync } : {}),
+    ...(zoomSync.scheduleFailureReason ? { zoomScheduleFailureReason: zoomSync.scheduleFailureReason } : {}),
+    ...(zoomSync.failureReason ? { zoomFailureReason: zoomSync.failureReason } : {}),
+  };
+}
+
 function calendarSyncFeedback(result: Awaited<ReturnType<typeof syncLessonToGoogle>>) {
   if(result.errorCode === "PARTIAL_FAILURE") return {calendarSync:"PARTIAL_FAILED",calendarRecipients:result.recipients,calendarMessage:"Lesson saved. Calendar partially failed; retry the failed recipients."};
   return result.status === "SYNCED"
@@ -1312,7 +1327,7 @@ export async function POST(request: Request) {
             ? await safeReconcileZoomClassMeeting(classId, user.id)
             : { status: "SKIPPED" as const };
         console.info("brightpath_class_projection_result", { operation: "sync_saved_class_zoom", class_id: classId, class_saved: true, zoom_status: zoomSync.status });
-        return Response.json({ ok: zoomSync.status !== "FAILED", classSaved: true, classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...("migrations" in zoomSync && zoomSync.migrations.length ? { zoomMigrations: zoomSync.migrations } : {}), ...("failureReason" in zoomSync && zoomSync.failureReason ? { zoomFailureReason: zoomSync.failureReason } : {}), ...(zoomSync.status === "FAILED" ? { error: "Class saved. Zoom update is incomplete. Retry Zoom setup from Class details." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
+        return Response.json({ ok: zoomSync.status !== "FAILED", classSaved: true, classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...zoomSyncDetail(zoomSync), ...(zoomSync.status === "FAILED" ? { error: "Class saved. Zoom update is incomplete. Retry Zoom setup from Class details." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
       }
       case "retry_zoom_class_setup": {
         const classId = required(body.classId, "Class");
@@ -1323,7 +1338,7 @@ export async function POST(request: Request) {
         if (requestedHostId && user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can select a Zoom host." }, { status: 403 });
         const slotSync = await reconcileZoomClassSlots(classId, user.id, []);
         const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id);
-        return Response.json({ ok: zoomSync.status !== "FAILED", classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...("migrations" in zoomSync && zoomSync.migrations.length ? { zoomMigrations: zoomSync.migrations } : {}), ...(zoomSync.status === "FAILED" ? { error: "failureReason" in zoomSync && zoomSync.failureReason ? zoomSync.failureReason : "Zoom setup is unconfirmed. The original association is retained. Review the saved meeting and account before retrying." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
+        return Response.json({ ok: zoomSync.status !== "FAILED", classId, zoomSync: zoomSync.status, zoomMeetingId: zoomSync.meetingId ?? null, ...zoomSyncDetail(zoomSync), ...(zoomSync.status === "FAILED" ? { error: "failureReason" in zoomSync && zoomSync.failureReason ? zoomSync.failureReason : "Zoom setup is unconfirmed. The original association is retained. Review the saved meeting and account before retrying." } : {}) }, { status: zoomSync.status === "FAILED" ? 502 : 200 });
       }
       case "inspect_zoom_slot_expiry": {
         // Main Admin only. Read-only Zoom GET per exact linked account + meeting ID;

@@ -13,3 +13,17 @@ export type ZoomSlotSeriesExpiry = {
   reason: string | null;
 };
 export function zoomSlotSeriesExpiry(meeting: unknown, options?: { weekday?: unknown }): ZoomSlotSeriesExpiry;
+export type ZoomDurationFailureReason = "TOP_LEVEL_DURATION_INVALID" | "OCCURRENCE_DURATION_INVALID" | "OCCURRENCE_DURATION_MISSING" | "OCCURRENCE_DURATION_CONFLICT" | "DURATION_MISSING";
+export type ZoomDurationResolution = {
+  ok: boolean;
+  duration: number | null;
+  reason: ZoomDurationFailureReason | null;
+  expectedDuration: number | null;
+  topLevelDuration: number | null;
+  occurrenceDurations: Array<number | null>;
+  resolvedDuration: number | null;
+  source: "OCCURRENCES" | "TOP_LEVEL" | null;
+  topLevelMismatch: boolean;
+  matchesExpected: boolean | null;
+};
+export function resolveZoomMeetingDuration(meeting: unknown, options?: { expectedDuration?: unknown }): ZoomDurationResolution;

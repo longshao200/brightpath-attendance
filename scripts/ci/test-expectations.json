@@ -1745,6 +1745,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-copy-and-switch-sync.test.mjs": {
+      "tests": 15,
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-cross-account-migration.test.mjs": {
       "tests": 18,
       "passed": 18,
@@ -1756,6 +1764,14 @@
     "tests/zoom-duplicate-cancel-evidence.test.mjs": {
       "tests": 9,
       "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-duration-resolver.test.mjs": {
+      "tests": 15,
+      "passed": 15,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
