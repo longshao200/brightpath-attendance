@@ -50,6 +50,7 @@ import { TeacherWeeklyBoard } from "@/components/teacher-weekly-board";
 import { ClassStudentsDialog } from "@/components/class-students-dialog";
 import { ZoomSchedule, type ZoomBookingContext } from "@/components/zoom-schedule";
 import { ZoomMigrationCenter } from "@/components/zoom-migration-center";
+import { UI_FEATURE_FLAGS } from "@/lib/ui-feature-flags";
 import { defaultScheduleLessonPlatform } from "@/lib/lesson-platform.mjs";
 import { linkedPlatformLabel } from "@/lib/zoom-platform-label.mjs";
 import { buildClassStudentsPreview, EMPTY_CLASS_STUDENTS_MESSAGE } from "@/lib/class-students-view.mjs";
@@ -3322,6 +3323,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         }}
       />
     );
+  const canOpenZoomMigrationCenter = UI_FEATURE_FLAGS.zoomMigrationCenter && user.role === "MAIN_ADMIN";
   const nav: { id: View; icon: typeof Users; admin?: boolean }[] = [
     { id: "dashboard", icon: LayoutDashboard },
     { id: "timetable", icon: CalendarDays },
@@ -3333,11 +3335,11 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     { id: "history", icon: History },
     { id: "reports", icon: BarChart3 },
     { id: "recovery", icon: RotateCcw, admin: true },
-    // Temporary (Issue #358): remove this entry to hide the page; no data goes with it.
+    // Temporary (Issue #358): visibility is controlled by UI_FEATURE_FLAGS.
     { id: "zoomMigration", icon: Video, admin: true },
     { id: "settings", icon: Settings },
   ];
-  const visible = nav.filter((item) => (!item.admin || user.role === "MAIN_ADMIN") && (item.id !== "zoom" || user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled));
+  const visible = nav.filter((item) => (!item.admin || user.role === "MAIN_ADMIN") && (item.id !== "zoom" || user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled) && (item.id !== "zoomMigration" || canOpenZoomMigrationCenter));
   // Permanent Delete remains available through setDeleteStudentTarget(s) semantics on each eligible row.
   const activeStudents = data.students.filter((s) => s.status !== "ARCHIVED");
   const archivedStudents = data.students.filter((s) => s.status === "ARCHIVED");
@@ -3439,6 +3441,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
       <ForegroundActivityTracker enabled={user.actorRole === "TEACHER" && user.role === "TEACHER"}/>
       <ApplicationSidebar items={visible.map(({id,icon})=>({id,icon,label:user.role === 'TEACHER' && id === 'classes'?'My Classes':user.role === 'TEACHER' && id === 'attendance'?'My Attendance':labels[id]}))} active={view} mobileNav={mobileNav} user={user} onLogout={()=>void logout()} onNavigate={target=>{
         const id=target as View;
+        if(id === "zoomMigration" && !canOpenZoomMigrationCenter) return;
         if(reportPage||view==='reports'){setReportResults(false);window.history.replaceState({},'',id==='reports'?'/reports':'/');}
         if(id==='history')clearHistoryFilters();
         setHistoryContextClassId(null);setReturnClassId(null);setView(id);setMobileNav(false);
@@ -3759,7 +3762,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
           )}
           {view === "reports" && <ReportsPanel onRun={()=>setReportResults(true)} onBack={()=>setReportResults(false)} results={reportResults} data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
           {view === "recovery" && user.role === "MAIN_ADMIN" && <RecoveryCenter refreshApp={load} />}
-          {view === "zoomMigration" && user.role === "MAIN_ADMIN" && <ZoomMigrationCenter refreshApp={load} />}
+          {view === "zoomMigration" && canOpenZoomMigrationCenter && <ZoomMigrationCenter refreshApp={load} />}
         </div>
       </main>
       {dialog && dialog !== "teacher" && <RecordDialog key={dialog === "class" && importClassQueue.length ? `zoom-import-${importClassIndex}` : dialog} kind={dialog} open data={data} calendarConnection={calendarConnection} classPrefill={dialog === "class" ? importClassQueue[importClassIndex] ?? null : null} reviewPosition={importClassIndex + 1} reviewTotal={importClassQueue.length || 1} initialClassId={dialog === "student" ? returnClassId ?? "" : ""} onClose={(saved) => {

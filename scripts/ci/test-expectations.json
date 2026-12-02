@@ -1946,8 +1946,8 @@
       "todo": 0
     },
     "tests/zoom-migration-center.test.mjs": {
-      "tests": 26,
-      "passed": 26,
+      "tests": 29,
+      "passed": 29,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
