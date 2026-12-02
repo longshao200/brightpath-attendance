@@ -169,8 +169,8 @@ test('Teachers Management, Classes, Timetable and Zoom pages share one teacher_i
   const classesView = page.slice(page.indexOf('{view === "classes" && ('), page.indexOf('{view === "attendance" && ('));
   assert.match(classesView, /<TeacherColorLabel color=\{teacherColorFor\(c\.teacher_id\)\}>\{String\(c\.teacher_name \?\? "Unassigned"\)\}<\/TeacherColorLabel>/);
   assert.match(classesView, /<StatusPill value=\{removed\?"ARCHIVED":"ACTIVE"\} \/>/);
-  assert.match(page, /<TeacherTimetable teacherColor=\{teacherColorFor\}/);
-  assert.match(page, /<ZoomSchedule teacherColor=\{teacherColorFor\}/);
+  assert.match(page, /<TeacherTimetable role=\{user\.role\}[^\n]*teacherColor=\{teacherColorFor\} \/>\}/);
+  assert.match(page, /<ZoomSchedule currentUser=\{user\} initialContext=\{zoomContext\}[^\n]*teacherColor=\{teacherColorFor\} \/>\}/);
   assert.doesNotMatch(page, /teacherColorFor\([^)]*(english_name|chinese_name|teacher_name)/);
 });
 
