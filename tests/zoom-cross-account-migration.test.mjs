@@ -151,16 +151,39 @@ test('reverting before commit supersedes the request; moving again reuses the me
   assert.equal((await mapping(h)).zoom_meeting_id, first.meetingId);
 });
 
-test('a Teacher cannot move a linked Weekly Schedule to another Zoom account; nothing is saved', async t => {
+// Issue #373: Class authorization (ensureClassAccess) decides who may change a
+// Weekly Schedule's Zoom account. There is no separate Main Admin gate.
+test('an assigned Teacher moves a linked Weekly Schedule to another Zoom account through the same migration', async t => {
+  const h = await zoomRepairFixture(t);
+  const before = await attendance(h);
+  const saved = await edit(h, {'qa-fixed-slot':'ZOOM_ACCOUNT_3'}, 'ngck');
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.deepEqual(saved.body.changedZoomSlotIds, ['qa-fixed-slot']);
+  const requested = await receipt(h);
+  assert.equal(requested.phase, 'READY'); assert.equal(requested.requestedBy, 'qa-ngck');
+  assert.equal(h.calls.length, 0);
+  assert.equal((await mapping(h)).provider_account_key, 'ZOOM_ACCOUNT_1');
+  const synced = await h.call('ngck','app',{action:'sync_saved_class_zoom',classId:'qa-fixed',changedZoomSlotIds:saved.body.changedZoomSlotIds});
+  assert.equal(synced.status, 200, JSON.stringify(synced.body));
+  assert.deepEqual(synced.body.zoomMigrations.map(row => [row.status,row.fromAccount,row.toAccount,row.oldMeetingRetained]), [['COMMITTED','ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_3',true]]);
+  assert.equal(posts(h).length, 1); assert.equal(posts(h,'ZOOM_ACCOUNT_3').length, 1);
+  assert.equal((await mapping(h)).provider_account_key, 'ZOOM_ACCOUNT_3');
+  assert.deepEqual(touchedOriginal(h), []);
+  assert.deepEqual(await attendance(h), before);
+  // Retries by the Teacher stay idempotent.
+  assert.equal((await h.call('ngck','app',{action:'retry_zoom_class_setup',classId:'qa-fixed'})).status, 200);
+  assert.equal(posts(h).length, 1);
+});
+
+test('an unassigned Teacher is refused by Class authorization; nothing is saved', async t => {
   const h = await zoomRepairFixture(t);
   const before = await pointer(h);
-  const denied = await edit(h, {'qa-fixed-slot':'ZOOM_ACCOUNT_3'}, 'ngck');
+  const denied = await edit(h, {'qa-fixed-slot':'ZOOM_ACCOUNT_3'}, 'qa-outsider');
   assert.equal(denied.status, 403);
-  assert.match(denied.body.error, /Only the Main Admin/);
+  assert.match(denied.body.error, /Class not found or access denied/);
   assert.deepEqual(await pointer(h), before);
   assert.equal(await receipt(h), null);
-  // Ordinary Teacher saves without an account change still work.
-  assert.equal((await edit(h, {}, 'ngck')).status, 200);
+  assert.equal(h.calls.length, 0);
 });
 
 test('an account mismatch without a migration request fails closed and never deletes the original meeting', async t => {
@@ -210,7 +233,7 @@ test('an imported multi-weekday meeting moves as one new recurring meeting with 
 const owner = {provider_account_key:'ZOOM_ACCOUNT_1',zoom_meeting_id:'42',zoom_host_id:'host-1',class_slot_id:'a'};
 const previous = [{id:'a',provider_account_key:'ZOOM_ACCOUNT_1',external_resource_id:'42'},{id:'b',provider_account_key:'ZOOM_ACCOUNT_1',external_resource_id:'zoom-series:42:slot:b'}];
 const submit = (a, b) => [{id:'a',status:'ACTIVE',platformType:'ZOOM',providerAccountKey:a},{id:'b',status:'ACTIVE',platformType:'ZOOM',providerAccountKey:b}];
-const plan = (overrides) => planZoomAccountMigrations({classId:'c',actorId:'admin',actorIsMainAdmin:true,previousSlots:previous,submittedSlots:submit('ZOOM_ACCOUNT_2','ZOOM_ACCOUNT_2'),mappings:[owner],receipts:[],operationId:()=>'op',...overrides});
+const plan = (overrides) => planZoomAccountMigrations({classId:'c',actorId:'admin',previousSlots:previous,submittedSlots:submit('ZOOM_ACCOUNT_2','ZOOM_ACCOUNT_2'),mappings:[owner],receipts:[],operationId:()=>'op',...overrides});
 
 test('planner records one receipt for a shared meeting and none when the account is unchanged', () => {
   const result = plan();
@@ -218,7 +241,8 @@ test('planner records one receipt for a shared meeting and none when the account
   assert.deepEqual(result.inserts, [{id:'zoom-account-migration:c:ZOOM_ACCOUNT_1:42:ZOOM_ACCOUNT_2',state:{phase:'READY',operationId:'op',classId:'c',fromAccount:'ZOOM_ACCOUNT_1',fromMeetingId:'42',fromHostId:'host-1',toAccount:'ZOOM_ACCOUNT_2',slotIds:['a','b'],requestedBy:'admin'}}]);
   assert.deepEqual(plan({submittedSlots:submit('ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_1')}), {inserts:[],updates:[]});
   assert.equal(plan({submittedSlots:submit('ZOOM_ACCOUNT_2','ZOOM_ACCOUNT_3')}).error.status, 409);
-  assert.equal(plan({actorIsMainAdmin:false}).error.status, 403);
+  // The planner has no role gate: a Teacher's request is recorded the same way.
+  assert.equal(plan({actorId:'teacher'}).inserts[0].state.requestedBy, 'teacher');
 });
 
 test('planner never duplicates, reopens superseded receipts with their meeting, and supersedes stale targets', () => {
@@ -230,9 +254,8 @@ test('planner never duplicates, reopens superseded receipts with their meeting, 
   const stale = plan({submittedSlots:submit('ZOOM_ACCOUNT_3','ZOOM_ACCOUNT_3'),receipts:[{id,state:open}]});
   assert.equal(stale.inserts.length, 1);
   assert.deepEqual(stale.updates, [{id,before:open,state:{...open,superseded:true}}]);
-  // A Teacher save keeps an open Main Admin request but never starts or reopens one.
-  const teacher = plan({actorIsMainAdmin:false,previousSlots:previous.map(slot=>({...slot,provider_account_key:'ZOOM_ACCOUNT_2'})),receipts:[{id,state:open}]});
-  assert.deepEqual(teacher, {inserts:[],updates:[]});
+  // A Teacher re-save of the same move keeps the open request; no second receipt.
+  assert.deepEqual(plan({actorId:'teacher',receipts:[{id,state:open}]}), {inserts:[],updates:[]});
 });
 
 test('verification separates identity from schedule issues', () => {
