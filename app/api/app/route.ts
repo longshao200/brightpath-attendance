@@ -31,6 +31,7 @@ import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 import { planZoomAccountMigrations, ZOOM_ACCOUNT_MIGRATION_ACTION } from "@/lib/zoom-account-migration.mjs";
+import { withTeacherLabelColor } from "@/lib/teacher-label-colors.server";
 
 type Payload = Record<string, unknown> & { action?: string };
 
@@ -600,7 +601,7 @@ export async function GET(request: Request) {
         ,EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=t.id) AS calendar_connected
         ,COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=t.id LIMIT 1),0) AS calendar_sync_default_enabled
         FROM teachers t LEFT JOIN accounts a ON a.teacher_id=t.id
-        ORDER BY CASE WHEN t.status='DISABLED' THEN 1 ELSE 0 END, t.created_at DESC`).all() : db.prepare(`SELECT id,english_name,chinese_name,email,phone,status,created_at,zoom_scheduling_enabled,EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=teachers.id) AS calendar_connected,COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=teachers.id),0) AS calendar_sync_default_enabled
+        ORDER BY CASE WHEN t.status='DISABLED' THEN 1 ELSE 0 END, t.created_at DESC`).all() : db.prepare(`SELECT id,english_name,chinese_name,email,phone,status,created_at,zoom_scheduling_enabled,EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=teachers.id) AS calendar_connected,COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=teachers.id),0) AS calendar_sync_default_enabled,(SELECT a.username FROM accounts a WHERE a.teacher_id=teachers.id LIMIT 1) AS label_username
           FROM teachers WHERE status='ACTIVE' ORDER BY english_name`).all(),
       user.role === "MAIN_ADMIN"
         ? db.prepare(`SELECT s.*, GROUP_CONCAT(c.name, ', ') AS classes,
@@ -823,7 +824,7 @@ export async function GET(request: Request) {
           classes: Number(classCount?.count ?? 0),
           attendanceRate: Number(attendance?.total ?? 0) ? Math.round((Number(attendance?.present ?? 0) / Number(attendance?.total)) * 100) : null,
         },
-        teachers: teachers.results,
+        teachers: (teachers.results as Record<string, unknown>[]).map(({ label_username, ...row }) => withTeacherLabelColor(row, label_username ?? row.username)),
         students: students.results,
         classes: syncActiveRosterCount(classes.results as Record<string, unknown>[]).map((row) => ({...row,
           calendar_sync_status: classCalendarStatus(row.calendar_sync_enabled,effectiveOccurrences.filter((lesson)=>lesson.class_id===row.id && String(lesson.lesson_date)>=today)), shared_teacher_view: user.role === "TEACHER", teaching_team_ids: accessibleClassTeachers.results.filter((member) => member.class_id === row.id).map((member) => String(member.teacher_id))})),

@@ -9,6 +9,7 @@ import {validateZoomBookingInput} from '../../lib/zoom-scheduling.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { isZoomProviderAccountKey, ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity, zoomProviderAccountLabel } from '../../lib/zoom-provider-accounts.mjs';
 import * as zoomAccountMigration from '../../lib/zoom-account-migration.mjs';
+import {withTeacherLabelColor} from '../../lib/teacher-label-colors.server.ts';
 
 const restoreHelperSource=readFileSync(new URL('../../lib/zoom-restore-provider.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const restoreHelperJavascript=ts.transpileModule(restoreHelperSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
@@ -23,6 +24,7 @@ const extraHelperNames=['approveExtraZoomBooking','extraZoomMeetingResource','pr
 export function compile(source, dependencies = {}, result = '') {
   dependencies = { ...lessonPlatform, ...zoomAccountMigration, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
+  if(/withTeacherLabelColor/.test(source))dependencies={withTeacherLabelColor,...dependencies};
   if (!dependencies.finalizeAttendanceStatements && /finalizeAttendanceStatements|attendanceSessionLocks/.test(source)) {
     const finalizationSource=readFileSync(new URL('../../lib/attendance-finalization.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
     const js=ts.transpileModule(finalizationSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;

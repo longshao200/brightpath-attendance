@@ -15,7 +15,7 @@ Only the exact existing Windows-only helper skip is approved on Ubuntu.
 
 ## Inventory updates, including PR307
 
-The manifest covers all 277 files, including lesson Platform overrides, Student QR page revalidation,
+The manifest covers all 278 files, including lesson Platform overrides, Student QR page revalidation,
 `tests/qr-restart-download.test.mjs` for restarted-lesson downloads and
 `tests/zoom-cross-account-migration.test.mjs` (added by hand from a measured local run: 13/13, no skips; raised by hand to 18/18 for the migrated-Class recovery cases; raised by hand to 19/19 for the Issue #373 Teacher authorization cases),
 `tests/zoom-account-4-migration.test.mjs` (added by hand to shard 1 from a measured local run: 15/15, no skips),
@@ -25,7 +25,8 @@ The manifest covers all 277 files, including lesson Platform overrides, Student 
 `tests/qr-activation-cutoff.test.mjs` (incrementally added to shard 0 from the measured Windows Node 24 run at `c9477c8`: 13/13, no skips, 19,598.8903 ms; no full Linux rebalance or other count/skip changes) and
 `tests/team-class-reminder-recipients.test.mjs` (incrementally added to the lighter shard 1 from a measured Windows Node 24 run on base `8308bf2`: 9/9, no skips, 53,666.866 ms; no full Linux rebalance or other count/skip changes) and
 `tests/zoom-duration-resolver.test.mjs` (incrementally added to the lighter shard 0 from a measured Windows Node 24 run on base `ad102f8`: 15/15, no skips, 6,709.6695 ms; no full Linux rebalance or other count/skip changes) and
-`tests/zoom-copy-and-switch-sync.test.mjs` (incrementally added to the lighter shard 0 from a measured Linux Node 22 run on base `ad102f8`: 15/15, no skips, 18,600.38641 ms; no full Linux rebalance or other count/skip changes). Future file additions/removals
+`tests/zoom-copy-and-switch-sync.test.mjs` (incrementally added to the lighter shard 0 from a measured Linux Node 22 run on base `ad102f8`: 15/15, no skips, 18,600.38641 ms; no full Linux rebalance or other count/skip changes) and
+`tests/teacher-label-colors.test.mjs` (incrementally added to the lighter shard 0 from a measured Linux Node 22 run on base `ed903fa`: 14/14, no skips, 5,326.533795 ms; raised by hand to 15/15 for the client-bundle username check, 4,992.935194 ms; no full Linux rebalance or other count/skip changes). Future file additions/removals
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
 
