@@ -17,7 +17,7 @@ Only the exact existing Windows-only helper skip is approved on Ubuntu.
 
 The manifest covers all 277 files, including lesson Platform overrides, Student QR page revalidation,
 `tests/qr-restart-download.test.mjs` for restarted-lesson downloads and
-`tests/zoom-cross-account-migration.test.mjs` (added by hand from a measured local run: 13/13, no skips; raised by hand to 18/18 for the migrated-Class recovery cases),
+`tests/zoom-cross-account-migration.test.mjs` (added by hand from a measured local run: 13/13, no skips; raised by hand to 18/18 for the migrated-Class recovery cases; raised by hand to 19/19 for the Issue #373 Teacher authorization cases),
 `tests/zoom-account-4-migration.test.mjs` (added by hand to shard 1 from a measured local run: 15/15, no skips),
 `tests/zoom-migration-center.test.mjs` (added by hand to shard 0 from a measured local run: 18/18, no skips; updated to 24/24 for the Tarran recovery cases) and
 `tests/zoom-host-routing.test.mjs` (added to shard 1 from a measured local run: 8/8, no skips) and
