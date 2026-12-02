@@ -403,13 +403,20 @@ test('a failed Account 4 read-back keeps the legacy Account 2 mapping and create
   assert.ok(h.meetings.has('ZOOM_ACCOUNT_2:6262'));
 });
 
-test('a Teacher cannot move a legacy Account 2 Weekly Schedule to Account 4', async t => {
+// Issue #373: Class authorization decides who may change the Zoom account.
+test('an assigned Teacher may request a legacy Account 2 -> Account 4 move; an unassigned Teacher is refused', async t => {
   const h = await legacyAccount2Class(t, false);
   const before = await pointer(h);
-  const denied = await edit(h, {'qa-fixed-slot':'ZOOM_ACCOUNT_4'}, 'ngck');
+  const denied = await edit(h, {'qa-fixed-slot':'ZOOM_ACCOUNT_4'}, 'qa-outsider');
   assert.equal(denied.status, 403);
+  assert.match(denied.body.error, /Class not found or access denied/);
   assert.deepEqual(await pointer(h), before);
   assert.equal(await receipt(h), null);
+  const saved = await edit(h, {'qa-fixed-slot':'ZOOM_ACCOUNT_4'}, 'ngck');
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const requested = await receipt(h);
+  assert.equal(requested.phase, 'READY'); assert.equal(requested.toAccount, 'ZOOM_ACCOUNT_4'); assert.equal(requested.requestedBy, 'qa-ngck');
+  // The save never contacts Zoom; the provider work runs in the sync step.
   assert.equal(h.calls.length, 0);
 });
 
