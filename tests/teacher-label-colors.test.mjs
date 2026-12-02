@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import * as geometry from '../lib/timetable-geometry.mjs';
 import {
-  TEACHER_LABEL_COLORS, TEACHER_LABEL_FALLBACK, buildTeacherLabelColorIndex, teacherLabelColor,
-  teacherLabelColorFromHex, teacherLabelHexForUsername, withTeacherLabelColor,
+  TEACHER_LABEL_FALLBACK, buildTeacherLabelColorIndex, teacherLabelColor, teacherLabelColorFromHex,
 } from '../lib/teacher-label-colors.ts';
+import { TEACHER_LABEL_COLORS, teacherLabelHexForUsername, withTeacherLabelColor } from '../lib/teacher-label-colors.server.ts';
 
 const require = createRequire(import.meta.url);
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -24,48 +24,70 @@ const APPROVED = {
   Tarran: '#B3E4FF', tsaiyt: '#FFE599', yapfy: '#A8D08D', trialclass: '#E7E6E6',
 };
 
-test('central config holds exactly the client-approved username to HEX mapping', () => {
+test('server-only config holds exactly the client-approved username to HEX mapping', () => {
   assert.equal(Object.keys(TEACHER_LABEL_COLORS).length, 14);
   for (const [username, hex] of Object.entries(APPROVED)) {
     assert.equal(teacherLabelHexForUsername(username), hex, username);
     assert.equal(teacherLabelHexForUsername(` ${username.toUpperCase()} `), hex, 'username lookup ignores case and padding');
   }
   assert.ok(Object.isFrozen(TEACHER_LABEL_COLORS));
+  assert.equal(teacherLabelHexForUsername('not-approved'), null);
+  assert.equal(teacherLabelHexForUsername(null), null);
+  assert.deepEqual(withTeacherLabelColor({ id: 't-9', english_name: 'Yap' }, 'yapfy'), { id: 't-9', english_name: 'Yap', label_color: '#A8D08D' });
+  assert.equal(withTeacherLabelColor({ id: 'x' }, null).label_color, null);
 });
 
-test('colors resolve by teacher_id through the account username, never by display name', () => {
+// Rows as the server projects them: label_color resolved from the account username.
+const projected = (id, username, extra = {}) => withTeacherLabelColor({ id, ...extra }, username);
+
+test('client resolves colors by teacher_id and server label_color, never by display name or username', () => {
   const teachers = [
-    { id: 't-1', english_name: 'Alex Tan', chinese_name: '陈', username: 'tanyq' },
-    { id: 't-2', english_name: 'Alex Tan', chinese_name: '陈', username: 'leeps' },
-    { id: 't-3', english_name: 'ngck', chinese_name: 'ngck', username: 'someone-else' },
-    { id: 't-4', english_name: 'Tarran', username: 'TARRAN' },
+    projected('t-1', 'tanyq', { english_name: 'Alex Tan', chinese_name: '陈' }),
+    projected('t-2', 'leeps', { english_name: 'Alex Tan', chinese_name: '陈' }),
+    projected('t-3', 'someone-else', { english_name: 'ngck', chinese_name: 'ngck' }),
+    projected('t-4', 'TARRAN', { english_name: 'Tarran' }),
+    { id: 't-5', english_name: 'Raw', username: 'foov' },
   ];
   const index = buildTeacherLabelColorIndex(teachers);
   assert.equal(teacherLabelColor(index, 't-1').background, '#00FF00');
   assert.equal(teacherLabelColor(index, 't-2').background, '#C9DAF8', 'same-name Teachers stay distinct');
   assert.equal(teacherLabelColor(index, 't-3').known, false, 'a display name equal to an approved username is ignored');
   assert.equal(teacherLabelColor(index, 't-4').background, '#B3E4FF');
+  assert.equal(teacherLabelColor(index, 't-5').known, false, 'the client never maps a raw username');
   assert.equal(teacherLabelColor(index, 'Alex Tan').known, false, 'a name is not a teacher_id');
 });
 
 test('unknown, pending and unassigned Teachers use the neutral fallback', () => {
-  const index = buildTeacherLabelColorIndex([{ id: 'pending', english_name: 'New', username: null }, { id: 'other', username: 'not-approved' }, { english_name: 'No id', username: 'ngck' }]);
-  for (const id of ['pending', 'other', 'missing', null, undefined, '', 'null', 'undefined']) {
+  const index = buildTeacherLabelColorIndex([projected('pending', null, { english_name: 'New' }), projected('other', 'not-approved'), { english_name: 'No id', label_color: '#FFF2CC' }, { id: 'bad', label_color: 'javascript:alert(1)' }]);
+  for (const id of ['pending', 'other', 'bad', 'missing', null, undefined, '', 'null', 'undefined']) {
     const color = teacherLabelColor(index, id);
     assert.equal(color.known, false, String(id));
     assert.equal(color.background, TEACHER_LABEL_FALLBACK.background);
   }
-  assert.equal(index.size, 0, 'rows without a stable teacher_id are not indexed');
+  assert.equal(index.size, 0, 'rows without a stable teacher_id or a valid label_color are not indexed');
   assert.deepEqual(teacherLabelColorFromHex('red'), { ...TEACHER_LABEL_FALLBACK });
 });
 
-test('server-resolved label_color is honoured so Teacher sessions do not need usernames', () => {
-  const projected = withTeacherLabelColor({ id: 't-9', english_name: 'Yap' }, 'yapfy');
-  assert.deepEqual(projected, { id: 't-9', english_name: 'Yap', label_color: '#A8D08D' });
-  assert.equal(withTeacherLabelColor({ id: 'x' }, null).label_color, null);
-  const index = buildTeacherLabelColorIndex([projected, { id: 'bad', label_color: 'javascript:alert(1)', username: 'foov' }]);
-  assert.equal(teacherLabelColor(index, 't-9').background, '#A8D08D');
-  assert.equal(teacherLabelColor(index, 'bad').background, '#00FFFF', 'invalid label_color falls back to the username mapping');
+const usernamePattern = new RegExp(`(?<![A-Za-z0-9_])(${Object.keys(APPROVED).join('|')})(?![A-Za-z0-9_])`, 'i');
+
+test('client-reachable sources hold no Teacher usernames and never import the server-only map', () => {
+  assert.doesNotMatch(read('lib/teacher-label-colors.ts'), usernamePattern);
+  const walk = dir => readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(`${dir}/${entry.name}`) : /\.(ts|tsx|mjs|js)$/.test(entry.name) ? [`${dir}/${entry.name}`] : []);
+  const importers = ['app', 'components', 'lib', 'hooks'].flatMap(walk).filter(file => /(from|import\()\s*["'][^"']*teacher-label-colors\.server/.test(read(file)) && file !== 'lib/teacher-label-colors.server.ts');
+  assert.deepEqual(importers, ['app/api/app/route.ts'], 'only server API code imports the username map');
+});
+
+test('emitted production client assets contain none of the mapped usernames', () => {
+  const root = new URL('../dist/client/', import.meta.url);
+  assert.ok(statSync(root, { throwIfNoEntry: false })?.isDirectory(), 'run npm run build first: dist/client is the authoritative browser bundle');
+  const files = [];
+  const walk = url => { for (const entry of readdirSync(url, { withFileTypes: true })) { const child = new URL(entry.name + (entry.isDirectory() ? '/' : ''), url); if (entry.isDirectory()) walk(child); else if (/\.(js|mjs|css|html|json|map)$/.test(entry.name)) files.push(child); } };
+  walk(root);
+  const scripts = files.filter(file => /\.m?js$/.test(file.pathname));
+  assert.ok(scripts.length > 0, 'client bundle has JavaScript');
+  assert.ok(scripts.some(file => readFileSync(file, 'utf8').includes('data-teacher-color')), 'the color label UI is in the inspected bundle');
+  const leaks = files.flatMap(file => { const match = readFileSync(file, 'utf8').match(usernamePattern); return match ? [`${file.pathname.split('/dist/client/')[1]}: ${match[0]}`] : []; });
+  assert.deepEqual(leaks, []);
 });
 
 test('every approved color keeps readable dark text and a visible border', () => {
@@ -95,7 +117,7 @@ const { TeacherTimetable } = module('components/teacher-timetable.tsx', {
   '@/components/ui/button': { Button: control }, '@/components/ui/popover': { Popover: control, PopoverContent: control, PopoverTrigger: control },
   '@/components/ui/select': { Select: control, SelectContent: control, SelectItem: control, SelectTrigger: control, SelectValue: control },
 });
-const teachers = [{ id: 'lingjs-id', english_name: 'Ling', username: 'lingjs' }, { id: 'leeps-id', english_name: 'Lee', username: 'leeps' }];
+const teachers = [projected('lingjs-id', 'lingjs', { english_name: 'Ling' }), projected('leeps-id', 'leeps', { english_name: 'Lee' })];
 const classes = [
   { id: 'math', name: 'Math', subject: 'Math', teacher_id: 'lingjs-id', teacher_name: 'Ling', platform_type: 'ZOOM' },
   { id: 'sci', name: 'Science', subject: 'Science', teacher_id: 'lingjs-id', teacher_name: 'Ling', platform_type: 'ZOOM' },

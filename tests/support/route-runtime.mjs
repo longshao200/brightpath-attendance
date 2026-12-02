@@ -9,7 +9,7 @@ import {validateZoomBookingInput} from '../../lib/zoom-scheduling.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { isZoomProviderAccountKey, ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity, zoomProviderAccountLabel } from '../../lib/zoom-provider-accounts.mjs';
 import * as zoomAccountMigration from '../../lib/zoom-account-migration.mjs';
-import {withTeacherLabelColor} from '../../lib/teacher-label-colors.ts';
+import {withTeacherLabelColor} from '../../lib/teacher-label-colors.server.ts';
 
 const restoreHelperSource=readFileSync(new URL('../../lib/zoom-restore-provider.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const restoreHelperJavascript=ts.transpileModule(restoreHelperSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;

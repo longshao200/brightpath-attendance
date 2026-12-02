@@ -2,7 +2,7 @@
   "sourceSha": "f993353a74fc74692a4307e3cf7b915008f7b360",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    592451.607186,
+    592118.008585,
     614773.1430440002
   ],
   "timingsMs": {
@@ -283,7 +283,7 @@
     "tests/team-class-reminder-recipients.test.mjs": 53666.866,
     "tests/zoom-duration-resolver.test.mjs": 6709.6695,
     "tests/zoom-copy-and-switch-sync.test.mjs": 18600.38641,
-    "tests/teacher-label-colors.test.mjs": 5326.533795
+    "tests/teacher-label-colors.test.mjs": 4992.935194
   },
   "shards": [
     [

@@ -1,29 +1,14 @@
-// Client-approved Teacher color labels.
+// Client-safe Teacher color labels.
 //
-// Colors are keyed by the Teacher's account username (case-insensitive) and
-// resolved per stable teacher_id. Display names (English or Chinese) are never
-// used to pick a color, so two Teachers with the same name stay distinct.
+// This module holds no usernames. The client-approved username -> HEX mapping
+// lives in lib/teacher-label-colors.server.ts and is applied on the server, which
+// sends each teacher row a `label_color`. Here a color is resolved only from the
+// stable teacher_id and that server-provided value; display names (English or
+// Chinese) are never used, so same-name Teachers stay distinct.
 //
 // Teacher colors are an identity cue only. Lesson status colors (Regular,
 // Replacement, Extra, Cancelled, Pending), ACTIVE badges and Zoom Account tabs
 // keep their own styling and must not read from this module.
-
-export const TEACHER_LABEL_COLORS: Readonly<Record<string, string>> = Object.freeze({
-  ngck: "#FFF2CC",
-  douglasbjf: "#DDF2F0",
-  foov: "#00FFFF",
-  jackiepyh: "#DDF2F0",
-  jordantzh: "#F9CB9C",
-  khorre: "#F9FFDB",
-  leeps: "#C9DAF8",
-  lewjc: "#E4DFEC",
-  lingjs: "#FFFF00",
-  tanyq: "#00FF00",
-  tarran: "#B3E4FF",
-  tsaiyt: "#FFE599",
-  yapfy: "#A8D08D",
-  trialclass: "#E7E6E6",
-});
 
 export type TeacherLabelColor = {
   /** Label background, or the client-approved HEX for a known Teacher. */
@@ -47,15 +32,6 @@ export const TEACHER_LABEL_FALLBACK: Readonly<TeacherLabelColor> = Object.freeze
 });
 
 const HEX = /^#[0-9a-f]{6}$/i;
-
-export function normalizeTeacherLabelUsername(username: unknown): string {
-  return typeof username === "string" ? username.trim().toLowerCase() : "";
-}
-
-export function teacherLabelHexForUsername(username: unknown): string | null {
-  const key = normalizeTeacherLabelUsername(username);
-  return key && Object.prototype.hasOwnProperty.call(TEACHER_LABEL_COLORS, key) ? TEACHER_LABEL_COLORS[key] : null;
-}
 
 function channels(hex: string) {
   return [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
@@ -85,19 +61,13 @@ export function teacherLabelColorFromHex(hex: unknown): TeacherLabelColor {
   };
 }
 
-/**
- * Maps teacher_id to its approved HEX. A row may carry `label_color`
- * (resolved on the server, used where usernames are not sent to the client)
- * or `username` (Main Admin projection).
- */
+/** Maps teacher_id to the server-provided `label_color`. */
 export function buildTeacherLabelColorIndex(teachers: readonly Record<string, unknown>[] | null | undefined): Map<string, string> {
   const index = new Map<string, string>();
   for (const row of teachers ?? []) {
     const id = row?.id == null ? "" : String(row.id);
     if (!id) continue;
-    const provided = typeof row.label_color === "string" && HEX.test(row.label_color) ? row.label_color.toUpperCase() : null;
-    const hex = provided ?? teacherLabelHexForUsername(row.username);
-    if (hex) index.set(id, hex);
+    if (typeof row.label_color === "string" && HEX.test(row.label_color)) index.set(id, row.label_color.toUpperCase());
   }
   return index;
 }
@@ -106,9 +76,4 @@ export function teacherLabelColor(index: ReadonlyMap<string, string>, teacherId:
   const id = teacherId == null ? "" : String(teacherId);
   if (!id || id === "null" || id === "undefined") return { ...TEACHER_LABEL_FALLBACK };
   return teacherLabelColorFromHex(index.get(id));
-}
-
-/** Server-side helper: adds `label_color` to a teacher row from its username. */
-export function withTeacherLabelColor<T extends Record<string, unknown>>(row: T, username: unknown): T & { label_color: string | null } {
-  return { ...row, label_color: teacherLabelHexForUsername(username) };
 }

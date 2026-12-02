@@ -31,7 +31,7 @@ import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 import { planZoomAccountMigrations, ZOOM_ACCOUNT_MIGRATION_ACTION } from "@/lib/zoom-account-migration.mjs";
-import { withTeacherLabelColor } from "@/lib/teacher-label-colors";
+import { withTeacherLabelColor } from "@/lib/teacher-label-colors.server";
 
 type Payload = Record<string, unknown> & { action?: string };
 
