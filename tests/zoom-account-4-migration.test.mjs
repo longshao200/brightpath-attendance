@@ -103,19 +103,20 @@ test('Worker env, staging secret declarations and the read-only verifier name al
 const journal = async folder => JSON.parse(await read(`${folder}/meta/_journal.json`)).entries;
 const statements = sql => sql.split('--> statement-breakpoint').map(part => part.trim()).filter(Boolean);
 
-test('migration ordering: Account 4 is the last journal entry in both chains, after lesson Platform overrides', async () => {
+test('migration ordering: Account 4 follows the lesson Platform overrides in both chains', async () => {
   for (const [folder, tag, previous] of [['drizzle', '0033_zoom_account_4', '0032_lesson_platform_override'], ['drizzle-postgres', '0039_zoom_account_4', '0038_lesson_platform_override']]) {
     const entries = await journal(folder);
-    assert.equal(entries.at(-1).tag, tag);
-    assert.equal(entries.at(-2).tag, previous);
+    const at = entries.findIndex(row => row.tag === tag);
+    assert.ok(at > 0);
+    assert.equal(entries[at - 1].tag, previous);
     assert.deepEqual(entries.map(row => row.idx), entries.map((_, index) => index));
     for (let index = 1; index < entries.length; index++) assert.ok(entries[index].when > entries[index - 1].when, `${folder} ${entries[index].tag} must sort after ${entries[index - 1].tag}`);
     const files = (await readdir(new URL(`../${folder}/`, import.meta.url))).filter(name => name.endsWith('.sql')).sort();
-    assert.equal(files.at(-1), `${tag}.sql`);
+    assert.ok(files.includes(`${tag}.sql`));
   }
   const manifest = JSON.parse(await read('scripts/test-bootstrap-manifest.json'));
-  assert.equal(manifest.migrations.at(-1).tag, '0039_zoom_account_4');
-  assert.deepEqual(manifest.journal.at(-1), { idx: 34, tag: '0039_zoom_account_4', when: (await journal('drizzle-postgres')).at(-1).when });
+  assert.ok(manifest.migrations.some(item => item.tag === '0039_zoom_account_4'));
+  assert.deepEqual(manifest.journal.find(row => row.tag === '0039_zoom_account_4'), { idx: 34, tag: '0039_zoom_account_4', when: (await journal('drizzle-postgres')).find(row => row.tag === '0039_zoom_account_4').when });
   // Migrations only widen CHECK constraints. They never rewrite provider keys.
   for (const path of ['drizzle/0033_zoom_account_4.sql', 'drizzle-postgres/0039_zoom_account_4.sql']) {
     const sql = await read(path);
@@ -135,7 +136,8 @@ function sqliteDatabase() {
 
 test('SQLite 0033 rebuild keeps every existing row, index, foreign key and Platform trigger, and accepts Account 4', async () => {
   const tags = await sqliteMigrations();
-  const before = tags.slice(0, -1), last = tags.at(-1);
+  const at = tags.indexOf('0033_zoom_account_4');
+  const before = tags.slice(0, at), last = tags[at];
   assert.equal(last, '0033_zoom_account_4');
   assert.equal(before.at(-1), '0032_lesson_platform_override');
   const { sqlite, apply } = sqliteDatabase();

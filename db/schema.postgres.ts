@@ -177,6 +177,8 @@ export const classes = brightpath.table("classes", {
   location: text("location"),
   platformType: text("platform_type").notNull().default("OTHER"),
   platformOtherName: text("platform_other_name"),
+  // Google Meet link. Display order: Lesson, then Weekly Slot, then Class. Validated on the server.
+  meetingUrl: text("meeting_url"),
   calendarSyncEnabled: integer("calendar_sync_enabled").notNull().default(1),
   notes: text("notes"),
   status: text("status").notNull().default("ACTIVE"),
@@ -206,6 +208,8 @@ export const classWeeklySlots = brightpath.table("class_weekly_slots", {
   assignmentMode: text("assignment_mode").notNull().default("LEGACY"),
   platformType: text("platform_type").notNull().default("OTHER"),
   platformOtherName: text("platform_other_name"),
+  // Google Meet link. Display order: Lesson, then Weekly Slot, then Class. Validated on the server.
+  meetingUrl: text("meeting_url"),
   status: text("status").notNull().default("ACTIVE"),
   ...timestamps,
 }, (table) => [
@@ -269,6 +273,8 @@ export const lessonInstances = brightpath.table("lesson_instances", {
   // NULL inherits the Weekly Slot / Class Platform; only one-off Replacement / Extra lessons store an override.
   platformType: text("platform_type"),
   platformOtherName: text("platform_other_name"),
+  // Google Meet link. Display order: Lesson, then Weekly Slot, then Class. Validated on the server.
+  meetingUrl: text("meeting_url"),
   ...timestamps,
 }, (table) => [
   index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),

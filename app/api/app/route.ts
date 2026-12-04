@@ -28,6 +28,7 @@ import { prepareZoomClassImport, syncZoomClassMeetingNames, inspectZoomClassMeet
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
+import { normalizeGoogleMeetUrl, requireGoogleMeetUrl } from "@/lib/meeting-url.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 import { planZoomAccountMigrations, ZOOM_ACCOUNT_MIGRATION_ACTION } from "@/lib/zoom-account-migration.mjs";
@@ -47,7 +48,7 @@ function id() {
   return crypto.randomUUID();
 }
 
-type WeeklySlotInput = { id: string; weekday: number; startDate: string; endDate: string | null; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; providerAccountKey: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
+type WeeklySlotInput = { id: string; weekday: number; startDate: string; endDate: string | null; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; meetingUrl?: string | null; providerAccountKey: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
 
 function stringIds(value: unknown) {
   return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
@@ -81,12 +82,15 @@ function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
     const assignmentMode = source.assignmentMode === "TEAM" ? "TEAM" : "FIXED";
     if (assignmentMode === "FIXED" && teacherIds.length !== 1) throw new Error(`Weekly Schedule ${index + 1} must select a Teacher or Teaching Team.`);
     if (assignmentMode === "TEAM" && teacherIds.length) throw new Error(`Weekly Schedule ${index + 1} cannot combine Teaching Team with a fixed Teacher.`);
+    // Google Meet link: validated here; "keep the saved link / legacy no-link" is decided by meetingLinkPlan against the database.
+    let meetingUrl: string | null = null;
+    if (platform.platformType === "GOOGLE_MEET") { try { meetingUrl = normalizeGoogleMeetUrl(source.meetingUrl); } catch (error) { throw new Error(`Weekly Schedule ${index + 1}: ${error instanceof Error ? error.message : "Invalid Google Meet link."}`); } }
     const providerAccountKey = platform.platformType === "ZOOM" ? required(source.providerAccountKey, `Weekly Schedule ${index + 1} Zoom Account`) : null;
     if (providerAccountKey && !ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === providerAccountKey)) throw new Error(`Weekly Schedule ${index + 1} has an invalid Zoom Account.`);
     const signature = `${weekday}:${startTime}:${endTime}:${platform.platformType}:${platform.platformOtherName ?? ""}`;
     if (signatures.has(signature)) throw new Error("Duplicate identical Weekly Slots are not allowed.");
     signatures.add(signature);
-    return { id: slotId, weekday, startDate, endDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, providerAccountKey, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds, assignmentMode, legacyMappingSource: source.legacyMappingSource === true };
+    return { id: slotId, weekday, startDate, endDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, meetingUrl, providerAccountKey, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds, assignmentMode, legacyMappingSource: source.legacyMappingSource === true };
   });
 }
 
@@ -103,10 +107,11 @@ function v2RelationshipStatements(db: ReturnType<typeof getDb>, classId: string,
         AND EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.id=lesson_instances.class_slot_id AND ws.assignment_mode!='TEAM')
         AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`)
       .bind(classId,slot.id,malaysiaNow().date));
-    statements.push(db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,end_date,start_time,end_time,assignment_mode,platform_type,platform_other_name,status)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weekday=excluded.weekday,start_date=excluded.start_date,end_date=excluded.end_date,start_time=excluded.start_time,end_time=excluded.end_time,assignment_mode=excluded.assignment_mode,
-      platform_type=excluded.platform_type,platform_other_name=excluded.platform_other_name,status=excluded.status,updated_at=CURRENT_TIMESTAMP
-      WHERE class_weekly_slots.class_id=excluded.class_id`).bind(slot.id,classId,slot.weekday,slot.startDate,slot.endDate,slot.startTime,slot.endTime,slot.assignmentMode,slot.platformType,slot.platformOtherName,slot.status));
+    statements.push(db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,end_date,start_time,end_time,assignment_mode,platform_type,platform_other_name,status,meeting_url)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weekday=excluded.weekday,start_date=excluded.start_date,end_date=excluded.end_date,start_time=excluded.start_time,end_time=excluded.end_time,assignment_mode=excluded.assignment_mode,
+      platform_type=excluded.platform_type,platform_other_name=excluded.platform_other_name,status=excluded.status,
+      meeting_url=CASE WHEN excluded.platform_type='GOOGLE_MEET' THEN COALESCE(excluded.meeting_url,CASE WHEN class_weekly_slots.platform_type='GOOGLE_MEET' THEN class_weekly_slots.meeting_url END) ELSE NULL END,updated_at=CURRENT_TIMESTAMP
+      WHERE class_weekly_slots.class_id=excluded.class_id`).bind(slot.id,classId,slot.weekday,slot.startDate,slot.endDate,slot.startTime,slot.endTime,slot.assignmentMode,slot.platformType,slot.platformOtherName,slot.status,slot.meetingUrl ?? null));
     statements.push(db.prepare("DELETE FROM class_slot_teachers WHERE slot_id=?").bind(slot.id));
     for (const teacherId of slot.teacherIds) statements.push(db.prepare(`INSERT INTO class_slot_teachers (slot_id,teacher_id)
       SELECT ?,? WHERE EXISTS (SELECT 1 FROM class_teachers WHERE class_id=? AND teacher_id=?)
@@ -120,6 +125,25 @@ function v2RelationshipStatements(db: ReturnType<typeof getDb>, classId: string,
   if (replace) statements.push(db.prepare(`UPDATE class_slot_provider_mappings SET status='DISABLED',updated_at=CURRENT_TIMESTAMP
     WHERE provider='ZOOM' AND slot_id IN (SELECT id FROM class_weekly_slots WHERE class_id=? AND (status!='ACTIVE' OR platform_type!='ZOOM'))`).bind(classId));
   return statements;
+}
+
+/**
+ * A Google Meet link is required when a Weekly Slot (or a slotless Class) newly selects Google Meet.
+ * An existing Google Meet slot saved before links existed may stay without one; a saved link is never removed here.
+ */
+async function assertMeetingLinks(db: ReturnType<typeof getDb>, classId: string, slots: WeeklySlotInput[] | null, body: Record<string, unknown>, platformType: string): Promise<string | null | undefined> {
+  for (const [index, slot] of (slots ?? []).entries()) {
+    if (slot.platformType !== "GOOGLE_MEET" || slot.status !== "ACTIVE" || slot.meetingUrl) continue;
+    const existing = await db.prepare("SELECT platform_type FROM class_weekly_slots WHERE id=? AND class_id=?").bind(slot.id, classId).first<Record<string, unknown>>();
+    if (existing?.platform_type !== "GOOGLE_MEET") throw new Error(`Weekly Schedule ${index + 1}: a Google Meet link is required when Google Meet is the Platform.`);
+  }
+  if (slots) return undefined;
+  if (platformType !== "GOOGLE_MEET") return null;
+  const provided = normalizeGoogleMeetUrl(body.meetingUrl);
+  if (provided) return provided;
+  const existing = await db.prepare("SELECT platform_type FROM classes WHERE id=?").bind(classId).first<Record<string, unknown>>();
+  if (existing?.platform_type !== "GOOGLE_MEET") throw new Error("A Google Meet link is required when Google Meet is the Platform.");
+  return undefined;
 }
 
 async function validateTeachingTeam(db: ReturnType<typeof getDb>, rawTeacherIds: unknown, team: string[], slots: WeeklySlotInput[] | null) {
@@ -1152,6 +1176,8 @@ export async function POST(request: Request) {
           .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null);
         const dbStartedAt = performance.now();
         const relationshipWrites = slots ? v2RelationshipStatements(db, classId, team, slots, false) : [];
+        const classMeetingUrl = await assertMeetingLinks(db, classId, slots, body, platform.platformType);
+        if (classMeetingUrl !== undefined) relationshipWrites.push(db.prepare("UPDATE classes SET meeting_url=? WHERE id=?").bind(classMeetingUrl, classId));
         const importPlan = importingExistingZoomMeeting && importSource
           ? await prepareZoomClassImport(importSource, slots ?? []) : null;
         const importWrites = importingExistingZoomMeeting && importPlan ? [
@@ -1282,6 +1308,8 @@ export async function POST(request: Request) {
         }) : { inserts: [], updates: [] };
         if (migrationPlan.error) return Response.json({ error: migrationPlan.error.message }, { status: migrationPlan.error.status });
         const relationshipWrites = slots ? v2RelationshipStatements(db, classId, team, slots, true) : [];
+        const classMeetingUrl = await assertMeetingLinks(db, classId, slots, body, platform.platformType);
+        if (classMeetingUrl !== undefined) relationshipWrites.push(db.prepare("UPDATE classes SET meeting_url=? WHERE id=?").bind(classMeetingUrl, classId));
         for (const receipt of migrationPlan.inserts ?? []) relationshipWrites.push(db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,?,'CLASS',?,?) ON CONFLICT(id) DO NOTHING")
           .bind(receipt.id, user.id, ZOOM_ACCOUNT_MIGRATION_ACTION, classId, JSON.stringify(receipt.state)));
         for (const receipt of migrationPlan.updates ?? []) relationshipWrites.push(db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND action=? AND metadata=?")
@@ -1616,6 +1644,16 @@ export async function POST(request: Request) {
         let lessonPlatform: { platformType: string; platformOtherName: string | null } | null;
         try { lessonPlatform = requestedLessonPlatform(body); } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Select a valid Platform.", code: "INVALID_LESSON_PLATFORM" }, { status: 400 }); }
         if (lessonPlatform?.platformType === "ZOOM") return Response.json({error:"Use Zoom Slot Request to book a Zoom lesson.",code:"ZOOM_BOOKING_REQUIRED"},{status:409});
+        // Google Meet lesson: its own validated link, or the link it inherits from its Weekly Slot / Class.
+        let lessonMeetingUrl: string | null = null;
+        if (lessonPlatform?.platformType === "GOOGLE_MEET") {
+          try { lessonMeetingUrl = normalizeGoogleMeetUrl(body.meetingUrl); } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Invalid Google Meet link.", code: "INVALID_MEETING_URL" }, { status: 400 }); }
+          if (!lessonMeetingUrl) {
+            const sourceSlot = text(body.originalOccurrenceId) ? await db.prepare("SELECT class_slot_id FROM lesson_instances WHERE id=? AND class_id=?").bind(text(body.originalOccurrenceId), classId).first<Record<string, unknown>>() : null;
+            const inherited = await db.prepare(`SELECT COALESCE((SELECT ws.meeting_url FROM class_weekly_slots ws WHERE ws.id=? AND ws.class_id=c.id AND ws.platform_type='GOOGLE_MEET'), c.meeting_url) AS url FROM classes c WHERE c.id=?`).bind(sourceSlot?.class_slot_id ?? null, classId).first<Record<string, unknown>>();
+            if (!inherited?.url) return Response.json({ error: "A Google Meet link is required when Google Meet is the Platform.", code: "MEETING_URL_REQUIRED" }, { status: 400 });
+          }
+        }
         if (!lessonPlatform && classRow.platform_type === "ZOOM") return Response.json({error:"Use Zoom Schedule to book this lesson.",code:"ZOOM_BOOKING_REQUIRED"},{status:409});
         const type = String(body.type);
         if (!["REPLACEMENT", "EXTRA"].includes(type)) return Response.json({ error: "Lesson type must be Replacement or Extra." }, { status: 400 });
@@ -1635,10 +1673,10 @@ export async function POST(request: Request) {
         if (type === "EXTRA") {
           const lessonId = id();
           const calendarSyncEnabled = lessonCalendarSyncRequested(body.calendarSyncEnabled);
-          const inserted = await db.batch([db.prepare("UPDATE classes SET id=id WHERE id=? AND status='ACTIVE'").bind(classId),db.prepare(`INSERT INTO lesson_instances (id,class_id,teacher_id,type,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type,platform_other_name)
-            SELECT ?,?,?,'EXTRA',?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM lesson_instances WHERE class_id=? AND type='EXTRA' AND lesson_date=? AND start_time=? AND end_time=? AND status!='CANCELLED')
+          const inserted = await db.batch([db.prepare("UPDATE classes SET id=id WHERE id=? AND status='ACTIVE'").bind(classId),db.prepare(`INSERT INTO lesson_instances (id,class_id,teacher_id,type,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type,platform_other_name,meeting_url)
+            SELECT ?,?,?,'EXTRA',?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM lesson_instances WHERE class_id=? AND type='EXTRA' AND lesson_date=? AND start_time=? AND end_time=? AND status!='CANCELLED')
             AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND ct.teacher_id=? AND t.status='ACTIVE')`)
-            .bind(lessonId,classId,teacherId,lessonDate,startTime,endTime,reason,calendarSyncEnabled ? 1 : 0,lessonPlatform?.platformType ?? null,lessonPlatform?.platformOtherName ?? null,classId,lessonDate,startTime,endTime,classId,teacherId),
+            .bind(lessonId,classId,teacherId,lessonDate,startTime,endTime,reason,calendarSyncEnabled ? 1 : 0,lessonPlatform?.platformType ?? null,lessonPlatform?.platformOtherName ?? null,lessonMeetingUrl,classId,lessonDate,startTime,endTime,classId,teacherId),
             db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_SCHEDULED','LESSON_INSTANCE',?,? WHERE EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)")
               .bind(id(),user.id,lessonId,JSON.stringify({scheduledTeacherId:teacherId,operatorTeacherId:user.teacherId ?? null}),lessonId)]);
           if(Number(inserted[1].meta.changes)!==1)return Response.json({error:"An exact duplicate Lesson already exists.",code:"EXACT_DUPLICATE_LESSON"},{status:409});
@@ -1693,12 +1731,12 @@ export async function POST(request: Request) {
         const statements = [db.prepare("UPDATE classes SET id=id WHERE id=? AND status='ACTIVE'").bind(classId)];
         if (original) statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED', reason=COALESCE(?, reason), updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACTIVE','CANCELLED') AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))").bind(reason, originalId));
         else statements.push(db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, status, lesson_date, start_time, end_time, reason) VALUES (?, ?, ?, 'REGULAR', 'REPLACED', ?, ?, ?, ?)").bind(originalId, classId, classRow.teacher_id, originalDate, classRow.start_time, classRow.end_time, reason));
-        const replacementInsert = db.prepare(`INSERT INTO lesson_instances(id,class_id,teacher_id,class_slot_id,type,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,platform_type,platform_other_name)
-          SELECT ?,?,?,?,'REPLACEMENT',?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM lesson_instances source WHERE source.id=? AND source.status='REPLACED'
+        const replacementInsert = db.prepare(`INSERT INTO lesson_instances(id,class_id,teacher_id,class_slot_id,type,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,platform_type,platform_other_name,meeting_url)
+          SELECT ?,?,?,?,'REPLACEMENT',?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM lesson_instances source WHERE source.id=? AND source.status='REPLACED'
             AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=source.id AND ats.status IN ('OPEN','CLOSED')))
           AND NOT EXISTS(SELECT 1 FROM lesson_instances WHERE replaces_lesson_id=? AND type='REPLACEMENT' AND status!='CANCELLED')
           AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND ct.teacher_id=? AND t.status='ACTIVE')`)
-          .bind(replacementId,classId,teacherId,original?.class_slot_id ?? null,lessonDate,startTime,endTime,originalDate,originalId,reason,calendarSyncEnabled ? 1 : 0,lessonPlatform?.platformType ?? null,lessonPlatform?.platformOtherName ?? null,originalId,originalId,classId,teacherId);
+          .bind(replacementId,classId,teacherId,original?.class_slot_id ?? null,lessonDate,startTime,endTime,originalDate,originalId,reason,calendarSyncEnabled ? 1 : 0,lessonPlatform?.platformType ?? null,lessonPlatform?.platformOtherName ?? null,lessonMeetingUrl,originalId,originalId,classId,teacherId);
         statements.push(replacementInsert);
         statements.push(db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_SCHEDULED','LESSON_INSTANCE',?,? WHERE EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)").bind(id(),user.id,replacementId,JSON.stringify({scheduledTeacherId:teacherId,originalLessonId:originalId,operatorTeacherId:user.teacherId ?? null}),replacementId));
         const scheduled=await db.batch(statements);

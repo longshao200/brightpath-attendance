@@ -134,6 +134,8 @@ export const classes = sqliteTable("classes", {
   location: text("location"),
   platformType: text("platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }).notNull().default("OTHER"),
   platformOtherName: text("platform_other_name"),
+  // Google Meet link. Display order: Lesson, then Weekly Slot, then Class. Validated on the server.
+  meetingUrl: text("meeting_url"),
   calendarSyncEnabled: integer("calendar_sync_enabled", { mode: "boolean" }).notNull().default(true),
   notes: text("notes"),
   status: text("status", { enum: ["ACTIVE", "REMOVED", "ARCHIVED"] }).notNull().default("ACTIVE"),
@@ -163,6 +165,8 @@ export const classWeeklySlots = sqliteTable("class_weekly_slots", {
   assignmentMode: text("assignment_mode", { enum: ["LEGACY", "FIXED", "TEAM"] }).notNull().default("LEGACY"),
   platformType: text("platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }).notNull().default("OTHER"),
   platformOtherName: text("platform_other_name"),
+  // Google Meet link. Display order: Lesson, then Weekly Slot, then Class. Validated on the server.
+  meetingUrl: text("meeting_url"),
   status: text("status", { enum: ["ACTIVE", "DISABLED"] }).notNull().default("ACTIVE"),
   ...timestamps,
 }, (table) => [index("class_weekly_slots_class_status_idx").on(table.classId, table.status)]);
@@ -221,6 +225,8 @@ export const lessonInstances = sqliteTable("lesson_instances", {
   // NULL inherits the Weekly Slot / Class Platform; only one-off Replacement / Extra lessons store an override.
   platformType: text("platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }),
   platformOtherName: text("platform_other_name"),
+  // Google Meet link. Display order: Lesson, then Weekly Slot, then Class. Validated on the server.
+  meetingUrl: text("meeting_url"),
   ...timestamps,
 }, (table) => [
   index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),
