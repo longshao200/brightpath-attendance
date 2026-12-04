@@ -14,7 +14,7 @@ Attendance, Lesson Notes, enrolments, Weekly Slots and all Zoom mappings/meeting
 
 ## Effects and retries
 
-After commit, a compare-and-swap receipt lease serializes live invalidation and Google cleanup. The receipt records completed invalidation independently from pending cleanup, survives Worker interruption, and is reclaimable after ten minutes. Both archive and effect failures remain retryable; a failed archive attempt does not block pending effects from earlier commits. Calendar work is bounded to twenty lesson cleanup calls total per run, with remaining mappings resumed later.
+After commit, a compare-and-swap receipt lease serializes live invalidation and Google cleanup. The receipt records invalidation independently from pending cleanup, survives Worker interruption, and is reclaimable after ten minutes. A refresh-channel outage does not block Google cleanup; both effects retain independent retry state. Both archive and effect failures remain retryable; a failed archive attempt does not block pending effects from earlier commits. Calendar work is bounded to twenty lesson cleanup calls total per run, with remaining mappings resumed later.
 
 Google cleanup uses the existing deleteOwnedFutureGoogleEvent policy: only captured BrightPath-owned Google event mappings, exact Calendar/event identity, no title-based discovery; 404/410 count as success, failures retain mappings/diagnostics. Automatic cleanup additionally excludes ongoing, historical, completed and Attendance-backed lessons. No unowned Google event is discovered or removed. As with existing provider cleanup, a provider success followed by a local receipt/mapping failure may repeat the same idempotent DELETE; it cannot create another event or booking. Refresh delivery is at least once after an uncertain outcome and is an idempotent invalidation.
 
@@ -31,7 +31,7 @@ Applicable QA families: CLS, LES, QR, HIS, TIM, RF, CAL, ZM, REC. Relevant exist
 Final local validation (Node 24.19.0, Linux):
 
 - Feature suite: 23/23 PASS. Focused lifecycle/End Date/recovery/provider Restore/Calendar/refresh suites: 55/55 PASS before the last two feature cases were added; the final full suite includes all 23 feature cases.
-- Final `npm test`: 279 files, 2,875 tests, 2,874 passed, zero failed/cancelled, one existing approved Windows-only skip; 433.31 seconds including its production build. Run with the repository benchmark reporter through NODE_OPTIONS to retain per-file evidence. Control artifact: `/tmp/brightpath-auto-archive-control/result.json` (ephemeral local evidence).
+- Final `npm test`: 279 files, 2,875 tests, 2,874 passed, zero failed/cancelled, one existing approved Windows-only skip, including its production build. Run with the repository benchmark reporter through NODE_OPTIONS to retain per-file evidence. Control artifact: `/tmp/brightpath-auto-archive-control/result.json` (ephemeral local evidence).
 - Standalone `npm run build`: PASS.
 - `npm run lint`: PASS (zero errors, two existing warnings in app/page.tsx and components/zoom-import.tsx).
 - CI manifests regenerated from the complete passing control. Inventory: 279 files exactly once; CI safeguard tests: 16/16 PASS. The approved skip identity is unchanged.

@@ -83,7 +83,10 @@ export async function processAutoArchiveEffects(db: ApplicationDatabase, effects
     let notifyPending = state.notifyPending;
     let complete = false;
     try {
-      if (notifyPending) { await effects.notify(job.entity_id,job.id); notifyPending = false; }
+      if (notifyPending) {
+        try { await effects.notify(job.entity_id,job.id); notifyPending = false; }
+        catch { /* Refresh outages must not block independent Calendar cleanup. */ }
+      }
       // Recheck the live archive receipt before each provider call. Each
       // DELETE is exact-owned and idempotent; no event discovery is performed.
       const limit = cleanupBudget;

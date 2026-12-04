@@ -212,9 +212,13 @@ test('same-day ongoing lessons defer the Class while a later same-day lesson is 
 });
 
 test('failed refresh publication remains retryable without another archive or lost Calendar work',async t=>{
-  const h=await fixture(t,true);await h.archive();
-  let calls=0;
-  await h.effects({notify:async()=>{calls++;throw Error('temporary channel failure');},cleanup:async()=>({status:'SYNCED'})});
+  const h=await fixture(t,true);await h.lesson('future');await h.archive();
+  await h.exec("INSERT INTO lesson_calendar_links VALUES('mapping','future','GOOGLE','owned-event');");
+  let calls=0,cleanupCalls=0;
+  await h.effects({notify:async()=>{calls++;throw Error('temporary channel failure');},cleanup:async()=>{
+    cleanupCalls++;await h.exec('DELETE FROM lesson_calendar_links;');return {status:'SYNCED'};
+  }});
+  assert.equal(cleanupCalls,1,'Calendar cleanup proceeds even while the refresh channel is unavailable');
   assert.equal((await h.archive()).archived,0);
   await h.effects({notify:async()=>{calls++;},cleanup:async()=>({status:'SYNCED'})});
   assert.equal(calls,2);
