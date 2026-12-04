@@ -109,3 +109,11 @@ for(const pg of [false,true])test(`Production runtime sends the Admin request em
  const ready=await h.call('qa-admin','zoom-schedule',{action:'pending_email_status',bookingId:request.bookingId});assert.equal(ready.body.emailConfiguration,'READY');
  assert.doesNotMatch(JSON.stringify(status.body),/fake-test-only|qa@example|https?:/,'diagnostics never expose settings');
 });
+for(const pg of [false,true])for(const type of ['EXTRA','REPLACEMENT'])test(`Teacher requesting for another Teacher still emails Main Admin once with both names (${type}, ${pg?'Postgres':'SQLite'})`,async t=>{
+ const {h,body,deliveries,registrations}=await setup(t,pg);
+ const request=body(type,{teacherId:'qa-junwei'}),saved=await h.call('ngck','zoom-schedule',request);assert.equal(saved.status,201,JSON.stringify(saved));assert.equal(saved.body.status,'PENDING');await h.drain();
+ assert.equal(registrations(),1);assert.equal(deliveries.length,1,'one email for a request made on behalf of another Teacher');
+ const {text,html}=deliveries[0].body;assert.ok(text.includes('NG CHUN KIAT'));assert.match(text,/Teacher: (?!NG CHUN KIAT)/);assert.match(text,/Requested by: NG CHUN KIAT/);assert.ok(html.includes('Requested by: NG CHUN KIAT'));
+ assert.equal((await h.call('ngck','zoom-schedule',request)).status,200);await h.drain();assert.equal(deliveries.length,1,'retry does not duplicate');
+ assert.equal((await h.exec('SELECT status FROM zoom_booking_requests WHERE id=?',[request.bookingId])).results[0].status,'PENDING');
+});
