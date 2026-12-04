@@ -27,6 +27,7 @@ import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteF
 import { prepareZoomClassImport, syncZoomClassMeetingNames, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
+import { recurringExtraIdentity, verifyRecurringExtraProvider } from "@/lib/zoom-extra-booking-lifecycle";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
@@ -734,7 +735,7 @@ export async function GET(request: Request) {
         (SELECT z.provider_meeting_id FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_meeting_id,
         (SELECT z.provider_account_key FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_account_key,
         (SELECT z.id FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS booking_id,
-        c.name AS class_name, c.subject, ${lessonPlatformTypeSql()} AS platform_type, ${lessonPlatformOtherNameSql()} AS platform_other_name, li.platform_type AS lesson_platform_type, CASE WHEN li.type='REPLACEMENT' AND EXISTS(SELECT 1 FROM audit_logs soft WHERE soft.id='zoom-soft-replace:'||li.id AND soft.action='ZOOM_SOFT_REPLACE') THEN 1 ELSE 0 END AS zoom_soft_replacement, t.english_name AS teacher_name, st.english_name AS substitute_teacher_name
+        c.name AS class_name, c.subject, ${lessonPlatformTypeSql()} AS platform_type, ${lessonPlatformOtherNameSql()} AS platform_other_name, li.platform_type AS lesson_platform_type, CASE WHEN li.type='REPLACEMENT' AND EXISTS(SELECT 1 FROM audit_logs soft WHERE soft.id='zoom-soft-replace:'||li.id AND soft.action='ZOOM_SOFT_REPLACE') THEN 1 ELSE 0 END AS zoom_soft_replacement, CASE WHEN li.type='EXTRA' AND li.status='CANCELLED' AND EXISTS(SELECT 1 FROM zoom_booking_requests rz WHERE rz.approved_lesson_id=li.id AND rz.lesson_type='EXTRA' AND rz.provider_meeting_kind='RECURRING' AND rz.status='BOOKED') THEN 1 ELSE 0 END AS zoom_soft_cancelled, CASE WHEN li.type='EXTRA' AND EXISTS(SELECT 1 FROM zoom_booking_requests rz WHERE rz.approved_lesson_id=li.id AND rz.lesson_type='EXTRA' AND rz.provider_meeting_kind='RECURRING' AND rz.status='BOOKED') THEN 1 ELSE 0 END AS zoom_extra_recurring, t.english_name AS teacher_name, st.english_name AS substitute_teacher_name
         FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id LEFT JOIN teachers st ON st.id=li.substitute_teacher_id
         LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=li.class_id
         WHERE c.status='ACTIVE' AND li.lesson_date>=?${lessonTeacherFilter}
@@ -1874,8 +1875,45 @@ export async function POST(request: Request) {
           if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user,occurrenceId);
           const occurrence = requestedOccurrence;
           if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
-          if (occurrence.type === "EXTRA" && await db.prepare("SELECT 1 FROM zoom_booking_requests WHERE approved_lesson_id=? AND lesson_type='EXTRA' AND provider_meeting_kind='RECURRING'").bind(occurrenceId).first()) {
-            return Response.json({ error: "This Extra uses a Class recurring Zoom occurrence. Cancellation requires exact-occurrence reconciliation.", code: "ZOOM_EXTRA_CANCEL_UNSUPPORTED" }, { status: 409 });
+          if (occurrence.type === "EXTRA") {
+            // Recurring Zoom Extra: BrightPath-only Soft Cancel of this exact occurrence. The Class parent
+            // meeting, the moved provider occurrence, the booking and the QR credential stay untouched,
+            // and no Zoom write is made.
+            const extra = await recurringExtraIdentity(db, occurrence);
+            if (extra.kind === "BLOCKED") return Response.json({ error: extra.message, code: "ZOOM_EXTRA_CANCEL_BLOCKED" }, { status: 409 });
+            if (extra.kind === "OK") {
+              if (occurrence.status === "CANCELLED") {
+                const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
+                return Response.json({ ok: cleanup.status !== "FAILED", unchanged: true, cancellationStatus: "CANCELLED", zoomCleanupStatus: "SKIPPED", cancelledOccurrence: { ...occurrence, status: "CANCELLED", zoom_soft_cancelled: true }, ...calendarCleanupFeedback(cleanup, "Lesson remains cancelled, but its Google Calendar event could not be removed.") }, { status: cleanup.status === "FAILED" ? 502 : 200 });
+              }
+              if (occurrence.status !== "ACTIVE") return Response.json({ error: "This historical lesson state cannot be cancelled." }, { status: 409 });
+              if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Lesson has ended and can no longer be cancelled. Record or finalize Attendance instead.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
+              const extraConflict = await lessonCancellationConflict(occurrenceId);
+              if (extraConflict && "error" in extraConflict) return Response.json(extraConflict, { status: 409 });
+              const guard = `id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND COALESCE(teacher_id,'')=? AND COALESCE(substitute_teacher_id,'')=?
+                AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`;
+              const guardValues = [occurrenceId, classId, occurrence.teacher_id ?? "", occurrence.substitute_teacher_id ?? ""];
+              // A status change makes the database bump qr_revision, which would stale the printed QR. The
+              // lesson identity is unchanged and a cancelled lesson cannot check in (status gate), so hand the
+              // revision back, but only if nothing else (e.g. a QR reset) moved it in the meantime.
+              const qrRevision = Number((await db.prepare("SELECT qr_revision FROM lesson_instances WHERE id=?").bind(occurrenceId).first<Record<string, unknown>>())?.qr_revision ?? 0);
+              // The audit row is written first, under the same guard, in the same batch: a losing concurrent
+              // Cancel sees a non-ACTIVE lesson and writes neither row.
+              const writes = await db.batch([
+                db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_CANCELLED','LESSON_INSTANCE',id,? FROM lesson_instances WHERE ${guard}`)
+                  .bind(id(), user.id, JSON.stringify({ scheduledTeacherId: occurrence.teacher_id ?? null, operatorTeacherId: user.teacherId ?? null, zoomRecurringExtra: true, providerWrites: 0 }), ...guardValues),
+                db.prepare(`UPDATE lesson_instances SET status='CANCELLED',reason=?,updated_at=CURRENT_TIMESTAMP WHERE ${guard}`).bind(reason, ...guardValues),
+                db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND class_id=? AND type='EXTRA' AND status='CANCELLED' AND qr_revision=?").bind(qrRevision, occurrenceId, classId, qrRevision + 1),
+              ]);
+              let unchanged = false;
+              if (Number(writes[1].meta.changes) !== 1) {
+                const current = await db.prepare("SELECT status FROM lesson_instances WHERE id=? AND class_id=?").bind(occurrenceId, classId).first<Record<string, unknown>>();
+                if (current?.status !== "CANCELLED") return Response.json({ error: "This lesson changed during cancellation. Refresh the exact lesson before retrying.", code: "SHARED_OCCURRENCE_CHANGED" }, { status: 409 });
+                unchanged = true;
+              }
+              const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
+              return Response.json({ ok: true, ...(unchanged ? { unchanged: true } : {}), cancellationStatus: "CANCELLED", zoomCleanupStatus: "SKIPPED", cancelledOccurrence: { ...occurrence, status: "CANCELLED", ...(unchanged ? {} : { reason }), zoom_soft_cancelled: true }, reactivatedOccurrence: null, ...calendarCleanupFeedback(cleanup, "Lesson cancelled in BrightPath, but its Google Calendar event could not be removed.") });
+            }
           }
           // Remove a non-Zoom Replacement of a Zoom Regular: restore the exact original with its
           // existing Zoom mapping. Read-only provider verification; never a Zoom write or new meeting.
@@ -2063,6 +2101,42 @@ export async function POST(request: Request) {
             deferLifecycleCalendarSync([occurrenceId],'restore_lesson');
             return Response.json(result);
           }catch(error){return Response.json({error:error instanceof Error?error.message:'Exact original recovery is unsupported.',code:'ZOOM_V3_BLOCKED'},{status:409});}
+        }
+        if (occurrence.type === "EXTRA") {
+          // Recurring Zoom Extra: restore the same lesson ID. Read-only provider verification (GET only);
+          // never creates, patches, deletes or moves a Zoom resource, and never touches the QR credential or Attendance.
+          const extra = await recurringExtraIdentity(db, occurrence);
+          if (extra.kind === "BLOCKED") return Response.json({ error: `${extra.message} The lesson remains cancelled.`, code: "ZOOM_EXTRA_RESTORE_BLOCKED" }, { status: 409 });
+          if (extra.kind === "OK") {
+            if (!["ACTIVE", "CANCELLED"].includes(String(occurrence.status))) return Response.json({ error: "Only a CANCELLED Lesson can be restored." }, { status: 409 });
+            if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Zoom lesson has ended and cannot be restored.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
+            const extraConflict = await lessonCancellationConflict(occurrenceId);
+            if (extraConflict && "error" in extraConflict) return Response.json(extraConflict, { status: 409 });
+            const reactivated = (row: Record<string, unknown>, unchanged: boolean, calendarSync = "SKIPPED") => Response.json({ ok: true, restored: true, ...(unchanged ? { unchanged: true } : {}), reactivatedOccurrence: { ...row, occurrence_id: occurrenceId, status: "ACTIVE", reason: extra.booking.notes ?? null, zoom_soft_cancelled: false }, calendarSync });
+            if (occurrence.status === "ACTIVE") return reactivated(occurrence, true);
+            try { await verifyRecurringExtraProvider(db, extra); }
+            catch (error) {
+              const blocked = error instanceof Error && "code" in error && (error as { code: unknown }).code === "ZOOM_V3_BLOCKED";
+              return Response.json({ error: blocked ? `${(error as Error).message} The lesson remains cancelled.` : "The Zoom occurrence could not be verified. The lesson remains cancelled; retry Restore.", code: blocked ? "ZOOM_EXTRA_RESTORE_BLOCKED" : "ZOOM_EXTRA_RESTORE_UNVERIFIED" }, { status: blocked ? 409 : 502 });
+            }
+            const guard = `id=? AND class_id=? AND type='EXTRA' AND status='CANCELLED' AND COALESCE(teacher_id,'')=? AND COALESCE(class_slot_id,'')=? AND lesson_date=? AND start_time=? AND end_time=?
+              AND EXISTS(SELECT 1 FROM classes c WHERE c.id=lesson_instances.class_id AND c.status='ACTIVE')
+              AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`;
+            const guardValues = [occurrenceId, classId, occurrence.teacher_id ?? "", occurrence.class_slot_id ?? "", occurrence.lesson_date, occurrence.start_time, occurrence.end_time];
+            const qrRevision = Number((await db.prepare("SELECT qr_revision FROM lesson_instances WHERE id=?").bind(occurrenceId).first<Record<string, unknown>>())?.qr_revision ?? 0);
+            const writes = await db.batch([
+              db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_RESTORED','LESSON_INSTANCE',id,? FROM lesson_instances WHERE ${guard}`)
+                .bind(id(), user.id, JSON.stringify({ scheduledTeacherId: occurrence.teacher_id ?? null, operatorTeacherId: user.teacherId ?? null, zoomRecurringExtra: true, providerWrites: 0 }), ...guardValues),
+              db.prepare(`UPDATE lesson_instances SET status='ACTIVE',reason=?,updated_at=CURRENT_TIMESTAMP WHERE ${guard}`).bind(extra.booking.notes ?? null, ...guardValues),
+              db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND qr_revision=?").bind(qrRevision, occurrenceId, classId, qrRevision + 1),
+            ]);
+            const current = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=?").bind(occurrenceId, classId).first<Record<string, unknown>>();
+            if (current?.status !== "ACTIVE") return Response.json({ error: "The lesson changed during Restore. Refresh before retrying.", code: "LESSON_RESTORE_CONFLICT" }, { status: 409 });
+            const changed = Number(writes[1].meta.changes) === 1;
+            const calendarEligible = changed && String(current.lesson_date) >= malaysiaNow().date && Boolean(current.calendar_sync_enabled);
+            if (calendarEligible) deferLifecycleCalendarSync([occurrenceId], "restore_lesson");
+            return reactivated(current, !changed, calendarEligible ? "PENDING" : "SKIPPED");
+          }
         }
         if (isZoom && occurrence.type !== 'REGULAR') return Response.json({ error: "Only Zoom Regular lessons can be restored. Replacement and Extra lessons require a new booking.", code: "MANUAL_ZOOM_BOOKING_REQUIRED" }, { status: 409 });
         if (!['ACTIVE', 'CANCELLED'].includes(String(occurrence.status)) && !(isZoom && occurrence.type === 'REGULAR' && occurrence.status === 'REPLACED')) return Response.json({ error: "Only a CANCELLED Lesson can be restored." }, { status: 409 });

@@ -90,6 +90,13 @@ for(const platform of ['ZOOM','GOOGLE_MEET','MICROSOFT_TEAMS','OTHER'])for(const
  assert.equal(Boolean(button),type==='REGULAR'||platform!=='ZOOM');if(button){await button.props.onClick();assert.equal(restored,row);}
 });
 
+for(const recurring of [true,false])test(`actual Class Detail Zoom Extra: Restore is offered only for a recurring Extra (recurring=${recurring})`,async()=>{
+ let restored;const row={...lesson,type:'EXTRA',platform_type:'ZOOM',zoom_soft_cancelled:recurring,zoom_extra_recurring:recurring};
+ const actions=component(actionsSource,{...primitives(actionsSource),lessonAccess:()=>({canOperate:true}),busy:'',restoreLesson:async target=>{restored=target;}},'lessonActions');
+ const button=elements(actions(row,'CANCELLED')).find(node=>node.type==='Button'&&text(node).includes('Restore Lesson'));
+ assert.equal(Boolean(button),recurring);if(button){await button.props.onClick();assert.equal(restored,row);}
+});
+
 for(const type of ['REGULAR'])test(`actual Zoom drawer ${type} Restore prevents duplicate submission, retains cancellation on failure and refreshes after confirmed success`,async()=>{
  const state=hooks(),calls=[],notices=[];let resolve;
  let failed=true;const pending=new Promise(r=>{resolve=r;});
