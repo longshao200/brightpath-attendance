@@ -1,3 +1,4 @@
+import { retireAutoArchiveStatement } from "@/lib/class-auto-archive";
 import { isZoomProviderAccountKey, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 import { normalizeZoomMeeting, zoomImportMutationId } from "@/lib/zoom-import.mjs";
 import {createFreshZoomRestoreMeeting,cancelRestoredZoomProvider} from "@/lib/zoom-restore-provider";
@@ -875,6 +876,7 @@ export async function commitZoomClassRestore(classId:string,actorId:string,prepa
   }
   for(const [index,group] of groups.entries()) statements.push(db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,CASE WHEN ${group.sql} THEN 'ZOOM_CLASS_RESTORE_VERIFIED' ELSE NULL END,'CLASS',?,?)`).bind(`${operationId}:${index}`,actorId,...group.values,classId,JSON.stringify({operationId,providerWrites:false})));
   statements.push(db.prepare("UPDATE classes SET status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ARCHIVED','REMOVED')").bind(classId));
+  statements.push(retireAutoArchiveStatement(db,classId));
   await db.batch(statements);
 }
 

@@ -1,5 +1,5 @@
 {
-  "sourceSha": "f993353a74fc74692a4307e3cf7b915008f7b360",
+  "sourceSha": "cabba0c984d186bd70e8689fc749e54264c7c7c0",
   "files": {
     "tests/account-theme-runtime.test.mjs": {
       "tests": 11,
@@ -196,6 +196,14 @@
     "tests/centre-timetable-behavior.test.mjs": {
       "tests": 7,
       "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/class-auto-archive.test.mjs": {
+      "tests": 23,
+      "passed": 23,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

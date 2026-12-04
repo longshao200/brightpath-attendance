@@ -9,7 +9,8 @@ import { captureUpdateRecipients, publishCommittedUpdate, updateScopes, type Upd
 export { TeacherUpdates } from "../lib/teacher-updates-object";
 import { PostgresD1Database } from "../lib/postgres-d1-adapter";
 import { processApprovedZoomExtras } from "../lib/zoom-extra-booking-lifecycle";
-import { syncLessonToGoogle } from "../lib/google-calendar-sync";
+import { archiveExpiredClasses, processAutoArchiveEffects } from "../lib/class-auto-archive";
+import { syncLessonToGoogle, deleteOwnedFutureGoogleEvent } from "../lib/google-calendar-sync";
 import { notifyApprovedZoomBooking } from "../lib/zoom-approval-email";
 import { finalizeDueQrAttendance } from "../lib/attendance-auto-finalize";
 import { processDueReminders, stagingEmailConfiguration } from "../lib/email-notifications";
@@ -164,6 +165,23 @@ const worker = {
       ? env.HYPERDRIVE?.connectionString ? new PostgresD1Database(env.HYPERDRIVE.connectionString) : null
       : env.DB;
     if (!db) return;
+    // Reuse the existing backend Cron; Test remains explicitly disabled.
+    const archiveMinute = Number(new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Kuala_Lumpur',minute:'2-digit'}).format(Date.now()));
+    if (archiveMinute % 5 === 0) ctx.waitUntil((async () => {
+      await archiveExpiredClasses(db).catch(() => console.error('scheduled_task_failed',{task:'class_auto_archive_commit'}));
+      await processAutoArchiveEffects(db, {
+        cleanup: deleteOwnedFutureGoogleEvent,
+        notify: async (classId) => {
+          const teachers = await db.prepare(`SELECT teacher_id FROM lesson_instances WHERE class_id=? AND teacher_id IS NOT NULL
+            UNION SELECT substitute_teacher_id AS teacher_id FROM lesson_instances WHERE class_id=? AND substitute_teacher_id IS NOT NULL`)
+            .bind(classId,classId).all<{teacher_id:string}>();
+          const body = {action:'remove_class',classId,teacherIds:teachers.results.map(row=>row.teacher_id)};
+          const capture = await captureUpdateRecipients(db,'/api/app',body,env.BRIGHTPATH_DATABASE === 'postgres');
+          const result = await publishCommittedUpdate(db,env,capture,body,{ok:true},Date.now());
+          if (result?.failed) throw new Error('Auto Archive refresh needs retry');
+        },
+      });
+    })().catch(() => console.error('scheduled_task_failed',{task:'class_auto_archive'})));
     ctx.waitUntil(finalizeDueQrAttendance(db,Date.now(),async classId=>{
       const body={action:"close_session",classId};
       const capture=await captureUpdateRecipients(db,"/api/app",body,env.BRIGHTPATH_DATABASE === "postgres");
