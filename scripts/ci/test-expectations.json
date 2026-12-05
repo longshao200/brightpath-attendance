@@ -737,6 +737,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/qr-lifecycle.test.mjs": {
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/qr-live-navigation.test.mjs": {
       "tests": 2,
       "passed": 2,
@@ -2188,6 +2196,14 @@
     "tests/zoom-slot-reconciliation.test.mjs": {
       "tests": 4,
       "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-soft-restore-qr.test.mjs": {
+      "tests": 9,
+      "passed": 9,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

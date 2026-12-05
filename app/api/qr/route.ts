@@ -10,6 +10,8 @@ function unavailable(row: Record<string, unknown> | null) {
   // Regular identity moving to its Replacement). HTTP 410 is cacheable by default.
   if (!row) return Response.json({error:"This QR attendance link is invalid."},{status:404,headers:{"cache-control":"no-store"}});
   if (row.revoked || row.qr_active_lesson_id !== row.id || row.credential_revision !== row.qr_revision || !qrLessonEligible(row) || !qrWindow(row).active) return Response.json({error:Date.now()<qrWindow(row).start?"This lesson has not started yet. QR attendance is not available.":"This QR attendance link is closed or expired. Ask your teacher for help."},{status:410,headers:{"cache-control":"no-store"}});
+  // Deactivated QR: same credential, check-in paused. 410 keeps the existing student client behaviour; never cached.
+  if (row.qr_deactivated) return Response.json({error:"This QR attendance link is temporarily deactivated. Ask your teacher for help."},{status:410,headers:{"cache-control":"no-store"}});
   return null;
 }
 async function roster(classId: unknown) {
@@ -46,6 +48,7 @@ export async function POST(request: Request) {
     // simultaneous first POSTs on PostgreSQL; db.batch is one transaction.
     const guard=`EXISTS(SELECT 1 FROM lesson_qr_credentials q JOIN lesson_instances li ON li.id=COALESCE(q.active_lesson_instance_id,q.lesson_instance_id) JOIN classes c ON c.id=li.class_id
       WHERE q.lesson_instance_id=? AND q.token_hash=? AND q.revoked=0 AND q.revision=li.qr_revision AND li.qr_revision=?
+      AND NOT EXISTS(SELECT 1 FROM audit_logs qd WHERE qd.id='qr-deactivated:'||q.lesson_instance_id||':'||CAST(li.qr_revision AS TEXT))
       AND li.id=? AND (${qrIdentityLessonSql})=q.lesson_instance_id AND li.status='ACTIVE' AND c.status='ACTIVE' AND (q.qr_expires_at IS NULL OR q.qr_expires_at>?)
       AND strftime('%Y-%m-%dT%H:%M:%fZ','now') /* qr-clock */ >= ?
       AND strftime('%Y-%m-%dT%H:%M:%fZ','now') /* qr-clock */ < ?
@@ -92,7 +95,7 @@ export async function POST(request: Request) {
     // the Session immediately afterwards; that cannot undo this valid Present.
     if(writes[7].meta.changes)return Response.json({success:true,studentName:student.english_full_name,className:row.class_name,checkInTime:now},{status:201});
     const current=await findQrLesson(token);
-    if(!current||current.revoked||current.qr_active_lesson_id!==current.id||current.credential_revision!==current.qr_revision||!qrLessonEligible(current)||!qrWindow(current).active)return Response.json({error:"This QR attendance link is closed or expired."},{status:410});
+    if(!current||current.revoked||current.qr_active_lesson_id!==current.id||current.credential_revision!==current.qr_revision||current.qr_deactivated||!qrLessonEligible(current)||!qrWindow(current).active)return Response.json({error:"This QR attendance link is closed or expired."},{status:410});
     const existing=await db.prepare(`SELECT ar.status,ar.check_in_time FROM attendance_records ar JOIN attendance_sessions s ON s.id=ar.attendance_session_id WHERE s.lesson_instance_id=? AND ar.student_id=? AND s.status='OPEN' AND ${guard}`).bind(row.id,student.id,...bindings).first<Record<string,unknown>>();
     if(!existing)return Response.json({error:"This QR attendance link is closed or expired."},{status:410});
     return Response.json({success:true,alreadyRecorded:true,studentName:student.english_full_name,className:row.class_name,checkInTime:existing.check_in_time,status:existing.status});

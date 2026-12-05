@@ -12,7 +12,7 @@ for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'}: new download after
  const first=await h.start('lesson');const roster=(await h.get(token(a))).body;
  assert.equal((await h.post({token:token(a),selection:roster.students[0].selection})).status,201);
  const sibling=await h.start('sibling');const otherToken=new URL(sibling.body.url,'https://qa.test').searchParams.get('token');
- assert.equal((await h.app({action:'deactivate_qr',occurrenceId:'lesson',sessionId:first.body.sessionId})).status,200);
+ assert.equal((await h.app({action:'reset_qr',occurrenceId:'lesson',sessionId:first.body.sessionId})).status,200);
  assert.notEqual((await h.get(token(a))).status,200);
  const restarted=await h.start('lesson');assert.equal(restarted.status,200);
  const listed=(await h.list()).body.occurrences;
@@ -56,7 +56,7 @@ test('actual Download QR page resets, restarts, offers exact one-click PNG and r
   return Response.json(r.body,{status:r.status});
  });
  assert.equal(p.button('Download New QR'),undefined);
- p.button('Deactivate QR').props.onClick();
+ p.button('Reset QR').props.onClick();
  // Await actual asynchronous DB work without a fixed assumption about completion.
  for(let i=0;i<300&&(!p.button('Start QR')||p.button('Start QR').props.disabled);i++)await new Promise(r=>setTimeout(r,10));
  assert.ok(p.button('Start QR'));p.button('Start QR').props.onClick();

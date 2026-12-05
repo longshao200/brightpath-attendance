@@ -46,3 +46,64 @@ export async function resetLessonQr(user: AppUser, occurrenceId: string, session
   if (!await db.prepare('SELECT id FROM audit_logs WHERE id=?').bind(receipt).first()) return reject();
   return {ok:true,reset:true,occurrenceId,sessionId};
 }
+
+const conflict = (message: string) => new Response(JSON.stringify({error:message}), {status:409,headers:{'content-type':'application/json'}});
+const permission = `(?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR li.substitute_teacher_id=?)`;
+const deactivationId = (identity: unknown, revision: unknown) => `qr-deactivated:${String(identity)}:${String(revision)}`;
+
+/**
+ * Deactivate QR: pause check-in for the exact credential revision. The token, original expiry, lesson identity,
+ * revision, the OPEN round and every Attendance record are untouched; Reset QR is the only way to replace the QR.
+ * The pause row is keyed by the current revision, so a Reset or any material change supersedes it.
+ */
+export async function deactivateLessonQr(user: AppUser, occurrenceId: string, sessionId?: string) {
+  const row = await authorizedQrLesson(user, occurrenceId);
+  const db = getDb();
+  const reject = () => { throw conflict('This QR changed, closed or expired. Refresh before trying again.'); };
+  if (sessionId && row.session_id !== sessionId) return reject();
+  if (!qrLessonEligible(row) || !row.access_code || row.revoked || row.qr_active_lesson_id !== row.id || row.credential_revision !== row.qr_revision || !qrWindow(row).downloadable) return reject();
+  if (row.qr_deactivated) return {ok:true,deactivated:true,unchanged:true,occurrenceId};
+  const id = deactivationId(row.qr_identity_id, row.qr_revision);
+  const clock = "strftime('%Y-%m-%dT%H:%M:%fZ','now') /* qr-clock */";
+  await db.batch([
+    // Serializes with check-in and Reset on the credential row.
+    db.prepare('UPDATE lesson_qr_credentials SET lock_version=lock_version+1 WHERE lesson_instance_id=?').bind(row.qr_identity_id),
+    db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
+      SELECT ?,?,'QR_DEACTIVATED','LESSON_INSTANCE',li.id,? FROM lesson_instances li JOIN classes c ON c.id=li.class_id
+      JOIN lesson_qr_credentials q ON q.lesson_instance_id=? AND COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=li.id
+      WHERE li.id=? AND li.status='ACTIVE' AND c.status='ACTIVE' AND li.qr_revision=? AND q.revision=li.qr_revision AND q.revoked=0 AND q.token_hash=?
+      AND li.lesson_date=? AND li.start_time=? AND li.end_time=? AND ${permission}
+      AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('CLOSED','VOID'))
+      AND (?='' OR EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.id=? AND s.lesson_instance_id=li.id AND s.status='OPEN'))
+      AND ?>${clock}
+      ON CONFLICT(id) DO NOTHING`)
+      .bind(id,user.id,JSON.stringify({occurrenceId,qrIdentityId:row.qr_identity_id,revision:row.qr_revision,sessionId:row.session_id??null,operatorTeacherId:user.teacherId??null}),
+        row.qr_identity_id,occurrenceId,row.qr_revision,row.token_hash,row.lesson_date,row.start_time,row.end_time,user.role,user.teacherId,user.teacherId,user.teacherId,
+        sessionId??'',sessionId??'',new Date(qrWindow(row).cutoff).toISOString()),
+  ]);
+  if (!await db.prepare('SELECT id FROM audit_logs WHERE id=?').bind(id).first()) return reject();
+  return {ok:true,deactivated:true,occurrenceId};
+}
+
+/** Activate QR: remove the pause so the same credential accepts check-in and Download QR again. Expiry is not extended. */
+export async function activateLessonQr(user: AppUser, occurrenceId: string) {
+  const row = await authorizedQrLesson(user, occurrenceId);
+  const db = getDb();
+  const reject = () => { throw conflict('This QR changed, closed or expired. Refresh before trying again.'); };
+  if (!qrLessonEligible(row) || !row.access_code || row.revoked || row.qr_active_lesson_id !== row.id || row.credential_revision !== row.qr_revision) return reject();
+  if (!row.qr_deactivated) return {ok:true,activated:true,unchanged:true,occurrenceId};
+  const id = deactivationId(row.qr_identity_id, row.qr_revision), receipt = crypto.randomUUID();
+  await db.batch([
+    db.prepare('UPDATE lesson_qr_credentials SET lock_version=lock_version+1 WHERE lesson_instance_id=?').bind(row.qr_identity_id),
+    db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
+      SELECT ?,?,'QR_ACTIVATED','LESSON_INSTANCE',li.id,? FROM lesson_instances li JOIN classes c ON c.id=li.class_id
+      WHERE li.id=? AND li.status='ACTIVE' AND c.status='ACTIVE' AND li.qr_revision=? AND ${permission}
+      AND EXISTS(SELECT 1 FROM audit_logs d WHERE d.id=?)
+      AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('CLOSED','VOID'))`)
+      .bind(receipt,user.id,JSON.stringify({occurrenceId,qrIdentityId:row.qr_identity_id,revision:row.qr_revision,operatorTeacherId:user.teacherId??null}),
+        occurrenceId,row.qr_revision,user.role,user.teacherId,user.teacherId,user.teacherId,id),
+    db.prepare("DELETE FROM audit_logs WHERE id=? AND EXISTS(SELECT 1 FROM audit_logs WHERE id=?)").bind(id,receipt),
+  ]);
+  if (await db.prepare('SELECT id FROM audit_logs WHERE id=?').bind(id).first()) return reject();
+  return {ok:true,activated:true,occurrenceId};
+}

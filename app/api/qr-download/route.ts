@@ -16,7 +16,7 @@ export async function GET(request:Request){
     const user=await requireUser(request);const classId=new URL(request.url).searchParams.get('classId')??'';
     const classRow=await classAccess(user,classId);
     const rows=await upcomingQrLessons(user,classId);
-    return Response.json({class:classRow,occurrences:rows.map(row=>({id:row.id,lesson_date:row.lesson_date,start_time:row.start_time,end_time:row.end_time,type:row.type,teacher_name:row.teacher_name,sessionId:row.session_id,status:row.session_status??'UPCOMING',canStart:true,hasPreviousRound:Number(row.qr_revision??0)>0}))},{headers:{'cache-control':'no-store'}});
+    return Response.json({class:classRow,occurrences:rows.map(row=>({id:row.id,lesson_date:row.lesson_date,start_time:row.start_time,end_time:row.end_time,type:row.type,teacher_name:row.teacher_name,sessionId:row.session_id,status:row.session_status??'UPCOMING',canStart:true,qrDeactivated:Boolean(Number(row.qr_deactivated??0)),hasPreviousRound:Number(row.qr_revision??0)>0}))},{headers:{'cache-control':'no-store'}});
   }catch(error){return error instanceof Response?error:Response.json({error:'Unable to load lesson QR downloads.'},{status:500});}
 }
 export async function POST(request:Request){
@@ -37,7 +37,7 @@ export async function POST(request:Request){
       .bind(...ids,body.classId,user.role,user.teacherId,user.teacherId,user.teacherId).all<Record<string,unknown>>();
     const reject=(rows:Record<string,unknown>[],issued=false)=>ids.flatMap((id,index)=>{
       const row=rows.find(row=>row.id===id);
-      return !row||!qrLessonEligible(row)||!qrWindow(row).downloadable||(issued&&(row.revoked||row.qr_active_lesson_id!==row.id||row.credential_revision!==row.qr_revision||!row.access_code))
+      return !row||!qrLessonEligible(row)||!qrWindow(row).downloadable||row.qr_deactivated||(issued&&(row.revoked||row.qr_active_lesson_id!==row.id||row.credential_revision!==row.qr_revision||!row.access_code))
         ?[{id,label:`Selected lesson ${index+1}`,error:'Unavailable or access changed. Refresh the lesson list.'}]:[];
     });
     const before=await load();let rejected=reject(before.results);
