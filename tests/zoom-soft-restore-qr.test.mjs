@@ -10,8 +10,19 @@ const id = 'qa-zoom-source';
 const writes = h => h.calls.filter(call => ['POST', 'PATCH', 'DELETE'].includes(call.method));
 const one = async (h, sql, values = []) => (await h.exec(sql, values)).results[0];
 
-async function setup(t, postgres, legacy) {
+// mode: 'weekly' and 'one-class' are imported Zoom Regulars; 'meet-regular' and 'meet-extra' are non-Zoom lessons that
+// use the generic Cancel/Restore path. The QR lifecycle is identical for all of them.
+async function setup(t, postgres, mode) {
   const h = await zoomRepairFixture(t, postgres, false);
+  const legacy = mode === 'one-class';
+  if (mode.startsWith('meet')) {
+    await h.exec("UPDATE classes SET platform_type='GOOGLE_MEET' WHERE id='qa-fixed'");
+    await h.exec("UPDATE class_weekly_slots SET platform_type='GOOGLE_MEET' WHERE class_id='qa-fixed'");
+    await h.exec("UPDATE lesson_instances SET platform_type=NULL WHERE class_id='qa-fixed'");
+    await h.exec("DELETE FROM zoom_class_mappings WHERE class_id='qa-fixed'");
+    await h.exec("DELETE FROM class_slot_provider_mappings WHERE slot_id IN ('qa-fixed-slot','qa-zoom-sibling-slot')");
+    if (mode === 'meet-extra') await h.exec("UPDATE lesson_instances SET type='EXTRA',class_slot_id=NULL,original_occurrence_date=NULL WHERE id='qa-zoom-source'");
+  }
   if (legacy) {
     // Imported single-schedule (One-Class) Zoom Class: no active Weekly Slot, mapping on the Class itself.
     await h.exec("UPDATE classes SET platform_type='ZOOM' WHERE id='qa-fixed'");
@@ -36,8 +47,8 @@ async function setup(t, postgres, legacy) {
   return { h, source, qr, admin, listed, download, cancel, restore };
 }
 
-for (const postgres of [false, true]) for (const legacy of [false, true]) test(`restored Zoom Regular keeps its QR credential and stays in Download QR (${postgres ? 'PostgreSQL' : 'SQLite'}, ${legacy ? 'One-Class' : 'Weekly Slot'})`, async t => {
-  const { h, qr, admin, listed, download, cancel, restore } = await setup(t, postgres, legacy);
+for (const postgres of [false, true]) for (const mode of ['weekly', 'one-class', 'meet-regular', 'meet-extra']) test(`Soft Cancel and Restore keep the QR credential and the lesson stays in Download QR (${postgres ? 'PostgreSQL' : 'SQLite'}, ${mode})`, async t => {
+  const { h, qr, admin, listed, download, cancel, restore } = await setup(t, postgres, mode);
   const printed = await download();
   assert.ok(printed);
   const credential = () => one(h, 'SELECT * FROM lesson_qr_credentials WHERE lesson_instance_id=?', [id]);
@@ -60,6 +71,7 @@ for (const postgres of [false, true]) for (const legacy of [false, true]) test(`
   assert.equal(after.id, id);
   assert.equal(String(after.qr_revision), String(before.lesson.qr_revision));
   assert.deepEqual(await credential(), before.credential);
+  assert.equal(String((await credential()).revision), String(after.qr_revision), 'credential and lesson revision still match, so check-in is valid');
   assert.ok(await listed());
   assert.equal(await download(), printed);
   assert.deepEqual(await credential(), before.credential);
@@ -76,7 +88,7 @@ for (const postgres of [false, true]) for (const legacy of [false, true]) test(`
 });
 
 test('a QR reset between Cancel and Restore is never undone by Restore', async t => {
-  const { h, cancel, restore } = await setup(t, false, false);
+  const { h, cancel, restore } = await setup(t, false, 'weekly');
   assert.equal((await cancel()).status, 200);
   await h.exec('UPDATE lesson_instances SET qr_revision=qr_revision+5 WHERE id=?', [id]);
   const bumped = Number((await one(h, 'SELECT qr_revision FROM lesson_instances WHERE id=?', [id])).qr_revision);

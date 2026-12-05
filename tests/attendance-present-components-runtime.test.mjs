@@ -16,13 +16,13 @@ test('actual Live Attendance totals QR and Teacher Update, correction updates Pr
   await elements(qrRow).find(node=>node.type==='Button'&&text(node)==='Absent').props.onClick();
   tree=draw();assert.match(text(tree),/Present 1\/3/);assert.match(text(tree),/1 QR checked in/);assert.match(text(tree),/Teacher Update \(QR check-in\)/);
 });
-test('Live Deactivate resets immediately once, targets exact round and closes after success',async()=>{
+test('Live Reset QR resets immediately once, targets exact round and closes after success',async()=>{
  const state=hooks(),calls=[];let resolve,closed=0;
  const pending=new Promise(r=>{resolve=r;});
  const render=component(source,{...primitives(source),...state,window:{location:{origin:'https://fake.test'}},formatLessonDate:()=>'',formatMalaysiaDate:()=>'',formatMalaysiaDateTime:()=>'',malaysiaLessonTiming:()=>({active:true}),attendanceMethodLabel,createLiveNoteDraft},'LiveSession');
  const session={id:'round',lesson_instance_id:'lesson',status:'OPEN',roster:[]};
  const tree=render({session,close(){closed++;},post:payload=>{calls.push(payload);return pending;}});
- const button=elements(tree).find(node=>node.type==='Button'&&text(node)==='Deactivate QR');
- button.props.onClick();button.props.onClick();assert.deepEqual(calls,[{action:'deactivate_qr',occurrenceId:'lesson',sessionId:'round'}]);assert.equal(closed,0);
+ const button=elements(tree).find(node=>node.type==='Button'&&text(node)==='Reset QR');
+ button.props.onClick();button.props.onClick();assert.deepEqual(calls,[{action:'reset_qr',occurrenceId:'lesson',sessionId:'round'}]);assert.equal(closed,0);
  resolve({ok:true});await new Promise(r=>setImmediate(r));assert.equal(closed,1);
 });

@@ -19,7 +19,7 @@ for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'}: open Student page 
  await h.exec("INSERT INTO lesson_instances(id,class_id,teacher_id,type,lesson_date,start_time,end_time)VALUES('other-lesson','class','alice','EXTRA','2026-10-19','18:00','18:30')");
  const other=await h.issue('other-lesson');
  const oldForm=elements(p.draw()).find(e=>e.type==='form');
- assert.equal((await h.app({action:'deactivate_qr',occurrenceId:'lesson',sessionId:start.body.sessionId})).status,200);
+ assert.equal((await h.app({action:'reset_qr',occurrenceId:'lesson',sessionId:start.body.sessionId})).status,200);
  p.poll();await p.ready();assert.match(text(p.draw()),/Attendance unavailable/);
  await oldForm.props.onSubmit({preventDefault(){}});assert.equal(posts,0);
  assert.notEqual((await h.post({token,selection:'stale'})).status,201);

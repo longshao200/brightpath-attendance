@@ -1,5 +1,5 @@
 import { createZoomSoftReplacement, removeZoomSoftReplacement, zoomSoftReplacementFor } from '@/lib/zoom-lifecycle-v3';
-import { resetLessonQr } from "@/lib/qr-reset";
+import { activateLessonQr, deactivateLessonQr, resetLessonQr } from "@/lib/qr-reset";
 import { zoomImportOwnershipSelect, zoomImportDisposition } from "@/lib/zoom-import.mjs";
 import { finalizeAttendanceStatements } from "@/lib/attendance-finalization";
 import { issueLessonQr, qrWindow } from "@/lib/lesson-qr";
@@ -319,6 +319,7 @@ const sessionRosterSql = `SELECT s.id AS session_id, s.class_id, s.lesson_note,
   (SELECT q.manual_activated_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS manual_activated_at,
   (SELECT q.manual_cutoff_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS manual_cutoff_at,
   (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_expires_at,
+  (SELECT CASE WHEN EXISTS(SELECT 1 FROM audit_logs qd JOIN lesson_instances qli ON qli.id=s.lesson_instance_id WHERE qd.id='qr-deactivated:'||q.lesson_instance_id||':'||CAST(qli.qr_revision AS TEXT)) THEN 1 ELSE 0 END FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_deactivated,
   st.id AS student_id, st.english_full_name,
   CASE WHEN ar.status='LEAVE' THEN 'ABSENT' WHEN ar.status='LATE' THEN 'PRESENT' ELSE ar.status END AS attendance_status, ar.status AS raw_status, ar.method, ar.check_in_time,
   EXISTS(SELECT 1 FROM audit_logs correction WHERE correction.entity_id=ar.id
@@ -681,6 +682,7 @@ export async function GET(request: Request) {
         li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name, c.subject, t.english_name AS teacher_name,
         s.status AS display_status,
         (SELECT CASE WHEN q.revoked=1 OR q.revision<>li.qr_revision THEN 1 ELSE 0 END FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_revoked,
+        (SELECT CASE WHEN EXISTS(SELECT 1 FROM audit_logs qd WHERE qd.id='qr-deactivated:'||q.lesson_instance_id||':'||CAST(li.qr_revision AS TEXT)) THEN 1 ELSE 0 END FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_deactivated,
         (SELECT q.manual_activated_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS manual_activated_at,
         (SELECT q.manual_cutoff_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS manual_cutoff_at,
         (SELECT q.qr_expires_at FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=s.lesson_instance_id) AS qr_expires_at,
@@ -760,7 +762,7 @@ export async function GET(request: Request) {
     const now = Date.now();
     const sessionRows = (sessions.results as Record<string, unknown>[]).map((row) => ({
       ...row,
-      qr_available: qrWindow(row, now).active ? 1 : 0,
+      qr_available: qrWindow(row, now).active && !Number(row.qr_deactivated ?? 0) ? 1 : 0,
     }));
     const authorizedClassIds = (classes.results as Record<string, unknown>[]).map((row) => String(row.id));
     // Calendar metadata depends on the authorized Classes, not on the other
@@ -2066,6 +2068,14 @@ export async function POST(request: Request) {
           if (["EXTRA", "REPLACEMENT"].includes(String(occurrence.type))) statements.push(db.prepare(`UPDATE zoom_booking_requests SET status='CANCELLED',provider_status=CASE WHEN provider_meeting_id IS NULL THEN 'CANCELLED' ELSE provider_status END,updated_at=CURRENT_TIMESTAMP WHERE approved_lesson_id=? AND ${replacementIsZoom ? "status IN ('PENDING','BOOKED')" : "status='BOOKED'"} AND EXISTS(SELECT 1 FROM lesson_instances target WHERE target.id=zoom_booking_requests.approved_lesson_id AND target.status='CANCELLED')`).bind(occurrenceId));
           statements.push(db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_CANCELLED','LESSON_INSTANCE',?,? WHERE EXISTS(SELECT 1 FROM lesson_instances WHERE id=? AND status='CANCELLED')")
             .bind(id(),user.id,occurrenceId,JSON.stringify({scheduledTeacherId:occurrence.teacher_id ?? null,operatorTeacherId:user.teacherId ?? null}),occurrenceId));
+          // Soft Cancel keeps the exact lesson and its printed QR (all Platforms). The database bumps qr_revision on every
+          // status change, which would stale the credential, so hand the revision back. Guarded on the exact new status and
+          // the exact bumped value: a Reset QR or material change that moved the revision meanwhile is never undone.
+          // Replacement cancel changes which lesson owns the QR and keeps its own rules.
+          if (occurrence.type === "REGULAR" || occurrence.type === "EXTRA") {
+            const qrRevision = Number((await db.prepare("SELECT qr_revision FROM lesson_instances WHERE id=?").bind(occurrenceId).first<Record<string, unknown>>())?.qr_revision ?? 0);
+            statements.push(db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND status='CANCELLED' AND qr_revision=?").bind(qrRevision, occurrenceId, qrRevision + 1));
+          }
           const cancelledWrites = await db.batch(statements);
           if (Number(cancelledWrites[statements.indexOf(cancellationStatement)].meta.changes) !== 1) return Response.json({ error: "This lesson changed during cancellation. Provider cleanup receipts are retained; refresh the exact lesson before retrying.", code: "SHARED_OCCURRENCE_CHANGED" }, { status: 409 });
           console.info("brightpath_cancel_lesson_provider_timing", { occurrence_id: occurrenceId, provider_ms: Math.round(providerRequestMs), status: zoomOccurrenceCleanup.status });
@@ -2234,6 +2244,11 @@ export async function POST(request: Request) {
             AND (type!='REPLACEMENT' OR (EXISTS (SELECT 1 FROM lesson_instances original WHERE original.id=lesson_instances.replaces_lesson_id AND original.class_id=lesson_instances.class_id AND original.type='REGULAR' AND (original.status='ACTIVE' OR (?=1 AND original.status='REPLACED')))
               AND NOT EXISTS (SELECT 1 FROM lesson_instances competing WHERE competing.replaces_lesson_id=lesson_instances.replaces_lesson_id AND competing.id!=lesson_instances.id AND competing.status!='CANCELLED')
               AND NOT EXISTS (SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=lesson_instances.replaces_lesson_id AND status IN ('OPEN','CLOSED'))))`).bind(occurrenceId,occurrence.teacher_id ?? "",occurrence.class_slot_id??"",occurrence.type,occurrence.replaces_lesson_id??"",occurrence.lesson_date,occurrence.start_time,occurrence.end_time,replacementRecovery?.replacementId??'',replacementRecovery?.replacementId??'',occurrenceId,isZoom?1:0));
+          // Restore reactivates the same QR credential: hand the revision back (same guard as Soft Cancel).
+          if (occurrence.status === "CANCELLED" && (occurrence.type === "REGULAR" || occurrence.type === "EXTRA")) {
+            const qrRevision = Number((await db.prepare("SELECT qr_revision FROM lesson_instances WHERE id=?").bind(occurrenceId).first<Record<string, unknown>>())?.qr_revision ?? 0);
+            restoreStatements.splice(1, 0, db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND status='ACTIVE' AND qr_revision=?").bind(qrRevision, occurrenceId, qrRevision + 1));
+          }
           await db.batch(restoreStatements);
           const restored = await db.prepare("SELECT status FROM lesson_instances WHERE id=? AND class_id=?").bind(occurrenceId,classId).first<Record<string,unknown>>();
           if (restored?.status !== "ACTIVE") return Response.json({error:"The lesson changed during Restore. Refresh before retrying.",code:"LESSON_RESTORE_CONFLICT"},{status:409});
@@ -2529,9 +2544,16 @@ export async function POST(request: Request) {
         const sessionId = required(body.sessionId, "Session");
         const result = await sessionRosterStatement(db, user, sessionId).all<Record<string, unknown>>();
         if (!result.results.length) return Response.json({ error: "Open session not found or access denied." }, { status: 404 });
-        return Response.json({ roster: projectSessionRoster(result.results), lessonNote: result.results[0].lesson_note ?? "", qrExpiresAt: result.results[0].qr_expires_at ?? null });
+        return Response.json({ roster: projectSessionRoster(result.results), lessonNote: result.results[0].lesson_note ?? "", qrExpiresAt: result.results[0].qr_expires_at ?? null, qrDeactivated: Boolean(Number(result.results[0].qr_deactivated ?? 0)) });
       }
+      // Three distinct QR operations: Deactivate pauses the same QR, Activate resumes it, Reset replaces it.
       case "deactivate_qr": {
+        return Response.json(await deactivateLessonQr(user, required(body.occurrenceId, "Lesson"), typeof body.sessionId === "string" ? body.sessionId : undefined));
+      }
+      case "activate_qr": {
+        return Response.json(await activateLessonQr(user, required(body.occurrenceId, "Lesson")));
+      }
+      case "reset_qr": {
         return Response.json(await resetLessonQr(user, required(body.occurrenceId, "Lesson"), required(body.sessionId, "Session")));
       }
       case "set_attendance": {
