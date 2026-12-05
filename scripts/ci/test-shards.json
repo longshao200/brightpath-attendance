@@ -283,7 +283,8 @@
     "tests/team-class-reminder-recipients.test.mjs": 53666.866,
     "tests/zoom-duration-resolver.test.mjs": 6709.6695,
     "tests/zoom-copy-and-switch-sync.test.mjs": 18600.38641,
-    "tests/teacher-label-colors.test.mjs": 4992.935194
+    "tests/teacher-label-colors.test.mjs": 4992.935194,
+    "tests/zoom-soft-restore-qr.test.mjs": 7853.973398
   },
   "shards": [
     [
@@ -426,6 +427,7 @@
       "tests/zoom-schedule-read-races-runtime.test.mjs",
       "tests/zoom-scheduling-board.test.mjs",
       "tests/zoom-slot-reconciliation.test.mjs",
+      "tests/zoom-soft-restore-qr.test.mjs",
       "tests/zoom-two-account-phase2-phase3.test.mjs"
     ],
     [
