@@ -27,7 +27,7 @@ The manifest covers all 278 files, including lesson Platform overrides, Student 
 `tests/zoom-duration-resolver.test.mjs` (incrementally added to the lighter shard 0 from a measured Windows Node 24 run on base `ad102f8`: 15/15, no skips, 6,709.6695 ms; no full Linux rebalance or other count/skip changes) and
 `tests/zoom-copy-and-switch-sync.test.mjs` (incrementally added to the lighter shard 0 from a measured Linux Node 22 run on base `ad102f8`: 15/15, no skips, 18,600.38641 ms; no full Linux rebalance or other count/skip changes) and
 `tests/teacher-label-colors.test.mjs` (incrementally added to the lighter shard 0 from a measured Linux Node 22 run on base `ed903fa`: 14/14, no skips, 5,326.533795 ms; raised by hand to 15/15 for the client-bundle username check, 4,992.935194 ms; no full Linux rebalance or other count/skip changes) and
-`tests/zoom-extra-recurring.test.mjs` (raised by hand from 8 to 19 and `tests/shared-class-components-runtime.test.mjs` from 30 to 32 for the recurring Zoom Extra Cancel/Restore cases, from measured Linux Node 22 runs: all pass, no skips; no rebalance or other count/skip changes). Future file additions/removals
+`tests/zoom-extra-recurring.test.mjs` (raised by hand from 8 to 24 and `tests/shared-class-components-runtime.test.mjs` from 30 to 32 for the recurring Zoom Extra Cancel/Restore cases, from measured Linux Node 22 runs: all pass, no skips; no rebalance or other count/skip changes). Future file additions/removals
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
 

@@ -27,7 +27,7 @@ import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteF
 import { prepareZoomClassImport, syncZoomClassMeetingNames, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
-import { recurringExtraIdentity, verifyRecurringExtraProvider } from "@/lib/zoom-extra-booking-lifecycle";
+import { recurringExtraIdentity, verifyRecurringExtraProvider, withRecurringExtraLock, recurringExtraTimeBusy, recurringExtraCommitGuard } from "@/lib/zoom-extra-booking-lifecycle";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
@@ -1890,26 +1890,42 @@ export async function POST(request: Request) {
               if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Lesson has ended and can no longer be cancelled. Record or finalize Attendance instead.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
               const extraConflict = await lessonCancellationConflict(occurrenceId);
               if (extraConflict && "error" in extraConflict) return Response.json(extraConflict, { status: 409 });
+              const authorized = async () => { try { await ensureClassAccess(user, classId); if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, occurrenceId); return true; } catch { return false; } };
+              const commit = recurringExtraCommitGuard(extra);
               const guard = `id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND COALESCE(teacher_id,'')=? AND COALESCE(substitute_teacher_id,'')=?
-                AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`;
-              const guardValues = [occurrenceId, classId, occurrence.teacher_id ?? "", occurrence.substitute_teacher_id ?? ""];
-              // A status change makes the database bump qr_revision, which would stale the printed QR. The
-              // lesson identity is unchanged and a cancelled lesson cannot check in (status gate), so hand the
-              // revision back, but only if nothing else (e.g. a QR reset) moved it in the meantime.
-              const qrRevision = Number((await db.prepare("SELECT qr_revision FROM lesson_instances WHERE id=?").bind(occurrenceId).first<Record<string, unknown>>())?.qr_revision ?? 0);
-              // The audit row is written first, under the same guard, in the same batch: a losing concurrent
-              // Cancel sees a non-ACTIVE lesson and writes neither row.
-              const writes = await db.batch([
-                db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_CANCELLED','LESSON_INSTANCE',id,? FROM lesson_instances WHERE ${guard}`)
-                  .bind(id(), user.id, JSON.stringify({ scheduledTeacherId: occurrence.teacher_id ?? null, operatorTeacherId: user.teacherId ?? null, zoomRecurringExtra: true, providerWrites: 0 }), ...guardValues),
-                db.prepare(`UPDATE lesson_instances SET status='CANCELLED',reason=?,updated_at=CURRENT_TIMESTAMP WHERE ${guard}`).bind(reason, ...guardValues),
-                db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND class_id=? AND type='EXTRA' AND status='CANCELLED' AND qr_revision=?").bind(qrRevision, occurrenceId, classId, qrRevision + 1),
-              ]);
+                AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id)
+                AND ${commit.sql}`;
+              const guardValues = [occurrenceId, classId, occurrence.teacher_id ?? "", occurrence.substitute_teacher_id ?? "", ...commit.values];
               let unchanged = false;
-              if (Number(writes[1].meta.changes) !== 1) {
-                const current = await db.prepare("SELECT status FROM lesson_instances WHERE id=? AND class_id=?").bind(occurrenceId, classId).first<Record<string, unknown>>();
-                if (current?.status !== "CANCELLED") return Response.json({ error: "This lesson changed during cancellation. Refresh the exact lesson before retrying.", code: "SHARED_OCCURRENCE_CHANGED" }, { status: 409 });
-                unchanged = true;
+              try {
+                // Same account-qualified Zoom series lock, read-only provider verification and commit-time
+                // permission recheck as Regular Soft Cancel. Fail closed: nothing changes unless all hold.
+                await withRecurringExtraLock(db, extra, user.id, async () => {
+                  await verifyRecurringExtraProvider(db, extra);
+                  if (!await authorized()) throw Object.assign(new Error("Current lesson permission denied."), { code: "ZOOM_V3_BLOCKED" });
+                  // A status change makes the database bump qr_revision, which would stale the printed QR. The
+                  // lesson identity is unchanged and a cancelled lesson cannot check in (status gate), so hand the
+                  // revision back, but only if nothing else (e.g. a QR reset) moved it in the meantime.
+                  const qrRevision = Number((await db.prepare("SELECT qr_revision FROM lesson_instances WHERE id=?").bind(occurrenceId).first<Record<string, unknown>>())?.qr_revision ?? 0);
+                  // The audit row is written first, under the same guard, in the same batch: a losing concurrent
+                  // Cancel sees a non-ACTIVE lesson and writes neither row.
+                  const writes = await db.batch([
+                    db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_CANCELLED','LESSON_INSTANCE',id,? FROM lesson_instances WHERE ${guard}`)
+                      .bind(id(), user.id, JSON.stringify({ scheduledTeacherId: occurrence.teacher_id ?? null, operatorTeacherId: user.teacherId ?? null, zoomRecurringExtra: true, providerWrites: 0 }), ...guardValues),
+                    db.prepare(`UPDATE lesson_instances SET status='CANCELLED',reason=?,updated_at=CURRENT_TIMESTAMP WHERE ${guard}`).bind(reason, ...guardValues),
+                    db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND class_id=? AND type='EXTRA' AND status='CANCELLED' AND qr_revision=?").bind(qrRevision, occurrenceId, classId, qrRevision + 1),
+                  ]);
+                  if (Number(writes[1].meta.changes) !== 1) {
+                    const current = await db.prepare("SELECT status FROM lesson_instances WHERE id=? AND class_id=?").bind(occurrenceId, classId).first<Record<string, unknown>>();
+                    if (current?.status !== "CANCELLED") throw Object.assign(new Error("This lesson changed during cancellation. Refresh the exact lesson before retrying."), { code: "SHARED_OCCURRENCE_CHANGED" });
+                    unchanged = true;
+                  }
+                });
+              } catch (error) {
+                const code = error instanceof Error && "code" in error ? String((error as { code: unknown }).code) : "";
+                if (code === "SHARED_OCCURRENCE_CHANGED") return Response.json({ error: (error as Error).message, code }, { status: 409 });
+                if (code === "ZOOM_V3_BLOCKED") return Response.json({ error: `${(error as Error).message} The lesson remains active.`, code: "ZOOM_EXTRA_CANCEL_BLOCKED" }, { status: 409 });
+                return Response.json({ error: "The Zoom occurrence could not be verified. The lesson remains active; retry Cancel.", code: "ZOOM_EXTRA_CANCEL_UNVERIFIED" }, { status: 502 });
               }
               const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
               return Response.json({ ok: true, ...(unchanged ? { unchanged: true } : {}), cancellationStatus: "CANCELLED", zoomCleanupStatus: "SKIPPED", cancelledOccurrence: { ...occurrence, status: "CANCELLED", ...(unchanged ? {} : { reason }), zoom_soft_cancelled: true }, reactivatedOccurrence: null, ...calendarCleanupFeedback(cleanup, "Lesson cancelled in BrightPath, but its Google Calendar event could not be removed.") });
@@ -2114,25 +2130,36 @@ export async function POST(request: Request) {
             if (extraConflict && "error" in extraConflict) return Response.json(extraConflict, { status: 409 });
             const reactivated = (row: Record<string, unknown>, unchanged: boolean, calendarSync = "SKIPPED") => Response.json({ ok: true, restored: true, ...(unchanged ? { unchanged: true } : {}), reactivatedOccurrence: { ...row, occurrence_id: occurrenceId, status: "ACTIVE", reason: extra.booking.notes ?? null, zoom_soft_cancelled: false }, calendarSync });
             if (occurrence.status === "ACTIVE") return reactivated(occurrence, true);
-            try { await verifyRecurringExtraProvider(db, extra); }
-            catch (error) {
+            const authorized = async () => { try { await ensureClassAccess(user, classId); if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, occurrenceId); return true; } catch { return false; } };
+            const commit = recurringExtraCommitGuard(extra);
+            const guard = `id=? AND class_id=? AND type='EXTRA' AND status='CANCELLED' AND COALESCE(teacher_id,'')=? AND COALESCE(class_slot_id,'')=? AND lesson_date=? AND start_time=? AND end_time=?
+              AND EXISTS(SELECT 1 FROM classes c WHERE c.id=lesson_instances.class_id AND c.status='ACTIVE')
+              AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id)
+              AND ${commit.sql}`;
+            const guardValues = [occurrenceId, classId, occurrence.teacher_id ?? "", occurrence.class_slot_id ?? "", occurrence.lesson_date, occurrence.start_time, occurrence.end_time, ...commit.values];
+            let changed = false;
+            try {
+              // Same account-qualified Zoom series lock, read-only provider verification (GET only), time-conflict
+              // check and commit-time permission recheck as Regular Soft Restore. Never a Zoom write.
+              await withRecurringExtraLock(db, extra, user.id, async () => {
+                await verifyRecurringExtraProvider(db, extra);
+                if (await recurringExtraTimeBusy(db, extra)) throw Object.assign(new Error("The Extra time is now booked on this Zoom account. Resolve the conflicting BrightPath booking before restoring it."), { code: "ZOOM_V3_BLOCKED" });
+                if (!await authorized()) throw Object.assign(new Error("Current lesson permission denied."), { code: "ZOOM_V3_BLOCKED" });
+                const qrRevision = Number((await db.prepare("SELECT qr_revision FROM lesson_instances WHERE id=?").bind(occurrenceId).first<Record<string, unknown>>())?.qr_revision ?? 0);
+                const writes = await db.batch([
+                  db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_RESTORED','LESSON_INSTANCE',id,? FROM lesson_instances WHERE ${guard}`)
+                    .bind(id(), user.id, JSON.stringify({ scheduledTeacherId: occurrence.teacher_id ?? null, operatorTeacherId: user.teacherId ?? null, zoomRecurringExtra: true, providerWrites: 0 }), ...guardValues),
+                  db.prepare(`UPDATE lesson_instances SET status='ACTIVE',reason=?,updated_at=CURRENT_TIMESTAMP WHERE ${guard}`).bind(extra.booking.notes ?? null, ...guardValues),
+                  db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND qr_revision=?").bind(qrRevision, occurrenceId, classId, qrRevision + 1),
+                ]);
+                changed = Number(writes[1].meta.changes) === 1;
+              });
+            } catch (error) {
               const blocked = error instanceof Error && "code" in error && (error as { code: unknown }).code === "ZOOM_V3_BLOCKED";
               return Response.json({ error: blocked ? `${(error as Error).message} The lesson remains cancelled.` : "The Zoom occurrence could not be verified. The lesson remains cancelled; retry Restore.", code: blocked ? "ZOOM_EXTRA_RESTORE_BLOCKED" : "ZOOM_EXTRA_RESTORE_UNVERIFIED" }, { status: blocked ? 409 : 502 });
             }
-            const guard = `id=? AND class_id=? AND type='EXTRA' AND status='CANCELLED' AND COALESCE(teacher_id,'')=? AND COALESCE(class_slot_id,'')=? AND lesson_date=? AND start_time=? AND end_time=?
-              AND EXISTS(SELECT 1 FROM classes c WHERE c.id=lesson_instances.class_id AND c.status='ACTIVE')
-              AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`;
-            const guardValues = [occurrenceId, classId, occurrence.teacher_id ?? "", occurrence.class_slot_id ?? "", occurrence.lesson_date, occurrence.start_time, occurrence.end_time];
-            const qrRevision = Number((await db.prepare("SELECT qr_revision FROM lesson_instances WHERE id=?").bind(occurrenceId).first<Record<string, unknown>>())?.qr_revision ?? 0);
-            const writes = await db.batch([
-              db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_RESTORED','LESSON_INSTANCE',id,? FROM lesson_instances WHERE ${guard}`)
-                .bind(id(), user.id, JSON.stringify({ scheduledTeacherId: occurrence.teacher_id ?? null, operatorTeacherId: user.teacherId ?? null, zoomRecurringExtra: true, providerWrites: 0 }), ...guardValues),
-              db.prepare(`UPDATE lesson_instances SET status='ACTIVE',reason=?,updated_at=CURRENT_TIMESTAMP WHERE ${guard}`).bind(extra.booking.notes ?? null, ...guardValues),
-              db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND qr_revision=?").bind(qrRevision, occurrenceId, classId, qrRevision + 1),
-            ]);
             const current = await db.prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=?").bind(occurrenceId, classId).first<Record<string, unknown>>();
             if (current?.status !== "ACTIVE") return Response.json({ error: "The lesson changed during Restore. Refresh before retrying.", code: "LESSON_RESTORE_CONFLICT" }, { status: 409 });
-            const changed = Number(writes[1].meta.changes) === 1;
             const calendarEligible = changed && String(current.lesson_date) >= malaysiaNow().date && Boolean(current.calendar_sync_enabled);
             if (calendarEligible) deferLifecycleCalendarSync([occurrenceId], "restore_lesson");
             return reactivated(current, !changed, calendarEligible ? "PENDING" : "SKIPPED");

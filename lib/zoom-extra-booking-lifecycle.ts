@@ -315,6 +315,49 @@ export async function recurringExtraIdentity(db: ApplicationDatabase, lesson: Ro
   return { kind: 'OK', booking, state };
 }
 
+export type RecurringExtra = Extract<RecurringExtraIdentity, { kind: 'OK' }>;
+
+/**
+ * Serialize a BrightPath-only Soft Cancel / Restore with every other lifecycle operation on the same
+ * Zoom parent meeting (the same account-qualified lock Regular Soft Cancel/Restore, Replacement and
+ * Edit use). A busy lock fails closed; the lock is always released, and never touches Zoom.
+ */
+export async function withRecurringExtraLock<T>(db: ApplicationDatabase, extra: RecurringExtra, actorId: string, work: () => Promise<T>): Promise<T> {
+  const owner = { key: `zoom-extra-soft:${String(extra.booking.approved_lesson_id)}`, resource: extra.state.resource };
+  await lockZoomV3Series(owner, actorId, db);
+  try {
+    return await work();
+  } finally {
+    await db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?")
+      .bind(JSON.stringify({ owner: null }), zoomV3SeriesLockKey(owner.resource), JSON.stringify({ owner: owner.key })).run();
+  }
+}
+
+/** Restoring must not double-book the Class Zoom account (the released time may have been taken). */
+export async function recurringExtraTimeBusy(db: ApplicationDatabase, extra: RecurringExtra) {
+  return zoomV3ExtraTimeBusy(db, extra.booking, extra.state.resource.account);
+}
+
+/**
+ * Commit-time predicate for the exact lesson update, evaluated inside the same atomic statement: this
+ * operation still owns the series lock, the published receipt is byte-identical, and the booking still
+ * names this exact lesson, account and meeting. Any drift makes the write match zero rows.
+ */
+export function recurringExtraCommitGuard(extra: RecurringExtra) {
+  const { booking, state } = extra;
+  return {
+    sql: `EXISTS(SELECT 1 FROM audit_logs lk WHERE lk.id=? AND lk.metadata=?)
+      AND EXISTS(SELECT 1 FROM audit_logs rc WHERE rc.id=? AND rc.metadata=?)
+      AND EXISTS(SELECT 1 FROM zoom_booking_requests zb WHERE zb.id=? AND zb.approved_lesson_id=? AND zb.lesson_type='EXTRA' AND zb.provider_meeting_kind='RECURRING'
+        AND zb.status='BOOKED' AND zb.provider_status='BOOKED' AND zb.provider_account_key=? AND CAST(zb.provider_meeting_id AS TEXT)=? AND zb.class_id=? AND zb.teacher_id=?)`,
+    values: [
+      zoomV3SeriesLockKey(state.resource), JSON.stringify({ owner: `zoom-extra-soft:${String(booking.approved_lesson_id)}` }),
+      state.key, JSON.stringify(state),
+      booking.id, booking.approved_lesson_id, state.resource.account, state.resource.meetingId, booking.class_id, booking.teacher_id,
+    ],
+  };
+}
+
 /** Read-only provider check (GET only) that the exact moved occurrence still exists at the saved schedule. */
 export async function verifyRecurringExtraProvider(db: ApplicationDatabase, identity: Extract<RecurringExtraIdentity, { kind: 'OK' }>) {
   const { state, booking } = identity;

@@ -7,6 +7,7 @@ import { zoomRepairFixture } from './support/zoom-repair-runtime.mjs';
 
 const classId = 'qa-fixed';
 const sourceId = 'qa-zoom-source';
+const seriesLock = 'zoom-v3-lock:ZOOM_ACCOUNT_1:5151';
 const writes = h => h.calls.filter(call => ['PATCH', 'POST', 'DELETE'].includes(call.method));
 const read = async (h, sql, values = []) => (await h.exec(sql, values)).results[0];
 
@@ -282,17 +283,21 @@ for (const postgres of [false, true]) test(`recurring Extra Cancel and Restore t
   assert.equal(writes(h).length, providerWrites);
 });
 
-for (const postgres of [false, true]) test(`concurrent Extra Cancel and Restore are idempotent (${postgres ? 'PostgreSQL' : 'SQLite'})`, async t => {
+for (const postgres of [false, true]) test(`concurrent Extra Cancel and Restore transition exactly once (${postgres ? 'PostgreSQL' : 'SQLite'})`, async t => {
   const { h, act, extraId, lesson } = await publishedExtra(t, postgres);
-  const cancels = await Promise.all([act('qa-admin', 'cancel_lesson'), act('qa-admin', 'cancel_lesson'), act('qa-admin', 'cancel_lesson')]);
-  assert.deepEqual(cancels.map(result => result.status), [200, 200, 200], JSON.stringify(cancels));
+  // The Zoom series lock may turn a loser away with a retryable 409; it must never write twice or leave the lock held.
+  const settled = results => {
+    for (const result of results) assert.ok(result.status === 200 || (result.status === 409 && /^ZOOM_EXTRA_(CANCEL|RESTORE)_BLOCKED$/.test(result.body.code)), JSON.stringify(result));
+    assert.ok(results.some(result => result.status === 200), JSON.stringify(results));
+  };
+  settled(await Promise.all([act('qa-admin', 'cancel_lesson'), act('qa-admin', 'cancel_lesson'), act('qa-admin', 'cancel_lesson')]));
   assert.equal((await lesson()).status, 'CANCELLED');
   assert.equal(Number((await read(h, "SELECT COUNT(*) count FROM audit_logs WHERE action='LESSON_CANCELLED' AND entity_id=?", [extraId])).count), 1);
-  const restores = await Promise.all([act('qa-admin', 'restore_lesson'), act('qa-admin', 'restore_lesson'), act('qa-admin', 'restore_lesson')]);
-  assert.deepEqual(restores.map(result => result.status), [200, 200, 200], JSON.stringify(restores));
+  settled(await Promise.all([act('qa-admin', 'restore_lesson'), act('qa-admin', 'restore_lesson'), act('qa-admin', 'restore_lesson')]));
   assert.equal((await lesson()).status, 'ACTIVE');
   assert.equal(Number((await read(h, "SELECT COUNT(*) count FROM audit_logs WHERE action='LESSON_RESTORED' AND entity_id=?", [extraId])).count), 1);
   assert.equal(writes(h).length, 1);
+  assert.equal((await read(h, 'SELECT metadata FROM audit_logs WHERE id=?', [seriesLock])).metadata, JSON.stringify({ owner: null }));
 });
 
 test('Restore fails closed on provider, mapping, booking and receipt drift and leaves the Extra CANCELLED', async t => {
@@ -460,4 +465,112 @@ test('Regular and Replacement lessons are not routed through the Extra handlers'
   assert.notEqual(regular.body.code, 'ZOOM_EXTRA_RESTORE_BLOCKED');
   assert.ok(!/ZOOM_EXTRA/.test(JSON.stringify(regular.body)));
   assert.equal(writes(h).length, 1);
+});
+
+const lockOwner = async h => JSON.parse((await read(h, 'SELECT metadata FROM audit_logs WHERE id=?', [seriesLock])).metadata).owner;
+
+test('Extra Cancel and Restore share the Zoom series lock with other lifecycle operations and always release it', async t => {
+  const { h, act, lesson, extraId } = await publishedExtra(t);
+  assert.equal(await lockOwner(h), null);
+  await h.exec('UPDATE audit_logs SET metadata=? WHERE id=?', [JSON.stringify({ owner: 'another-lifecycle-operation' }), seriesLock]);
+  const busyCancel = await act('qa-admin', 'cancel_lesson');
+  assert.equal(busyCancel.status, 409, JSON.stringify(busyCancel));
+  assert.equal(busyCancel.body.code, 'ZOOM_EXTRA_CANCEL_BLOCKED');
+  assert.equal((await lesson()).status, 'ACTIVE');
+  assert.equal(await lockOwner(h), 'another-lifecycle-operation', 'a lock this operation did not take is never released');
+
+  await h.exec('UPDATE audit_logs SET metadata=? WHERE id=?', [JSON.stringify({ owner: null }), seriesLock]);
+  assert.equal((await act('qa-admin', 'cancel_lesson')).status, 200);
+  assert.equal(await lockOwner(h), null);
+
+  await h.exec('UPDATE audit_logs SET metadata=? WHERE id=?', [JSON.stringify({ owner: 'another-lifecycle-operation' }), seriesLock]);
+  const busyRestore = await act('qa-admin', 'restore_lesson');
+  assert.equal(busyRestore.status, 409, JSON.stringify(busyRestore));
+  assert.equal(busyRestore.body.code, 'ZOOM_EXTRA_RESTORE_BLOCKED');
+  assert.equal((await lesson()).status, 'CANCELLED');
+  await h.exec('UPDATE audit_logs SET metadata=? WHERE id=?', [JSON.stringify({ owner: null }), seriesLock]);
+  assert.equal((await act('qa-admin', 'restore_lesson')).status, 200);
+  assert.equal(await lockOwner(h), null);
+  assert.equal((await lesson()).id, extraId);
+  assert.equal(writes(h).length, 1);
+});
+
+test('Extra Cancel verifies the exact provider occurrence read-only and fails closed, releasing the lock', async t => {
+  const x = await publishedExtra(t);
+  const { h, meeting, act, lesson } = x;
+  const refused = async (label, status, code) => {
+    const result = await act('qa-admin', 'cancel_lesson');
+    assert.equal(result.status, status, `${label}: ${JSON.stringify(result)}`);
+    assert.equal(result.body.code, code, label);
+    assert.equal((await lesson()).status, 'ACTIVE', label);
+    assert.equal(Number((await read(h, "SELECT COUNT(*) count FROM audit_logs WHERE action='LESSON_CANCELLED'")).count), 0, label);
+    assert.equal(writes(h).length, 1, label);
+    assert.equal(await lockOwner(h), null, label);
+  };
+  const before = h.calls.length;
+  const moved = meeting.occurrences[0].start_time;
+  meeting.occurrences[0].start_time = `${h.deps.addDays(h.date, 3)}T15:00:00+08:00`;
+  await refused('schedule drift', 409, 'ZOOM_EXTRA_CANCEL_BLOCKED');
+  meeting.occurrences[0].start_time = moved;
+  const occurrence = meeting.occurrences.shift();
+  await refused('occurrence deleted at provider', 409, 'ZOOM_EXTRA_CANCEL_BLOCKED');
+  meeting.occurrences.unshift(occurrence);
+  const hostId = meeting.host_id;
+  meeting.host_id = 'another-host';
+  await refused('host drift', 409, 'ZOOM_EXTRA_CANCEL_BLOCKED');
+  meeting.host_id = hostId;
+  h.meetings.delete('ZOOM_ACCOUNT_1:5151');
+  await refused('meeting unreachable', 502, 'ZOOM_EXTRA_CANCEL_UNVERIFIED');
+  h.meetings.set('ZOOM_ACCOUNT_1:5151', meeting);
+  assert.ok(h.calls.slice(before).length > 0 && h.calls.slice(before).every(call => call.method === 'GET'));
+  assert.equal((await act('qa-admin', 'cancel_lesson')).status, 200);
+});
+
+test('Restore is refused while the released time is booked on the same Zoom account', async t => {
+  const { h, act, lesson, body } = await publishedExtra(t);
+  assert.equal((await act('qa-admin', 'cancel_lesson')).status, 200);
+  await h.exec(`INSERT INTO zoom_booking_requests(id,class_id,teacher_id,lesson_type,status,provider_status,provider_account_key,lesson_date,start_time,end_time)
+    VALUES('busy-booking',?,'qa-ngck','EXTRA','BOOKED','BOOKED','ZOOM_ACCOUNT_1',?,'15:30','16:00')`, [classId, body.lessonDate]);
+  const blocked = await act('qa-admin', 'restore_lesson');
+  assert.equal(blocked.status, 409, JSON.stringify(blocked));
+  assert.equal(blocked.body.code, 'ZOOM_EXTRA_RESTORE_BLOCKED');
+  assert.match(blocked.body.error, /already booked|now booked/i);
+  assert.equal((await lesson()).status, 'CANCELLED');
+  assert.equal(await lockOwner(h), null);
+  await h.exec("DELETE FROM zoom_booking_requests WHERE id='busy-booking'");
+  assert.equal((await act('qa-admin', 'restore_lesson')).status, 200);
+  assert.equal(writes(h).length, 1);
+});
+
+for (const action of ['cancel_lesson', 'restore_lesson']) test(`Extra ${action} rechecks Teacher permission and frozen state at commit, so a change after verification writes nothing`, async t => {
+  const cancel = action === 'cancel_lesson';
+  const drifts = {
+    'Teacher assignment revoked': () => h.exec("DELETE FROM class_teachers WHERE class_id='qa-fixed' AND teacher_id='qa-ngck'"),
+    'booking identity changed': () => h.exec("UPDATE zoom_booking_requests SET provider_meeting_id='9999' WHERE id=?", [body.bookingId]),
+    'Attendance started': () => h.exec(`INSERT INTO attendance_sessions(id,class_id,teacher_id,lesson_instance_id,status,qr_token_hash,qr_access_code,expires_at)
+      VALUES('late-session',?,'qa-ngck',?,'OPEN','late-hash','late-code','2099-01-01T00:00:00Z')`, [classId, extraId]),
+  };
+  const { h, act, lesson, body, extraId } = await publishedExtra(t);
+  if (!cancel) assert.equal((await act('qa-admin', 'cancel_lesson')).status, 200);
+  const expected = cancel ? 'ACTIVE' : 'CANCELLED';
+  const audit = cancel ? 'LESSON_CANCELLED' : 'LESSON_RESTORED';
+  const baseline = Number((await read(h, 'SELECT COUNT(*) count FROM audit_logs WHERE action=?', [audit])).count);
+  for (const [label, drift] of Object.entries(drifts)) {
+    const revert = {
+      'Teacher assignment revoked': () => h.exec("INSERT INTO class_teachers(class_id,teacher_id) VALUES('qa-fixed','qa-ngck')"),
+      'booking identity changed': () => h.exec("UPDATE zoom_booking_requests SET provider_meeting_id='5151' WHERE id=?", [body.bookingId]),
+      'Attendance started': () => h.exec("DELETE FROM attendance_sessions WHERE id='late-session'"),
+    }[label];
+    let armed = true;
+    h.hook(async call => { if (armed && call.method === 'GET' && call.path === '/v2/meetings/5151') { armed = false; await drift(); } });
+    const result = await act(label === 'Teacher assignment revoked' ? 'ngck' : 'qa-admin', action);
+    h.hook(null);
+    assert.equal(result.status, 409, `${label}: ${JSON.stringify(result)}`);
+    assert.equal((await lesson()).status, expected, label);
+    assert.equal(Number((await read(h, 'SELECT COUNT(*) count FROM audit_logs WHERE action=?', [audit])).count), baseline, label);
+    assert.equal(await lockOwner(h), null, label);
+    assert.equal(writes(h).length, 1, label);
+    await revert();
+  }
+  assert.equal((await act('qa-admin', action)).status, 200);
 });
