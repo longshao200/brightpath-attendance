@@ -278,6 +278,97 @@ export async function extraZoomMeetingResource(db: ApplicationDatabase, booking:
   return provider.join_url;
 }
 
+export type RecurringExtraIdentity =
+  | { kind: 'NONE' }
+  | { kind: 'BLOCKED'; message: string }
+  | { kind: 'OK'; booking: Row; state: Receipt };
+
+/**
+ * Exact identity of an approved recurring Zoom Extra: the booking, the lesson row
+ * and the durable PUBLISHED move receipt must all agree. Read-only. `NONE` means
+ * the lesson is not a recurring Zoom Extra; `BLOCKED` means it is one whose
+ * identity cannot be proven, so a caller must fail closed.
+ */
+export async function recurringExtraIdentity(db: ApplicationDatabase, lesson: Row): Promise<RecurringExtraIdentity> {
+  if (lesson.type !== 'EXTRA') return { kind: 'NONE' };
+  const booking = await db.prepare("SELECT * FROM zoom_booking_requests WHERE approved_lesson_id=? AND lesson_type='EXTRA' AND provider_meeting_kind='RECURRING' LIMIT 1")
+    .bind(lesson.id).first<Row>();
+  if (!booking) return { kind: 'NONE' };
+  const unproven = (message: string): RecurringExtraIdentity => ({ kind: 'BLOCKED', message });
+  const state = await read<Receipt>(db, receiptKey(booking.id));
+  if (!state || state.phase !== 'PUBLISHED' || state.kind !== 'EXTRA' || state.bookingId !== booking.id
+    || state.lessonId !== lesson.id || !state.verifiedOccurrenceId) {
+    return unproven('The recurring Extra has no published provider receipt for this exact lesson.');
+  }
+  const { resource } = state;
+  try {
+    if (booking.status !== 'BOOKED' || booking.provider_status !== 'BOOKED' || booking.class_id !== lesson.class_id
+      || booking.teacher_id !== lesson.teacher_id || booking.provider_account_key !== resource.account
+      || String(booking.provider_meeting_id) !== resource.meetingId
+      || String(lesson.class_slot_id ?? '') !== String(resource.slotId ?? '')
+      || !same(schedule(booking), state.after) || !same(schedule(lesson), state.after)) {
+      return unproven('The recurring Extra booking, lesson and provider receipt no longer match.');
+    }
+  } catch {
+    return unproven('The recurring Extra schedule could not be verified.');
+  }
+  return { kind: 'OK', booking, state };
+}
+
+export type RecurringExtra = Extract<RecurringExtraIdentity, { kind: 'OK' }>;
+
+/**
+ * Serialize a BrightPath-only Soft Cancel / Restore with every other lifecycle operation on the same
+ * Zoom parent meeting (the same account-qualified lock Regular Soft Cancel/Restore, Replacement and
+ * Edit use). A busy lock fails closed; the lock is always released, and never touches Zoom.
+ */
+export async function withRecurringExtraLock<T>(db: ApplicationDatabase, extra: RecurringExtra, actorId: string, work: () => Promise<T>): Promise<T> {
+  const owner = { key: `zoom-extra-soft:${String(extra.booking.approved_lesson_id)}`, resource: extra.state.resource };
+  await lockZoomV3Series(owner, actorId, db);
+  try {
+    return await work();
+  } finally {
+    await db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?")
+      .bind(JSON.stringify({ owner: null }), zoomV3SeriesLockKey(owner.resource), JSON.stringify({ owner: owner.key })).run();
+  }
+}
+
+/** Restoring must not double-book the Class Zoom account (the released time may have been taken). */
+export async function recurringExtraTimeBusy(db: ApplicationDatabase, extra: RecurringExtra) {
+  return zoomV3ExtraTimeBusy(db, extra.booking, extra.state.resource.account);
+}
+
+/**
+ * Commit-time predicate for the exact lesson update, evaluated inside the same atomic statement: this
+ * operation still owns the series lock, the published receipt is byte-identical, and the booking still
+ * names this exact lesson, account and meeting. Any drift makes the write match zero rows.
+ */
+export function recurringExtraCommitGuard(extra: RecurringExtra) {
+  const { booking, state } = extra;
+  return {
+    sql: `EXISTS(SELECT 1 FROM audit_logs lk WHERE lk.id=? AND lk.metadata=?)
+      AND EXISTS(SELECT 1 FROM audit_logs rc WHERE rc.id=? AND rc.metadata=?)
+      AND EXISTS(SELECT 1 FROM zoom_booking_requests zb WHERE zb.id=? AND zb.approved_lesson_id=? AND zb.lesson_type='EXTRA' AND zb.provider_meeting_kind='RECURRING'
+        AND zb.status='BOOKED' AND zb.provider_status='BOOKED' AND zb.provider_account_key=? AND CAST(zb.provider_meeting_id AS TEXT)=? AND zb.class_id=? AND zb.teacher_id=?)`,
+    values: [
+      zoomV3SeriesLockKey(state.resource), JSON.stringify({ owner: `zoom-extra-soft:${String(booking.approved_lesson_id)}` }),
+      state.key, JSON.stringify(state),
+      booking.id, booking.approved_lesson_id, state.resource.account, state.resource.meetingId, booking.class_id, booking.teacher_id,
+    ],
+  };
+}
+
+/** Read-only provider check (GET only) that the exact moved occurrence still exists at the saved schedule. */
+export async function verifyRecurringExtraProvider(db: ApplicationDatabase, identity: Extract<RecurringExtraIdentity, { kind: 'OK' }>) {
+  const { state, booking } = identity;
+  const current = await resolveExtraZoomSeries(db, String(booking.class_id), state.resource.slotId ?? undefined);
+  if (!same(current, { slotId: state.resource.slotId, account: state.resource.account, meetingId: state.resource.meetingId, hostId: state.resource.hostId })) {
+    return blocked('The Class Zoom mapping changed since this Extra was published.');
+  }
+  const provider = await meeting(state.resource);
+  captureZoomOccurrence(provider, state.resource, state.after, state.verifiedOccurrenceId);
+}
+
 export async function processApprovedZoomExtras(
   db: ApplicationDatabase,
   published: (result: NonNullable<Awaited<ReturnType<typeof processExtraZoomBooking>>>) => Promise<void>,
