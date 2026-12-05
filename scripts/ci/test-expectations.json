@@ -986,8 +986,8 @@
       "todo": 0
     },
     "tests/shared-class-components-runtime.test.mjs": {
-      "tests": 30,
-      "passed": 30,
+      "tests": 32,
+      "passed": 32,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1802,8 +1802,8 @@
       "todo": 0
     },
     "tests/zoom-extra-recurring.test.mjs": {
-      "tests": 8,
-      "passed": 8,
+      "tests": 19,
+      "passed": 19,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
