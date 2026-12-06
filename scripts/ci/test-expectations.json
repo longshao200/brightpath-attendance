@@ -745,6 +745,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/qr-lifecycle.test.mjs": {
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/qr-live-navigation.test.mjs": {
       "tests": 2,
       "passed": 2,
@@ -994,8 +1002,8 @@
       "todo": 0
     },
     "tests/shared-class-components-runtime.test.mjs": {
-      "tests": 30,
-      "passed": 30,
+      "tests": 32,
+      "passed": 32,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1810,8 +1818,8 @@
       "todo": 0
     },
     "tests/zoom-extra-recurring.test.mjs": {
-      "tests": 8,
-      "passed": 8,
+      "tests": 24,
+      "passed": 24,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2196,6 +2204,14 @@
     "tests/zoom-slot-reconciliation.test.mjs": {
       "tests": 4,
       "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-soft-restore-qr.test.mjs": {
+      "tests": 9,
+      "passed": 9,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

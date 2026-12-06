@@ -25,6 +25,30 @@ Direct consumers: Class Detail, Teacher Settings, public QR, Start QR, live rost
 - Check-in starts at scheduled start, ends strictly before `min(first_success + snapshotted duration, scheduled end + 15 minutes)`. Before activation only the hard cutoff applies. Malaysia timing reuses the existing cross-midnight lesson window. Public mutation SQL rechecks the database wall clock after lock acquisition.
 - Downloads remain allowed strictly before scheduled end + 15 minutes, including after a QR countdown expired. They retain that same expired credential; they cannot renew it. QR expiry does not close/finalize Attendance or mark anyone Absent. Manual records, Lesson Note and Finalize remain available under their existing rules.
 
+## QR lifecycle (approved unified rules)
+
+One set of rules for every Platform (Zoom, Google Meet, Microsoft Teams, Other) and for Regular and Extra lessons, Weekly Slot and One-Class alike. The credential is the row in `lesson_qr_credentials` plus the lesson's `qr_revision`; a credential is valid while it is not revoked and its revision equals the lesson's.
+
+| Operation | Credential, token, original expiry | Check-in | Download QR | Attendance records |
+| --- | --- | --- | --- | --- |
+| Soft Cancel | Preserved. `qr_revision` is handed back after the status change | Blocked: every check-in path requires `status='ACTIVE'` | Lesson leaves the list | Untouched |
+| Restore | Same credential, same token, same expiry | Allowed again | Lesson is listed again and downloads the same token | Untouched |
+| Deactivate QR | Preserved: no rotation, no revision change, no expiry change | Blocked (HTTP 410 on `/api/qr`; Start QR refused) | Blocked until Activate | Kept; the round stays OPEN; manual Attendance still works |
+| Activate QR | Same credential resumes. The expiry is not extended: a running first-check-in countdown keeps counting while paused | Allowed again | Allowed again | Untouched |
+| Reset QR (`reset_qr`) | Old QR permanently invalid, a new QR must be downloaded or started | New QR only | New QR | OPEN round is retired and its marks audited (previous Deactivate behaviour) |
+
+Implementation notes:
+
+- `deactivate_qr`, `activate_qr` and `reset_qr` are separate `/api/app` actions. `deactivate_qr` no longer calls `resetLessonQr`; Reset is `reset_qr`. An already-open old client that still sends `deactivate_qr` now pauses instead of resetting.
+- The pause is the audit row `qr-deactivated:<identity>:<qr_revision>` (no schema change, no migration). Keying it by the revision means a Reset or any material change supersedes it automatically. Every check-in write, Start QR and Download QR also re-checks it inside the same transaction. Activate removes the row and writes a `QR_ACTIVATED` history row; `QR_DEACTIVATED` is the pause row itself.
+- Cancel and Restore keep the pause as it was: Restore never re-enables a QR that a teacher deactivated.
+- Permissions are unchanged: Main Admin, the Class team and the exact Substitute (`authorizedQrLesson`). Restore gained no new permission.
+- Cancel/Restore hand-back: `UPDATE lesson_instances SET qr_revision=? WHERE id=? AND status=? AND qr_revision=snapshot+1`. A Reset QR or material change that moved the revision in the meantime no longer matches, so it is never undone. Replacement cancel/restore is out of scope: it moves the QR to another lesson and keeps its own rules.
+- No Zoom, Google Calendar or provider write is added or changed.
+- Concurrency: Deactivate/Activate lock the credential row (`lock_version`) and insert/delete the pause row in one batch guarded on lesson status, revision, token, schedule and permission.
+
+Tests: `tests/qr-lifecycle.test.mjs` (Deactivate/Activate/Reset/permissions/expiry/concurrency, SQLite and PostgreSQL) and `tests/zoom-soft-restore-qr.test.mjs` (Soft Cancel/Restore on Zoom Weekly Slot, Zoom One-Class, non-Zoom Regular and non-Zoom Extra). Real staging and provider QA: NOT RUN.
+
 ## Database and migration review
 
 Additive SQLite `0019_lesson_qr_credentials` and PostgreSQL `0023_lesson_qr_credentials`, with journal entries and both schema models:
@@ -32,7 +56,7 @@ Additive SQLite `0019_lesson_qr_credentials` and PostgreSQL `0023_lesson_qr_cred
 - `teachers.qr_expiry_minutes`, constrained to the five supported options.
 - `lesson_instances.qr_revision`, a monotonic invalidation counter.
 - `lesson_qr_credentials`, one issuance/countdown row per exact occurrence, unique token hash, opaque access code, saved revision/revocation, first successful check-in, duration/deadline snapshot, and a nonnegative transaction lock/assertion counter. It references the existing lesson, not a parallel Attendance model.
-- Material lesson changes (including status, date/time, teacher/substitute, slot and Replacement source) increment the revision even if later changed back. Class archive/status changes revoke issuance. Rotation preserves an existing timer/deadline. Deleting an occurrence cascades only its credential.
+- Material lesson changes (date/time, teacher/substitute, slot, type and Replacement source, and any status change other than the Soft Cancel / Restore pair below) increment the revision even if later changed back. Soft Cancel and Restore of the exact Regular or Extra lesson hand the revision back (see QR lifecycle), so the revision is no longer strictly monotonic across that one pair. Class archive/status changes revoke issuance. Rotation preserves an existing timer/deadline. Deleting an occurrence cascades only its credential.
 - Legacy Session QR URLs/deadlines are backfilled without changing Sessions, records or Notes. Already-issued legacy expiry is never extended or revived; an existing first QR check-in also caps the backfilled deadline at the default 15-minute duration.
 - PostgreSQL uses the private `brightpath` schema, explicit trigger search paths, RLS, and no public/anonymous grants for credentials.
 - `postgres-d1-adapter` translates only explicit QR lock/clock markers to `FOR SHARE` / `clock_timestamp()`; existing transaction and timezone handling remain intact.

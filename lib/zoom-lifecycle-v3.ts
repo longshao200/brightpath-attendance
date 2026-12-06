@@ -263,6 +263,12 @@ async function publish(state: Receipt,actorId: string,authorized: ()=>Promise<bo
     statements.push(pointerStatement(state.original!.id,{...pointer,source:undefined},actorId),pointerStatement(state.lesson.id,{...pointer,cancelled:true},actorId));
   }else if(['SOFT_CANCEL','SOFT_RESTORE'].includes(state.kind)){
     statements.push(db.prepare("UPDATE lesson_instances SET status=?,reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(state.kind==='SOFT_CANCEL'?'CANCELLED':'ACTIVE',state.kind==='SOFT_CANCEL'?(state.payload.reason??state.lesson.reason??null):null,state.lesson.id));
+    // The database bumps qr_revision on every status change, which would leave the printed QR credential stale
+    // (rejected at check-in, flagged revoked, and silently rotated on the next download). Soft Cancel/Restore keep
+    // the exact lesson identity, and a CANCELLED lesson cannot check in, so hand the revision back, but only if
+    // nothing else (e.g. a QR reset) moved it since the snapshot.
+    const revision=Number(state.lesson.qr_revision);
+    if(Number.isSafeInteger(revision))statements.push(db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND status=? AND qr_revision=?").bind(revision,state.lesson.id,state.kind==='SOFT_CANCEL'?'CANCELLED':'ACTIVE',revision+1));
     statements.push(pointerStatement(state.lesson.id,pointer,actorId));
   }else{
     const target=state.payload.target as Row;
