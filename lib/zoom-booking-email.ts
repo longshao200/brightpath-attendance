@@ -65,7 +65,7 @@ export function zoomBookingEmailHtml(details: string[][], reviewUrl: string) {
             <tr><td colspan="2" style="padding:0 20px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="height:1px;border-top:1px solid #dfe7f2;font-size:1px;line-height:1px;">&nbsp;</td></tr></table></td></tr>
             <tr><td colspan="2" style="padding:16px 20px 20px;"><p style="${labelStyle}">Zoom Account</p><p style="${valueStyle}">${value("Zoom Account")}</p></td></tr>
           </table>
-          <p style="margin:16px 0;color:#607492;font-size:12px;">Submitted (Malaysia time): ${value("Submitted (Malaysia time)")}</p>
+          <p style="margin:16px 0;color:#607492;font-size:12px;">${fields["Requested by"] ? `Requested by: ${value("Requested by")}<br>` : ""}Submitted (Malaysia time): ${value("Submitted (Malaysia time)")}</p>
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-top:22px;"><tr><td align="center" bgcolor="#2563a6" style="background-color:#2563a6;border-radius:8px;mso-padding-alt:16px 24px;">
             <a href="${escape(reviewUrl)}" style="display:block;padding:16px 24px;border:1px solid #2563a6;border-radius:8px;color:#ffffff;font-size:16px;line-height:22px;font-weight:700;text-align:center;text-decoration:none;">Review Booking&nbsp; &#8594;</a>
           </td></tr></table>
@@ -90,9 +90,9 @@ export async function notifyPendingZoomBooking(db: ApplicationDatabase, runtime:
     const issue = emailConfigurationIssue(runtime);
     if (issue) { console.error("brightpath_zoom_booking_email",{requestId:bookingId,outcome:"NOT_CONFIGURED",reason:issue}); return; }
     const configuration = stagingEmailConfiguration(runtime);
-    const row = await db.prepare(`SELECT c.name AS class_name,t.english_name AS teacher_name,z.lesson_type,z.lesson_date,z.start_time,z.end_time,z.provider_account_key,z.created_at
+    const row = await db.prepare(`SELECT c.name AS class_name,t.english_name AS teacher_name,(SELECT rt.english_name FROM audit_logs src JOIN accounts ra ON ra.id=src.account_id JOIN teachers rt ON rt.id=ra.teacher_id WHERE src.entity_id=z.id AND src.entity_type='ZOOM_BOOKING' AND src.action='ZOOM_BOOKING_SOURCE' AND ra.role='TEACHER' ORDER BY src.id LIMIT 1) AS requester_name,z.lesson_type,z.lesson_date,z.start_time,z.end_time,z.provider_account_key,z.created_at
       FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id JOIN teachers t ON t.id=z.teacher_id
-      WHERE z.id=? AND z.status='PENDING' AND EXISTS (SELECT 1 FROM audit_logs source JOIN accounts requester ON requester.id=source.account_id WHERE source.entity_id=z.id AND source.entity_type='ZOOM_BOOKING' AND source.action='ZOOM_BOOKING_SOURCE' AND requester.role='TEACHER' AND requester.teacher_id=z.teacher_id)`).bind(bookingId).first<Record<string, unknown>>();
+      WHERE z.id=? AND z.status='PENDING' AND EXISTS (SELECT 1 FROM audit_logs source JOIN accounts requester ON requester.id=source.account_id WHERE source.entity_id=z.id AND source.entity_type='ZOOM_BOOKING' AND source.action='ZOOM_BOOKING_SOURCE' AND requester.role='TEACHER')`).bind(bookingId).first<Record<string, unknown>>();
     if (!row) return;
     const recipients = await db.prepare("SELECT id,recovery_email FROM accounts WHERE role='MAIN_ADMIN' AND status='ACTIVE' ORDER BY id").all<Record<string,unknown>>();
     const date = row.lesson_date instanceof Date ? row.lesson_date.toISOString().slice(0,10) : String(row.lesson_date).slice(0,10);
@@ -101,6 +101,7 @@ export async function notifyPendingZoomBooking(db: ApplicationDatabase, runtime:
     url.searchParams.set("zoomDate",date);
     const details = [
       ["Class",String(row.class_name)], ["Teacher",String(row.teacher_name)],
+      ...(row.requester_name && row.requester_name !== row.teacher_name ? [["Requested by",String(row.requester_name)]] : []),
       ["Booking Type",String(row.lesson_type)], ["Date",date],
       ["Time",`${String(row.start_time).slice(0,5)}–${String(row.end_time).slice(0,5)} (Malaysia time)`],
       ["Zoom Account",zoomProviderAccountLabel(row.provider_account_key)],
