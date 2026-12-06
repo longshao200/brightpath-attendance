@@ -48,6 +48,10 @@ function replaceQuestionParameters(sql: string) {
 
 export function translateSqlForPostgres(source: string) {
   const portableAggregates = source
+    .replace(/strftime\('%Y-%m-%d','now','\+8 hours','-1 day'\)/g, "TO_CHAR((clock_timestamp() AT TIME ZONE 'Asia/Kuala_Lumpur') - INTERVAL '1 day','YYYY-MM-DD')")
+    .replace(/strftime\('%w','now','\+8 hours','-1 day'\)/g, "TO_CHAR((clock_timestamp() AT TIME ZONE 'Asia/Kuala_Lumpur') - INTERVAL '1 day','D')::integer - 1")
+    .replace(/strftime\('%Y-%m-%d','now','\+8 hours'\)/g, "TO_CHAR(clock_timestamp() AT TIME ZONE 'Asia/Kuala_Lumpur','YYYY-MM-DD')")
+    .replace(/strftime\('%H:%M:%S','now','\+8 hours'\)/g, "TO_CHAR(clock_timestamp() AT TIME ZONE 'Asia/Kuala_Lumpur','HH24:MI:SS')")
     // ALL MARKED grace uses the database clock after acquiring session locks.
     .replace(/strftime\(\s*'%Y-%m-%dT%H:%M:%fZ'\s*,\s*s\.all_marked_at\s*,\s*'\+5 minutes'\s*\)/gi, "(s.all_marked_at + INTERVAL '5 minutes')")
     .replace(/\/\* qr-lock \*\//g, "FOR SHARE")

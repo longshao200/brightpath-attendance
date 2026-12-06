@@ -1,3 +1,4 @@
+import { retireAutoArchiveStatement } from '../../lib/class-auto-archive.ts';
 import * as lessonPlatform from '../../lib/lesson-platform.mjs';
 import {timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings} from '../../lib/database-operation-timing.ts';
 import { captureZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '../../lib/zoom-occurrence-v3.mjs';
@@ -22,7 +23,7 @@ const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',impor
 const extraHelperSource=readFileSync(new URL('../../lib/zoom-extra-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const extraHelperNames=['approveExtraZoomBooking','extraZoomMeetingResource','processApprovedZoomExtras','processExtraZoomBooking','resolveExtraZoomSeries','recurringExtraIdentity','verifyRecurringExtraProvider','withRecurringExtraLock','recurringExtraTimeBusy','recurringExtraCommitGuard'];
 export function compile(source, dependencies = {}, result = '') {
-  dependencies = { ...lessonPlatform, ...zoomAccountMigration, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
+  dependencies = { retireAutoArchiveStatement, ...lessonPlatform, ...zoomAccountMigration, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if(/withTeacherLabelColor/.test(source))dependencies={withTeacherLabelColor,...dependencies};
   if (!dependencies.finalizeAttendanceStatements && /finalizeAttendanceStatements|attendanceSessionLocks/.test(source)) {

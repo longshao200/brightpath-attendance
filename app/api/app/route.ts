@@ -1,3 +1,4 @@
+import { retireAutoArchiveStatement } from "@/lib/class-auto-archive";
 import { createZoomSoftReplacement, removeZoomSoftReplacement, zoomSoftReplacementFor } from '@/lib/zoom-lifecycle-v3';
 import { activateLessonQr, deactivateLessonQr, resetLessonQr } from "@/lib/qr-reset";
 import { zoomImportOwnershipSelect, zoomImportDisposition } from "@/lib/zoom-import.mjs";
@@ -649,6 +650,7 @@ export async function GET(request: Request) {
       db
         .prepare(
           `SELECT c.*, CASE WHEN c.status IN ('ARCHIVED','REMOVED') THEN 'ARCHIVED' ELSE c.status END AS status,
+            EXISTS(SELECT 1 FROM audit_logs aa WHERE aa.entity_type='CLASS' AND aa.entity_id=c.id AND aa.action IN ('CLASS_AUTO_ARCHIVED','CLASS_AUTO_ARCHIVED_DONE')) AS auto_archived,
             t.english_name AS teacher_name,
             EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE') AS teacher_calendar_connected,
             COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE' LIMIT 1),0) AS teacher_calendar_sync_default_enabled,
@@ -1446,7 +1448,7 @@ export async function POST(request: Request) {
             const rolledBack = /^(23|40)/.test(code) || code === 'P0001' || (sqliteCode & 255) === 19 || (error instanceof Error && /constraint/i.test(error.message));
             return Response.json({error:"The local Restore could not be confirmed. No Zoom resource was changed. Check the Class state before retrying.",code:rolledBack?'ZOOM_RESTORE_SAVE_FAILED':'ZOOM_RESTORE_SAVE_UNCONFIRMED',...(rolledBack?{classMutationCommitted:false}:{})},{status:503});
           }
-        } else if (!alreadyActive) await db.prepare("UPDATE classes SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('REMOVED','ARCHIVED')").bind(classId).run();
+        } else if (!alreadyActive) await db.batch([db.prepare("UPDATE classes SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('REMOVED','ARCHIVED')").bind(classId), retireAutoArchiveStatement(db,classId)]);
         try {
           // Archived Classes are excluded from the rolling materializer. Rebuild
           // their current window before selecting lessons for provider restore.
@@ -1511,6 +1513,7 @@ export async function POST(request: Request) {
         // No Zoom provider operation: retain series, slot, booking and restore identities.
         const ownedMappings = recovery.calendarMappings.filter((row) => row.google_event_id);
         try { await db.batch([
+          retireAutoArchiveStatement(db,classId),
           db.prepare("DELETE FROM lesson_calendar_links WHERE lesson_instance_id IN (SELECT id FROM lesson_instances WHERE class_id=?)").bind(classId),
           // Attendance stays attached to its original Class/slot/occurrence/session.
           // Retain the FK parents as an inaccessible archived recovery anchor.
