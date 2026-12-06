@@ -38,5 +38,7 @@ export async function publishCommittedUpdate(db: ApplicationDatabase, env: Updat
   // Recipient IDs stay server-side. No Class/Student/session identifiers, names,
   // notes, roster, QR token or provider credentials enter the channel payload.
   const outcomes = await Promise.allSettled([...recipients].map(account => env.TEACHER_UPDATES!.getByName(account).notify(capture.changed, committedAt, account === capture.actorAccountId ? mutationId : undefined)));
-  console.info("brightpath_update_publication", { recipients: recipients.size, failed: outcomes.filter(item => item.status === "rejected").length, publication_ms: Date.now() - committedAt });
+  const failed = outcomes.filter(item => item.status === "rejected").length;
+  console.info("brightpath_update_publication", { recipients: recipients.size, failed, publication_ms: Date.now() - committedAt });
+  return { failed };
 }

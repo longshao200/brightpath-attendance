@@ -6,7 +6,7 @@ for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'}: reset audits marks
  const started=await h.start('lesson');assert.equal(started.status,200,JSON.stringify(started));
  const sessionId=started.body.sessionId,token=new URL(started.body.url,'https://qa.test').searchParams.get('token');
  await h.exec("INSERT INTO attendance_records(id,attendance_session_id,student_id,class_id,student_name_snapshot,status,method)VALUES('marked',?,'a','class','Same Name','PRESENT','MANUAL_CORRECTION')",[sessionId]);
- const reset=()=>h.app({action:'deactivate_qr',occurrenceId:'lesson',sessionId});
+ const reset=()=>h.app({action:'reset_qr',occurrenceId:'lesson',sessionId});
  assert.equal((await reset()).status,200);
  assert.equal((await h.db.prepare('SELECT COUNT(*) AS n FROM attendance_sessions').first()).n,0);
  assert.equal((await h.db.prepare('SELECT COUNT(*) AS n FROM attendance_records').first()).n,0);
@@ -21,10 +21,10 @@ for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'}: reset audits marks
  assert.equal((await h.db.prepare('SELECT COUNT(*) AS n FROM attendance_sessions').first()).n,1);
  assert.notEqual((await h.get(token)).status,200);
  h.actor({id:'teacher-a-account',role:'TEACHER',teacherId:'outside'});
- assert.equal((await h.app({action:'deactivate_qr',occurrenceId:'lesson',sessionId:rounds[0].body.sessionId})).status,403);
+ assert.equal((await h.app({action:'reset_qr',occurrenceId:'lesson',sessionId:rounds[0].body.sessionId})).status,403);
  h.actor({id:'teacher-a-account',role:'TEACHER',teacherId:'alice'});
  await h.exec("UPDATE attendance_sessions SET status='CLOSED'");
- assert.equal((await h.app({action:'deactivate_qr',occurrenceId:'lesson',sessionId:rounds[0].body.sessionId})).status,409);
+ assert.equal((await h.app({action:'reset_qr',occurrenceId:'lesson',sessionId:rounds[0].body.sessionId})).status,409);
 });
 for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'}: reset rollback, concurrent QR, exact occurrence and expiry guards`,async t=>{
  const h=await qrHarness(t,{pg});await h.settings(5);
@@ -33,7 +33,7 @@ for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'}: reset rollback, co
  const selection=(await h.get(token)).body.students[0].selection;
  await h.exec("INSERT INTO lesson_instances(id,class_id,teacher_id,type,lesson_date,start_time,end_time)VALUES('sibling','class','alice','EXTRA','2026-10-19','18:00','18:30')");
  const sibling=await h.start('sibling');
- const reset=()=>h.app({action:'deactivate_qr',occurrenceId:'lesson',sessionId});
+ const reset=()=>h.app({action:'reset_qr',occurrenceId:'lesson',sessionId});
  h.failAt(7);assert.ok((await reset()).status>=400);h.failAt(-1);
  assert.equal((await h.db.prepare('SELECT status FROM attendance_sessions WHERE id=?').bind(sessionId).first()).status,'OPEN');
  assert.equal((await h.get(token)).status,200);
@@ -44,6 +44,6 @@ for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'}: reset rollback, co
  assert.notEqual((await h.post({token,selection})).status,201);
  const restart=await h.start('lesson');assert.equal(restart.status,200);
  h.clock('2026-10-19T10:06:00Z');
- assert.equal((await h.app({action:'deactivate_qr',occurrenceId:'lesson',sessionId:restart.body.sessionId})).status,409);
+ assert.equal((await h.app({action:'reset_qr',occurrenceId:'lesson',sessionId:restart.body.sessionId})).status,409);
  assert.equal((await h.start('lesson')).status,409,'reset cannot extend original first-check-in expiry');
 });

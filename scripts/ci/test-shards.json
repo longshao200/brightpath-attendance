@@ -2,8 +2,8 @@
   "sourceSha": "f993353a74fc74692a4307e3cf7b915008f7b360",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    592118.008585,
-    614773.1430440002
+    613485.233253,
+    614773.1430440001
   ],
   "timingsMs": {
     "tests/zoom-lifecycle-v3.test.mjs": 58133.426487,
@@ -18,6 +18,7 @@
     "tests/attendance-all-marked-grace.test.mjs": 23633.016684,
     "tests/student-bulk-removal-runtime.test.mjs": 23422.510962,
     "tests/zoom-regular-restore-v2-guard.test.mjs": 21635.25109,
+    "tests/class-auto-archive.test.mjs": 21367.224668,
     "tests/attendance-auto-finalize.test.mjs": 20824.044938,
     "tests/teacher-update-api-runtime.test.mjs": 20213.745552,
     "tests/zoom-booking-email.test.mjs": 20211.491048,
@@ -283,7 +284,9 @@
     "tests/team-class-reminder-recipients.test.mjs": 53666.866,
     "tests/zoom-duration-resolver.test.mjs": 6709.6695,
     "tests/zoom-copy-and-switch-sync.test.mjs": 18600.38641,
-    "tests/teacher-label-colors.test.mjs": 4992.935194
+    "tests/teacher-label-colors.test.mjs": 4992.935194,
+    "tests/zoom-soft-restore-qr.test.mjs": 13996.727208,
+    "tests/qr-lifecycle.test.mjs": 8822.27985
   },
   "shards": [
     [
@@ -301,6 +304,7 @@
       "tests/calendar-recipient-migrations-runtime.test.mjs",
       "tests/calendar-response-repair.test.mjs",
       "tests/centre-timetable-behavior.test.mjs",
+      "tests/class-auto-archive.test.mjs",
       "tests/class-create-staging-regressions.test.mjs",
       "tests/class-edit-save-sync-runtime.test.mjs",
       "tests/class-enrolled-student-count.test.mjs",
@@ -426,6 +430,7 @@
       "tests/zoom-schedule-read-races-runtime.test.mjs",
       "tests/zoom-scheduling-board.test.mjs",
       "tests/zoom-slot-reconciliation.test.mjs",
+      "tests/zoom-soft-restore-qr.test.mjs",
       "tests/zoom-two-account-phase2-phase3.test.mjs"
     ],
     [
@@ -475,6 +480,7 @@
       "tests/post-qa-recovery.test.mjs",
       "tests/qa-first-batch.test.mjs",
       "tests/qr-download-selection.test.mjs",
+      "tests/qr-lifecycle.test.mjs",
       "tests/qr-live-navigation.test.mjs",
       "tests/qr-names-runtime.test.mjs",
       "tests/qr-page-revalidation.test.mjs",

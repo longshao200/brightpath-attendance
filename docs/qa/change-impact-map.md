@@ -16,6 +16,7 @@ Canonical project brain:
 | --- | --- | --- | --- |
 | Teacher invitation, resend, activation | teacher identity, pending/active login, email attempt, activation token | actual Resend provider and Teacher inbox, role projection | INV, AUTH, TCH |
 | Login, logout, recovery, Teacher View | auth session, account status, role checks | Teacher Dashboard, Settings, Reports permissions | AUTH, TCH, DASH, CAL |
+| QR lifecycle: Soft Cancel / Restore, Deactivate / Activate, Reset QR (`deactivate_qr`, `activate_qr`, `reset_qr`) | credential row + `qr_revision`, check-in guards, Start/Download QR, permissions, Attendance retained; see `docs/qa/qr-workflow/README.md` | Zoom Cancel/Restore (V3), recurring Extra, Replacement identity (out of scope), History, peer refresh; no provider or Calendar write | QR-01, LES, ZM, HIS, RF |
 | Dashboard lesson actions | exact lesson, time/state, session identity | Class Detail, QR/Manual, History, peer UI | DASH, QR, HIS, RF |
 | Teacher edit/archive/restore | teacher identity, assignments, authorization | lessons, Zoom, Attendance History, Calendar permissions | TCH, CLS, AUTH, HIS |
 | Student enrolment or bulk removal | stable student identity, active enrolment, receipt | Class roster, QR, Reports, Recovery, historical records | STU, CLS, QR, RPT, REC |

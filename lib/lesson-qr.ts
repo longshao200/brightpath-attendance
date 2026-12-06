@@ -10,6 +10,9 @@ export const qrPolicyTeacherSql = `COALESCE(
  (SELECT id FROM teachers WHERE id=li.teacher_id AND status='ACTIVE'),
  (SELECT id FROM teachers WHERE id=c.teacher_id AND status='ACTIVE'),
  (SELECT ct.teacher_id FROM class_teachers ct JOIN teachers pt ON pt.id=ct.teacher_id AND pt.status='ACTIVE' WHERE ct.class_id=c.id ORDER BY ct.created_at,ct.teacher_id LIMIT 1))`;
+// QR lifecycle (see docs/qa/qr-workflow/README.md): Deactivate pauses check-in for the exact credential revision
+// without touching the token, expiry, revision or Attendance. The pause is the audit_logs row
+// 'qr-deactivated:<identity>:<qr_revision>', so a Reset or any material change (revision bump) supersedes it.
 // Identity follows the exact Regular source; schedule, policy and Attendance
 // always follow li (the effective occurrence). Ambiguous/broken links fail closed.
 export const qrIdentityLessonSql = `CASE WHEN li.type='REPLACEMENT' THEN
@@ -25,7 +28,8 @@ export const qrLessonSql = `SELECT li.*,c.name AS class_name,c.subject,c.status 
  t.english_name AS teacher_name,COALESCE(t.qr_expiry_minutes,0) AS configured_minutes,
  s.id AS session_id,s.status AS session_status,s.all_marked_at,s.qr_access_code AS session_access_code,
  COALESCE(q.active_lesson_instance_id,q.lesson_instance_id) AS qr_active_lesson_id,
- q.manual_activated_at,q.manual_cutoff_at,q.token_hash,q.access_code,q.revision AS credential_revision,q.revoked,q.first_check_in_at,q.duration_minutes,q.qr_expires_at
+ q.manual_activated_at,q.manual_cutoff_at,q.token_hash,q.access_code,q.revision AS credential_revision,q.revoked,q.first_check_in_at,q.duration_minutes,q.qr_expires_at,
+ CASE WHEN EXISTS(SELECT 1 FROM audit_logs qd WHERE qd.id='qr-deactivated:'||q.lesson_instance_id||':'||CAST(li.qr_revision AS TEXT)) THEN 1 ELSE 0 END AS qr_deactivated
  FROM lesson_instances li JOIN classes c ON c.id=li.class_id
  LEFT JOIN teachers t ON t.id=${qrPolicyTeacherSql}
  LEFT JOIN attendance_sessions s ON s.lesson_instance_id=li.id
@@ -46,6 +50,7 @@ export function qrLessonEligible(row: Record<string, unknown>) {
 export async function issueLessonQr(user: AppUser, occurrenceId: string) {
   const row = await authorizedQrLesson(user, occurrenceId);
   if (!qrLessonEligible(row) || !qrWindow(row).downloadable) throw new Error("This lesson is unavailable for QR download.");
+  if (row.qr_deactivated) throw new Error("This QR is deactivated. Activate QR first.");
   await (await prepareLessonQrIssuance(user,row)).run();
   const issued = await authorizedQrLesson(user, occurrenceId);
   if (!qrLessonEligible(issued) || !qrWindow(issued).downloadable || issued.revoked || issued.qr_active_lesson_id !== issued.id || issued.credential_revision !== issued.qr_revision || !issued.access_code) throw new Error("This lesson changed. Refresh and select it again.");

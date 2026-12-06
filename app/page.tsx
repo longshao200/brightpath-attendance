@@ -732,6 +732,7 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
   const [confirmFinalize, setConfirmFinalize] = useState(false);
   const [sessionLive, setSessionLive] = useState(true);
   const [qrTimeValid, setQrTimeValid] = useState(true);
+  const [qrDeactivated, setQrDeactivated] = useState(Boolean(Number(session.qr_deactivated ?? 0)));
   const [qrExpiresAt, setQrExpiresAt] = useState(session.qr_expires_at);
   const attendanceMutationLock = useRef(false);
   const requestVersion = useRef(0);
@@ -767,6 +768,7 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
         appliedVersion.current = version;
         setRoster(result.roster);
         setQrExpiresAt(result.qrExpiresAt);
+        setQrDeactivated(Boolean(result.qrDeactivated));
         lastRosterRead.current = Date.now();
         setRosterLoading(false);
         draft.current.receive(result.lessonNote);
@@ -827,7 +829,7 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
     return () => window.clearInterval(timer);
   }, [session.lesson_date, session.start_time, session.end_time, session.manual_activated_at, session.manual_cutoff_at, qrExpiresAt]);
   const qrUrl = typeof window === "undefined" ? "" : `${window.location.origin}/qr?token=${session.qr_access_code}`;
-  const qrAvailable = Boolean(Number(session.qr_available ?? 1)) && sessionLive && isOpen && qrTimeValid;
+  const qrAvailable = Boolean(Number(session.qr_available ?? 1)) && sessionLive && isOpen && qrTimeValid && !qrDeactivated;
   const pendingCount = roster.filter((row) => (row.status === "PENDING" || row.status === "PENDING_ACTIVATION")).length;
   const qrCheckedInCount = roster.filter((row) => row.method === "QR" && row.check_in_time).length;
   const presentCount = roster.filter((row) => ["PRESENT", "LATE"].includes(String(row.status))).length;
@@ -856,11 +858,20 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
       attendanceMutationLock.current = false;
     }
   }
-  async function deactivateQr() {
+  // Reset QR replaces the QR: the old one is permanently invalid and the round restarts.
+  async function resetQr() {
     if (!isOpen || attendanceMutationLock.current) return;
     attendanceMutationLock.current=true;setBusy(true);setError("");
-    try { await post({action:"deactivate_qr",occurrenceId:session.lesson_instance_id,sessionId:session.id}); close(); }
-    catch(err){setError(err instanceof Error?err.message:"Unable to deactivate QR.");}
+    try { await post({action:"reset_qr",occurrenceId:session.lesson_instance_id,sessionId:session.id}); close(); }
+    catch(err){setError(err instanceof Error?err.message:"Unable to reset QR.");}
+    finally{setBusy(false);attendanceMutationLock.current=false;}
+  }
+  // Deactivate / Activate QR pause and resume the same QR. Attendance, the token and the expiry are untouched.
+  async function setQrPaused(pause: boolean) {
+    if (!isOpen || attendanceMutationLock.current) return;
+    attendanceMutationLock.current=true;setBusy(true);setError("");
+    try { await post({action:pause?"deactivate_qr":"activate_qr",occurrenceId:session.lesson_instance_id,sessionId:session.id}); setQrDeactivated(pause); }
+    catch(err){setError(err instanceof Error?err.message:pause?"Unable to deactivate QR.":"Unable to activate QR.");}
     finally{setBusy(false);attendanceMutationLock.current=false;}
   }
   async function finish() {
@@ -912,8 +923,8 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
             ) : (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-left text-amber-900">
                 <AlertCircle className="size-6" />
-                <p className="mt-3 font-semibold">Student QR is closed</p>
-                <p className="mt-2 text-sm leading-6">The QR deadline has passed or Attendance was finalized. Open Attendance History to edit finalized statuses and Lesson Notes.</p>
+                <p className="mt-3 font-semibold">{qrDeactivated ? "Student QR is deactivated" : "Student QR is closed"}</p>
+                <p className="mt-2 text-sm leading-6">{qrDeactivated ? "Check-in is paused. Activate QR to resume the same QR; Attendance already recorded is kept." : "The QR deadline has passed or Attendance was finalized. Open Attendance History to edit finalized statuses and Lesson Notes."}</p>
               </div>
             )}
             <div className="mt-4">
@@ -986,7 +997,8 @@ function LiveSession({ session, close, post, onProjection, viewHistory }: { sess
         {remoteNote !== null && <div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><p>Lesson Note changed elsewhere. Your draft was kept.</p><details><summary>Latest saved Note</summary><p className="whitespace-pre-wrap">{remoteNote}</p></details><div className="mt-2 flex gap-2"><Button size="sm" variant="outline" onClick={()=>draft.current.useRemote()}>Use latest saved Note</Button>{isOpen && <Button size="sm" variant="outline" onClick={()=>{draft.current.keepDraft();void draft.current.save().catch(err=>setError(err instanceof Error?err.message:"Note could not be saved."));}}>Keep my draft</Button>}</div></div>}
         {error && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
         <div className="flex justify-end">
-          {isOpen && <Button variant="outline" disabled={busy} onClick={()=>void deactivateQr()}>Deactivate QR</Button>}
+          {isOpen && <Button variant="outline" disabled={busy} onClick={()=>void setQrPaused(!qrDeactivated)}>{qrDeactivated?"Activate QR":"Deactivate QR"}</Button>}
+          {isOpen && <Button variant="outline" disabled={busy} onClick={()=>void resetQr()}>Reset QR</Button>}
           {status === "CLOSED" && viewHistory ? <Button onClick={viewHistory}><History/> View History</Button> : <Button variant="destructive" disabled={busy || !isOpen || remoteNote !== null} onClick={() => setConfirmFinalize(true)}>Close Session & Finalize</Button>}
         </div>
         {confirmFinalize && <ConfirmationDialog title="Finalize Attendance?" description="Remaining Pending students will be marked Absent. You can edit statuses and Lesson Notes later in Attendance History." confirmLabel="Finalize" workingLabel="Finalizing…" icon={CheckCircle2} onConfirm={finish} close={() => setConfirmFinalize(false)}/>}
@@ -2490,6 +2502,8 @@ function ClassDetail({ classRow, data, post, refresh, close, schedule, scheduleR
       return String(original?.occurrence_status ?? original?.status)==='REPLACED' ? <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row,true)}><RotateCcw/>{busy===String(row.occurrence_key)?'Recovering…':'Retry original Regular recovery'}</Button> : <span className="px-2 py-1 text-sm text-slate-500">No Attendance action</span>;
     }
     if(state==='CANCELLED'&&row.type==='REPLACEMENT'&&row.platform_type==='ZOOM')return <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row,true)}><RotateCcw/>{busy===String(row.occurrence_key)?'Recovering…':'Retry original Regular recovery'}</Button></div>;
+    // Approved recurring Zoom Extra only: BrightPath-only Restore of the exact lesson. Legacy one-off Zoom Extras stay terminal.
+    if (state === "CANCELLED" && row.type === "EXTRA" && Boolean(row.zoom_extra_recurring)) return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
     if ((state === "CANCELLED" || (state === "REPLACED" && !linkedReplacement(row))) && (row.type === "REGULAR" || row.platform_type !== "ZOOM")) return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
     if (state === "REPLACED") { const replacement=linkedReplacement(row); return replacement ? <Button size="sm" variant="outline" onClick={()=>setReplacedLessonTarget({original:row,replacement})}><Eye/> View Replacement</Button> : <span className="px-2 py-1 text-sm text-slate-500">Replacement unavailable</span>; }
     if (state === "CANCELLED") return <span className="px-2 py-1 text-sm text-slate-500">No Attendance action</span>;
@@ -3719,7 +3733,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
               ) : (
                 <EmptyState icon={BookOpen} title="No active Classes" detail="Create a Class to begin managing lessons and attendance." />
               )}
-              <div className="mt-7 rounded-2xl border bg-white"><button className="flex w-full items-center justify-between p-4 font-semibold" onClick={()=>setArchivedClassesOpen((open)=>!open)}>Archived Classes ({data.removedClasses.length})<ChevronDown className={`transition ${archivedClassesOpen?"rotate-180":""}`}/></button>{archivedClassesOpen&&<div className="grid gap-3 border-t p-4 md:grid-cols-2">{data.removedClasses.length?data.removedClasses.map((classRow)=><article key={String(classRow.id)} className="rounded-xl border bg-slate-50 p-4"><div className="flex items-start justify-between"><div><strong>{String(classRow.name)}</strong><p className="text-sm text-slate-500">{String(classRow.subject)}</p></div><StatusPill value="ARCHIVED"/></div><div className="mt-3 flex gap-2"><Button size="sm" variant="outline" onClick={()=>openClassDetail(classRow)}><Eye/> View</Button><Button size="sm" variant="outline" onClick={()=>setRestoreClassTarget(classRow)}><RotateCcw/> Restore Class</Button></div></article>):<p className="text-sm text-slate-500">No archived Classes.</p>}</div>}</div>
+              <div className="mt-7 rounded-2xl border bg-white"><button className="flex w-full items-center justify-between p-4 font-semibold" onClick={()=>setArchivedClassesOpen((open)=>!open)}>Archived Classes ({data.removedClasses.length})<ChevronDown className={`transition ${archivedClassesOpen?"rotate-180":""}`}/></button>{archivedClassesOpen&&<div className="grid gap-3 border-t p-4 md:grid-cols-2">{data.removedClasses.length?data.removedClasses.map((classRow)=><article key={String(classRow.id)} className="rounded-xl border bg-slate-50 p-4"><div className="flex items-start justify-between"><div><strong>{String(classRow.name)}</strong><p className="text-sm text-slate-500">{String(classRow.subject)}</p></div><div className="flex flex-wrap gap-2"><StatusPill value="ARCHIVED"/>{Boolean(classRow.auto_archived)&&<span className="rounded-full bg-blue-100 px-2 py-1 text-xs font-medium text-blue-800">Auto Archived</span>}</div></div><div className="mt-3 flex gap-2"><Button size="sm" variant="outline" onClick={()=>openClassDetail(classRow)}><Eye/> View</Button><Button size="sm" variant="outline" onClick={()=>setRestoreClassTarget(classRow)}><RotateCcw/> Restore Class</Button></div></article>):<p className="text-sm text-slate-500">No archived Classes.</p>}</div>}</div>
             </section>
           )}
           {view === "attendance" && (
