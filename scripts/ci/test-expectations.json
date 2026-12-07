@@ -1,5 +1,5 @@
 {
-  "sourceSha": "cabba0c984d186bd70e8689fc749e54264c7c7c0",
+  "sourceSha": "e10d617721ff4ca16cdc4e4d77ce2b8bcfcff8bc",
   "files": {
     "tests/account-theme-runtime.test.mjs": {
       "tests": 11,
@@ -1817,6 +1817,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-extra-account3.test.mjs": {
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-extra-recurring.test.mjs": {
       "tests": 24,
       "passed": 24,
@@ -2209,7 +2217,7 @@
       "cancelled": 0,
       "todo": 0
     },
-    "tests/zoom-soft-restore-qr.test.mjs": {
+    "tests/zoom-slot-series-expiry.test.mjs": {
       "tests": 9,
       "passed": 9,
       "failed": 0,
@@ -2217,7 +2225,7 @@
       "cancelled": 0,
       "todo": 0
     },
-    "tests/zoom-slot-series-expiry.test.mjs": {
+    "tests/zoom-soft-restore-qr.test.mjs": {
       "tests": 9,
       "passed": 9,
       "failed": 0,
