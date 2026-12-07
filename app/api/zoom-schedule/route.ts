@@ -12,7 +12,7 @@ import { syncLessonToGoogle } from "@/lib/google-calendar-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { env, waitUntil } from "cloudflare:workers";
 import { getDb, requireUser } from "@/lib/server-auth";
-import { capacityConflict, validateZoomBookingInput } from "@/lib/zoom-scheduling.mjs";
+import { capacityConflict, normalizeZoomWallClock, validateZoomBookingInput } from "@/lib/zoom-scheduling.mjs";
 import { eligibleZoomReplacementLessons } from "@/lib/zoom-replacement-booking.mjs";
 import { withZoomAccountLabel } from "@/lib/zoom-account-occupancy.mjs";
 import { savedZoomReplacementHost } from "@/lib/zoom-one-off-booking";
@@ -455,9 +455,10 @@ async function handlePost(request: Request) {
       }
     }
     if (body.action === "submit") {
-      const classId = clean(body.classId), type = clean(body.type), lessonDate = clean(body.lessonDate), startTime = clean(body.startTime), endTime = clean(body.endTime);
+      const classId = clean(body.classId), type = clean(body.type), lessonDate = clean(body.lessonDate), startTime = normalizeZoomWallClock(clean(body.startTime)), endTime = normalizeZoomWallClock(clean(body.endTime));
 
-      validateZoomBookingInput({ type, lessonDate, startTime, endTime });
+      try { validateZoomBookingInput({ type, lessonDate, startTime, endTime }); }
+      catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Select a valid Date and Time.", code: "ZOOM_BOOKING_INVALID_INPUT" }, { status: 400 }); }
       if (type === "EXTRA" && [body.originalLessonId, body.originalProviderAccountKey, body.originalMeetingId].some((value) => clean(value))) return Response.json({ error: "An Extra booking must not retain a Replacement source." }, { status: 400 });
       const classRow = await db.prepare(`SELECT c.* FROM classes c WHERE c.id=? AND c.status='ACTIVE' LIMIT 1`).bind(classId).first<Row>();
       if (!classRow || (user.role === "TEACHER" && !(await bookingTeacherAuthorized(classId, user.teacherId ?? "")))) return Response.json({ error: "Zoom Class not found or access denied." }, { status: 403 });
