@@ -127,7 +127,7 @@ test('approved Extra is a booking, not a lesson: no Class Detail row, awaiting s
   assert.equal(extra.provider_account_key, ACCOUNT);
 });
 
-test('a leftover provider occurrence at the target time blocks the Extra before any PATCH: receipt stays PREPARED, lock is free, nothing is published', async t => {
+test('a leftover provider occurrence at the target time blocks the Extra before any PATCH, receipt, claim or lock', async t => {
   const { h, meeting, body, lessonDate, submit, approve, process, booking, receipt, lock, boardItem } = await setup(t);
   await closedSource(h);
   // The series still holds a Wednesday-style occurrence at the requested time (for example from a disabled Weekly Slot).
@@ -140,10 +140,12 @@ test('a leftover provider occurrence at the target time blocks the Extra before 
   assert.equal(approved.body.awaitingOccurrence, true);
   assert.match(approved.body.providerWarning, /already has an occurrence at the requested time/);
   assert.deepEqual(writes(h), [], 'no provider write when the target time is already occupied');
-  assert.equal((await receipt()).phase, 'PREPARED');
-  assert.deepEqual(await lock(), { owner: null }, 'the series lock is not retained');
+  assert.equal(await receipt(), null, 'no receipt, so no MUTATING state can form');
+  assert.equal(await read(h, "SELECT id FROM audit_logs WHERE id LIKE 'zoom-extra-source:%' OR id LIKE 'zoom-extra-occurrence:%'"), undefined, 'the completed source is not claimed');
+  assert.equal(await read(h, 'SELECT id FROM audit_logs WHERE id=?', [seriesLock]), undefined, 'the series lock is never taken');
   assert.equal((await booking()).provider_status, 'DISABLED');
   assert.equal((await booking()).approved_lesson_id, null);
+  assert.equal(approved.body.published, false);
   assert.equal((await boardItem()).awaiting_provider, true);
   assert.deepEqual(meeting.occurrences.slice(1), siblings);
   assert.deepEqual(meeting.occurrences[0], source);
@@ -152,7 +154,7 @@ test('a leftover provider occurrence at the target time blocks the Extra before 
   await process();
   assert.deepEqual(writes(h), []);
 
-  // After the provider-side occurrence is reconciled by an operator, the same receipt publishes with one PATCH.
+  // After the provider-side occurrence is reconciled by an operator, the same booking publishes with one PATCH.
   meeting.occurrences.pop();
   await process();
   assert.deepEqual(writes(h).map(call => [call.method, call.account]), [['PATCH', ACCOUNT]]);
@@ -239,4 +241,93 @@ test('duplicate approval and processing publish one lesson with one PATCH; Atten
   assert.notEqual(saved.approved_lesson_id, 'meet-extra');
   assert.deepEqual(await snapshot(), before);
   assert.equal((await read(h, "SELECT status FROM lesson_instances WHERE id='meet-extra'")).status, 'ACTIVE');
+});
+
+test('an occupied target never consumes the only completed source: the next Extra with a free target publishes', async t => {
+  const { h, meeting, body, lessonDate, submit, approve, process, booking, receipt } = await setup(t);
+  const free = crypto.randomUUID();
+  await closedSource(h);
+  const laterDate = h.deps.addDays(lessonDate, 7);
+  meeting.occurrences.push({ occurrence_id: 'leftover', start_time: `${lessonDate}T15:00:00+08:00`, duration: 90, status: 'available' });
+  assert.equal((await submit()).status, 201);
+  assert.equal((await submit({ bookingId: free, lessonDate: laterDate })).status, 201);
+  await approve();
+  await approve(free);
+  await process();
+  assert.deepEqual(writes(h).map(call => call.method), ['PATCH']);
+  assert.equal(await receipt(), null);
+  assert.equal((await booking()).approved_lesson_id, null);
+  assert.ok((await booking(free)).approved_lesson_id);
+  assert.equal((await receipt(free)).phase, 'PUBLISHED');
+  assert.equal(Date.parse(meeting.occurrences.find(row => row.occurrence_id !== 'leftover' && Date.parse(row.start_time) === Date.parse(`${laterDate}T15:00:00+08:00`)).start_time), Date.parse(`${laterDate}T15:00:00+08:00`));
+  assert.equal(Date.parse(meeting.occurrences.find(row => row.occurrence_id === 'leftover').start_time), Date.parse(`${lessonDate}T15:00:00+08:00`), 'the leftover occurrence is untouched');
+});
+
+test('one completed source goes to the Extra that is due first, not to whichever booking was touched first', async t => {
+  const { h, body, lessonDate, submit, approve, process, booking } = await setup(t);
+  const later = crypto.randomUUID();
+  assert.equal((await submit({ bookingId: later, lessonDate: h.deps.addDays(lessonDate, 7) })).status, 201);
+  assert.equal((await submit()).status, 201);
+  await approve(later);
+  await approve();
+  // The later booking is first in the rotating updated_at order.
+  await h.exec("UPDATE zoom_booking_requests SET updated_at='2020-01-01 00:00:00' WHERE id=?", [later]);
+  await h.exec("UPDATE zoom_booking_requests SET updated_at='2020-01-02 00:00:00' WHERE id=?", [body.bookingId]);
+  await closedSource(h);
+  await process();
+  assert.equal(writes(h).length, 1);
+  assert.ok((await booking()).approved_lesson_id, 'the earlier target is published');
+  assert.equal((await booking(later)).approved_lesson_id, null);
+});
+
+test('an approved Extra whose time has passed without a source is labelled expired, not left looking booked', async t => {
+  const { h, body, submit, approve, process, booking } = await setup(t);
+  assert.equal((await submit()).status, 201);
+  await approve();
+  const past = h.deps.addDays(h.today, -1);
+  await h.exec("UPDATE zoom_booking_requests SET lesson_date=?,start_time='10:00',end_time='10:30' WHERE id=?", [past, body.bookingId]);
+  const pastWeek = await h.schedule.GET(h.request('qa-admin', `/api/zoom-schedule?weekStart=${past}`));
+  assert.equal(pastWeek.status, 200);
+  const item = (await pastWeek.json()).items.find(row => row.booking_id === body.bookingId);
+  assert.equal(item.status, 'BOOKED');
+  assert.equal(item.awaiting_provider, true);
+  assert.equal(item.provider_confirmation, 'EXPIRED');
+  assert.match(zoomBookingStatusText(item), /time has passed/);
+  assert.equal(zoomProviderWaitLabel(item), 'Approved time has passed');
+  await closedSource(h);
+  await process();
+  assert.deepEqual(writes(h), []);
+  assert.equal((await booking()).approved_lesson_id, null);
+  assert.equal(providerConfirmationFor('MUTATING', true), 'PROVIDER_UNCONFIRMED', 'a possibly applied PATCH is never reported as expired');
+});
+
+test('a Worker-published Extra notifies the app and zoom scopes so Class Detail refreshes without a reload', async t => {
+  const { h, body, submit, approve, boardItem, classDetailExtras } = await setup(t);
+  const { strip } = await import('./support/cross-account-runtime.mjs');
+  const { compile } = await import('./support/route-runtime.mjs');
+  const { updateScopes } = await import('../lib/teacher-update-scopes.mjs');
+  assert.deepEqual(updateScopes('/api/zoom-schedule', 'approve'), ['app', 'zoom']);
+  assert.equal((await submit()).status, 201);
+  assert.equal((await approve()).body.awaitingOccurrence, true);
+  assert.deepEqual(await classDetailExtras(), []);
+  await closedSource(h);
+  const workerSource = strip((await readFile(new URL('../worker/index.ts', import.meta.url), 'utf8')).replace('export default worker;', ''));
+  const published = [], notified = [];
+  const worker = compile(workerSource, {
+    ...h.deps,
+    finalizeDueQrAttendance: async () => {},
+    processApprovedZoomExtras: h.extra.processApprovedZoomExtras,
+    syncLessonToGoogle: async () => {},
+    notifyApprovedZoomBooking: async (_db, _env, id) => published.push(id),
+    captureUpdateRecipients: async (_db, path, request) => ({ path, request }),
+    publishCommittedUpdate: async (_db, _env, capture, _request, result) => notified.push({ path: capture.path, action: capture.request.action, classId: capture.request.classId, ok: result.ok, lessonId: result.lessonId }),
+  }, 'return worker;');
+  const pending = [];
+  await worker.scheduled({}, { ENVIRONMENT: 'staging', DB: h.db, ZOOM_ACCOUNT_3_ACCOUNT_ID: 'mock-zoom' }, { waitUntil: work => pending.push(work) });
+  await Promise.all(pending);
+  assert.deepEqual(published, [body.bookingId]);
+  const saved = await h.exec('SELECT approved_lesson_id FROM zoom_booking_requests WHERE id=?', [body.bookingId]);
+  assert.deepEqual(notified, [{ path: '/api/zoom-schedule', action: 'approve', classId, ok: true, lessonId: saved.results[0].approved_lesson_id }]);
+  assert.equal((await classDetailExtras()).length, 1);
+  assert.ok(!(await boardItem()).awaiting_provider);
 });
