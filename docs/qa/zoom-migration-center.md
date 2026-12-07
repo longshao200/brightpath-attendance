@@ -151,3 +151,54 @@ console.log(response.status, await response.json());
 The action validates the exact CREATED receipt, old Account 2 mapping and disabled Account 4 Weekly Slot pointers. It resolves Gmail 02 through Account 4's OAuth context and confirms the existing target has the recorded wrong host. It retains the previous attempt inside the durable receipt before creating a replacement with a new operation marker. A lost POST response resumes that marker under the correct host. Repeated completed requests return the same target. The verified replacement and slot pointers publish in the existing guarded transaction.
 
 Manual QA must confirm both existing meetings retain their original settings, the replacement belongs to Gmail 02, and the Class ID, basic information, Teacher, Students, Weekly Slot IDs, Attendance, Lesson Notes and Google Calendar match the pre-recovery snapshot. Check interrupted recovery, repeated requests and Class Detail/Zoom Schedule links. The Tarran action remains `recover_tarran_host`.
+
+## Revert to the original old Zoom Account 2 meeting (owner request 2026-12-07)
+
+Requirement: the owner asked to move all Classes that were moved from old Zoom Account 2 (`ZOOM_ACCOUNT_2`) to new Zoom Account 2 (`ZOOM_ACCOUNT_4`) back to old Zoom Account 2, and chose to re-link each Class to its **original** old-account meeting (same Meeting ID and join link students already had) rather than create new meetings. This reverses the 2026-11-30 Decision Log replacement requirement; Notion was not readable from this session, so the Decision Log writeback is pending.
+
+Status: source implemented with automated regression tests (`tests/zoom-account2-revert.test.mjs`). No database migration. Staging deployment and real Zoom provider QA are NOT RUN.
+
+### What it does
+
+Two Main Admin, same-origin actions on `/api/zoom-migration-center`, each taking only `classId`:
+
+- `revert_preview`: database reads plus one GET of each original meeting on old Zoom Account 2. Writes nothing.
+- `revert_to_source`: for each COMMITTED `ZOOM_ACCOUNT_2 -> ZOOM_ACCOUNT_4` receipt of the Class (following a committed host recovery such as Tarran's to the meeting actually linked), it re-checks everything and then, in one guarded batch, marks the migration receipt `revertedAt`, writes a `ZOOM_ACCOUNT_REVERT` receipt (`zoom-account-revert:<migration receipt id>`), switches the LINKED mapping back to the original account, meeting and host, and points the Weekly Slot pointers back (`ACTIVE`). A repeated or concurrent request reverts once.
+
+Zoom is only read. No meeting is created, edited, cancelled or deleted: the original meeting, the new-account meeting and any misrouted meeting all stay in Zoom for a separate cleanup decision.
+
+### Fail closed (REVIEW, nothing written)
+
+Archived or missing Class; incomplete receipt or unknown original host; the new-account mapping or the moved Weekly Schedules changed; the original meeting is already mapped elsewhere; a live upcoming Replacement/Extra on the new meeting (or any live RECURRING booking on the new account); upcoming lesson-level Zoom state (Lifecycle V3, Restore, occurrence cancel) referencing the new meeting; original meeting missing, different host, not recurring, deleted/cancelled, without a join link, or with no upcoming dates; old Zoom Account 2 token/API refused (reason carries HTTP status and Zoom code).
+
+Schedule differences between the original meeting and the current Weekly Schedule (topic, duration, start time, weekdays) are returned as `scheduleWarning` and do not block. The mapping's topic snapshot is set to the original meeting's actual topic.
+
+### Known limits
+
+- Occurrence edits made on the new meeting since the move (soft cancels, restores) do not exist on the original meeting; upcoming ones block the revert, past ones are history.
+- Live one-off Replacement/Extra meetings on the new account stay there (counted as `liveOneOffBookingsOnNewAccount`).
+- A later Edit Class save may rename the original meeting to `Class name · subject`, as for any linked meeting.
+- A reverted Class shows NEEDS_REVIEW / `MIGRATION_REVERTED` in the Migration Center and inventory; moving it forward again is refused with 409 until separately reviewed.
+
+### Runbook (after an approved release)
+
+In a signed-in Main Admin tab (Admin View) on staging, one Class at a time:
+
+```js
+const call = (action, classId) => fetch("/api/zoom-migration-center", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, classId }) }).then(async r => [r.status, await r.json()]);
+await call("revert_preview", "<classId>");   // review status, reasons and scheduleWarning with the owner
+await call("revert_to_source", "<classId>"); // only after the owner approves this Class
+```
+
+### Staging provider QA (handoff, all NOT RUN)
+
+| ID | Steps | Expected | Result |
+| --- | --- | --- | --- |
+| RV-01 | Teacher and Main Admin in Teacher View: POST `revert_preview` / `revert_to_source` | 403, nothing written | NOT RUN |
+| RV-02 | Main Admin: `revert_preview` for each moved Class | READY or REVIEW with reasons; no write; Worker logs show only GETs on old Account 2 | NOT RUN |
+| RV-03 | Main Admin: `revert_to_source` for one READY Class | Class Detail and Zoom Schedule join link show the original old-account meeting; both meetings unchanged in Zoom | NOT RUN |
+| RV-04 | Repeat RV-03 request | REVERTED, no Zoom call | NOT RUN |
+| RV-05 | Attendance History, Lesson Notes, Students, Teacher, Weekly Slot IDs, Google Calendar of the reverted Class | Unchanged | NOT RUN |
+| RV-06 | Re-run "Inventory staging Zoom account migration" | Reverted Classes listed on old Account 2 as REVIEW / `MIGRATION_REVERTED` | NOT RUN |
+
+Notion writeback: pending.

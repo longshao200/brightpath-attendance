@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     938272.512784,
-    938265.8572199994
+    964751.85722
   ],
   "timingsMs": {
     "tests/zoom-lifecycle-v3.test.mjs": 98427.71665,
@@ -288,7 +288,8 @@
     "tests/replacement-substitute-archive-lifecycle.test.mjs": 7.637809,
     "tests/regular-zoom-occurrence-actions.test.mjs": 7.493595,
     "tests/lesson-action-required-lifecycle.test.mjs": 7.327338,
-    "tests/rendered-html.test.mjs": 6.752019
+    "tests/rendered-html.test.mjs": 6.752019,
+    "tests/zoom-account2-revert.test.mjs": 26486.0
   },
   "shards": [
     [
@@ -545,6 +546,7 @@
       "tests/wrangler-strict-binding-patch.test.mjs",
       "tests/zoom-account-4-migration.test.mjs",
       "tests/zoom-account2-fixed-lanes-regression.test.mjs",
+      "tests/zoom-account2-revert.test.mjs",
       "tests/zoom-api-connectivity.test.mjs",
       "tests/zoom-archive-account-cleanup-runtime.test.mjs",
       "tests/zoom-booking-email.test.mjs",

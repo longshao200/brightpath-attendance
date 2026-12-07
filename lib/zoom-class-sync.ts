@@ -8,7 +8,7 @@ import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZ
 import { validateZoomWeeklyMeeting, zoomSlotSeriesExpiry, zoomWeeklyRecurrence } from "@/lib/zoom-recurrence.mjs";
 import { isZoomResourceAbsent, removeExactZoomOccurrence, removeOwnedZoomMappings, removeFutureZoomOccurrences, zoomCleanupErrorCode, selectOccurrenceMapping } from "@/lib/zoom-class-lifecycle.mjs";
 import { shouldReconcileZoomSlot } from "@/lib/zoom-slot-reconciliation.mjs";
-import { ZOOM_ACCOUNT_MIGRATION_ACTION, isOpenZoomAccountMigration, zoomAccountMigrationAgenda, zoomAccountMigrationId, zoomMigrationIssueSummary, zoomMigrationMeetingIssues, zoomScheduleIssues, TARRAN_OLD_ZOOM_MEETING, TARRAN_MISROUTED_ZOOM_MEETING } from "@/lib/zoom-account-migration.mjs";
+import { ZOOM_ACCOUNT_MIGRATION_ACTION, isOpenZoomAccountMigration, zoomAccountMigrationAgenda, zoomAccountMigrationId, zoomMigrationIssueSummary, zoomMigrationMeetingIssues, zoomScheduleIssues, TARRAN_OLD_ZOOM_MEETING, TARRAN_MISROUTED_ZOOM_MEETING, ZOOM_ACCOUNT_REVERT_ACTION, ZOOM_REVERT_SOURCE, ZOOM_REVERT_TARGET, zoomAccountRevertCandidates, zoomAccountRevertId } from "@/lib/zoom-account-migration.mjs";
 
 type Row = Record<string, unknown>;
 const MALAYSIA_TIMEZONE = "Asia/Kuala_Lumpur";
@@ -507,6 +507,187 @@ export async function recoverTarranZoomHost(classId: string, actorId: string) {
   }
 
   return migrateZoomClassAccount({ id, raw, state }, frame.desired, frame.linked, actorId, () => {}, "RECOVER_HOST");
+}
+
+export type ZoomAccountRevertItem = {
+  migrationId: string; fromMeetingId: string; currentMeetingId: string; slotIds: string[];
+  status: "READY" | "REVERTED" | "REVIEW"; reasons: string[]; scheduleWarning?: string; liveOneOffBookingsOnNewAccount: number;
+};
+export type ZoomAccountRevertResult = { classId: string; className: string | null; status: "READY" | "REVERTED" | "REVIEW" | "NOTHING_TO_REVERT"; items: ZoomAccountRevertItem[] };
+
+function malaysiaDate(now = Date.now()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: MALAYSIA_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now));
+}
+
+type RevertCandidate = { migrationId: string; recoveryId: string | null; fromMeetingId: string; fromHostId: string; currentMeetingId: string; currentHostId: string;
+  slotIds: string[]; retainedMeetingIds: string[]; reverted: boolean };
+type RevertContext = { candidate: RevertCandidate; raw: string; state: Row; anchor: string; slots: Row[]; hostId: string; topic: string; joinUrl: string; scheduleIssues: string[] };
+
+/**
+ * Everything one revert needs, re-derived from the database (and, when every
+ * local check passes, one GET of the original meeting on old Zoom Account 2).
+ * Any doubt returns REVIEW with reason codes and no context: nothing is written.
+ */
+async function prepareZoomAccountRevert(classId: string, classRow: Row | null, candidate: RevertCandidate, receipts: Row[]): Promise<{ item: ZoomAccountRevertItem; context?: RevertContext }> {
+  const db = getDb(), today = malaysiaDate();
+  const item: ZoomAccountRevertItem = { migrationId: candidate.migrationId, fromMeetingId: candidate.fromMeetingId, currentMeetingId: candidate.currentMeetingId,
+    slotIds: candidate.slotIds, status: "REVIEW", reasons: [], liveOneOffBookingsOnNewAccount: 0 };
+  const review = (...reasons: string[]) => ({ item: { ...item, reasons: [...new Set([...item.reasons, ...reasons])] } });
+  const receipt = receipts.find(row => row.id === candidate.migrationId);
+  const frame = await zoomMigrationFrame(classId);
+  if (candidate.reverted) {
+    const back = frame.linked.some(row => row.provider_account_key === ZOOM_REVERT_TARGET && String(row.zoom_meeting_id) === candidate.fromMeetingId);
+    return back ? { item: { ...item, status: "REVERTED" } } : review("REVERTED_MAPPING_CHANGED");
+  }
+  if (!classRow) return review("CLASS_MISSING");
+  if (classRow.status !== "ACTIVE") item.reasons.push(`CLASS_${String(classRow.status ?? "UNKNOWN")}`);
+  if (!receipt || !candidate.fromMeetingId || !candidate.currentMeetingId || !candidate.slotIds.length) item.reasons.push("RECEIPT_INCOMPLETE");
+  if (!candidate.fromHostId.trim()) item.reasons.push("ORIGINAL_HOST_UNKNOWN");
+  const mapping = frame.linked.find(row => row.provider_account_key === ZOOM_REVERT_SOURCE && String(row.zoom_meeting_id) === candidate.currentMeetingId
+    && String(row.zoom_host_id ?? "") === candidate.currentHostId);
+  if (!mapping) item.reasons.push("NEW_ACCOUNT_MAPPING_CHANGED");
+  // The Weekly Schedules on the linked new-account meeting must be exactly the ones that moved, all live.
+  const slots = frame.desired.filter(slot => slot.provider_account_key === ZOOM_REVERT_SOURCE && slotReferencesMeeting(slot.external_resource_id, candidate.currentMeetingId, slot.class_slot_id));
+  const slotIds = slots.map(slot => String(slot.class_slot_id)).sort();
+  if (JSON.stringify(slotIds) !== JSON.stringify(candidate.slotIds) || slots.some(slot => slot.provider_mapping_status !== "ACTIVE")
+    || (mapping && !slotIds.includes(String(mapping.class_slot_id)))) item.reasons.push("WEEKLY_SCHEDULES_CHANGED");
+  if (slots.some(slot => String(slot.start_time).slice(0,5) !== String(slots[0].start_time).slice(0,5) || String(slot.end_time).slice(0,5) !== String(slots[0].end_time).slice(0,5))) item.reasons.push("SHARED_MEETING_TIMES_DIFFER");
+  const taken = await db.prepare("SELECT 1 AS found FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? LIMIT 1").bind(ZOOM_REVERT_TARGET, candidate.fromMeetingId).first<Row>();
+  if (taken) item.reasons.push("ORIGINAL_MEETING_ALREADY_MAPPED");
+  // Upcoming lesson-level Zoom state on the new-account meeting would not carry over to the original meeting.
+  const bookings = await db.prepare(`SELECT provider_meeting_id,provider_meeting_kind FROM zoom_booking_requests
+    WHERE class_id=? AND status IN ('PENDING','BOOKED') AND lesson_date>=? AND provider_account_key=?`).bind(classId, today, ZOOM_REVERT_SOURCE).all<Row>();
+  if (bookings.results.some(row => String(row.provider_meeting_id ?? "") === candidate.currentMeetingId || row.provider_meeting_kind === "RECURRING")) item.reasons.push("LIVE_BOOKING_ON_NEW_MEETING");
+  item.liveOneOffBookingsOnNewAccount = bookings.results.filter(row => row.provider_meeting_kind === "ONE_OFF" && String(row.provider_meeting_id ?? "") !== candidate.currentMeetingId).length;
+  const occurrences = await db.prepare(`SELECT a.entity_type,a.entity_id FROM audit_logs a WHERE a.action IN ('ZOOM_LIFECYCLE_V3','ZOOM_RESTORE_PROVIDER','ZOOM_OCCURRENCE_CANCEL_TARGET') AND a.metadata LIKE ?
+    AND ((a.entity_type='LESSON_INSTANCE' AND a.entity_id IN (SELECT id FROM lesson_instances WHERE class_id=? AND lesson_date>=?)) OR (a.entity_type='ZOOM_OCCURRENCE' AND a.entity_id LIKE ?))`)
+    .bind(`%${candidate.currentMeetingId}%`, classId, today, `${classId}:%`).all<Row>();
+  // ZOOM_OCCURRENCE keys are classId:slotId:YYYY-MM-DD:HH:MM.
+  if (occurrences.results.some(row => row.entity_type === "LESSON_INSTANCE" || String(/:(\d{4}-\d\d-\d\d):\d\d:\d\d$/.exec(String(row.entity_id))?.[1] ?? "9999-12-31") >= today)) {
+    item.reasons.push("UPCOMING_OCCURRENCE_STATE_ON_NEW_MEETING");
+  }
+  if (item.reasons.length || !mapping || !receipt) return review();
+
+  let meeting: Row;
+  try {
+    const token = await getZoomAccessToken(ZOOM_REVERT_TARGET);
+    meeting = (await getZoomMeeting(ZOOM_REVERT_TARGET, token, Number(candidate.fromMeetingId))).data as unknown as Row;
+  } catch (error) {
+    if (error instanceof ZoomApiError && (error.zoomCode === 3001 || error.status === 404)) return review("ORIGINAL_MEETING_MISSING");
+    if (error instanceof ZoomApiError) return review(`OLD_ACCOUNT_HTTP_${error.status}${error.zoomCode === null ? "" : `_ZOOM_${error.zoomCode}`}`);
+    if (error instanceof ZoomHostConfigurationError) return review("OLD_ACCOUNT_NOT_CONFIGURED");
+    throw error;
+  }
+  if (String(meeting.id) !== candidate.fromMeetingId) item.reasons.push("ORIGINAL_MEETING_IDENTITY");
+  if (meeting.host_id !== candidate.fromHostId) item.reasons.push("ORIGINAL_HOST_CHANGED");
+  if (meeting.type !== 8) item.reasons.push("ORIGINAL_NOT_RECURRING");
+  if (["deleted", "cancelled"].includes(String(meeting.status ?? "").toLowerCase())) item.reasons.push("ORIGINAL_MEETING_INACTIVE");
+  if (!/^https:\/\/([a-z0-9-]+\.)*zoom\.(us|com)\//i.test(String(meeting.join_url ?? ""))) item.reasons.push("ORIGINAL_JOIN_LINK_MISSING");
+  const upcoming = (Array.isArray(meeting.occurrences) ? meeting.occurrences as Row[] : [])
+    .some(occ => String(occ.status ?? "available").toLowerCase() !== "deleted" && Date.parse(String(occ.start_time)) > Date.now());
+  if (!upcoming) item.reasons.push("ORIGINAL_SERIES_HAS_NO_UPCOMING_DATES");
+  if (item.reasons.length) return review();
+
+  const ordered = [...slots].sort((a,b) => String(a.start_date).localeCompare(String(b.start_date)) || String(a.class_slot_id).localeCompare(String(b.class_slot_id)));
+  const input = slotProviderInput(ordered[0]);
+  const issues = zoomScheduleIssues(meeting, { account: ZOOM_REVERT_TARGET, topic: input.topic, duration: input.duration, startTime: String(ordered[0].start_time).slice(0,5),
+    weeklyDays: [...new Set(slots.map(slot => Number(slot.weekday) + 1))].sort((a,b) => a-b).join(","), startDates: slots.map(slot => String(slot.start_date)) });
+  const scheduleWarning = issues.schedule.length ? zoomMigrationIssueSummary({ identity: [], ...issues }) : undefined;
+  return {
+    item: { ...item, status: "READY", ...(scheduleWarning ? { scheduleWarning } : {}) },
+    context: { candidate, raw: String(receipt.raw), state: receipt.state as Row, anchor: String(mapping.class_slot_id), slots, hostId: candidate.fromHostId,
+      topic: String(meeting.topic ?? ""), joinUrl: String(meeting.join_url), scheduleIssues: issues.schedule },
+  };
+}
+
+async function zoomAccountRevertFrame(classId: string) {
+  const db = getDb();
+  const classRow = await db.prepare("SELECT id,name,status FROM classes WHERE id=? LIMIT 1").bind(classId).first<Row>();
+  const receipts = (await db.prepare("SELECT id,metadata FROM audit_logs WHERE action=? AND entity_type='CLASS' AND entity_id=? ORDER BY id")
+    .bind(ZOOM_ACCOUNT_MIGRATION_ACTION, classId).all<Row>()).results
+    .map(row => ({ id: String(row.id), raw: String(row.metadata), state: JSON.parse(String(row.metadata)) as Row }));
+  return { classRow: classRow ?? null, receipts, candidates: zoomAccountRevertCandidates(classId, receipts) as RevertCandidate[] };
+}
+
+function revertSummary(classId: string, classRow: Row | null, items: ZoomAccountRevertItem[]): ZoomAccountRevertResult {
+  const status = !items.length ? "NOTHING_TO_REVERT" : items.some(item => item.status === "REVIEW") ? "REVIEW" : items.every(item => item.status === "REVERTED") ? "REVERTED" : "READY";
+  return { classId, className: classRow ? String(classRow.name ?? "") : null, status, items };
+}
+
+/**
+ * Read-only preview of moving a Class back from new Zoom Account 2
+ * (ZOOM_ACCOUNT_4) to its original old Zoom Account 2 meeting: database reads
+ * and one GET per original meeting, no write of any kind.
+ */
+export async function inspectZoomAccountRevert(classId: string): Promise<ZoomAccountRevertResult> {
+  const { classRow, receipts, candidates } = await zoomAccountRevertFrame(classId);
+  const items: ZoomAccountRevertItem[] = [];
+  for (const candidate of candidates) items.push((await prepareZoomAccountRevert(classId, classRow, candidate, receipts)).item);
+  return revertSummary(classId, classRow, items);
+}
+
+/**
+ * Owner request 2026-12-07: point each completed old -> new Zoom Account 2
+ * move of one Class back at the original old-account meeting every migration
+ * retained. Zoom is only read. The mapping and the Weekly Slot pointers switch
+ * back in one guarded transaction together with the receipts, so a repeated
+ * or concurrent request reverts once. Both Zoom meetings stay as they are.
+ */
+export async function revertZoomAccountToSource(classId: string, actorId: string): Promise<ZoomAccountRevertResult> {
+  const db = getDb();
+  let frame = await zoomAccountRevertFrame(classId);
+  const items: ZoomAccountRevertItem[] = [];
+  for (const migrationId of frame.candidates.map(candidate => candidate.migrationId)) {
+    // Re-read per move: an earlier revert in this loop changed the mappings.
+    frame = await zoomAccountRevertFrame(classId);
+    const candidate = frame.candidates.find(row => row.migrationId === migrationId)!;
+    const prepared = await prepareZoomAccountRevert(classId, frame.classRow, candidate, frame.receipts);
+    if (!prepared.context) { items.push(prepared.item); continue; }
+    const { raw, state, anchor, slots, hostId, topic, joinUrl, scheduleIssues } = prepared.context;
+    const now = new Date().toISOString();
+    const reverted = JSON.stringify({ ...state, revertedAt: now, revertedBy: actorId, revertReceiptId: zoomAccountRevertId(migrationId) });
+    const revertState = {
+      phase: "COMMITTED", classId, migrationId, recoveryId: candidate.recoveryId, fromAccount: ZOOM_REVERT_SOURCE, fromMeetingId: candidate.currentMeetingId,
+      fromHostId: candidate.currentHostId, toAccount: ZOOM_REVERT_TARGET, toMeetingId: candidate.fromMeetingId, toHostId: hostId, joinUrl, slotIds: candidate.slotIds,
+      scheduleWarnings: scheduleIssues, retainedMeetingIds: candidate.retainedMeetingIds, providerWrites: 0, committedAt: now, committedBy: actorId,
+    };
+    const today = malaysiaDate(), commitId = crypto.randomUUID();
+    const guards: { sql: string; values: unknown[] }[] = [
+      { sql: "EXISTS (SELECT 1 FROM audit_logs WHERE id=? AND action=? AND metadata=?)", values: [migrationId, ZOOM_ACCOUNT_MIGRATION_ACTION, reverted] },
+      { sql: "EXISTS (SELECT 1 FROM classes WHERE id=? AND status='ACTIVE')", values: [classId] },
+      { sql: "EXISTS (SELECT 1 FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND COALESCE(zoom_host_id,'')=? AND class_slot_id=? AND disposition='LINKED')",
+        values: [classId, ZOOM_REVERT_SOURCE, candidate.currentMeetingId, candidate.currentHostId, anchor] },
+      { sql: "NOT EXISTS (SELECT 1 FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=?)", values: [ZOOM_REVERT_TARGET, candidate.fromMeetingId] },
+      { sql: "NOT EXISTS (SELECT 1 FROM zoom_booking_requests WHERE class_id=? AND status IN ('PENDING','BOOKED') AND lesson_date>=? AND provider_account_key=? AND (provider_meeting_id=? OR provider_meeting_kind='RECURRING'))",
+        values: [classId, today, ZOOM_REVERT_SOURCE, candidate.currentMeetingId] },
+      ...slots.map(slot => ({ sql: "EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' AND ws.start_time=? AND ws.end_time=? AND pm.provider_account_key=? AND pm.external_resource_id=? AND pm.status='ACTIVE')",
+        values: [slot.class_slot_id, classId, slot.start_time, slot.end_time, ZOOM_REVERT_SOURCE, slot.external_resource_id] })),
+    ];
+    try {
+      // The receipt update comes first, so it locks the row for the rest of the transaction.
+      await db.batch([
+        db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND action=? AND metadata=?").bind(reverted, migrationId, ZOOM_ACCOUNT_MIGRATION_ACTION, raw),
+        db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,?,'CLASS',?,?)")
+          .bind(zoomAccountRevertId(migrationId), actorId, ZOOM_ACCOUNT_REVERT_ACTION, classId, JSON.stringify(revertState)),
+        ...guards.map((guard, index) => migrationGuard(db, `${commitId}:${index}`, actorId, guard.sql, guard.values, classId, migrationId)),
+        db.prepare("UPDATE zoom_class_mappings SET provider_account_key=?,zoom_meeting_id=?,zoom_host_id=?,zoom_topic_snapshot=?,reconciliation_state='MATCHED',acted_by_account_id=?,last_seen_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND disposition='LINKED'")
+          .bind(ZOOM_REVERT_TARGET, candidate.fromMeetingId, hostId, topic, actorId, classId, ZOOM_REVERT_SOURCE, candidate.currentMeetingId),
+        ...slots.map(slot => db.prepare("UPDATE class_slot_provider_mappings SET provider_account_key=?,external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?")
+          .bind(ZOOM_REVERT_TARGET, String(slot.class_slot_id) === anchor ? candidate.fromMeetingId : `zoom-series:${candidate.fromMeetingId}:slot:${String(slot.class_slot_id)}`, slot.class_slot_id, ZOOM_REVERT_SOURCE)),
+      ]);
+    } catch (error) {
+      // A concurrent request may have reverted it first; the database decides.
+      const again = (await zoomAccountRevertFrame(classId)).candidates.find(row => row.migrationId === migrationId);
+      console.info("zoom_class_account_revert_conflict", { classId, migrationId, errorName: error instanceof Error ? error.name : typeof error, revertedByOther: Boolean(again?.reverted) });
+      if (again?.reverted) { items.push({ ...prepared.item, status: "REVERTED" }); continue; }
+      items.push({ ...prepared.item, status: "REVIEW", reasons: ["CHANGED_WHILE_REVERTING"] });
+      continue;
+    }
+    console.info("zoom_class_account_reverted", { classId, migrationId, fromAccount: ZOOM_REVERT_SOURCE, fromMeetingId: candidate.currentMeetingId, toAccount: ZOOM_REVERT_TARGET,
+      zoomMeetingId: candidate.fromMeetingId, slotCount: slots.length, providerWrites: 0, scheduleWarnings: scheduleIssues });
+    items.push({ ...prepared.item, status: "REVERTED" });
+  }
+  return revertSummary(classId, frame.classRow, items);
 }
 
 /**
