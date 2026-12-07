@@ -20,7 +20,7 @@ import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/com
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { addDays, displayTime, malaysiaToday, minutes, monthDay, startOfWeek, weekday, weekRangeLabel } from "@/lib/zoom-schedule-formatters.mjs";
-import { ZOOM_SCHEDULE_END_HOUR as END_HOUR, ZOOM_SCHEDULE_HOUR_HEIGHT as HOUR_HEIGHT, ZOOM_SCHEDULE_START_HOUR as START_HOUR, zoomScheduleGeometry } from "@/lib/zoom-schedule-board.mjs";
+import { ZOOM_SCHEDULE_END_HOUR as END_HOUR, ZOOM_SCHEDULE_HOUR_HEIGHT as HOUR_HEIGHT, ZOOM_SCHEDULE_START_HOUR as START_HOUR, zoomScheduleGeometry, zoomAwaitingProvider, zoomBookingStatusText, zoomMeetingUnavailableText, zoomProviderWaitLabel } from "@/lib/zoom-schedule-board.mjs";
 import { lessonIdentity } from "@/lib/lesson-identity.mjs";
 import { ZoomImport } from "@/components/zoom-import";
 import type { ZoomClassPrefill } from "@/components/zoom-import";
@@ -30,7 +30,6 @@ import { zoomReplacementContext, clearZoomReplacementSource } from "@/lib/zoom-r
 import { zoomSchedulePermissions } from "@/lib/zoom-schedule-permissions.mjs";
 import { malaysiaLessonTiming } from "@/lib/lesson-time";
 import { zoomMeetingRequestKey } from "@/lib/zoom-schedule-projection.mjs";
-import { zoomAwaitingProvider, zoomBookingStatusText, zoomMeetingUnavailableText, zoomProviderWaitLabel } from "@/lib/zoom-booking-display.mjs";
 import { normalizeZoomRescheduleDraft, zoomRescheduleStorageKey } from "@/lib/zoom-reschedule-draft.mjs";
 
 type Row = Record<string, unknown>;
