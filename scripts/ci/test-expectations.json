@@ -1,5 +1,5 @@
 {
-  "sourceSha": "b5e2c7bed63687e86f87dcb339bb9be9a18fd3a9",
+  "sourceSha": "5386fd965fb6889e28df463ad2f0fc8fc24ea52a",
   "files": {
     "tests/account-theme-runtime.test.mjs": {
       "tests": 11,
@@ -1826,8 +1826,8 @@
       "todo": 0
     },
     "tests/zoom-extra-approved-unpublished.test.mjs": {
-      "tests": 7,
-      "passed": 7,
+      "tests": 11,
+      "passed": 11,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
