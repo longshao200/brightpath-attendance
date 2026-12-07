@@ -48,5 +48,7 @@ for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_
  const retry=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId,providerAccountKey:account});
  assert.equal(retry.status,200);assert.equal(retry.body.awaitingOccurrence,true);assert.equal(h.calls.length,0);
  const projected=await h.call('ngck','zoom-schedule');assert.equal(projected.status,200);
- assert.ok(projected.body.items.some(row=>row.booking_id===bookingId&&row.status==='BOOKED'&&!row.occurrence_id));
+ const shown=projected.body.items.filter(row=>row.booking_id===bookingId);
+ // The approved Extra is already a lesson on the board: exactly one row, no duplicate booking card and no Zoom meeting attached.
+ assert.equal(shown.length,1);assert.equal(shown[0].type,'EXTRA');assert.ok(shown[0].occurrence_id);assert.equal(shown[0].booking_status,'BOOKED');assert.equal(shown[0].provider_account_key,account);assert.ok(!shown[0].provider_meeting_id);
 });
