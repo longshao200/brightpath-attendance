@@ -13,7 +13,6 @@ import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mj
 import { env, waitUntil } from "cloudflare:workers";
 import { getDb, requireUser } from "@/lib/server-auth";
 import { capacityConflict, normalizeZoomWallClock, validateZoomBookingInput } from "@/lib/zoom-scheduling.mjs";
-import { providerConfirmationFor } from "@/lib/zoom-booking-display.mjs";
 import { eligibleZoomReplacementLessons } from "@/lib/zoom-replacement-booking.mjs";
 import { withZoomAccountLabel } from "@/lib/zoom-account-occupancy.mjs";
 import { savedZoomReplacementHost } from "@/lib/zoom-one-off-booking";
@@ -143,20 +142,8 @@ async function scheduleRows(start: string, end: string, user: User, calendarMeta
     can_request_booking: classes.results.find((classRow) => classRow.id === row.class_id)?.can_request_booking ?? 0,
   })));
   const approvedLessonIds = new Set(lessonRows.map((row) => String(row.id)));
-  // An approved Extra stays a booking until its exact Zoom occurrence is verified and its lesson is published.
-  // Expose that distinction (receipt phase only, never receipt contents) so the board cannot show it as ready.
-  const unpublishedExtras = bookings.results.filter((row) => row.status === "BOOKED" && row.lesson_type === "EXTRA" && !row.approved_lesson_id);
-  const receiptPhases = new Map<string, string>();
-  if (unpublishedExtras.length) {
-    const receipts = await db.prepare(`SELECT id,metadata FROM audit_logs WHERE id IN (${unpublishedExtras.map(() => "?").join(",")})`)
-      .bind(...unpublishedExtras.map((row) => `zoom-extra-move:${String(row.id)}`)).all<Row>();
-    for (const receipt of receipts.results) {
-      try { receiptPhases.set(String(receipt.id), String((JSON.parse(String(receipt.metadata)) as Row).phase ?? "")); } catch { /* unreadable receipt reads as PENDING */ }
-    }
-  }
   items.push(...bookings.results.filter((row) => row.status === "PENDING" || !approvedLessonIds.has(String(row.approved_lesson_id))).map((row) => ({
     ...row, can_request_booking:classes.results.find(classRow=>classRow.id===row.class_id)?.can_request_booking ?? 0, id: `booking:${row.id}`, booking_id: row.id, type: row.status === "PENDING" ? "PENDING" : row.lesson_type, booking_type: row.lesson_type,
-    ...(unpublishedExtras.includes(row) ? { awaiting_provider: true, provider_confirmation: providerConfirmationFor(receiptPhases.get(`zoom-extra-move:${String(row.id)}`), Date.parse(`${String(row.lesson_date).slice(0, 10)}T${String(row.start_time).slice(0, 5)}:00+08:00`) <= Date.now()) } : {}),
   })));
   // Soft Cancel releases only the exact BrightPath occurrence. Zoom remains
   // externally scheduled; it is not a second BrightPath reservation.
@@ -306,7 +293,7 @@ async function finishExtraBooking(booking: Row, user: User, submittedSlotId?: st
   const current = await db.prepare("SELECT * FROM zoom_booking_requests WHERE id=?").bind(booking.id).first<Row>();
   return Response.json({ ok: true, id: booking.id, status: "BOOKED", lessonId: current?.approved_lesson_id,
     providerStatus: current?.provider_status, providerAccountKey: current?.provider_account_key, providerMeetingId: current?.provider_meeting_id,
-    awaitingOccurrence: !current?.approved_lesson_id, published: Boolean(current?.approved_lesson_id), providerWarning }, { status });
+    awaitingOccurrence: !current?.approved_lesson_id, providerWarning }, { status });
 }
 
 async function finishReplacementBooking(booking: Row,user: User,status=200) {
@@ -603,7 +590,7 @@ async function handlePost(request: Request) {
           AND (li.id IS NOT NULL OR (b.approved_lesson_id IS NULL AND b.provider_meeting_id IS NULL))`).bind(clean(body.bookingId)).first<Row>();
         if (extra) return Response.json({ ok: true, id: extra.id, status: "BOOKED", lessonId: extra.approved_lesson_id,
           providerStatus: extra.provider_status, providerAccountKey: extra.provider_account_key, providerMeetingId: extra.provider_meeting_id,
-          awaitingOccurrence: !extra.approved_lesson_id, published: Boolean(extra.approved_lesson_id), retried: true }, { headers: { "Cache-Control": "private, no-store" } });
+          awaitingOccurrence: !extra.approved_lesson_id, retried: true }, { headers: { "Cache-Control": "private, no-store" } });
       }
       return Response.json(booking?{ok:true,id:booking.id,status:'BOOKED',lessonId:booking.approved_lesson_id,providerStatus:booking.provider_status,providerAccountKey:booking.provider_account_key,providerMeetingId:booking.provider_meeting_id,retried:true}:{ok:false,status:'UNCONFIRMED'},{headers:{'Cache-Control':'private, no-store'}});
     }
