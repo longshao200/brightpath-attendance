@@ -13,6 +13,7 @@ import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mj
 import { env, waitUntil } from "cloudflare:workers";
 import { getDb, requireUser } from "@/lib/server-auth";
 import { capacityConflict, normalizeZoomWallClock, validateZoomBookingInput } from "@/lib/zoom-scheduling.mjs";
+import { providerConfirmationFor } from "@/lib/zoom-booking-display.mjs";
 import { eligibleZoomReplacementLessons } from "@/lib/zoom-replacement-booking.mjs";
 import { withZoomAccountLabel } from "@/lib/zoom-account-occupancy.mjs";
 import { savedZoomReplacementHost } from "@/lib/zoom-one-off-booking";
@@ -142,8 +143,20 @@ async function scheduleRows(start: string, end: string, user: User, calendarMeta
     can_request_booking: classes.results.find((classRow) => classRow.id === row.class_id)?.can_request_booking ?? 0,
   })));
   const approvedLessonIds = new Set(lessonRows.map((row) => String(row.id)));
+  // An approved Extra stays a booking until its exact Zoom occurrence is verified and its lesson is published.
+  // Expose that distinction (receipt phase only, never receipt contents) so the board cannot show it as ready.
+  const unpublishedExtras = bookings.results.filter((row) => row.status === "BOOKED" && row.lesson_type === "EXTRA" && !row.approved_lesson_id);
+  const receiptPhases = new Map<string, string>();
+  if (unpublishedExtras.length) {
+    const receipts = await db.prepare(`SELECT id,metadata FROM audit_logs WHERE id IN (${unpublishedExtras.map(() => "?").join(",")})`)
+      .bind(...unpublishedExtras.map((row) => `zoom-extra-move:${String(row.id)}`)).all<Row>();
+    for (const receipt of receipts.results) {
+      try { receiptPhases.set(String(receipt.id), String((JSON.parse(String(receipt.metadata)) as Row).phase ?? "")); } catch { /* unreadable receipt reads as PENDING */ }
+    }
+  }
   items.push(...bookings.results.filter((row) => row.status === "PENDING" || !approvedLessonIds.has(String(row.approved_lesson_id))).map((row) => ({
     ...row, can_request_booking:classes.results.find(classRow=>classRow.id===row.class_id)?.can_request_booking ?? 0, id: `booking:${row.id}`, booking_id: row.id, type: row.status === "PENDING" ? "PENDING" : row.lesson_type, booking_type: row.lesson_type,
+    ...(unpublishedExtras.includes(row) ? { awaiting_provider: true, provider_confirmation: providerConfirmationFor(receiptPhases.get(`zoom-extra-move:${String(row.id)}`)) } : {}),
   })));
   // Soft Cancel releases only the exact BrightPath occurrence. Zoom remains
   // externally scheduled; it is not a second BrightPath reservation.

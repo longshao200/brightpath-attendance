@@ -7,6 +7,7 @@ import { compile } from './route-runtime.mjs';
 import * as security from '../../lib/password-security.mjs';
 import * as permissions from '../../lib/zoom-schedule-permissions.mjs';
 import * as scheduling from '../../lib/zoom-scheduling.mjs';
+import * as bookingDisplay from '../../lib/zoom-booking-display.mjs';
 import * as replacement from '../../lib/zoom-replacement-booking.mjs';
 import * as occupancy from '../../lib/zoom-account-occupancy.mjs';
 import * as recurrence from '../../lib/zoom-recurrence.mjs';
@@ -90,7 +91,7 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
   const zoom = compile(strip(zoomSource), {env:{ZOOM_ACCOUNT_1_HOST_EMAIL:hostEmails[1],ZOOM_ACCOUNT_3_HOST_EMAIL:hostEmails[3],ZOOM_ACCOUNT_4_HOST_EMAIL:hostEmails[4],ZOOM_LIFECYCLE_V3:v3?'true':undefined,ZOOM_ACCOUNT_ID:'account-1',ZOOM_CLIENT_ID:'qa-client',ZOOM_CLIENT_SECRET:'qa-secret',ZOOM_ACCOUNT_2_ACCOUNT_ID:'account-2',ZOOM_ACCOUNT_2_CLIENT_ID:'qa-client-2',ZOOM_ACCOUNT_2_CLIENT_SECRET:'qa-secret-2',ZOOM_ACCOUNT_3_ACCOUNT_ID:'account-3',ZOOM_ACCOUNT_3_CLIENT_ID:'qa-client-3',ZOOM_ACCOUNT_3_CLIENT_SECRET:'qa-secret-3',ZOOM_ACCOUNT_4_ACCOUNT_ID:'account-4',ZOOM_ACCOUNT_4_CLIENT_ID:'qa-client-4',ZOOM_ACCOUNT_4_CLIENT_SECRET:'qa-secret-4'},ZoomTokenCache,fetch}, 'return {getZoomAccessToken,resolveZoomMeetingHost,ZoomHostConfigurationError,getZoomMeeting,updateZoomMeeting,createZoomMeeting,deleteZoomMeeting,deleteZoomMeetingOccurrence,listZoomUsers,listZoomMeetings,ZOOM_ACCOUNT_1,ZOOM_ACCOUNT_2,ZoomApiError,zoomLifecycleV3Enabled,patchZoomMeetingOccurrence};');
   const sync = compile(strip(syncSource), {...classFeedback,...h.deps,...zoom,...recurrence,...lifecycle,...importModel,shouldReconcileZoomSlot}, 'return {prepareZoomClassImport,reconcileZoomClassSlots,runZoomAccountMigrations,recoverTarranZoomHost,recoverCreatedZoomHost,ZoomMigrationError,syncZoomClassMeetingNames,safeReconcileZoomClassMeeting,removeZoomClassOccurrence,restoreZoomClassOccurrence};');
   const oneOff = compile(strip(oneOffSource), {...h.deps,...zoom}, 'return {createOrVerifyZoomBookingMeeting,savedZoomReplacementHost};');
-  const deps = {...classFeedback,...h.deps,...auth,...zoom,...sync,...oneOff,...permissions,...scheduling,...replacement,...occupancy,...accounts,...projection,...importModel,mapWithConcurrency};
+  const deps = {...classFeedback,...h.deps,...auth,...zoom,...sync,...oneOff,...permissions,...scheduling,...bookingDisplay,...replacement,...occupancy,...accounts,...projection,...importModel,mapWithConcurrency};
   const app = compile(strip(appSource), deps, 'return {POST,GET};');
   const scheduleDeps = { ...deps, notifyPendingZoomBooking: async () => {}, notifyApprovedZoomBooking: async () => {}, emailConfigurationIssue: () => null, ...notifications }; delete scheduleDeps.addDays;
   const schedule = compile(strip(scheduleSource), scheduleDeps, 'return {POST,GET,approvalOriginalLesson,processApprovedZoomExtras};');

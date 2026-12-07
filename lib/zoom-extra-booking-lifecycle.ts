@@ -216,6 +216,10 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
   }
   try {
     const prepared = state;
+    // Read-only, before the receipt can reach MUTATING: BrightPath's own occupancy check cannot see an
+    // occurrence the Zoom series still holds at the target time (for example one left by a disabled
+    // Weekly Slot). Moving the source there can never be verified, so nothing is sent to Zoom.
+    if (state.phase === 'PREPARED') await assertTargetTimeFree(state);
     const verified: Receipt = await runZoomOccurrenceV3(state, {
       get: meeting,
       save: (before: Receipt, after: Receipt) => save(db, before, after),
@@ -230,6 +234,17 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
     return { bookingId, classId: String(booking.class_id), lessonId: verified.lessonId, joinUrl: verified.resource.joinUrl };
   } finally {
     await releasePreparedLock(db, state);
+  }
+}
+
+async function assertTargetTimeFree(state: Receipt) {
+  const { resource, after } = state;
+  const provider = await meeting(resource);
+  const occupied = (provider.occurrences ?? []).filter(row => row.occurrence_id !== resource.occurrenceId
+    && typeof row.start_time === 'string' && Date.parse(row.start_time) === Date.parse(after.startTime)
+    && !['deleted', 'cancelled'].includes(String(row.status).toLowerCase()));
+  if (occupied.length) {
+    blocked('This Zoom meeting already has an occurrence at the requested time, so the Extra was not sent to Zoom. Review the meeting\'s occurrences before retrying.');
   }
 }
 
