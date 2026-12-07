@@ -117,7 +117,7 @@ async function findSource(db: ApplicationDatabase, booking: Row, series: Series)
       && Number(row.duration) === before.duration && !['deleted', 'cancelled'].includes(String(row.status).toLowerCase()));
     if (exact.length === 0) continue;
     const resource: Resource = captureZoomOccurrence(provider, { ...series, joinUrl: provider.join_url }, before, previous?.resource.occurrenceId ?? "");
-    if (!await read(db, occurrenceClaimKey(resource))) return { source, before, resource, provider };
+    if (!await read(db, occurrenceClaimKey(resource))) return { source, before, resource };
   }
   return blocked('No completed Regular lesson has an exact available occurrence in this Zoom series. Review the historical provider occurrences.');
 }
@@ -177,8 +177,6 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
     if (!same(current, series)) return blocked('The approved Weekly Slot mapping changed. Review the Class Zoom mapping.');
     const selected = await findSource(db, booking, series);
     if (!selected) return null;
-    // Before any claim: a target the Zoom series already occupies must not hold the only eligible source.
-    assertTargetTimeFree(selected.resource, after, selected.provider);
     const initial: Receipt = { key, kind: 'EXTRA', phase: 'PREPARED', bookingId, lessonId: crypto.randomUUID(),
       sourceId: String(selected.source.id), resource: selected.resource, before: selected.before, after };
     const actor = String(booking.reviewed_by_account_id);
@@ -218,10 +216,6 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
   }
   try {
     const prepared = state;
-    // Read-only, before the receipt can reach MUTATING: BrightPath's own occupancy check cannot see an
-    // occurrence the Zoom series still holds at the target time (for example one left by a disabled
-    // Weekly Slot). Moving the source there can never be verified, so nothing is sent to Zoom.
-    if (state.phase === 'PREPARED') assertTargetTimeFree(state.resource, state.after, await meeting(state.resource));
     const verified: Receipt = await runZoomOccurrenceV3(state, {
       get: meeting,
       save: (before: Receipt, after: Receipt) => save(db, before, after),
@@ -236,15 +230,6 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
     return { bookingId, classId: String(booking.class_id), lessonId: verified.lessonId, joinUrl: verified.resource.joinUrl };
   } finally {
     await releasePreparedLock(db, state);
-  }
-}
-
-function assertTargetTimeFree(resource: Resource, after: Schedule, provider: { occurrences?: Array<{ occurrence_id?: string; start_time?: string; status?: string }> }) {
-  const occupied = (provider.occurrences ?? []).filter(row => row.occurrence_id !== resource.occurrenceId
-    && typeof row.start_time === 'string' && Date.parse(row.start_time) === Date.parse(after.startTime)
-    && !['deleted', 'cancelled'].includes(String(row.status).toLowerCase()));
-  if (occupied.length) {
-    blocked('This Zoom meeting already has an occurrence at the requested time, so the Extra was not sent to Zoom. Review the meeting\'s occurrences before retrying.');
   }
 }
 
@@ -388,11 +373,8 @@ export async function processApprovedZoomExtras(
   db: ApplicationDatabase,
   published: (result: NonNullable<Awaited<ReturnType<typeof processExtraZoomBooking>>>) => Promise<void>,
 ) {
-  const { results: batch } = await db.prepare(`SELECT id,lesson_date,start_time FROM zoom_booking_requests WHERE ${activeApproval}
+  const { results } = await db.prepare(`SELECT id FROM zoom_booking_requests WHERE ${activeApproval}
     ORDER BY updated_at,id LIMIT 20`).all<Row>();
-  // The rotating updated_at order keeps a blocked booking from starving the rest of the batch; inside the
-  // batch the earliest target is served first, so a completed source goes to the Extra that is due first.
-  const results = [...batch].sort((a, b) => `${date(a.lesson_date)} ${String(a.start_time)}`.localeCompare(`${date(b.lesson_date)} ${String(b.start_time)}`) || String(a.id).localeCompare(String(b.id)));
   for (const booking of results) {
     try {
       const result = await processExtraZoomBooking(db, String(booking.id));
