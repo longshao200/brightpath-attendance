@@ -1698,8 +1698,8 @@
       "todo": 0
     },
     "tests/zoom-approval-email.test.mjs": {
-      "tests": 4,
-      "passed": 4,
+      "tests": 6,
+      "passed": 6,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1826,8 +1826,8 @@
       "todo": 0
     },
     "tests/zoom-extra-recurring.test.mjs": {
-      "tests": 24,
-      "passed": 24,
+      "tests": 27,
+      "passed": 27,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
