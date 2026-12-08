@@ -115,3 +115,28 @@ for(const pg of [false,true])test(`approval email is sent without Zoom, then one
  await publish();await service(h.db,runtime,request.bookingId);assert.equal(deliveries.length,2,'the ready notice is sent once');
  const keys=(await h.exec('SELECT delivery_key,event_type FROM zoom_notification_deliveries WHERE request_id=? ORDER BY delivery_key',[request.bookingId])).results;assert.deepEqual(keys.map(row=>row.event_type),['approved','approved']);assert.deepEqual(keys.map(row=>row.delivery_key.endsWith('/ready')),[false,true]);
 });
+
+// A Main Admin rejection is final for the request: the requesting Teacher is told once, no lesson or Zoom
+// resource exists, and a repeated or unauthorised reject sends nothing.
+for(const pg of [false,true])test(`Main Admin rejection notifies the requesting Teacher once and creates nothing (${pg?'Postgres':'SQLite'})`,async t=>{
+ const deliveries=[];
+ const runtime={ENVIRONMENT:'staging',RESEND_API_KEY:'fake',NOTIFICATION_FROM_EMAIL:'qa@example.test',APP_BASE_URL:'https://qa.example.test'};
+ const transport=compile(strip(mail),{fetch:async(_url,init)=>{deliveries.push(JSON.parse(init.body));return Response.json({id:`receipt-${deliveries.length}`});}},'return {deliverEmail,EmailDeliveryRejectedError,emailConfigurationIssue,stagingEmailConfiguration};');
+ const service=compile(strip(approval),{zoomMeetingJoinUrl,...compile(strip(ledger),transport,'return {deliverZoomNotification,usableNotificationEmail};')},'return {notifyApprovedZoomBooking,notifyRejectedZoomBooking};');
+ const h=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:(db,_runtime,id,url)=>service.notifyApprovedZoomBooking(db,runtime,id,url),notifyRejectedZoomBooking:(db,_runtime,id)=>service.notifyRejectedZoomBooking(db,runtime,id)});
+ const request={action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type:'EXTRA',classSlotId:'qa-fixed-slot',lessonDate:h.deps.addDays(h.date,1),startTime:'20:00',endTime:'21:00'};
+ assert.equal((await h.call('ngck','zoom-schedule',request)).status,201);await h.drain();
+ await service.notifyRejectedZoomBooking(h.db,runtime,request.bookingId);assert.equal(deliveries.length,0,'a pending request is never reported as rejected');
+ assert.equal((await h.call('ngck','zoom-schedule',{action:'reject',bookingId:request.bookingId})).status,403);await h.drain();assert.equal(deliveries.length,0,'only the Main Admin can reject');
+ const rejected=await h.call('qa-admin','zoom-schedule',{action:'reject',bookingId:request.bookingId});assert.equal(rejected.status,200,JSON.stringify(rejected));await h.drain();
+ assert.equal(deliveries.length,1);assert.deepEqual(deliveries[0].to,['qa-ngck@example.test']);
+ assert.match(deliveries[0].subject,/not approved/);assert.match(deliveries[0].text,/Status: Not approved/);assert.match(deliveries[0].text,/Class: QA Zoom/);assert.match(deliveries[0].text,/Type: EXTRA/);assert.match(deliveries[0].text,/20:00–21:00/);
+ assert.doesNotMatch(deliveries[0].text,/https:\/\/|Confirmed Zoom link/);
+ assert.equal((await h.call('qa-admin','zoom-schedule',{action:'reject',bookingId:request.bookingId})).status,404);await h.drain();
+ await service.notifyRejectedZoomBooking(h.db,runtime,request.bookingId);assert.equal(deliveries.length,1,'the rejection is sent once');
+ const saved=(await h.exec('SELECT status,provider_status,provider_meeting_id,approved_lesson_id FROM zoom_booking_requests WHERE id=?',[request.bookingId])).results[0];
+ assert.deepEqual([saved.status,saved.provider_meeting_id,saved.approved_lesson_id],['REJECTED',null,null]);
+ assert.equal(Number((await h.exec("SELECT COUNT(*) count FROM lesson_instances WHERE type='EXTRA'")).results[0].count),0,'no lesson is created');
+ assert.equal(h.calls.length,0,'no Zoom call');
+ const keys=(await h.exec('SELECT delivery_key FROM zoom_notification_deliveries WHERE request_id=?',[request.bookingId])).results.map(row=>row.delivery_key);assert.equal(keys.length,1);assert.ok(keys[0].endsWith('/rejected'));
+});
