@@ -39,18 +39,21 @@ for(const pg of [false,true])test(`confirmed approval sends once; failures prese
  assert.equal((await h.call('ngck','zoom-schedule',{action:'approved_email_retry',bookingId:request.bookingId})).status,403);
  const failed={...body(),startTime:'18:00',endTime:'19:00'};await h.call('ngck','zoom-schedule',failed);
  const waiting=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:failed.bookingId});
- assert.equal(waiting.status,200);assert.equal(waiting.body.awaitingOccurrence,true);await h.drain();assert.equal(deliveries.length,2);
+ assert.equal(waiting.status,200);assert.equal(waiting.body.awaitingOccurrence,true);await h.drain();
+ // Zoom never gates approval: the Teacher is told at once, and the email makes no Zoom-ready claim.
+ assert.equal(deliveries.length,3);assert.match(deliveries[2].text,/Status: Approved/);assert.match(deliveries[2].text,/link will appear in BrightPath/);assert.doesNotMatch(deliveries[2].text,/Confirmed Zoom link|https:\/\//);
+ const waitingLesson=(await h.exec('SELECT approved_lesson_id FROM zoom_booking_requests WHERE id=?',[failed.bookingId])).results[0].approved_lesson_id;assert.ok(waitingLesson,'approved Extra is already a lesson');
  const replacement={...body(),type:'REPLACEMENT',lessonDate:h.date,originalLessonId:'qa-zoom-source',classSlotId:'qa-fixed-slot',originalProviderAccountKey:'ZOOM_ACCOUNT_1',originalMeetingId:'5151'};
  assert.equal((await h.call('ngck','zoom-schedule',replacement)).status,201);ambiguous=true;
- const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:replacement.bookingId});assert.equal(approved.status,200,JSON.stringify(approved));await h.drain();assert.equal(deliveries.length,3);assert.match(deliveries[2].text,/Type: REPLACEMENT/);
- const beforeRetry=h.calls.length;ambiguous=false;await service(h.db,runtime,replacement.bookingId);assert.equal(deliveries.length,3,'ambiguous503 cannot resend');assert.equal(h.calls.length,beforeRetry);
+ const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:replacement.bookingId});assert.equal(approved.status,200,JSON.stringify(approved));await h.drain();assert.equal(deliveries.length,4);assert.match(deliveries[3].text,/Type: REPLACEMENT/);
+ const beforeRetry=h.calls.length;ambiguous=false;await service(h.db,runtime,replacement.bookingId);assert.equal(deliveries.length,4,'ambiguous503 cannot resend');assert.equal(h.calls.length,beforeRetry);
  const diagnostics=await h.call('qa-admin','zoom-schedule',{action:'approved_email_status',bookingId:replacement.bookingId});assert.equal(diagnostics.status,200);assert.equal(diagnostics.body.deliveries[0].status,'UNCONFIRMED');
  await h.exec("DELETE FROM zoom_notification_deliveries WHERE request_id=?",[replacement.bookingId]);
- await h.exec("UPDATE teachers SET email='bad-address' WHERE id='qa-ngck'");await service(h.db,runtime,replacement.bookingId);assert.equal(deliveries.length,3);
- await h.exec("UPDATE teachers SET email='qa-ngck@example.test',status='DISABLED' WHERE id='qa-ngck'");await service(h.db,runtime,replacement.bookingId);assert.equal(deliveries.length,3);
+ await h.exec("UPDATE teachers SET email='bad-address' WHERE id='qa-ngck'");await service(h.db,runtime,replacement.bookingId);assert.equal(deliveries.length,4);
+ await h.exec("UPDATE teachers SET email='qa-ngck@example.test',status='DISABLED' WHERE id='qa-ngck'");await service(h.db,runtime,replacement.bookingId);assert.equal(deliveries.length,4);
  await h.exec("UPDATE teachers SET status='ACTIVE' WHERE id='qa-ngck'");
  // A reassigned account cannot inherit the original requester's notification.
- await h.exec("UPDATE accounts SET teacher_id=NULL WHERE id='qa-ngck'");await service(h.db,runtime,replacement.bookingId);assert.equal(deliveries.length,3);
+ await h.exec("UPDATE accounts SET teacher_id=NULL WHERE id='qa-ngck'");await service(h.db,runtime,replacement.bookingId);assert.equal(deliveries.length,4);
 
  for(const failure of ['registration','async']) {
  const registration=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:()=>{if(failure==='registration')throw Error('synthetic notification registration failure');return Promise.reject(Error('synthetic asynchronous delivery failure'));}});
@@ -86,4 +89,29 @@ for(const pg of [false,true])test(`approval email still sends after the approved
  await h.exec("UPDATE lesson_instances SET status='CANCELLED' WHERE id=?",[cancelledLesson]);reject=false;await service(h.db,runtime,cancelled);assert.equal(deliveries.length,3,'cancelled lesson never notifies');
  // Identity checks still bind the exact requesting Teacher to the lesson.
  await h.exec("UPDATE lesson_instances SET status='COMPLETED',teacher_id='qa-junwei' WHERE id=?",[cancelledLesson]);await service(h.db,runtime,cancelled);assert.equal(deliveries.length,3);
+});
+
+// Zoom never gates approval: the Teacher is told at approval, and once a verified meeting is attached a separate
+// ready notice goes out exactly once. The approval is never re-sent and the ready notice never precedes it.
+for(const pg of [false,true])test(`approval email is sent without Zoom, then one ready notice follows the verified meeting (${pg?'Postgres':'SQLite'})`,async t=>{
+ const deliveries=[];
+ const runtime={ENVIRONMENT:'staging',RESEND_API_KEY:'fake',NOTIFICATION_FROM_EMAIL:'qa@example.test',APP_BASE_URL:'https://qa.example.test'};
+ const transport=compile(strip(mail),{fetch:async(_url,init)=>{deliveries.push(JSON.parse(init.body));return Response.json({id:`receipt-${deliveries.length}`});}},'return {deliverEmail,EmailDeliveryRejectedError,emailConfigurationIssue,stagingEmailConfiguration};');
+ const service=compile(strip(approval),{zoomMeetingJoinUrl,...compile(strip(ledger),transport,'return {deliverZoomNotification,usableNotificationEmail};')},'return notifyApprovedZoomBooking;');
+ const h=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:(db,_runtime,id,url)=>service(db,runtime,id,url)});
+ const request={action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type:'EXTRA',classSlotId:'qa-fixed-slot',lessonDate:h.deps.addDays(h.date,1),startTime:'20:00',endTime:'21:00'};
+ assert.equal((await h.call('ngck','zoom-schedule',request)).status,201);await h.drain();assert.equal(deliveries.length,0,'a pending request sends no approval');
+ const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:request.bookingId});assert.equal(approved.status,200,JSON.stringify(approved));await h.drain();
+ assert.equal(approved.body.awaitingOccurrence,true);assert.ok(approved.body.lessonId,'the approved Extra is already a lesson');
+ assert.equal(deliveries.length,1);assert.deepEqual(deliveries[0].to,['qa-ngck@example.test']);
+ assert.match(deliveries[0].text,/Status: Approved/);assert.match(deliveries[0].text,/link will appear in BrightPath/);assert.doesNotMatch(deliveries[0].text,/Confirmed Zoom link|https:\/\//);
+ assert.equal(h.calls.filter(call=>['PATCH','POST','DELETE'].includes(call.method)).length,0,'no Zoom write while no source exists');
+ await service(h.db,runtime,request.bookingId);assert.equal(deliveries.length,1,'the approval is never re-sent');
+
+ await addCompletedRegular(h);
+ const publish=async()=>h.extra.processApprovedZoomExtras(h.db,async result=>{await service(h.db,runtime,result.bookingId,result.joinUrl);});
+ await publish();
+ assert.equal(deliveries.length,2,'one ready notice');assert.match(deliveries[1].subject,/Zoom meeting ready/);assert.match(deliveries[1].text,/now ready/);assert.match(deliveries[1].text,/Confirmed Zoom link: https:\/\//);
+ await publish();await service(h.db,runtime,request.bookingId);assert.equal(deliveries.length,2,'the ready notice is sent once');
+ const keys=(await h.exec('SELECT delivery_key,event_type FROM zoom_notification_deliveries WHERE request_id=? ORDER BY delivery_key',[request.bookingId])).results;assert.deepEqual(keys.map(row=>row.event_type),['approved','approved']);assert.deepEqual(keys.map(row=>row.delivery_key.endsWith('/ready')),[false,true]);
 });

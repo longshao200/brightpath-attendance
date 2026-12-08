@@ -2493,7 +2493,9 @@ function ClassDetail({ classRow, data, post, refresh, close, schedule, scheduleR
     if (state === "NOT_RECORDED") { const manual = <Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row,"MANUAL")}><ClipboardCheck/> {busy===String(row.occurrence_key)?"Opening…":"Manual Attendance"}</Button>;
       // An ended Replacement without Attendance stays cancellable (approved rule); other lesson types are unchanged.
       return row.type === "REPLACEMENT" ? <>{manual}<Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button></> : manual; }
-    if (state === "AVAILABLE") return <><Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button>{row.lesson_action_state === "AVAILABLE" && <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>}</>;
+    // An approved recurring Extra whose Zoom meeting is not verified yet has no Zoom-backed QR; Manual Attendance stays available.
+    const zoomNotReady = row.type === "EXTRA" && Boolean(row.zoom_extra_recurring) && String(row.zoom_provider_status ?? "") !== "BOOKED";
+    if (state === "AVAILABLE") return <>{zoomNotReady ? <Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row,"MANUAL")}><ClipboardCheck/> Manual Attendance</Button> : <Button size="sm" disabled={busy===String(row.occurrence_key)} onClick={()=>start(row)}><QrCode/> Start QR</Button>}{row.lesson_action_state === "AVAILABLE" && <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>}</>;
     if (state === "UPCOMING") return <Button size="sm" variant="ghost" className="text-rose-700" onClick={()=>setCancelLessonTarget(row)}><CalendarX/> Cancel Lesson</Button>;
     if (state === "OPEN" && session) return <Button size="sm" onClick={()=>{close();openLive(session);}}><Eye/> Continue Attendance</Button>;
     if(state==='CANCELLED'&&row.type==='REPLACEMENT'&&row.zoom_soft_replacement){

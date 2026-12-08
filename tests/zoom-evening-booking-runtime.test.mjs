@@ -165,13 +165,15 @@ test('6–7 pm Replacement uses the same strict boundary check and preserves the
   const lesson = h.sqlite.prepare("SELECT * FROM lesson_instances WHERE type='REPLACEMENT'").get(); assert.equal(lesson.replaces_lesson_id, 'original'); assert.equal(lesson.class_slot_id, 'qa-slot');
   const patch=h.calls.find(c=>c.method==='PATCH');assert.equal(JSON.parse(patch.body).duration,60);assert.equal(h.calls.filter(c=>c.method==='POST'&&c.path.endsWith('/meetings')).length,0);
 });
-test('6–7 pm mocked PATCH rejection retains approval without a committed Extra', async t => {
+test('6–7 pm mocked PATCH rejection retains approval without a Zoom meeting attached', async t => {
   const h = harness(t, 'ZOOM_ACCOUNT_2', ['17:00', '18:00'], true);
   const response = await h.submit(); assert.equal(response.status, 201);
   const result = await response.json(); assert.equal(result.awaitingOccurrence, true); assert.match(result.providerWarning, /unverified/);
   const booking = h.sqlite.prepare('SELECT * FROM zoom_booking_requests').get();
   assert.equal(booking.status, 'BOOKED'); assert.equal(booking.provider_meeting_id, null);
-  assert.equal(h.sqlite.prepare("SELECT COUNT(*) n FROM lesson_instances WHERE type='EXTRA'").get().n, 0);
+  // Approval is committed in BrightPath (a lesson exists); no Zoom meeting is attached to it.
+  assert.equal(h.sqlite.prepare("SELECT COUNT(*) n FROM lesson_instances WHERE type='EXTRA'").get().n, 1);
+  assert.equal(booking.approved_lesson_id, h.sqlite.prepare("SELECT id FROM lesson_instances WHERE type='EXTRA'").get().id);
 });
 test('Malaysia labels and board geometry identify the evening slot without timezone or AM/PM shifts', () => {
   assert.match(formatters.displayTime('18:00'), /6:00\s*pm/i); assert.match(formatters.displayTime('19:00'), /7:00\s*pm/i);
@@ -255,9 +257,10 @@ for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2']) test(`${account}: Repl
 
 test('verified PATCH survives a publication rollback and approval retry sends no second PATCH',async t=>{
  const h=harness(t);h.user(h.teacher('alice'));const pending=await h.submit();const booking=await pending.json();h.user(h.admin);
- const prepare=h.db.prepare.bind(h.db),batch=h.db.batch.bind(h.db);let fail=true;
+ const prepare=h.db.prepare.bind(h.db),batch=h.db.batch.bind(h.db);let fail=true,seen=0;
  h.db.prepare=sql=>Object.assign(prepare(sql),{qaSql:sql});
- h.db.batch=async statements=>{if(fail&&statements.some(s=>s.qaSql?.startsWith('INSERT INTO lesson_instances'))){fail=false;throw new Error('QA atomic commit failure');}return batch(statements);};
+ // The approval batch also creates the lesson; the rollback under test is the later publication batch.
+ h.db.batch=async statements=>{if(fail&&statements.some(s=>s.qaSql?.startsWith('INSERT INTO lesson_instances'))&&++seen===2){fail=false;throw new Error('QA atomic commit failure');}return batch(statements);};
  const body={action:'approve',bookingId:booking.id,providerAccountKey:h.account};
  const first=await h.post(body);assert.equal(first.status,200);assert.equal((await first.json()).awaitingOccurrence,true);
  const retained=h.sqlite.prepare('SELECT * FROM zoom_booking_requests WHERE id=?').get(booking.id);

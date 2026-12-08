@@ -268,21 +268,25 @@ function deferApprovalEmail(db: ReturnType<typeof getDb>, bookingId: string, con
 
 async function finishExtraBooking(booking: Row, user: User, submittedSlotId?: string, status = 200) {
   const db = getDb();
+  let justApproved = false;
   if (booking.status === "PENDING") {
     const source = await db.prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_BOOKING_SOURCE' AND entity_id=? ORDER BY created_at DESC LIMIT 1").bind(booking.id).first<Row>();
     const slotId = submittedSlotId || (source ? clean(JSON.parse(String(source.metadata)).classSlotId) : "");
     try {
       const series = await resolveExtraZoomSeries(db, String(booking.class_id), slotId || undefined);
       await approveExtraZoomBooking(db, booking, user.id, series);
+      justApproved = true;
     } catch (error) {
       return Response.json({ error: error instanceof Error ? error.message : "Extra approval could not be saved.", code: "ZOOM_EXTRA_BLOCKED" }, { status: 409 });
     }
   }
 
   let providerWarning: string | undefined;
+  let published = false;
   try {
     const result = await processExtraZoomBooking(db, String(booking.id));
     if (result) {
+      published = true;
       waitUntil(syncLessonToGoogle(result.lessonId, { operation: "zoom_booking_approved" }).then(() => undefined));
       deferApprovalEmail(db, result.bookingId, result.joinUrl);
     }
@@ -290,10 +294,13 @@ async function finishExtraBooking(booking: Row, user: User, submittedSlotId?: st
     providerWarning = error instanceof Error && 'code' in error && error.code === 'ZOOM_V3_BLOCKED'
       ? error.message : "Zoom verification is pending. The scheduled processor will retry verification.";
   }
+  // Approval is durable and the lesson is visible. Zoom never gates the Teacher's approval email: when no meeting
+  // could be attached in this request, send the approval now; a later notice announces the verified meeting.
+  if (justApproved && !published) deferApprovalEmail(db, String(booking.id));
   const current = await db.prepare("SELECT * FROM zoom_booking_requests WHERE id=?").bind(booking.id).first<Row>();
   return Response.json({ ok: true, id: booking.id, status: "BOOKED", lessonId: current?.approved_lesson_id,
     providerStatus: current?.provider_status, providerAccountKey: current?.provider_account_key, providerMeetingId: current?.provider_meeting_id,
-    awaitingOccurrence: !current?.approved_lesson_id, providerWarning }, { status });
+    awaitingOccurrence: !current?.provider_meeting_id, providerWarning }, { status });
 }
 
 async function finishReplacementBooking(booking: Row,user: User,status=200) {
@@ -590,7 +597,7 @@ async function handlePost(request: Request) {
           AND (li.id IS NOT NULL OR (b.approved_lesson_id IS NULL AND b.provider_meeting_id IS NULL))`).bind(clean(body.bookingId)).first<Row>();
         if (extra) return Response.json({ ok: true, id: extra.id, status: "BOOKED", lessonId: extra.approved_lesson_id,
           providerStatus: extra.provider_status, providerAccountKey: extra.provider_account_key, providerMeetingId: extra.provider_meeting_id,
-          awaitingOccurrence: !extra.approved_lesson_id, retried: true }, { headers: { "Cache-Control": "private, no-store" } });
+          awaitingOccurrence: !extra.provider_meeting_id, retried: true }, { headers: { "Cache-Control": "private, no-store" } });
       }
       return Response.json(booking?{ok:true,id:booking.id,status:'BOOKED',lessonId:booking.approved_lesson_id,providerStatus:booking.provider_status,providerAccountKey:booking.provider_account_key,providerMeetingId:booking.provider_meeting_id,retried:true}:{ok:false,status:'UNCONFIRMED'},{headers:{'Cache-Control':'private, no-store'}});
     }

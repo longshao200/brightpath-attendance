@@ -124,7 +124,7 @@ test('Account 3 provider timeout leaves a MUTATING receipt: no second write, no 
   assert.equal(stuck.status, 'BOOKED');
   assert.equal(stuck.provider_status, 'DISABLED');
   assert.equal(stuck.provider_meeting_id, null);
-  assert.equal(stuck.approved_lesson_id, null);
+  assert.ok(stuck.approved_lesson_id, 'the approved Extra is already a BrightPath lesson; only the Zoom meeting is unattached');
   assert.equal((await receipt()).phase, 'MUTATING');
   assert.deepEqual(await lock(), { owner: `zoom-extra-move:${body.bookingId}` });
   assert.equal(writes(h).length, 1);
@@ -135,7 +135,8 @@ test('Account 3 provider timeout leaves a MUTATING receipt: no second write, no 
   assert.equal((await approve()).body.awaitingOccurrence, true);
   assert.deepEqual(writes(h).map(call => call.method), ['PATCH'], 'the uncertain PATCH is never repeated and no POST creates a meeting');
   assert.equal((await receipt()).phase, 'MUTATING');
-  assert.equal(Number((await read(h, "SELECT COUNT(*) count FROM lesson_instances WHERE type='EXTRA'")).count), 0);
+  // Exactly the one lesson created at approval; the uncertain provider state never adds a second.
+  assert.equal(Number((await read(h, "SELECT COUNT(*) count FROM lesson_instances WHERE type='EXTRA'")).count), 1);
 });
 
 test('a MUTATING receipt keeps the Account 3 series locked: a second Extra with its own eligible source still waits, with no provider write', async t => {
@@ -161,7 +162,7 @@ test('a MUTATING receipt keeps the Account 3 series locked: a second Extra with 
   assert.equal(writes(h).length, 1);
   const other = await booking(second);
   assert.equal(other.provider_status, 'DISABLED');
-  assert.equal(other.approved_lesson_id, null);
+  assert.ok(other.approved_lesson_id, 'approved Extra stays a lesson while it waits for its own Zoom source');
   assert.equal(await read(h, 'SELECT id FROM audit_logs WHERE id=?', [`zoom-extra-move:${second}`]), undefined);
   assert.deepEqual(await lock(), owner);
 });

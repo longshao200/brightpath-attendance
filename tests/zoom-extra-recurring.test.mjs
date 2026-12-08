@@ -170,8 +170,96 @@ test('concurrent approval and worker jobs cannot reuse one occurrence for two Ex
   await closedSource(h);
   await Promise.all([approve(body.bookingId), approve(second), process(), process()]);
   await process();
+  // Both approved Extras are BrightPath lessons at once, but only one source exists: exactly one provider
+  // write, and the earlier Extra (15:00) gets it. The later one stays approved without a Zoom meeting.
   assert.equal(writes(h).length, 1);
-  assert.equal(Number((await read(h, "SELECT COUNT(*) count FROM lesson_instances WHERE type='EXTRA'")).count), 1);
+  assert.equal(Number((await read(h, "SELECT COUNT(*) count FROM lesson_instances WHERE type='EXTRA'")).count), 2);
+  const attached = (await h.exec("SELECT id,provider_meeting_id FROM zoom_booking_requests WHERE lesson_type='EXTRA' AND provider_meeting_id IS NOT NULL")).results;
+  assert.deepEqual(attached.map(row => row.id), [body.bookingId]);
+  assert.equal((await read(h, 'SELECT provider_meeting_id FROM zoom_booking_requests WHERE id=?', [second])).provider_meeting_id, null);
+});
+
+test('approval makes the Extra a lesson at once with no Zoom call, and the processor orders by date and time', async t => {
+  const { h, submit, approve, body } = await setup(t);
+  const later = crypto.randomUUID(), earlier = crypto.randomUUID();
+  assert.equal((await submit({ bookingId: later, lessonDate: h.deps.addDays(h.date, 3), startTime: '10:00', endTime: '11:00' })).status, 201);
+  assert.equal((await submit({ bookingId: earlier, lessonDate: h.deps.addDays(h.date, 2), startTime: '10:00', endTime: '11:00' })).status, 201);
+  const first = await approve(later), second = await approve(earlier);
+  assert.equal(first.status, 200, JSON.stringify(first));
+  assert.equal(first.body.awaitingOccurrence, true);
+  assert.equal(second.body.awaitingOccurrence, true);
+  assert.deepEqual(h.calls, []);
+  for (const id of [later, earlier]) {
+    const booking = await read(h, 'SELECT * FROM zoom_booking_requests WHERE id=?', [id]);
+    assert.equal(booking.status, 'BOOKED');
+    assert.equal(booking.provider_status, 'DISABLED');
+    assert.equal(booking.provider_meeting_id, null);
+    const lesson = await read(h, 'SELECT * FROM lesson_instances WHERE id=?', [booking.approved_lesson_id]);
+    assert.equal(lesson.type, 'EXTRA');
+    assert.equal(lesson.status, 'ACTIVE');
+    assert.equal(lesson.platform_type, 'ZOOM');
+    assert.equal(lesson.class_slot_id, 'qa-fixed-slot');
+    assert.equal(lesson.teacher_id, 'qa-ngck');
+  }
+  // Re-approving is idempotent and never creates a second lesson.
+  assert.equal((await approve(later)).status, 200);
+  assert.equal(Number((await read(h, "SELECT COUNT(*) count FROM lesson_instances WHERE type='EXTRA'")).count), 2);
+  // Only the earlier Extra receives the single completed source.
+  await closedSource(h);
+  await h.extra.processApprovedZoomExtras(h.db, async () => {});
+  assert.equal(writes(h).length, 1);
+  assert.ok((await read(h, 'SELECT provider_meeting_id FROM zoom_booking_requests WHERE id=?', [earlier])).provider_meeting_id);
+  assert.equal((await read(h, 'SELECT provider_meeting_id FROM zoom_booking_requests WHERE id=?', [later])).provider_meeting_id, null);
+  // The lesson created at approval is the one that gets the meeting; no duplicate row appears.
+  assert.equal(Number((await read(h, "SELECT COUNT(*) count FROM lesson_instances WHERE type='EXTRA'")).count), 2);
+  void body;
+});
+
+test('an approved Extra without a Zoom meeting can be cancelled in BrightPath, and is never processed afterwards', async t => {
+  const { h, submit, approve, body, process } = await setup(t);
+  assert.equal((await submit()).status, 201);
+  const approved = await approve();
+  assert.equal(approved.status, 200, JSON.stringify(approved));
+  const extraId = approved.body.lessonId;
+  assert.ok(extraId);
+  const calendar = { cleanups: [] };
+  const route = compile(strip(await readFile(new URL('../app/api/app/route.ts', import.meta.url), 'utf8')), {
+    ...h.routeDeps,
+    deleteOwnedFutureGoogleEvent: async lessonId => { calendar.cleanups.push(lessonId); return { status: 'SUCCESS' }; },
+    syncLessonToGoogle: async () => ({ status: 'SUCCESS' }),
+  }, 'return {POST};');
+  const act = async (actor, action) => {
+    const response = await route.POST(h.request(actor, '/api/app', { action, classId, occurrenceId: extraId, lessonDate: body.lessonDate }));
+    return { status: response.status, body: await response.json() };
+  };
+  const lock = () => read(h, 'SELECT metadata FROM audit_logs WHERE id=?', [seriesLock]);
+
+  assert.equal((await act('qa-outsider', 'cancel_lesson')).status >= 400, true);
+  const cancelled = await act('qa-admin', 'cancel_lesson');
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled));
+  assert.equal(cancelled.body.cancellationStatus, 'CANCELLED');
+  assert.equal((await read(h, 'SELECT status FROM lesson_instances WHERE id=?', [extraId])).status, 'CANCELLED');
+  const booking = await read(h, 'SELECT status,provider_status,provider_meeting_id FROM zoom_booking_requests WHERE id=?', [body.bookingId]);
+  assert.deepEqual([booking.status, booking.provider_status, booking.provider_meeting_id], ['CANCELLED', 'CANCELLED', null]);
+  assert.deepEqual(h.calls, [], 'no Zoom call is made');
+  assert.equal(JSON.parse((await lock())?.metadata ?? '{"owner":null}').owner, null, 'the series lock is released');
+  assert.equal(Number((await read(h, "SELECT COUNT(*) count FROM audit_logs WHERE action='LESSON_CANCELLED' AND entity_id=?", [extraId])).count), 1);
+
+  const again = await act('qa-admin', 'cancel_lesson');
+  assert.equal(again.status, 409, 'a cancelled, unassigned Extra is terminal and is not re-cancelled twice');
+  assert.equal((await act('qa-admin', 'restore_lesson')).status, 409);
+
+  // A source appearing later cannot publish the cancelled request.
+  await closedSource(h);
+  await process();
+  assert.deepEqual(writes(h), []);
+  assert.equal((await read(h, 'SELECT status FROM lesson_instances WHERE id=?', [extraId])).status, 'CANCELLED');
+});
+
+test('Zoom-not-ready Extra offers Manual Attendance instead of Start QR in Class Detail', async () => {
+  const page = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /zoomNotReady = row\.type === "EXTRA" && Boolean\(row\.zoom_extra_recurring\) && String\(row\.zoom_provider_status \?\? ""\) !== "BOOKED"/);
+  assert.match(page, /zoomNotReady \? <Button[^>]*onClick=\{\(\)=>start\(row,"MANUAL"\)\}>/);
 });
 
 test('ambiguous Weekly Slot is refused and the parent meeting is never deleted', async t => {
