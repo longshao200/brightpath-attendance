@@ -665,7 +665,7 @@ async function handlePost(request: Request) {
       if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can reject Zoom bookings." }, { status: 403 });
       const result = await db.prepare("UPDATE zoom_booking_requests SET status='REJECTED',reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND EXISTS (SELECT 1 FROM classes c WHERE c.id=zoom_booking_requests.class_id AND c.status='ACTIVE')").bind(user.id,clean(body.bookingId)).run();
       if (result.meta.changes !== 1) return Response.json({ error: "Pending booking not found." }, { status: 404 });
-      // The Teacher is told once; the rejection is already committed, so a mail failure never undoes it.
+      // Every ACTIVE Teacher of the Class is told once; the rejection is already committed, so a mail failure never undoes it.
       deferRejectionEmail(db, clean(body.bookingId));
       return Response.json({ ok: true, status: "REJECTED" });
     }

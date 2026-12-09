@@ -7,6 +7,10 @@ import {strip} from './support/cross-account-runtime.mjs';
 import {zoomRepairFixture} from './support/zoom-repair-runtime.mjs';
 const read=p=>readFile(new URL(`../${p}`,import.meta.url),'utf8');
 const [mail,ledger,approval]=await Promise.all(['lib/email-notifications.ts','lib/zoom-notification-delivery.ts','lib/zoom-approval-email.ts'].map(read));
+// qa-fixed has two Teachers: qa-junwei (main Teacher) and qa-ngck. Every Zoom notice goes to both, so the
+// colleague's copies are collected separately and the per-recipient assertions below stay about qa-ngck.
+const COLLEAGUE='qa-junwei@example.test';
+const route=(deliveries,colleague)=>message=>(message.to.includes(COLLEAGUE)?colleague:deliveries).push(message);
 async function addCompletedRegular(h) {
  const date=h.deps.addDays(h.date,-7);
  await h.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES('extra-source','qa-fixed','qa-fixed-slot','qa-junwei','REGULAR','COMPLETED',?,'09:00','10:00')",[date]);
@@ -14,9 +18,9 @@ async function addCompletedRegular(h) {
  h.meetings.get('ZOOM_ACCOUNT_1:5151').occurrences.push({occurrence_id:'extra-source-occurrence',start_time:`${date}T09:00:00+08:00`,duration:60,status:'available'});
 }
 for(const pg of [false,true])test(`confirmed approval sends once; failures preserve booking and safe retry (${pg?'Postgres':'SQLite'})`,async t=>{
- const deliveries=[];let reject=false, ambiguous=false;
+ const deliveries=[],colleague=[];const record=route(deliveries,colleague);let reject=false, ambiguous=false;
  const runtime={ENVIRONMENT:'staging',RESEND_API_KEY:'fake',NOTIFICATION_FROM_EMAIL:'qa@example.test',APP_BASE_URL:'https://qa.example.test'};
- const transport=compile(strip(mail),{fetch:async(_url,init)=>{deliveries.push(JSON.parse(init.body));return ambiguous?Response.json({},{status:503}):reject?Response.json({},{status:422}):Response.json({id:'fake-receipt'});}},'return {deliverEmail,EmailDeliveryRejectedError,stagingEmailConfiguration,emailConfigurationIssue};');
+ const transport=compile(strip(mail),{fetch:async(_url,init)=>{record(JSON.parse(init.body));return ambiguous?Response.json({},{status:503}):reject?Response.json({},{status:422}):Response.json({id:'fake-receipt'});}},'return {deliverEmail,EmailDeliveryRejectedError,stagingEmailConfiguration,emailConfigurationIssue};');
  const service=compile(strip(approval),{zoomMeetingJoinUrl,...compile(strip(ledger),transport,'return {deliverZoomNotification,usableNotificationEmail};')},'return notifyApprovedZoomBooking;');
  const h=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:(db,_runtime,id,url)=>service(db,runtime,id,url)});
  await addCompletedRegular(h);
@@ -25,6 +29,7 @@ for(const pg of [false,true])test(`confirmed approval sends once; failures prese
  await service(h.db,runtime,request.bookingId);assert.equal(deliveries.length,0,'pending cannot send approval');
  reject=true;assert.equal((await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:request.bookingId})).status,200);await h.drain();
  assert.equal(deliveries.length,1);assert.deepEqual(deliveries[0].to,['qa-ngck@example.test']);assert.match(deliveries[0].text,/Status: Approved/);
+ assert.equal(colleague.length,1,'the other Class Teacher is told too');assert.match(colleague[0].text,/Status: Approved/);assert.match(colleague[0].text,/Teacher: /);
  const saved=(await h.exec('SELECT status,provider_status FROM zoom_booking_requests WHERE id=?',[request.bookingId])).results[0];assert.deepEqual([saved.status,saved.provider_status],['BOOKED','BOOKED']);
  assert.match(deliveries[0].text,/Confirmed Zoom link: https:\/\//);
  const providerCalls=h.calls.length;reject=false;
@@ -69,9 +74,9 @@ for(const pg of [false,true])test(`confirmed approval sends once; failures prese
 // publication or Admin retry after that must still notify the requester, while
 // cancelled lessons stay ineligible and Teacher/booking identity is unchanged.
 for(const pg of [false,true])test(`approval email still sends after the approved lesson is COMPLETED, never when CANCELLED; Production runtime (${pg?'Postgres':'SQLite'})`,async t=>{
- const deliveries=[];let reject=true;
+ const deliveries=[],colleague=[];const record=route(deliveries,colleague);let reject=true;
  const runtime={ENVIRONMENT:'production',RESEND_API_KEY:'fake',NOTIFICATION_FROM_EMAIL:'qa@example.test',APP_BASE_URL:'https://qa.example.test'};
- const transport=compile(strip(mail),{fetch:async(_url,init)=>{deliveries.push(JSON.parse(init.body));return reject?Response.json({},{status:422}):Response.json({id:'fake-receipt'});}},'return {deliverEmail,EmailDeliveryRejectedError,stagingEmailConfiguration,emailConfigurationIssue};');
+ const transport=compile(strip(mail),{fetch:async(_url,init)=>{record(JSON.parse(init.body));return reject?Response.json({},{status:422}):Response.json({id:'fake-receipt'});}},'return {deliverEmail,EmailDeliveryRejectedError,stagingEmailConfiguration,emailConfigurationIssue};');
  const service=compile(strip(approval),{zoomMeetingJoinUrl,...compile(strip(ledger),transport,'return {deliverZoomNotification,usableNotificationEmail};')},'return notifyApprovedZoomBooking;');
  const h=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:(db,_runtime,id,url)=>service(db,runtime,id,url),emailConfigurationIssue:()=>transport.emailConfigurationIssue(runtime)});
  await addCompletedRegular(h);
@@ -94,9 +99,9 @@ for(const pg of [false,true])test(`approval email still sends after the approved
 // Zoom never gates approval: the Teacher is told at approval, and once a verified meeting is attached a separate
 // ready notice goes out exactly once. The approval is never re-sent and the ready notice never precedes it.
 for(const pg of [false,true])test(`approval email is sent without Zoom, then one ready notice follows the verified meeting (${pg?'Postgres':'SQLite'})`,async t=>{
- const deliveries=[];
+ const deliveries=[],colleague=[];const record=route(deliveries,colleague);
  const runtime={ENVIRONMENT:'staging',RESEND_API_KEY:'fake',NOTIFICATION_FROM_EMAIL:'qa@example.test',APP_BASE_URL:'https://qa.example.test'};
- const transport=compile(strip(mail),{fetch:async(_url,init)=>{deliveries.push(JSON.parse(init.body));return Response.json({id:`receipt-${deliveries.length}`});}},'return {deliverEmail,EmailDeliveryRejectedError,emailConfigurationIssue,stagingEmailConfiguration};');
+ const transport=compile(strip(mail),{fetch:async(_url,init)=>{record(JSON.parse(init.body));return Response.json({id:`receipt-${crypto.randomUUID()}`});}},'return {deliverEmail,EmailDeliveryRejectedError,emailConfigurationIssue,stagingEmailConfiguration};');
  const service=compile(strip(approval),{zoomMeetingJoinUrl,...compile(strip(ledger),transport,'return {deliverZoomNotification,usableNotificationEmail};')},'return notifyApprovedZoomBooking;');
  const h=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:(db,_runtime,id,url)=>service(db,runtime,id,url)});
  const request={action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type:'EXTRA',classSlotId:'qa-fixed-slot',lessonDate:h.deps.addDays(h.date,1),startTime:'20:00',endTime:'21:00'};
@@ -113,30 +118,45 @@ for(const pg of [false,true])test(`approval email is sent without Zoom, then one
  await publish();
  assert.equal(deliveries.length,2,'one ready notice');assert.match(deliveries[1].subject,/Zoom meeting ready/);assert.match(deliveries[1].text,/now ready/);assert.match(deliveries[1].text,/Confirmed Zoom link: https:\/\//);
  await publish();await service(h.db,runtime,request.bookingId);assert.equal(deliveries.length,2,'the ready notice is sent once');
- const keys=(await h.exec('SELECT delivery_key,event_type FROM zoom_notification_deliveries WHERE request_id=? ORDER BY delivery_key',[request.bookingId])).results;assert.deepEqual(keys.map(row=>row.event_type),['approved','approved']);assert.deepEqual(keys.map(row=>row.delivery_key.endsWith('/ready')),[false,true]);
+ assert.equal(colleague.length,2,'the other Class Teacher gets the same approval and ready notice');assert.match(colleague[1].subject,/Zoom meeting ready/);
+ const keys=(await h.exec("SELECT delivery_key,event_type FROM zoom_notification_deliveries WHERE request_id=? AND account_id='qa-ngck' ORDER BY delivery_key",[request.bookingId])).results;assert.deepEqual(keys.map(row=>row.event_type),['approved','approved']);assert.deepEqual(keys.map(row=>row.delivery_key.endsWith('/ready')),[false,true]);
 });
 
-// A Main Admin rejection is final for the request: the requesting Teacher is told once, no lesson or Zoom
-// resource exists, and a repeated or unauthorised reject sends nothing.
-for(const pg of [false,true])test(`Main Admin rejection notifies the requesting Teacher once and creates nothing (${pg?'Postgres':'SQLite'})`,async t=>{
- const deliveries=[];
+// A Main Admin rejection is final for the request: every ACTIVE Teacher of the Class is told once, no lesson or
+// Zoom resource exists, and a repeated or unauthorised reject sends nothing.
+for(const pg of [false,true])test(`Main Admin rejection notifies every Class Teacher once and creates nothing (${pg?'Postgres':'SQLite'})`,async t=>{
+ const deliveries=[],colleague=[];const record=route(deliveries,colleague);
  const runtime={ENVIRONMENT:'staging',RESEND_API_KEY:'fake',NOTIFICATION_FROM_EMAIL:'qa@example.test',APP_BASE_URL:'https://qa.example.test'};
- const transport=compile(strip(mail),{fetch:async(_url,init)=>{deliveries.push(JSON.parse(init.body));return Response.json({id:`receipt-${deliveries.length}`});}},'return {deliverEmail,EmailDeliveryRejectedError,emailConfigurationIssue,stagingEmailConfiguration};');
+ const transport=compile(strip(mail),{fetch:async(_url,init)=>{record(JSON.parse(init.body));return Response.json({id:`receipt-${crypto.randomUUID()}`});}},'return {deliverEmail,EmailDeliveryRejectedError,emailConfigurationIssue,stagingEmailConfiguration};');
  const service=compile(strip(approval),{zoomMeetingJoinUrl,...compile(strip(ledger),transport,'return {deliverZoomNotification,usableNotificationEmail};')},'return {notifyApprovedZoomBooking,notifyRejectedZoomBooking};');
  const h=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:(db,_runtime,id,url)=>service.notifyApprovedZoomBooking(db,runtime,id,url),notifyRejectedZoomBooking:(db,_runtime,id)=>service.notifyRejectedZoomBooking(db,runtime,id)});
  const request={action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type:'EXTRA',classSlotId:'qa-fixed-slot',lessonDate:h.deps.addDays(h.date,1),startTime:'20:00',endTime:'21:00'};
  assert.equal((await h.call('ngck','zoom-schedule',request)).status,201);await h.drain();
- await service.notifyRejectedZoomBooking(h.db,runtime,request.bookingId);assert.equal(deliveries.length,0,'a pending request is never reported as rejected');
- assert.equal((await h.call('ngck','zoom-schedule',{action:'reject',bookingId:request.bookingId})).status,403);await h.drain();assert.equal(deliveries.length,0,'only the Main Admin can reject');
+ await service.notifyRejectedZoomBooking(h.db,runtime,request.bookingId);assert.equal(deliveries.length+colleague.length,0,'a pending request is never reported as rejected');
+ assert.equal((await h.call('ngck','zoom-schedule',{action:'reject',bookingId:request.bookingId})).status,403);await h.drain();assert.equal(deliveries.length+colleague.length,0,'only the Main Admin can reject');
  const rejected=await h.call('qa-admin','zoom-schedule',{action:'reject',bookingId:request.bookingId});assert.equal(rejected.status,200,JSON.stringify(rejected));await h.drain();
  assert.equal(deliveries.length,1);assert.deepEqual(deliveries[0].to,['qa-ngck@example.test']);
  assert.match(deliveries[0].subject,/not approved/);assert.match(deliveries[0].text,/Status: Not approved/);assert.match(deliveries[0].text,/Class: QA Zoom/);assert.match(deliveries[0].text,/Type: EXTRA/);assert.match(deliveries[0].text,/20:00–21:00/);
  assert.doesNotMatch(deliveries[0].text,/https:\/\/|Confirmed Zoom link/);
+ assert.equal(colleague.length,1,'the other Class Teacher is told too');assert.deepEqual(colleague[0].to,[COLLEAGUE]);assert.match(colleague[0].text,/Status: Not approved/);
  assert.equal((await h.call('qa-admin','zoom-schedule',{action:'reject',bookingId:request.bookingId})).status,404);await h.drain();
- await service.notifyRejectedZoomBooking(h.db,runtime,request.bookingId);assert.equal(deliveries.length,1,'the rejection is sent once');
+ await service.notifyRejectedZoomBooking(h.db,runtime,request.bookingId);assert.equal(deliveries.length+colleague.length,2,'the rejection is sent once per Teacher');
  const saved=(await h.exec('SELECT status,provider_status,provider_meeting_id,approved_lesson_id FROM zoom_booking_requests WHERE id=?',[request.bookingId])).results[0];
  assert.deepEqual([saved.status,saved.provider_meeting_id,saved.approved_lesson_id],['REJECTED',null,null]);
  assert.equal(Number((await h.exec("SELECT COUNT(*) count FROM lesson_instances WHERE type='EXTRA'")).results[0].count),0,'no lesson is created');
  assert.equal(h.calls.length,0,'no Zoom call');
- const keys=(await h.exec('SELECT delivery_key FROM zoom_notification_deliveries WHERE request_id=?',[request.bookingId])).results.map(row=>row.delivery_key);assert.equal(keys.length,1);assert.ok(keys[0].endsWith('/rejected'));
+ const keys=(await h.exec('SELECT delivery_key FROM zoom_notification_deliveries WHERE request_id=? ORDER BY delivery_key',[request.bookingId])).results.map(row=>row.delivery_key);assert.equal(keys.length,2);assert.ok(keys.every(key=>key.endsWith('/rejected')));
+
+ // A Teacher requesting for another Teacher of the Class: both are told, whoever submitted it.
+ const forColleague={...request,bookingId:crypto.randomUUID(),teacherId:'qa-junwei',startTime:'18:00',endTime:'19:00'};
+ assert.equal((await h.call('ngck','zoom-schedule',forColleague)).status,201,'a Teacher may request for a colleague');await h.drain();
+ assert.equal((await h.call('qa-admin','zoom-schedule',{action:'reject',bookingId:forColleague.bookingId})).status,200);await h.drain();
+ assert.equal(deliveries.length,2);assert.equal(colleague.length,2);assert.match(colleague[1].text,/18:00–19:00/);assert.match(deliveries[1].text,/18:00–19:00/);
+
+ // An inactive Teacher of the Class is skipped; the active one is still told.
+ await h.exec("UPDATE teachers SET status='DISABLED' WHERE id='qa-junwei'");
+ const inactive={...request,bookingId:crypto.randomUUID(),startTime:'16:00',endTime:'17:00'};
+ assert.equal((await h.call('ngck','zoom-schedule',inactive)).status,201);await h.drain();
+ assert.equal((await h.call('qa-admin','zoom-schedule',{action:'reject',bookingId:inactive.bookingId})).status,200);await h.drain();
+ assert.equal(deliveries.length,3);assert.equal(colleague.length,2,'an inactive Teacher gets nothing');
 });
