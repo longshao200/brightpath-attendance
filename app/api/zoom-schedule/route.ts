@@ -1,5 +1,5 @@
 import { lessonPlatformTypeSql } from '@/lib/lesson-platform.mjs';
-import { notifyApprovedZoomBooking } from '@/lib/zoom-approval-email';
+import { notifyApprovedZoomBooking, notifyRejectedZoomBooking } from '@/lib/zoom-approval-email';
 import { withDatabaseTimings, withoutDatabaseTimings } from '@/lib/database-operation-timing';
 import { notifyPendingZoomBooking } from "@/lib/zoom-booking-email";
 import { emailConfigurationIssue } from "@/lib/email-notifications";
@@ -264,6 +264,13 @@ function deferApprovalEmail(db: ReturnType<typeof getDb>, bookingId: string, con
     console.error('brightpath_zoom_approval_notification',{requestId:bookingId,outcome:'delivery_failed'});
   })); }
   catch { console.error('brightpath_zoom_approval_notification',{requestId:bookingId,outcome:'registration_failed'}); }
+}
+
+function deferRejectionEmail(db: ReturnType<typeof getDb>, bookingId: string) {
+  try { waitUntil(notifyRejectedZoomBooking(db,env,bookingId).catch(() => {
+    console.error('brightpath_zoom_rejection_notification',{requestId:bookingId,outcome:'delivery_failed'});
+  })); }
+  catch { console.error('brightpath_zoom_rejection_notification',{requestId:bookingId,outcome:'registration_failed'}); }
 }
 
 async function finishExtraBooking(booking: Row, user: User, submittedSlotId?: string, status = 200) {
@@ -658,6 +665,8 @@ async function handlePost(request: Request) {
       if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can reject Zoom bookings." }, { status: 403 });
       const result = await db.prepare("UPDATE zoom_booking_requests SET status='REJECTED',reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND EXISTS (SELECT 1 FROM classes c WHERE c.id=zoom_booking_requests.class_id AND c.status='ACTIVE')").bind(user.id,clean(body.bookingId)).run();
       if (result.meta.changes !== 1) return Response.json({ error: "Pending booking not found." }, { status: 404 });
+      // Every ACTIVE Teacher of the Class is told once; the rejection is already committed, so a mail failure never undoes it.
+      deferRejectionEmail(db, clean(body.bookingId));
       return Response.json({ ok: true, status: "REJECTED" });
     }
     if (body.action === "cancel") {
