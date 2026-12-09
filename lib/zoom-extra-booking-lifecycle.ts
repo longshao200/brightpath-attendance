@@ -9,7 +9,7 @@ type Row = Record<string, unknown>;
 type Series = { slotId: string | null; account: ZoomProviderAccountKey; meetingId: string; hostId: string };
 type Resource = Series & { occurrenceId: string; joinUrl: string };
 type Schedule = ReturnType<typeof zoomV3Schedule>;
-type Approval = { series: Series; classId: unknown; teacherId: unknown; target: Schedule };
+type Approval = { series: Series; classId: unknown; teacherId: unknown; target: Schedule; lessonId?: string };
 type Receipt = {
   key: string; kind: 'EXTRA'; phase: 'PREPARED' | 'MUTATING' | 'VERIFIED' | 'PUBLISHED';
   bookingId: string; sourceId: string; lessonId: string; resource: Resource;
@@ -22,7 +22,7 @@ const occurrenceClaimKey = (resource: Resource) =>
   `zoom-extra-occurrence:${resource.account}:${resource.meetingId}:${resource.occurrenceId}`;
 const blocked = (message: string): never => { throw new ZoomV3Blocked(message); };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const activeApproval = "status='BOOKED' AND lesson_type='EXTRA' AND provider_meeting_kind='RECURRING' AND provider_meeting_id IS NULL AND approved_lesson_id IS NULL AND reviewed_by_account_id IS NOT NULL";
+const activeApproval = "status='BOOKED' AND lesson_type='EXTRA' AND provider_meeting_kind='RECURRING' AND provider_meeting_id IS NULL AND reviewed_by_account_id IS NOT NULL";
 const date = (value: unknown) => value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
 const schedule = (row: Row) => {
   if (![row.start_time, row.end_time].every(time => /^\d{2}:\d{2}(?::00(?:\.0+)?)?$/.test(String(time)))) {
@@ -71,16 +71,31 @@ export async function approveExtraZoomBooking(db: ApplicationDatabase, booking: 
   validateZoomBookingInput(stamp(booking));
   if (Date.parse(schedule(booking).startTime) <= Date.now()) return blocked('Choose a future time for the Extra lesson.');
   if (await zoomV3ExtraTimeBusy(db, booking, series.account)) return blocked('The Class Zoom account already has a booking at that time.');
+  // The approved Extra becomes a BrightPath lesson in the same transaction, so Class Detail, Timetable and the
+  // Zoom board show it at once. The Zoom meeting is attached later by the processor; it never gates approval.
+  const lessonId = crypto.randomUUID();
   await db.batch([
     db.prepare(`UPDATE zoom_booking_requests SET status='BOOKED',provider_status='DISABLED',provider_meeting_kind='RECURRING',
       provider_account_key=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
       WHERE id=? AND status='PENDING' AND lesson_type='EXTRA' AND provider_meeting_id IS NULL AND provider_status='DISABLED'`).bind(series.account, actorId, booking.id),
     db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
       SELECT ?,?,'ZOOM_EXTRA_APPROVED','ZOOM_BOOKING',id,? FROM zoom_booking_requests WHERE id=? AND ${activeApproval}
-      AND provider_account_key=? AND reviewed_by_account_id=? ON CONFLICT(id) DO NOTHING`)
-      .bind(approvalKey(booking.id), actorId, JSON.stringify({ series, classId: booking.class_id, teacherId: booking.teacher_id, target: schedule(booking) }), booking.id, series.account, actorId),
+      AND approved_lesson_id IS NULL AND provider_account_key=? AND reviewed_by_account_id=? ON CONFLICT(id) DO NOTHING`)
+      .bind(approvalKey(booking.id), actorId, JSON.stringify({ series, classId: booking.class_id, teacherId: booking.teacher_id, target: schedule(booking), lessonId }), booking.id, series.account, actorId),
+    db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type)
+      SELECT ?,class_id,?,teacher_id,'EXTRA','ACTIVE',lesson_date,start_time,end_time,notes,calendar_sync_enabled,'ZOOM' FROM zoom_booking_requests
+      WHERE id=? AND ${activeApproval} AND approved_lesson_id IS NULL AND provider_account_key=? AND reviewed_by_account_id=?
+      AND EXISTS(SELECT 1 FROM audit_logs WHERE id=?) AND NOT EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)`)
+      .bind(lessonId, series.slotId, booking.id, series.account, actorId, approvalKey(booking.id), lessonId),
+    db.prepare(`UPDATE zoom_booking_requests SET approved_lesson_id=?,updated_at=CURRENT_TIMESTAMP
+      WHERE id=? AND ${activeApproval} AND approved_lesson_id IS NULL AND EXISTS(SELECT 1 FROM lesson_instances WHERE id=? AND type='EXTRA')`)
+      .bind(lessonId, booking.id, lessonId),
   ]);
-  if (!await read<Approval>(db, approvalKey(booking.id))) return blocked('This request changed, or has a legacy one-off meeting that needs reconciliation.');
+  const approval = await read<Approval>(db, approvalKey(booking.id));
+  if (!approval) return blocked('This request changed, or has a legacy one-off meeting that needs reconciliation.');
+  if (approval.lessonId && !await db.prepare("SELECT 1 FROM zoom_booking_requests WHERE id=? AND approved_lesson_id=?").bind(booking.id, approval.lessonId).first()) {
+    return blocked('The approved Extra lesson could not be saved. Refresh and retry the same request.');
+  }
 }
 
 const eligibleSource = `li.class_id=? AND (li.class_slot_id=? OR (li.class_slot_id IS NULL AND CAST(? AS TEXT) IS NULL))
@@ -117,7 +132,7 @@ async function findSource(db: ApplicationDatabase, booking: Row, series: Series)
       && Number(row.duration) === before.duration && !['deleted', 'cancelled'].includes(String(row.status).toLowerCase()));
     if (exact.length === 0) continue;
     const resource: Resource = captureZoomOccurrence(provider, { ...series, joinUrl: provider.join_url }, before, previous?.resource.occurrenceId ?? "");
-    if (!await read(db, occurrenceClaimKey(resource))) return { source, before, resource, provider };
+    if (!await read(db, occurrenceClaimKey(resource))) return { source, before, resource };
   }
   return blocked('No completed Regular lesson has an exact available occurrence in this Zoom series. Review the historical provider occurrences.');
 }
@@ -177,9 +192,7 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
     if (!same(current, series)) return blocked('The approved Weekly Slot mapping changed. Review the Class Zoom mapping.');
     const selected = await findSource(db, booking, series);
     if (!selected) return null;
-    // Before any claim: a target the Zoom series already occupies must not hold the only eligible source.
-    assertTargetTimeFree(selected.resource, after, selected.provider);
-    const initial: Receipt = { key, kind: 'EXTRA', phase: 'PREPARED', bookingId, lessonId: crypto.randomUUID(),
+    const initial: Receipt = { key, kind: 'EXTRA', phase: 'PREPARED', bookingId, lessonId: approval.lessonId ?? crypto.randomUUID(),
       sourceId: String(selected.source.id), resource: selected.resource, before: selected.before, after };
     const actor = String(booking.reviewed_by_account_id);
     await lockZoomV3Series(initial, actor, db);
@@ -218,10 +231,6 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
   }
   try {
     const prepared = state;
-    // Read-only, before the receipt can reach MUTATING: BrightPath's own occupancy check cannot see an
-    // occurrence the Zoom series still holds at the target time (for example one left by a disabled
-    // Weekly Slot). Moving the source there can never be verified, so nothing is sent to Zoom.
-    if (state.phase === 'PREPARED') assertTargetTimeFree(state.resource, state.after, await meeting(state.resource));
     const verified: Receipt = await runZoomOccurrenceV3(state, {
       get: meeting,
       save: (before: Receipt, after: Receipt) => save(db, before, after),
@@ -236,15 +245,6 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
     return { bookingId, classId: String(booking.class_id), lessonId: verified.lessonId, joinUrl: verified.resource.joinUrl };
   } finally {
     await releasePreparedLock(db, state);
-  }
-}
-
-function assertTargetTimeFree(resource: Resource, after: Schedule, provider: { occurrences?: Array<{ occurrence_id?: string; start_time?: string; status?: string }> }) {
-  const occupied = (provider.occurrences ?? []).filter(row => row.occurrence_id !== resource.occurrenceId
-    && typeof row.start_time === 'string' && Date.parse(row.start_time) === Date.parse(after.startTime)
-    && !['deleted', 'cancelled'].includes(String(row.status).toLowerCase()));
-  if (occupied.length) {
-    blocked('This Zoom meeting already has an occurrence at the requested time, so the Extra was not sent to Zoom. Review the meeting\'s occurrences before retrying.');
   }
 }
 
@@ -272,9 +272,11 @@ async function publish(db: ApplicationDatabase, booking: Row, state: Receipt) {
     db.prepare(`UPDATE audit_logs SET action=CASE WHEN EXISTS (SELECT 1 FROM zoom_booking_requests WHERE id=? AND ${activeApproval})
       AND EXISTS(SELECT 1 FROM lesson_instances li WHERE li.id=? AND ${eligibleSource}) THEN action ELSE NULL END WHERE id=?`)
       .bind(booking.id, state.sourceId, ...sourceParams(booking, resource), state.key),
+    // Approval already created this lesson. Only a legacy approval without a lesson row inserts it here.
     db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type)
-      VALUES (?,?,?,?,'EXTRA','ACTIVE',?,?,?,?,?,'ZOOM')`)
-      .bind(state.lessonId, booking.class_id, resource.slotId, booking.teacher_id, booking.lesson_date, booking.start_time, booking.end_time, booking.notes ?? null, booking.calendar_sync_enabled ?? 0),
+      SELECT ?,class_id,?,teacher_id,'EXTRA','ACTIVE',lesson_date,start_time,end_time,notes,calendar_sync_enabled,'ZOOM' FROM zoom_booking_requests
+      WHERE id=? AND NOT EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)`)
+      .bind(state.lessonId, resource.slotId, booking.id, state.lessonId),
     db.prepare("UPDATE zoom_booking_requests SET provider_meeting_id=?,provider_status='BOOKED',approved_lesson_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .bind(resource.meetingId, state.lessonId, booking.id),
     db.prepare("UPDATE audit_logs SET metadata=? WHERE id=?").bind(JSON.stringify({ ...state, phase: 'PUBLISHED' }), state.key),
@@ -296,6 +298,7 @@ export async function extraZoomMeetingResource(db: ApplicationDatabase, booking:
 export type RecurringExtraIdentity =
   | { kind: 'NONE' }
   | { kind: 'BLOCKED'; message: string }
+  | { kind: 'UNPUBLISHED'; booking: Row; series: Series }
   | { kind: 'OK'; booking: Row; state: Receipt };
 
 /**
@@ -311,6 +314,15 @@ export async function recurringExtraIdentity(db: ApplicationDatabase, lesson: Ro
   if (!booking) return { kind: 'NONE' };
   const unproven = (message: string): RecurringExtraIdentity => ({ kind: 'BLOCKED', message });
   const state = await read<Receipt>(db, receiptKey(booking.id));
+  if (!state && !booking.provider_meeting_id) {
+    // Approved in BrightPath, no Zoom meeting attached and no provider work started.
+    if (booking.status === 'CANCELLED') return unproven('This Extra was cancelled before a Zoom meeting was assigned. Request a new Extra.');
+    const approval = await read<Approval>(db, approvalKey(booking.id));
+    if (booking.status === 'BOOKED' && booking.provider_status === 'DISABLED' && approval && approval.lessonId === lesson.id
+      && String(booking.approved_lesson_id) === String(lesson.id) && booking.class_id === lesson.class_id && booking.teacher_id === lesson.teacher_id) {
+      return { kind: 'UNPUBLISHED', booking, series: approval.series };
+    }
+  }
   if (!state || state.phase !== 'PUBLISHED' || state.kind !== 'EXTRA' || state.bookingId !== booking.id
     || state.lessonId !== lesson.id || !state.verifiedOccurrenceId) {
     return unproven('The recurring Extra has no published provider receipt for this exact lesson.');
@@ -345,6 +357,47 @@ export async function withRecurringExtraLock<T>(db: ApplicationDatabase, extra: 
   } finally {
     await db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?")
       .bind(JSON.stringify({ owner: null }), zoomV3SeriesLockKey(owner.resource), JSON.stringify({ owner: owner.key })).run();
+  }
+}
+
+/**
+ * BrightPath-only Cancel of an approved Extra that has no Zoom meeting yet. It takes the same account-qualified
+ * series lock as the processor, so it cannot interleave with a provider mutation, and it refuses once any provider
+ * receipt exists (that Extra must be reconciled first). One guarded batch cancels the lesson and its booking.
+ */
+export async function cancelUnpublishedExtra(db: ApplicationDatabase, extra: Extract<RecurringExtraIdentity, { kind: 'UNPUBLISHED' }>, lesson: Row, actorId: string,
+  input: { reason: unknown; operatorTeacherId: unknown; authorized: () => Promise<boolean> }) {
+  const { booking, series } = extra;
+  const owner = { key: `zoom-extra-soft:${String(lesson.id)}`, resource: { ...series, occurrenceId: '', joinUrl: '' } as Resource };
+  await lockZoomV3Series(owner, actorId, db);
+  try {
+    if (!await input.authorized()) return blocked('Current lesson permission denied.');
+    if (await read(db, receiptKey(booking.id))) return blocked('Zoom work has started for this Extra. Reconcile it before cancelling.');
+    const qrRevision = Number((await db.prepare("SELECT qr_revision FROM lesson_instances WHERE id=?").bind(lesson.id).first<Row>())?.qr_revision ?? 0);
+    const guard = `id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND COALESCE(teacher_id,'')=? AND COALESCE(substitute_teacher_id,'')=?
+      AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id)
+      AND EXISTS(SELECT 1 FROM audit_logs lk WHERE lk.id=? AND lk.metadata=?)
+      AND NOT EXISTS(SELECT 1 FROM audit_logs rc WHERE rc.id=?)
+      AND EXISTS(SELECT 1 FROM zoom_booking_requests zb WHERE zb.id=? AND zb.approved_lesson_id=lesson_instances.id AND zb.lesson_type='EXTRA'
+        AND zb.provider_meeting_kind='RECURRING' AND zb.status='BOOKED' AND zb.provider_status='DISABLED' AND zb.provider_meeting_id IS NULL)`;
+    const values = [lesson.id, lesson.class_id, lesson.teacher_id ?? '', lesson.substitute_teacher_id ?? '',
+      zoomV3SeriesLockKey(series), JSON.stringify({ owner: owner.key }), receiptKey(booking.id), booking.id];
+    const writes = await db.batch([
+      db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_CANCELLED','LESSON_INSTANCE',id,? FROM lesson_instances WHERE ${guard}`)
+        .bind(crypto.randomUUID(), actorId, JSON.stringify({ scheduledTeacherId: lesson.teacher_id ?? null, operatorTeacherId: input.operatorTeacherId ?? null, zoomRecurringExtra: true, providerWrites: 0 }), ...values),
+      db.prepare(`UPDATE lesson_instances SET status='CANCELLED',reason=?,updated_at=CURRENT_TIMESTAMP WHERE ${guard}`).bind(input.reason, ...values),
+      db.prepare(`UPDATE zoom_booking_requests SET status='CANCELLED',provider_status='CANCELLED',updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND status='BOOKED' AND provider_status='DISABLED' AND provider_meeting_id IS NULL AND approved_lesson_id=?
+        AND EXISTS(SELECT 1 FROM lesson_instances t WHERE t.id=? AND t.status='CANCELLED')`).bind(booking.id, lesson.id, lesson.id),
+      db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND class_id=? AND type='EXTRA' AND status='CANCELLED' AND qr_revision=?").bind(qrRevision, lesson.id, lesson.class_id, qrRevision + 1),
+    ]);
+    if (Number(writes[1].meta.changes) === 1) return { unchanged: false };
+    const current = await db.prepare("SELECT status FROM lesson_instances WHERE id=? AND class_id=?").bind(lesson.id, lesson.class_id).first<Row>();
+    if (current?.status !== 'CANCELLED') throw Object.assign(new Error('This lesson changed during cancellation. Refresh the exact lesson before retrying.'), { code: 'SHARED_OCCURRENCE_CHANGED' });
+    return { unchanged: true };
+  } finally {
+    await db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?")
+      .bind(JSON.stringify({ owner: null }), zoomV3SeriesLockKey(series), JSON.stringify({ owner: owner.key })).run();
   }
 }
 
@@ -388,11 +441,12 @@ export async function processApprovedZoomExtras(
   db: ApplicationDatabase,
   published: (result: NonNullable<Awaited<ReturnType<typeof processExtraZoomBooking>>>) => Promise<void>,
 ) {
-  const { results: batch } = await db.prepare(`SELECT id,lesson_date,start_time FROM zoom_booking_requests WHERE ${activeApproval}
-    ORDER BY updated_at,id LIMIT 20`).all<Row>();
-  // The rotating updated_at order keeps a blocked booking from starving the rest of the batch; inside the
-  // batch the earliest target is served first, so a completed source goes to the Extra that is due first.
-  const results = [...batch].sort((a, b) => `${date(a.lesson_date)} ${String(a.start_time)}`.localeCompare(`${date(b.lesson_date)} ${String(b.start_time)}`) || String(a.id).localeCompare(String(b.id)));
+  // The earliest Extra gets the first eligible source. A request whose date is long past and that never
+  // started a provider receipt can no longer be processed; it must not starve later requests.
+  const cutoff = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString().slice(0, 10);
+  const { results } = await db.prepare(`SELECT id FROM zoom_booking_requests z WHERE ${activeApproval}
+    AND (lesson_date>=? OR EXISTS(SELECT 1 FROM audit_logs r WHERE r.id='zoom-extra-move:'||z.id))
+    ORDER BY lesson_date,start_time,id LIMIT 20`).bind(cutoff).all<Row>();
   for (const booking of results) {
     try {
       const result = await processExtraZoomBooking(db, String(booking.id));

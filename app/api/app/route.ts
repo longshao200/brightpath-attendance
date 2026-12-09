@@ -28,7 +28,7 @@ import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteF
 import { prepareZoomClassImport, syncZoomClassMeetingNames, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
-import { recurringExtraIdentity, verifyRecurringExtraProvider, withRecurringExtraLock, recurringExtraTimeBusy, recurringExtraCommitGuard } from "@/lib/zoom-extra-booking-lifecycle";
+import { cancelUnpublishedExtra, recurringExtraIdentity, verifyRecurringExtraProvider, withRecurringExtraLock, recurringExtraTimeBusy, recurringExtraCommitGuard } from "@/lib/zoom-extra-booking-lifecycle";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
@@ -1886,6 +1886,25 @@ export async function POST(request: Request) {
             // and no Zoom write is made.
             const extra = await recurringExtraIdentity(db, occurrence);
             if (extra.kind === "BLOCKED") return Response.json({ error: extra.message, code: "ZOOM_EXTRA_CANCEL_BLOCKED" }, { status: 409 });
+            if (extra.kind === "UNPUBLISHED") {
+              // Approved in BrightPath, no Zoom meeting attached yet: cancel the lesson and its booking. No provider call.
+              if (occurrence.status !== "ACTIVE") return Response.json({ error: "This historical lesson state cannot be cancelled." }, { status: 409 });
+              if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Lesson has ended and can no longer be cancelled. Record or finalize Attendance instead.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
+              const pendingConflict = await lessonCancellationConflict(occurrenceId);
+              if (pendingConflict && "error" in pendingConflict) return Response.json(pendingConflict, { status: 409 });
+              const authorizedPending = async () => { try { await ensureClassAccess(user, classId); if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, occurrenceId); return true; } catch { return false; } };
+              let unchangedPending = false;
+              try {
+                unchangedPending = (await cancelUnpublishedExtra(db, extra, occurrence, user.id, { reason, operatorTeacherId: user.teacherId ?? null, authorized: authorizedPending })).unchanged;
+              } catch (error) {
+                const code = error instanceof Error && "code" in error ? String((error as { code: unknown }).code) : "";
+                if (code === "SHARED_OCCURRENCE_CHANGED") return Response.json({ error: (error as Error).message, code }, { status: 409 });
+                if (code === "ZOOM_V3_BLOCKED") return Response.json({ error: `${(error as Error).message} The lesson remains active.`, code: "ZOOM_EXTRA_CANCEL_BLOCKED" }, { status: 409 });
+                return Response.json({ error: "The Extra could not be cancelled. The lesson remains active; retry Cancel.", code: "ZOOM_EXTRA_CANCEL_UNVERIFIED" }, { status: 502 });
+              }
+              const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
+              return Response.json({ ok: true, ...(unchangedPending ? { unchanged: true } : {}), cancellationStatus: "CANCELLED", zoomCleanupStatus: "SKIPPED", cancelledOccurrence: { ...occurrence, status: "CANCELLED", ...(unchangedPending ? {} : { reason }), zoom_soft_cancelled: true }, reactivatedOccurrence: null, ...calendarCleanupFeedback(cleanup, "Lesson cancelled in BrightPath, but its Google Calendar event could not be removed.") });
+            }
             if (extra.kind === "OK") {
               if (occurrence.status === "CANCELLED") {
                 const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
@@ -2136,6 +2155,7 @@ export async function POST(request: Request) {
           // never creates, patches, deletes or moves a Zoom resource, and never touches the QR credential or Attendance.
           const extra = await recurringExtraIdentity(db, occurrence);
           if (extra.kind === "BLOCKED") return Response.json({ error: `${extra.message} The lesson remains cancelled.`, code: "ZOOM_EXTRA_RESTORE_BLOCKED" }, { status: 409 });
+          if (extra.kind === "UNPUBLISHED") return Response.json({ error: "Only a CANCELLED Lesson can be restored.", code: "ZOOM_EXTRA_RESTORE_BLOCKED" }, { status: 409 });
           if (extra.kind === "OK") {
             if (!["ACTIVE", "CANCELLED"].includes(String(occurrence.status))) return Response.json({ error: "Only a CANCELLED Lesson can be restored." }, { status: 409 });
             if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Zoom lesson has ended and cannot be restored.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });

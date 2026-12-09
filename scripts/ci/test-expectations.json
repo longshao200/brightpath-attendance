@@ -1,5 +1,5 @@
 {
-  "sourceSha": "5386fd965fb6889e28df463ad2f0fc8fc24ea52a",
+  "sourceSha": "e10d617721ff4ca16cdc4e4d77ce2b8bcfcff8bc",
   "files": {
     "tests/account-theme-runtime.test.mjs": {
       "tests": 11,
@@ -1706,8 +1706,8 @@
       "todo": 0
     },
     "tests/zoom-approval-email.test.mjs": {
-      "tests": 4,
-      "passed": 4,
+      "tests": 8,
+      "passed": 8,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1833,17 +1833,9 @@
       "cancelled": 0,
       "todo": 0
     },
-    "tests/zoom-extra-approved-unpublished.test.mjs": {
-      "tests": 11,
-      "passed": 11,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
     "tests/zoom-extra-recurring.test.mjs": {
-      "tests": 24,
-      "passed": 24,
+      "tests": 27,
+      "passed": 27,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

@@ -184,7 +184,8 @@ export async function zoomOccurrenceTimeBusy(input: {account: string; lesson: Ro
     .bind(...excluded,date,account,end,start,...(excludedBookingId ? [excludedBookingId] : []),...excluded,account,date,end,start,account,date,date,new Date(`${date}T00:00:00Z`).getUTCDay(),end,start,date,date).first());
 }
 export function zoomV3ExtraTimeBusy(db: ReturnType<typeof getDb>, booking: Row, account: ZoomProviderAccountKey) {
-  return recoveryTimeBusy({kind:'EXTRA',lesson:booking,resource:{account}},String(booking.id),db);
+  // An approved Extra already owns its lesson row; that row is the booking itself, never a conflict.
+  return recoveryTimeBusy({kind:'EXTRA',lesson:{...booking,id:booking.approved_lesson_id??booking.id},resource:{account}},String(booking.id),db);
 }
 // Same occupancy rules as recovery (lessons, bookings, virtual weekly occurrences), for a new target time.
 function targetTimeBusy(lesson: Row,target: Row,resource: Resource) {

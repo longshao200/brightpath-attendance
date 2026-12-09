@@ -8,8 +8,10 @@ export const usableNotificationEmail = (value: unknown) => {
 
 /** Both Zoom events use this ledger. Never reclaim ambiguous sends, even after
  * Resend's idempotency window expires. Explicit rejections have bounded retries. */
-export async function deliverZoomNotification(db: ApplicationDatabase, runtime: Record<string, unknown>, event: string, requestId: string, accountId: string, recipient: string, message: {subject:string;text:string;html:string}) {
-  const key = `zoom/${event}/${requestId}/${accountId}`;
+/** `variant` names a follow-up notice of the same event (its own delivery key) without a new event_type value,
+ * because the ledger table only admits 'pending' and 'approved'. */
+export async function deliverZoomNotification(db: ApplicationDatabase, runtime: Record<string, unknown>, event: string, requestId: string, accountId: string, recipient: string, message: {subject:string;text:string;html:string}, variant = '') {
+  const key = `zoom/${event}/${requestId}/${accountId}${variant ? `/${variant}` : ''}`;
   try {
     const issue = emailConfigurationIssue(runtime);
     // Report a non-secret reason instead of failing silently; nothing is claimed,
