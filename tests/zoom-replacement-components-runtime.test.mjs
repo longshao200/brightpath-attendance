@@ -54,7 +54,9 @@ function homeReplacementContext(h, lesson) {
   create(lesson);assert.equal(view,'zoom');assert.equal(ordinaryDialog,0);return context;
 }
 
-for(const [id,account,slot]of [['qa-zoom-source','ZOOM_ACCOUNT_1','qa-fixed-slot'],['qa-zoom-sibling','ZOOM_ACCOUNT_2','qa-zoom-sibling-slot']])test(`actual Home → Zoom Schedule Replacement ${slot} prefills source/account, requires Teacher, and submits through approval`,async t=>{
+// Old Zoom Account 2 is never offered in the picker, even when the source lesson is on it:
+// the Replacement must be moved to a selectable account (here Zoom Account 2 (New)).
+for(const [id,account,slot,target]of [['qa-zoom-source','ZOOM_ACCOUNT_1','qa-fixed-slot','ZOOM_ACCOUNT_1'],['qa-zoom-sibling','ZOOM_ACCOUNT_2','qa-zoom-sibling-slot','ZOOM_ACCOUNT_4']])test(`actual Home → Zoom Schedule Replacement ${slot} prefills source/account, requires Teacher, and submits through approval`,async t=>{
   const h=await zoomRepairFixture(t),data=(await h.call('ngck','zoom-schedule')).body;
   const lesson={...data.replacementSourceLessons.find(row=>row.id===id),occurrence_id:id,type:'REGULAR'};
   const initial=homeReplacementContext(h,lesson);assert.equal(initial.originalLessonId,id);assert.equal(initial.classSlotId,slot);assert.equal(initial.providerAccountKey,account);
@@ -62,6 +64,9 @@ for(const [id,account,slot]of [['qa-zoom-source','ZOOM_ACCOUNT_1','qa-fixed-slot
   assert.equal(elements(tree).find(node=>node.type==='Sheet').props.open,true);
   assert.equal(runtime.select(tree,'Class').props.value,'qa-fixed');assert.equal(runtime.select(tree,'Lesson type').props.value,'REPLACEMENT');assert.equal(runtime.select(tree,'Replacement for').props.value,id);
   assert.equal(runtime.select(tree,'Zoom Account').props.value,account);assert.equal(runtime.select(tree,'Select Teacher').props.value,'');
+  const accountOptions=()=>elements(runtime.select(tree,'Zoom Account')).filter(node=>node.type==='SelectItem').map(node=>node.props.value);
+  assert.deepEqual(accountOptions(),['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_3','ZOOM_ACCOUNT_4']);
+  if(target!==account){runtime.select(tree,'Zoom Account').props.onValueChange(target);tree=runtime.draw();assert.equal(runtime.select(tree,'Zoom Account').props.value,target);}
   assert.match(text(tree),/Original Regular lesson/);assert.ok(text(tree).includes(formatters.displayTime(lesson.start_time)));assert.equal(runtime.context(),null);
   const submit=()=>elements(tree).find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
   await submit();assert.ok(runtime.notices.some(([message])=>/Select Teacher/.test(message)));assert.equal(runtime.requests.filter(row=>row.body?.action==='submit').length,0);
@@ -70,8 +75,8 @@ for(const [id,account,slot]of [['qa-zoom-source','ZOOM_ACCOUNT_1','qa-fixed-slot
   const times=elements(tree).filter(node=>node.type==='Input'&&node.props.type==='time');times[0].props.onChange({target:{value:'16:00'}});tree=runtime.draw();
   elements(tree).filter(node=>node.type==='Input'&&node.props.type==='time')[1].props.onChange({target:{value:'17:00'}});tree=runtime.draw();
   await Promise.all([submit(),submit()]);assert.equal(runtime.requests.filter(row=>row.body?.action==='submit').length,1);assert.ok(runtime.notices.some(([message])=>/submitted for approval/.test(message)));
-  const payload=runtime.requests.find(row=>row.body?.action==='submit').body;assert.equal(payload.teacherId,'qa-ngck');assert.equal(payload.originalLessonId,id);assert.equal(payload.classSlotId,slot);assert.equal(payload.originalProviderAccountKey,account);assert.equal(payload.providerAccountKey,account);
-  const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:payload.bookingId,providerAccountKey:account});assert.equal(approved.status,200);
+  const payload=runtime.requests.find(row=>row.body?.action==='submit').body;assert.equal(payload.teacherId,'qa-ngck');assert.equal(payload.originalLessonId,id);assert.equal(payload.classSlotId,slot);assert.equal(payload.originalProviderAccountKey,account);assert.equal(payload.providerAccountKey,target);
+  const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:payload.bookingId,providerAccountKey:target});assert.equal(approved.status,200);
   const saved=(await h.exec('SELECT replaces_lesson_id,class_slot_id,teacher_id FROM lesson_instances WHERE id=?',[approved.body.lessonId])).results[0];assert.equal(saved.replaces_lesson_id,id);assert.equal(saved.class_slot_id,slot);assert.equal(saved.teacher_id,'qa-ngck');
 });
 

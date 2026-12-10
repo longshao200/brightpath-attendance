@@ -59,7 +59,7 @@ test("legacy creation resolves the provider host while V2 uses schedule-level ac
   assert.match(legacy, /getZoomAccessToken\(providerAccountKey\)[\s\S]*?resolveZoomMeetingHost\(providerAccountKey, token, \{ savedHostId \}\)[\s\S]*?createZoomMeeting\(providerAccountKey, token, host\.id/);
   assert.match(hosts, /resolveZoomMeetingHost\(ZOOM_ACCOUNT_1, await getZoomAccessToken\(ZOOM_ACCOUNT_1\)\)/);
   assert.doesNotMatch(page, /name="zoomHostId" required/);
-  assert.match(page, /zoomProviderAccountOptions\(.*?\)\.map/);
+  assert.match(page, /ZOOM_SELECTABLE_PROVIDER_ACCOUNTS\.map/);
   assert.match(hosts, /Only the Main Admin can select a Zoom host/);
 });
 

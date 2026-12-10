@@ -4,7 +4,6 @@ export function isZoomProviderAccountKey(key: unknown): key is ZoomProviderAccou
 export const ZOOM_PROVIDER_ACCOUNTS: readonly ZoomProviderAccount[];
 export const ZOOM_SELECTABLE_PROVIDER_ACCOUNTS: readonly ZoomProviderAccount[];
 export function isZoomProviderAccountSelectable(key: unknown): boolean;
-export function zoomProviderAccountOptions(...keepKeys: unknown[]): ZoomProviderAccount[];
 export function zoomProviderAccountLabel(key: unknown): string;
 export function zoomProviderAccountShortLabel(key: unknown): string;
 export function zoomAccountRequiresHostIdentity(key: unknown): boolean;
