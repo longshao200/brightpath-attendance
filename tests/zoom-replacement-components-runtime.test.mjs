@@ -55,7 +55,7 @@ function homeReplacementContext(h, lesson) {
 }
 
 // Old Zoom Account 2 is never offered in the picker, even when the source lesson is on it:
-// the Replacement must be moved to a selectable account (here Zoom Account 2 (New)).
+// the Replacement must be moved to a selectable account (here the new Zoom Account 2).
 for(const [id,account,slot,target]of [['qa-zoom-source','ZOOM_ACCOUNT_1','qa-fixed-slot','ZOOM_ACCOUNT_1'],['qa-zoom-sibling','ZOOM_ACCOUNT_2','qa-zoom-sibling-slot','ZOOM_ACCOUNT_4']])test(`actual Home → Zoom Schedule Replacement ${slot} prefills source/account, requires Teacher, and submits through approval`,async t=>{
   const h=await zoomRepairFixture(t),data=(await h.call('ngck','zoom-schedule')).body;
   const lesson={...data.replacementSourceLessons.find(row=>row.id===id),occurrence_id:id,type:'REGULAR'};
@@ -65,7 +65,7 @@ for(const [id,account,slot,target]of [['qa-zoom-source','ZOOM_ACCOUNT_1','qa-fix
   assert.equal(runtime.select(tree,'Class').props.value,'qa-fixed');assert.equal(runtime.select(tree,'Lesson type').props.value,'REPLACEMENT');assert.equal(runtime.select(tree,'Replacement for').props.value,id);
   assert.equal(runtime.select(tree,'Zoom Account').props.value,account);assert.equal(runtime.select(tree,'Select Teacher').props.value,'');
   const accountOptions=()=>elements(runtime.select(tree,'Zoom Account')).filter(node=>node.type==='SelectItem').map(node=>node.props.value);
-  assert.deepEqual(accountOptions(),['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_3','ZOOM_ACCOUNT_4']);
+  assert.deepEqual(accountOptions(),['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4','ZOOM_ACCOUNT_3']);
   if(target!==account){runtime.select(tree,'Zoom Account').props.onValueChange(target);tree=runtime.draw();assert.equal(runtime.select(tree,'Zoom Account').props.value,target);}
   assert.match(text(tree),/Original Regular lesson/);assert.ok(text(tree).includes(formatters.displayTime(lesson.start_time)));assert.equal(runtime.context(),null);
   const submit=()=>elements(tree).find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
@@ -188,10 +188,10 @@ test('Zoom Schedule selects Account 3, filters the board, and prefills Add Sched
   let tree = await runtime.settle();
   const radios = () => elements(tree).filter(node => node.props.role === 'radio');
   // Old Zoom Account 2 never gets a board tab.
-  assert.deepEqual(radios().map(text), ['Zoom Account 1', 'Zoom Account 3', 'Zoom Account 2 (New)']);
-  radios()[1].props.onClick();
+  assert.deepEqual(radios().map(text), ['Zoom Account 1', 'Zoom Account 2', 'Zoom Account 3']);
+  radios()[2].props.onClick();
   tree = runtime.draw();
-  assert.deepEqual(radios().map(node => node.props['aria-checked']), [false, true, false]);
+  assert.deepEqual(radios().map(node => node.props['aria-checked']), [false, false, true]);
   const events = elements(tree).filter(node => node.props['data-zoom-card'] === 'true');
   assert.ok(events.some(node => text(node).includes(formatters.displayTime('12:00'))));
   assert.ok(events.every(node => !text(node).includes(formatters.displayTime('09:00'))));

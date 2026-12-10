@@ -7,7 +7,7 @@ Status: source implemented with automated regression tests. Database migrations 
 
 ## What changed
 
-- New provider key `ZOOM_ACCOUNT_4`, shown as "Zoom Account 2 (New)" (short Platform label "Zoom 2 (New)"). It reads only `ZOOM_ACCOUNT_4_ACCOUNT_ID`, `ZOOM_ACCOUNT_4_CLIENT_ID` and `ZOOM_ACCOUNT_4_CLIENT_SECRET`. It never falls back to the old `ZOOM_ACCOUNT_2_*` bindings, and the old key never reads the new ones.
+- New provider key `ZOOM_ACCOUNT_4`, shown as "Zoom Account 2" (short Platform label "Zoom 2"), listed between Accounts 1 and 3. It reads only `ZOOM_ACCOUNT_4_ACCOUNT_ID`, `ZOOM_ACCOUNT_4_CLIENT_ID` and `ZOOM_ACCOUNT_4_CLIENT_SECRET`. It never falls back to the old `ZOOM_ACCOUNT_2_*` bindings, and the old key never reads the new ones.
 - The old `ZOOM_ACCOUNT_2` stays a valid, separate identity with its label "Zoom Account 2" and its credentials. Nothing disables it, rewrites its rows or deletes its meetings.
 - Account 4 gets the host-identity checks Account 3 already had: import, join link, occurrence cancel, Replacement cancel, one-off delete and restored-meeting cancel compare the saved host as well as the meeting ID before acting (`zoomAccountRequiresHostIdentity`).
 - Every selector built from the provider registry now lists the new account: Edit Class Weekly Schedule account, Zoom Schedule board and Add Schedule, approval account, Import from Zoom sections, booking emails.
@@ -33,7 +33,7 @@ Apply order on staging: PostgreSQL 0039 must be applied before a build with this
    - Bookings: live PENDING/BOOKED ones from today on are `OCCURRENCE_REVIEW`; the rest are `HISTORICAL_RETAIN`. The Class migration never moves a Booking.
    - Other Zoom receipts that mention Account 2 are counted by action and kept as history.
    - `liveDependenciesRemain` says whether anything live still points at old Account 2. It is not approval to retire it.
-2. Main Admin opens Edit Class, changes the Weekly Schedule's Zoom account to "Zoom Account 2 (New)" and saves. This is the PR #355 flow: receipt in the same batch as the save, then create on Account 4, read back (ID, host, operation marker, link, status, topic, duration, start time, weekly recurrence), then one guarded mapping switch. Teachers get 403. Slots sharing one meeting must move together.
+2. Main Admin opens Edit Class, changes the Weekly Schedule's Zoom account to "Zoom Account 2" and saves. This is the PR #355 flow: receipt in the same batch as the save, then create on Account 4, read back (ID, host, operation marker, link, status, topic, duration, start time, weekly recurrence), then one guarded mapping switch. Teachers get 403. Slots sharing one meeting must move together.
    The temporary Zoom Migration Center (Issue #358, `docs/qa/zoom-migration-center.md`) does the same per selected Class without editing the Class, using the same receipt and engine.
 3. If the Class shows "Sync failed" after a move, Retry Zoom setup follows the PR #356 recovery: read-back only, no POST/PATCH/DELETE.
 4. The old Account 2 meeting is never PATCHed, cancelled or deleted. The COMMITTED receipt keeps `fromAccount`, `fromMeetingId`, `fromHostId` and `oldMeetingRetained: true` for a separate, approved cleanup.
@@ -60,9 +60,9 @@ Needs separate approval for the staging migration, a staging deployment of this 
 | ID | Steps | Expected | Result |
 | --- | --- | --- | --- |
 | A4-01 | Apply PostgreSQL 0039 on staging; run "Verify staging Zoom provider identity" | Both CHECKs list Account 4; `account4BindingsDeclared` and `account4BindingsPresent` true; Account 2 counts unchanged | NOT RUN |
-| A4-02 | Main Admin: Import from Zoom | "Zoom Account 2 (New)" section loads (OAuth valid), old "Zoom Account 2" still loads | NOT RUN |
+| A4-02 | Main Admin: Import from Zoom | "Zoom Account 2" section loads (OAuth valid), old "Zoom Account 2 (Old)" still loads | NOT RUN |
 | A4-03 | Run "Inventory staging Zoom account migration" | Per-Class plan list; review every REVIEW and OCCURRENCE_REVIEW row with the user before any move | NOT RUN |
-| A4-04 | Main Admin: move one MIGRATE Class to "Zoom Account 2 (New)" | One new meeting on the new account, Class Detail shows it, old Account 2 meeting unchanged in Zoom | NOT RUN |
+| A4-04 | Main Admin: move one MIGRATE Class to "Zoom Account 2" | One new meeting on the new account, Class Detail shows it, old Account 2 meeting unchanged in Zoom | NOT RUN |
 | A4-05 | Retry Zoom setup twice after A4-04 | No second meeting on the new account | NOT RUN |
 | A4-06 | Attendance History, Lesson Notes, Google Calendar events for the moved Class | Unchanged | NOT RUN |
 | A4-07 | Join link from Zoom Schedule for a future lesson of the moved Class | New account meeting link | NOT RUN |

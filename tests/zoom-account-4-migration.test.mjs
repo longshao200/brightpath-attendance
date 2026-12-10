@@ -22,22 +22,22 @@ import {
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 const plain = row => row && {...row};
 
-test('registry: Account 4 is "Zoom Account 2 (New)" and the legacy Account 2 stays a separate identity', () => {
+test('registry: Account 4 is "Zoom Account 2" and the legacy Account 2 stays a separate identity', () => {
   assert.deepEqual(ZOOM_PROVIDER_ACCOUNTS.map(({key, label}) => [key, label]), [
-    ['ZOOM_ACCOUNT_1','Zoom Account 1'], ['ZOOM_ACCOUNT_2','Zoom Account 2 (Old)'], ['ZOOM_ACCOUNT_3','Zoom Account 3'], ['ZOOM_ACCOUNT_4','Zoom Account 2 (New)'],
+    ['ZOOM_ACCOUNT_1','Zoom Account 1'], ['ZOOM_ACCOUNT_4','Zoom Account 2'], ['ZOOM_ACCOUNT_3','Zoom Account 3'], ['ZOOM_ACCOUNT_2','Zoom Account 2 (Old)'],
   ]);
   assert.equal(isZoomProviderAccountKey('ZOOM_ACCOUNT_4'), true);
   assert.equal(isZoomProviderAccountKey('ZOOM_ACCOUNT_2'), true);
   assert.equal(isZoomProviderAccountKey('ZOOM_ACCOUNT_5'), false);
-  assert.equal(zoomProviderAccountLabel('ZOOM_ACCOUNT_4'), 'Zoom Account 2 (New)');
-  assert.equal(zoomProviderAccountShortLabel('ZOOM_ACCOUNT_4'), 'Zoom 2 (New)');
+  assert.equal(zoomProviderAccountLabel('ZOOM_ACCOUNT_4'), 'Zoom Account 2');
+  assert.equal(zoomProviderAccountShortLabel('ZOOM_ACCOUNT_4'), 'Zoom 2');
   assert.equal(ZOOM_PROVIDER_ACCOUNTS.find(row => row.key === 'ZOOM_ACCOUNT_4').replaces, 'ZOOM_ACCOUNT_2');
   assert.equal(ZOOM_PROVIDER_ACCOUNTS.find(row => row.key === 'ZOOM_ACCOUNT_2').legacy, true);
   // Accounts 3 and 4 verify the saved host as well as the meeting ID; 1 and 2 keep their existing rule.
-  assert.deepEqual(ZOOM_PROVIDER_ACCOUNTS.map(({key}) => zoomAccountRequiresHostIdentity(key)), [false, false, true, true]);
+  assert.deepEqual(ZOOM_PROVIDER_ACCOUNTS.map(({key}) => zoomAccountRequiresHostIdentity(key)), [false, true, true, false]);
   // Short Platform labels keep both Account 2 identities apart.
   const data = {weeklySlots: [], slotProviderMappings: [], legacyZoomMappings: []};
-  assert.equal(linkedPlatformLabel({platform_type:'ZOOM', provider_account_key:'ZOOM_ACCOUNT_4', type:'EXTRA'}, data), 'Zoom 2 (New)');
+  assert.equal(linkedPlatformLabel({platform_type:'ZOOM', provider_account_key:'ZOOM_ACCOUNT_4', type:'EXTRA'}, data), 'Zoom 2');
   assert.equal(linkedPlatformLabel({platform_type:'ZOOM', provider_account_key:'ZOOM_ACCOUNT_2', type:'EXTRA'}, data), 'Zoom 2 (Old)');
 });
 
@@ -318,7 +318,7 @@ const inventoryOf = async h => zoomAccountInventory({
   receipts: (await h.exec("SELECT id,action,metadata FROM audit_logs WHERE action LIKE 'ZOOM_%'")).results.map(plain),
 });
 
-for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'} Main Admin moves a Class from legacy Zoom Account 2 to Zoom Account 2 (New): one verified meeting, old meeting retained, history unchanged`, async t => {
+for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'} Main Admin moves a Class from legacy Zoom Account 2 to Zoom Account 2: one verified meeting, old meeting retained, history unchanged`, async t => {
   const h = await legacyAccount2Class(t, postgres);
   const legacy = structuredClone(h.meetings.get('ZOOM_ACCOUNT_2:6262')), legacySibling = structuredClone(h.meetings.get('ZOOM_ACCOUNT_2:5151'));
   const sibling = await mapping(h,'qa-zoom-sibling-slot'), before = await attendance(h);

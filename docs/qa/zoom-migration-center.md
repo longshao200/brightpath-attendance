@@ -97,7 +97,7 @@ The exact status and Zoom code are only in the Worker logs (`zoom_class_account_
 Recovery, in order, without resetting the receipt or touching mappings:
 
 1. Read the Worker log lines above for 12:17-12:18 UTC.
-2. Read-only check: Main Admin opens Import from Zoom. It makes the same Account 4 token and host-list calls with GET only. "Zoom Account 2 (New)" must load.
+2. Read-only check: Main Admin opens Import from Zoom. It makes the same Account 4 token and host-list calls with GET only. "Zoom Account 2" must load.
 3. In the Zoom Marketplace, check the Account 4 Server-to-Server OAuth app is activated and has the same scopes as the working Account 3 app (user list, meeting read, meeting write). This checks create permission without creating a meeting.
 4. After fixing the account, press Resume once for this Class. The READY receipt is reused; the compare-and-swap allows one create at most.
 

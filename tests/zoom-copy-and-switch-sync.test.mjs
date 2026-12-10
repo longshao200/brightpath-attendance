@@ -35,9 +35,9 @@ const onTargetRead = (h, account, mutate) => h.hook(async call => {
   const meeting = h.meetings.get(`${account}:${call.path.split('/').at(-1)}`);
   if (meeting) mutate(meeting);
 });
-const label = {ZOOM_ACCOUNT_1:'Zoom Account 1',ZOOM_ACCOUNT_3:'Zoom Account 3',ZOOM_ACCOUNT_4:'Zoom Account 2 \\(New\\)'};
+const label = {ZOOM_ACCOUNT_1:'Zoom Account 1',ZOOM_ACCOUNT_3:'Zoom Account 3',ZOOM_ACCOUNT_4:'Zoom Account 2'};
 
-// Account 1 -> Account 3 and Account 1 -> Account 2 (New), on both databases.
+// Account 1 -> Account 3 and Account 1 -> Account 2, on both databases.
 for (const postgres of [false,true]) for (const to of ['ZOOM_ACCOUNT_3','ZOOM_ACCOUNT_4']) test(`${postgres?'PostgreSQL':'SQLite'} Account 1 -> ${to}: Copy & Switch commits with a duration discrepancy as a warning and never PATCHes`, async t => {
   const h = await zoomRepairFixture(t, postgres);
   const original = structuredClone(h.meetings.get('ZOOM_ACCOUNT_1:5151')), before = await history(h), ids = await slotIds(h);
