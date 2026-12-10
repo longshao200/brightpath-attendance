@@ -2,7 +2,7 @@
   "sourceSha": "e10d617721ff4ca16cdc4e4d77ce2b8bcfcff8bc",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    984581.390301,
+    994149.874923,
     984650.2515449997
   ],
   "timingsMs": {
@@ -62,6 +62,7 @@
     "tests/lesson-restore-display-freshness.test.mjs": 9907.519147,
     "tests/zoom-replacement-auto-recovery.test.mjs": 9865.605229,
     "tests/student-removal-supersession.test.mjs": 9705.382705,
+    "tests/zoom-class-detail-copy-link.test.mjs": 9568.484622,
     "tests/teacher-restore-resend-runtime.test.mjs": 9380.044653,
     "tests/attendance-health.test.mjs": 9377.550518,
     "tests/teacher-last-access-runtime.test.mjs": 9152.070834,
@@ -397,6 +398,7 @@
       "tests/zoom-archive-account-cleanup-runtime.test.mjs",
       "tests/zoom-archive-one-off-runtime.test.mjs",
       "tests/zoom-booking-email-presentation.test.mjs",
+      "tests/zoom-class-detail-copy-link.test.mjs",
       "tests/zoom-class-schedule-integration.test.mjs",
       "tests/zoom-copy-and-switch-sync.test.mjs",
       "tests/zoom-cross-account-migration.test.mjs",
