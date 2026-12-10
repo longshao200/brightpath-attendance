@@ -406,7 +406,8 @@ async function handlePost(request: Request) {
       if (!classId || !(await canAccessZoomClass(classId, occurrenceId, user))) return Response.json({ meetingUrl: null, status: "UNAVAILABLE" }, { status: 404 });
 
       let resource: Row | null = null;
-      if (type === "REGULAR") {
+      // CLASS is the saved Class / Weekly Slot meeting shown in Class Detail, with no lesson date.
+      if (type === "REGULAR" || type === "CLASS") {
         if (classSlotId) {
           resource = await db.prepare(`SELECT pm.provider_account_key,m.zoom_meeting_id,m.zoom_host_id,ws.start_date,ws.weekday
             FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
@@ -420,7 +421,7 @@ async function handlePost(request: Request) {
               AND NOT EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.class_id=c.id AND ws.status='ACTIVE') LIMIT 1`).bind(classId).first<Row>();
         }
         const weekday = /^\d{4}-\d{2}-\d{2}$/.test(lessonDate) ? new Date(`${lessonDate}T00:00:00Z`).getUTCDay() : -1;
-        if (!resource || lessonDate < String(resource.start_date) || weekday !== Number(resource.weekday)) resource = null;
+        if (type === "REGULAR" && (!resource || lessonDate < String(resource.start_date) || weekday !== Number(resource.weekday))) resource = null;
         if (resource && occurrenceId) {
           const occurrence = await db.prepare(`SELECT id FROM lesson_instances WHERE id=? AND class_id=?
             AND (class_slot_id=? OR (class_slot_id IS NULL AND ? IS NULL))
