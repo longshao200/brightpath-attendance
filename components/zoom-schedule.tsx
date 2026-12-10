@@ -25,7 +25,7 @@ import { lessonIdentity } from "@/lib/lesson-identity.mjs";
 import { ZoomImport } from "@/components/zoom-import";
 import type { ZoomClassPrefill } from "@/components/zoom-import";
 import { zoomAccountAvailability } from "@/lib/zoom-account-occupancy.mjs";
-import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
+import { ZOOM_PROVIDER_ACCOUNTS, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountSelectable } from "@/lib/zoom-provider-accounts.mjs";
 import { zoomReplacementContext, clearZoomReplacementSource } from "@/lib/zoom-replacement-context.mjs";
 import { zoomSchedulePermissions } from "@/lib/zoom-schedule-permissions.mjs";
 import { malaysiaLessonTiming } from "@/lib/lesson-time";
@@ -271,7 +271,8 @@ export function ZoomSchedule({ teacherColor = () => TEACHER_LABEL_FALLBACK, curr
       : selectedMeetingLink?.status ?? "LOADING";
   // Provider identity is static application metadata, so account labels need
   // not wait for the week-specific schedule response.
-  const providerAccounts = (data?.providerAccounts as Row[] | undefined) ?? ZOOM_PROVIDER_ACCOUNTS;
+  // Hidden accounts (old Zoom Account 2) get no board tab.
+  const providerAccounts = ((data?.providerAccounts as Row[] | undefined) ?? ZOOM_PROVIDER_ACCOUNTS).filter((account) => !account.hidden);
   const visibleItems = items.filter((row) => String(row.provider_account_key) === boardAccount);
   // Board rows stay Zoom-only; a Zoom Slot Request may also target a non-Zoom Class (new meeting, Class Platform unchanged).
   const requestClasses = (data?.requestClasses as Row[] | undefined) ?? [];
@@ -305,9 +306,11 @@ export function ZoomSchedule({ teacherColor = () => TEACHER_LABEL_FALLBACK, curr
     .map(row => [String(row.class_slot_id), row] as const)).values()];
   const extraSlotId = form.classSlotId || (extraSlots.length === 1 ? String(extraSlots[0].class_slot_id) : "");
   const missingExtraSlot = form.type === "EXTRA" && extraSlots.length > 1 && !extraSlotId;
-  const selectedAvailability = zoomAccountAvailability(activeItems, { date: form.lessonDate, start: form.startTime, end: form.endTime });
+  // Booking and approval pickers offer only selectable accounts; hidden accounts
+  // (old Zoom Account 2) never appear, even for a Replacement source or request on one.
+  const selectedAvailability = zoomAccountAvailability(activeItems, { date: form.lessonDate, start: form.startTime, end: form.endTime }, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS);
   const selectedAccountKey = selectedAvailability.states.find((account) => account.key === form.providerAccountKey && !account.busy)?.key ?? "";
-  const reviewAvailability = selected ? zoomAccountAvailability(activeItems.filter((row) => String(row.booking_id ?? "") !== String(selected.booking_id ?? "")), { date: String(selected.lesson_date), start: String(selected.start_time), end: String(selected.end_time) }) : null;
+  const reviewAvailability = selected ? zoomAccountAvailability(activeItems.filter((row) => String(row.booking_id ?? "") !== String(selected.booking_id ?? "")), { date: String(selected.lesson_date), start: String(selected.start_time), end: String(selected.end_time) }, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS) : null;
   const approvalAccountKey = reviewAvailability?.states.some((account) => account.key === approvalAccount && !account.busy) ? approvalAccount : "";
   const dates = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
   const scheduleViewport = useRef<HTMLDivElement>(null), initialScrollSet = useRef(false);
@@ -327,14 +330,14 @@ export function ZoomSchedule({ teacherColor = () => TEACHER_LABEL_FALLBACK, curr
     const availability = zoomAccountAvailability(activeItems, { date, start: timeValue(start), end: timeValue(start + 60) });
     if (availability.states.find((account) => account.key === providerAccountKey)?.busy) return;
     setForm((current) => ({ ...clearZoomReplacementSource(current), bookingId: crypto.randomUUID(), classId: current.classId, teacherId: "", calendarSyncEnabled: false,
-      type: "EXTRA", lessonDate: date, startTime: timeValue(start), endTime: timeValue(start + 60), providerAccountKey, notes: "" }));
+      type: "EXTRA", lessonDate: date, startTime: timeValue(start), endTime: timeValue(start + 60), providerAccountKey: isZoomProviderAccountSelectable(providerAccountKey) ? providerAccountKey : "", notes: "" }));
     clearContext();
     releaseModalOrigin(drawerOrigin); setSelected(null); setDrawer(true);
   }
   function openSchedule() {
     setForm((current) => ({ ...clearZoomReplacementSource(current), bookingId: crypto.randomUUID(),
       type: "EXTRA", classId: "", teacherId: "", lessonDate: "", startTime: "16:00", endTime: "17:00",
-      providerAccountKey: boardAccount, notes: "", calendarSyncEnabled: false }));
+      providerAccountKey: isZoomProviderAccountSelectable(boardAccount) ? boardAccount : "", notes: "", calendarSyncEnabled: false }));
     clearContext();
     releaseModalOrigin(drawerOrigin); setSelected(null); setDrawer(true);
   }

@@ -24,7 +24,7 @@ const plain = row => row && {...row};
 
 test('registry: Account 4 is "Zoom Account 2 (New)" and the legacy Account 2 stays a separate identity', () => {
   assert.deepEqual(ZOOM_PROVIDER_ACCOUNTS.map(({key, label}) => [key, label]), [
-    ['ZOOM_ACCOUNT_1','Zoom Account 1'], ['ZOOM_ACCOUNT_2','Zoom Account 2'], ['ZOOM_ACCOUNT_3','Zoom Account 3'], ['ZOOM_ACCOUNT_4','Zoom Account 2 (New)'],
+    ['ZOOM_ACCOUNT_1','Zoom Account 1'], ['ZOOM_ACCOUNT_2','Zoom Account 2 (Old)'], ['ZOOM_ACCOUNT_3','Zoom Account 3'], ['ZOOM_ACCOUNT_4','Zoom Account 2 (New)'],
   ]);
   assert.equal(isZoomProviderAccountKey('ZOOM_ACCOUNT_4'), true);
   assert.equal(isZoomProviderAccountKey('ZOOM_ACCOUNT_2'), true);
@@ -38,7 +38,7 @@ test('registry: Account 4 is "Zoom Account 2 (New)" and the legacy Account 2 sta
   // Short Platform labels keep both Account 2 identities apart.
   const data = {weeklySlots: [], slotProviderMappings: [], legacyZoomMappings: []};
   assert.equal(linkedPlatformLabel({platform_type:'ZOOM', provider_account_key:'ZOOM_ACCOUNT_4', type:'EXTRA'}, data), 'Zoom 2 (New)');
-  assert.equal(linkedPlatformLabel({platform_type:'ZOOM', provider_account_key:'ZOOM_ACCOUNT_2', type:'EXTRA'}, data), 'Zoom 2');
+  assert.equal(linkedPlatformLabel({platform_type:'ZOOM', provider_account_key:'ZOOM_ACCOUNT_2', type:'EXTRA'}, data), 'Zoom 2 (Old)');
 });
 
 async function zoomApi(overrides = {}) {

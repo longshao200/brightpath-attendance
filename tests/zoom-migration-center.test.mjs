@@ -96,7 +96,7 @@ test('inventory is read-only: GET lists server-derived Class rows and counts wit
   assert.equal(h.calls.length, 0);
   const body = response.body;
   assert.equal(body.sourceAccount, SOURCE); assert.equal(body.targetAccount, TARGET);
-  assert.equal(body.sourceLabel, 'Zoom Account 2'); assert.equal(body.targetLabel, 'Zoom Account 2 (New)');
+  assert.equal(body.sourceLabel, 'Zoom Account 2 (Old)'); assert.equal(body.targetLabel, 'Zoom Account 2 (New)');
   assert.deepEqual(body.summary, { eligible: 2, inProgress: 0, completed: 0, needsReview: 0 });
   assert.deepEqual(body.classes.map(row => [row.classId, row.className, row.state, row.action, row.meetings.map(m => m.fromMeetingId)]),
     [['qa-team', 'QA Second', 'ELIGIBLE', 'MIGRATE', ['7373']], ['qa-fixed', 'QA Zoom', 'ELIGIBLE', 'MIGRATE', ['6262']]]);

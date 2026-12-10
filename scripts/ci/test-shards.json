@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     984581.390301,
-    984580.9385229996
+    984650.2515449997
   ],
   "timingsMs": {
     "tests/zoom-restore-native-time.test.mjs": 109398.78901,
@@ -184,6 +184,7 @@
     "tests/test-setup-session-pooler.test.mjs": 73.701268,
     "tests/staging-deployment-manual-calendar-runtime.test.mjs": 71.854684,
     "tests/class-detail-host-read-performance.test.mjs": 70.528889,
+    "tests/zoom-account-2-old-hidden.test.mjs": 69.313022,
     "tests/zoom-ux-cleanup.test.mjs": 69.016126,
     "tests/test-admin-setup-diagnostics.test.mjs": 63.859965,
     "tests/zoom-lifecycle-provider-behavior.test.mjs": 50.372307,
@@ -544,6 +545,7 @@
       "tests/unified-lesson-timeline.test.mjs",
       "tests/weekly-slot-end-date.test.mjs",
       "tests/zoom-access-name-replacement-runtime.test.mjs",
+      "tests/zoom-account-2-old-hidden.test.mjs",
       "tests/zoom-approval-email.test.mjs",
       "tests/zoom-booking-email.test.mjs",
       "tests/zoom-class-provider-lifecycle.test.mjs",

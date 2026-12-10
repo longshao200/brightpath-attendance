@@ -7,7 +7,7 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 test("empty-slot booking defaults to the board account and uses one compact account control", async () => {
   const ui = await read("components/zoom-schedule.tsx");
   assert.match(ui, /openSlot\(date, hour \* 60, boardAccount\)/);
-  assert.match(ui, /providerAccountKey, notes: "" \}\)\);/);
+  assert.match(ui, /providerAccountKey: isZoomProviderAccountSelectable\(providerAccountKey\) \? providerAccountKey : "", notes: "" \}\)\);/);
   assert.match(ui, /Zoom Account<Select value=\{form\.providerAccountKey\}/);
   assert.doesNotMatch(ui, /Zoom availability|accounts available|Selected Zoom account|occupied<\/p>/);
   assert.match(ui, /is unavailable at this time\. Choose another account/);

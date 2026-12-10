@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CheckCircle2, Download, LoaderCircle, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
+import { ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountSelectable } from "@/lib/zoom-provider-accounts.mjs";
 import { zoomImportIdentity } from "@/lib/zoom-import.mjs";
 import { forwardZoomImportReview } from "@/lib/zoom-import-prefill.mjs";
 
@@ -61,7 +61,11 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
   const [data, setData] = useState<ImportData>({ meetings: [], accounts: [] });
   const [loadError, setLoadError] = useState("");
   const [checked, setChecked] = useState<string[]>([]);
-  const accountSections = data.accounts.length ? data.accounts : ZOOM_PROVIDER_ACCOUNTS.map(({ key, label }) => ({ providerAccountKey: key, label, status: "LOADED" }));
+  // Hidden accounts (old Zoom Account 2) are not offered for import: a new Class should
+  // not be created on them. Their existing mappings are untouched.
+  const accountSections = (data.accounts.length ? data.accounts : ZOOM_SELECTABLE_PROVIDER_ACCOUNTS.map(({ key, label }) => ({ providerAccountKey: key, label, status: "LOADED" })))
+    .filter((account) => isZoomProviderAccountSelectable(account.providerAccountKey));
+  const visibleMeetings = data.meetings.filter((meeting) => isZoomProviderAccountSelectable(meeting.providerAccountKey));
 
   async function load() {
     setLoading(true); setLoadError("");
@@ -85,8 +89,8 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
         {checked.length > 0 && <section className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 p-3 shadow-sm"><div><p className="text-sm font-semibold text-sky-950">{checked.length} Zoom {checked.length === 1 ? "Class" : "Classes"} selected</p><p className="text-xs text-sky-800">Each Class will be reviewed and saved separately.</p></div><Button size="sm" onClick={() => review(data.meetings.filter((meeting) => checked.includes(candidateKey(meeting))))}>Review {checked.length} {checked.length === 1 ? "Class" : "Classes"}</Button></section>}
         {loading && <p className="flex items-center gap-2 text-sm text-slate-600"><LoaderCircle className="size-4 animate-spin"/>Reading Zoom meetings…</p>}
         {!loading && loadError && <div role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-700"><p>{loadError}</p><Button className="mt-3" size="sm" variant="outline" onClick={() => void load()}>Retry</Button></div>}
-        {!loading && !loadError && !data.meetings.length && <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">No upcoming Zoom meetings were found.</p>}
-        {!loading && !loadError && accountSections.map((account) => <section key={String(account.providerAccountKey)} aria-label={String(account.label)} className="space-y-3"><div className="border-b border-slate-200 pb-2"><h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#123b57]">{String(account.label)}</h3></div>{account.status === "ERROR" && <p role="alert" className="text-sm text-rose-700">Unable to load meetings for this account.</p>}{data.meetings.filter((meeting) => meeting.providerAccountKey === account.providerAccountKey).map((meeting) => {
+        {!loading && !loadError && !visibleMeetings.length && <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">No upcoming Zoom meetings were found.</p>}
+        {!loading && !loadError && accountSections.map((account) => <section key={String(account.providerAccountKey)} aria-label={String(account.label)} className="space-y-3"><div className="border-b border-slate-200 pb-2"><h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#123b57]">{String(account.label)}</h3></div>{account.status === "ERROR" && <p role="alert" className="text-sm text-rose-700">Unable to load meetings for this account.</p>}{visibleMeetings.filter((meeting) => meeting.providerAccountKey === account.providerAccountKey).map((meeting) => {
           const linked = meeting.disposition === "LINKED";
           const needsReview = meeting.disposition === "REVIEW_REQUIRED";
           const selected = checked.includes(candidateKey(meeting));

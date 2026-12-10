@@ -90,7 +90,7 @@ test("failed previews and successful empty previews have distinct states", async
   assert.match(ui, /setLoadError\(""\)/);
   assert.match(ui, /setLoadError\(message\)/);
   assert.match(ui, /!loading && loadError && <div role="alert"/);
-  assert.match(ui, /!loading && !loadError && !data\.meetings\.length/);
+  assert.match(ui, /!loading && !loadError && !visibleMeetings\.length/);
   assert.match(ui, /!loading && !loadError && accountSections\.map/);
 });
 

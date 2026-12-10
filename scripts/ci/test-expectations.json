@@ -1673,6 +1673,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-account-2-old-hidden.test.mjs": {
+      "tests": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-account-4-migration.test.mjs": {
       "tests": 15,
       "passed": 15,

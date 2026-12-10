@@ -9,7 +9,7 @@ const interval = { date: "2026-10-03", start: "19:00", end: "20:00" };
 const item = (account, overrides = {}) => ({ provider_account_key: account, lesson_date: interval.date, start_time: "19:00", end_time: "21:00", status: "ACTIVE", ...overrides });
 
 test("four-account schedule calculates independent availability and FULL", () => {
-  assert.deepEqual(zoomAccountAvailability([], interval), { states: [{ key: "ZOOM_ACCOUNT_1", label: "Zoom Account 1", busy: false, conflicts: [] }, { key: "ZOOM_ACCOUNT_2", label: "Zoom Account 2", busy: false, conflicts: [] }, { key: "ZOOM_ACCOUNT_3", label: "Zoom Account 3", busy: false, conflicts: [] }, { key: "ZOOM_ACCOUNT_4", label: "Zoom Account 2 (New)", busy: false, conflicts: [] }], occupied: 0, available: 4, full: false, capacity: 4 });
+  assert.deepEqual(zoomAccountAvailability([], interval), { states: [{ key: "ZOOM_ACCOUNT_1", label: "Zoom Account 1", busy: false, conflicts: [] }, { key: "ZOOM_ACCOUNT_2", label: "Zoom Account 2 (Old)", busy: false, conflicts: [] }, { key: "ZOOM_ACCOUNT_3", label: "Zoom Account 3", busy: false, conflicts: [] }, { key: "ZOOM_ACCOUNT_4", label: "Zoom Account 2 (New)", busy: false, conflicts: [] }], occupied: 0, available: 4, full: false, capacity: 4 });
   const one = zoomAccountAvailability([item("ZOOM_ACCOUNT_1")], interval);
   assert.equal(one.occupied, 1); assert.equal(one.available, 3); assert.equal(one.states[0].busy, true); assert.equal(one.states[1].busy, false);
   const full = zoomAccountAvailability([item("ZOOM_ACCOUNT_1"), item("ZOOM_ACCOUNT_2"), item("ZOOM_ACCOUNT_3"), item("ZOOM_ACCOUNT_4")], interval);
@@ -88,7 +88,7 @@ test("import fetches all configured account slots independently and returns part
 test("one import workspace groups by account and supports review-before-save", async () => {
   const ui = await read("components/zoom-import.tsx");
   assert.match(ui, /accountSections\.map/);
-  assert.match(ui, /ZOOM_PROVIDER_ACCOUNTS\.map\(/);
+  assert.match(ui, /ZOOM_SELECTABLE_PROVIDER_ACCOUNTS\.map\(/);
   assert.match(ui, /Review \{checked\.length\}/);
   assert.match(ui, /Create BrightPath Class/);
   assert.match(ui, /providerAccountKey,/);

@@ -37,7 +37,7 @@ test("removing a Teacher clears affected draft schedule assignments and self rem
 
 test("Zoom account is schedule-local, static, required, persisted, and hydrated independently", () => {
   assert.match(page, /slot\.platformType === "ZOOM"[\s\S]*Zoom Account \*/);
-  assert.match(page, /ZOOM_PROVIDER_ACCOUNTS\.map/);
+  assert.match(page, /ZOOM_SELECTABLE_PROVIDER_ACCOUNTS\.map\(\(account\) => <SelectItem/);
   assert.doesNotMatch(page, />Zoom Host \*</);
   assert.match(api, /Weekly Schedule \$\{index \+ 1\} Zoom Account/);
   assert.match(api, /INSERT INTO class_slot_provider_mappings/);

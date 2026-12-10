@@ -5,11 +5,11 @@ import { classWeeklySchedule } from '../lib/class-weekly-schedule.mjs';
 import { TEACHER_LABEL_FALLBACK } from '../lib/teacher-label-colors.ts';
 const data={weeklySlots:[{id:'a',class_id:'c',status:'ACTIVE',platform_type:'ZOOM'},{id:'b',class_id:'c',status:'ACTIVE',platform_type:'ZOOM'}],slotProviderMappings:[{slot_id:'a',provider:'ZOOM',status:'ACTIVE',provider_account_key:'ZOOM_ACCOUNT_1'},{slot_id:'b',provider:'ZOOM',status:'ACTIVE',provider_account_key:'ZOOM_ACCOUNT_2'}],legacyZoomMappings:[]};
 test('Regular cards use the exact slot and booking cards use their actual account',()=>{
- for(const [slot,account,label] of [['a','ZOOM_ACCOUNT_1','Zoom 1'],['b','ZOOM_ACCOUNT_2','Zoom 2']]){
+ for(const [slot,account,label] of [['a','ZOOM_ACCOUNT_1','Zoom 1'],['b','ZOOM_ACCOUNT_2','Zoom 2 (Old)']]){
   assert.equal(linkedPlatformLabel({platform_type:'ZOOM',class_id:'c',class_slot_id:slot,type:'REGULAR'},data),label);
   for(const type of ['EXTRA','REPLACEMENT','REGULAR']) assert.equal(linkedPlatformLabel({platform_type:'ZOOM',class_id:'c',class_slot_id:slot==='a'?'b':'a',provider_account_key:account,type},data),label);
  }
- assert.equal(linkedPlatformLabel({id:'c',platform_type:'ZOOM'},data),'Zoom 1 / Zoom 2');
+ assert.equal(linkedPlatformLabel({id:'c',platform_type:'ZOOM'},data),'Zoom 1 / Zoom 2 (Old)');
 });
 test('missing/unknown booking identity never guesses the Class account; other platforms unchanged',()=>{
  for(const type of ['EXTRA','REPLACEMENT']) assert.equal(linkedPlatformLabel({platform_type:'ZOOM',class_id:'c',class_slot_id:'a',type},data),'Zoom');
@@ -18,8 +18,8 @@ test('missing/unknown booking identity never guesses the Class account; other pl
 });
 test('legacy account is used only for a uniquely linked legacy Class; disabled mappings do not label a slot',()=>{
  const legacy={weeklySlots:[],slotProviderMappings:[],legacyZoomMappings:[{class_id:'c',provider_account_key:'ZOOM_ACCOUNT_2',mapping_count:1}]};
- assert.equal(linkedPlatformLabel({id:'c',platform_type:'ZOOM'},legacy),'Zoom 2');
- assert.equal(linkedPlatformLabel({class_id:'c',platform_type:'ZOOM',type:'REGULAR'},legacy),'Zoom 2');
+ assert.equal(linkedPlatformLabel({id:'c',platform_type:'ZOOM'},legacy),'Zoom 2 (Old)');
+ assert.equal(linkedPlatformLabel({class_id:'c',platform_type:'ZOOM',type:'REGULAR'},legacy),'Zoom 2 (Old)');
  assert.equal(linkedPlatformLabel({id:'c',platform_type:'ZOOM'},{...legacy,legacyZoomMappings:[...legacy.legacyZoomMappings,{class_id:'c',provider_account_key:'ZOOM_ACCOUNT_1',mapping_count:1}]}),'Zoom');
  assert.equal(linkedPlatformLabel({class_id:'c',class_slot_id:'a',platform_type:'ZOOM',type:'REGULAR'},{...data,slotProviderMappings:data.slotProviderMappings.map(m=>({...m,status:'DISABLED'}))}),'Zoom');
 });
