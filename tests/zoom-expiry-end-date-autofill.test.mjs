@@ -112,8 +112,10 @@ const zoomSlot = { id: 'qa-slot', weekday: 4, startDate: '2026-10-01', startTime
 const siblingSlot = { id: 'qa-sibling-slot', weekday: 4, startDate: '2026-10-01', startTime: '18:00', endTime: '19:00', assignmentMode: 'TEAM', teacherIds: [], platformType: 'OTHER', platformOtherName: 'QA Room', status: 'ACTIVE' };
 const editBody = slots => ({ action: 'edit_class', classId: 'qa-class', name: 'QA Class', subject: 'QA Subject', startDate: '2026-10-01', teacherIds: ['alice', 'bob'], weeklySlots: slots });
 const today = currentMalaysiaDate();
-const nextThursday = addIsoDays(today, ((4 - weekdayFromCalendarDate(today) + 7) % 7) || 7);
-const expiryDate = addIsoDays(nextThursday, 14); // third upcoming Thursday, inclusive
+// The schedule materializes from today inclusive, so on a Thursday today's lesson is the
+// first one. Skipping it (`|| 7`) moved the expiry a week late and the test failed every Thursday.
+const firstThursday = addIsoDays(today, (4 - weekdayFromCalendarDate(today) + 7) % 7);
+const expiryDate = addIsoDays(firstThursday, 14); // third materialized Thursday, inclusive
 
 function harness(t, expiry = [{ classSlotId: 'qa-slot', providerAccountKey: 'ZOOM_ACCOUNT_1', meetingId: '987654321', status: 'RELIABLE', expiryDate, source: 'END_DATE_TIME', reason: null }]) {
   const h = fixture(t);
