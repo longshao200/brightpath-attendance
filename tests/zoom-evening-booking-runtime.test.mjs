@@ -12,7 +12,6 @@ import * as occupancy from '../lib/zoom-account-occupancy.mjs';
 import * as formatters from '../lib/zoom-schedule-formatters.mjs';
 import * as board from '../lib/zoom-schedule-board.mjs';
 import * as zoomAccounts from '../lib/zoom-provider-accounts.mjs';
-const { ZOOM_PROVIDER_ACCOUNTS } = zoomAccounts;
 import { ZoomTokenCache } from '../lib/zoom-token-cache.mjs';
 import { attendanceSessionForOccurrence } from '../lib/attendance-occurrence.mjs';
 import { zoomAttendanceState } from '../lib/zoom-schedule-projection.mjs';

@@ -3,7 +3,6 @@ import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {component,hooks,elements,primitives,text} from './support/component-runtime.mjs';
 import * as zoomAccounts from '../lib/zoom-provider-accounts.mjs';
-const { ZOOM_PROVIDER_ACCOUNTS } = zoomAccounts;
 import {zoomImportIdentity} from '../lib/zoom-import.mjs';
 import {forwardZoomImportReview} from '../lib/zoom-import-prefill.mjs';
 const raw=await readFile(new URL('../components/zoom-import.tsx',import.meta.url),'utf8');

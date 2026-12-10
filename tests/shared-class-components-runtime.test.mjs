@@ -52,7 +52,6 @@ import * as occupancy from '../lib/zoom-account-occupancy.mjs';
 import * as contextModel from '../lib/zoom-replacement-context.mjs';
 import { zoomSchedulePermissions } from '../lib/zoom-schedule-permissions.mjs';
 import * as zoomAccounts from '../lib/zoom-provider-accounts.mjs';
-const { ZOOM_PROVIDER_ACCOUNTS } = zoomAccounts;
 import { malaysiaLessonTiming } from '../lib/lesson-time.ts';
 import { normalizeZoomRescheduleDraft, zoomRescheduleStorageKey } from '../lib/zoom-reschedule-draft.mjs';
 import { lessonCalendarStatusLabel } from '../lib/lesson-calendar-state.mjs';

@@ -12,7 +12,6 @@ import * as projection from '../lib/zoom-schedule-projection.mjs';
 import * as reschedule from '../lib/zoom-reschedule-draft.mjs';
 import { zoomAccountAvailability } from '../lib/zoom-account-occupancy.mjs';
 import * as zoomAccounts from '../lib/zoom-provider-accounts.mjs';
-const { ZOOM_PROVIDER_ACCOUNTS } = zoomAccounts;
 import { malaysiaLessonTiming } from '../lib/lesson-time.ts';
 import { lessonIdentity } from '../lib/lesson-identity.mjs';
 import { TEACHER_LABEL_FALLBACK } from '../lib/teacher-label-colors.ts';
