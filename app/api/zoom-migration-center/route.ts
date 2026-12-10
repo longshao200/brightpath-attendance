@@ -1,5 +1,5 @@
 import { getDb, requireUser } from "@/lib/server-auth";
-import { recoverCreatedZoomHost, recoverTarranZoomHost, runZoomAccountMigrations, ZoomMigrationError } from "@/lib/zoom-class-sync";
+import { inspectZoomAccountRevert, recoverCreatedZoomHost, recoverTarranZoomHost, revertZoomAccountToSource, runZoomAccountMigrations, ZoomMigrationError } from "@/lib/zoom-class-sync";
 import { ZOOM_ACCOUNT_MIGRATION_ACTION } from "@/lib/zoom-account-migration.mjs";
 import { planZoomMigrationCenterStart, zoomMigrationCenter, ZOOM_MIGRATION_CENTER_SOURCE, ZOOM_MIGRATION_CENTER_TARGET, type ZoomMigrationCenterStartPlan } from "@/lib/zoom-migration-center.mjs";
 
@@ -124,14 +124,24 @@ export async function POST(request: Request) {
   try {
     const user = await requireMainAdmin(request);
     const body = await request.json().catch(() => ({})) as Row;
-    if (body.action !== "migrate_class" && body.action !== "recover_tarran_host" && body.action !== "recover_created_host") return Response.json({ error: "Unsupported Migration Center action." }, { status: 400, headers: noStore });
+    const actions = ["migrate_class", "recover_tarran_host", "recover_created_host", "revert_preview", "revert_to_source"];
+    if (!actions.includes(String(body.action))) return Response.json({ error: "Unsupported Migration Center action." }, { status: 400, headers: noStore });
     // One Class per request: a batch in the browser is a sequence of these.
     if (typeof body.classId !== "string" || !body.classId.trim()) return Response.json({ error: "Select one Class to migrate." }, { status: 400, headers: noStore });
     const classId = body.classId.trim();
+    if (body.action !== "migrate_class" && request.headers.get("origin") !== new URL(request.url).origin) {
+      return Response.json({ error: "Same-origin request required." }, { status: 403, headers: noStore });
+    }
+    // Owner request 2026-12-07: move a Class back from new Zoom Account 2 to its
+    // original old Zoom Account 2 meeting. Preview reads only (database + Zoom GET);
+    // the revert itself never writes to Zoom.
+    if (body.action === "revert_preview" || body.action === "revert_to_source") {
+      const result = body.action === "revert_preview" ? await inspectZoomAccountRevert(classId) : await revertZoomAccountToSource(classId, String(user.id));
+      console.info("zoom_migration_center_revert", { action: body.action, classId, status: result.status, items: result.items.map(item => ({ status: item.status, reasons: item.reasons })) });
+      const ok = body.action === "revert_preview" ? result.status !== "NOTHING_TO_REVERT" : result.status === "REVERTED";
+      return Response.json({ ok, ...result }, { status: ok ? 200 : 409, headers: noStore });
+    }
     if (body.action === "recover_tarran_host" || body.action === "recover_created_host") {
-      if (request.headers.get("origin") !== new URL(request.url).origin) {
-        return Response.json({ error: "Same-origin request required." }, { status: 403, headers: noStore });
-      }
       const recover = body.action === "recover_created_host" ? recoverCreatedZoomHost : recoverTarranZoomHost;
       const result = await recover(classId, String(user.id));
       const ok = result.status === "COMMITTED";

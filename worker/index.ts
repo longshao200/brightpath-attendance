@@ -121,9 +121,9 @@ const worker = {
     if (env.TEACHER_UPDATES && request.method === "POST" && url.pathname === "/api/zoom-migration-center") {
       try {
         const submitted = await request.clone().json() as Record<string, unknown>;
-        if (submitted.action === "migrate_class" && typeof submitted.classId === "string") {
+        if ((submitted.action === "migrate_class" || submitted.action === "revert_to_source") && typeof submitted.classId === "string") {
           const actor = await requireUser(request);
-          // A committed move changes the Class's join link: refresh its Teachers as a saved Class's Zoom sync does.
+          // A committed move or revert changes the Class's join link: refresh its Teachers as a saved Class's Zoom sync does.
           body = { action: "sync_saved_class_zoom", classId: submitted.classId };
           capture = await captureUpdateRecipients(getDb(), "/api/app", body, env.BRIGHTPATH_DATABASE === "postgres", actor.id);
         }
