@@ -112,7 +112,8 @@ const zoomSlot = { id: 'qa-slot', weekday: 4, startDate: '2026-10-01', startTime
 const siblingSlot = { id: 'qa-sibling-slot', weekday: 4, startDate: '2026-10-01', startTime: '18:00', endTime: '19:00', assignmentMode: 'TEAM', teacherIds: [], platformType: 'OTHER', platformOtherName: 'QA Room', status: 'ACTIVE' };
 const editBody = slots => ({ action: 'edit_class', classId: 'qa-class', name: 'QA Class', subject: 'QA Subject', startDate: '2026-10-01', teacherIds: ['alice', 'bob'], weeklySlots: slots });
 const today = currentMalaysiaDate();
-const nextThursday = addIsoDays(today, ((4 - weekdayFromCalendarDate(today) + 7) % 7) || 7);
+// Lesson generation includes today, so on a Thursday the first upcoming Thursday is today itself.
+const nextThursday = addIsoDays(today, (4 - weekdayFromCalendarDate(today) + 7) % 7);
 const expiryDate = addIsoDays(nextThursday, 14); // third upcoming Thursday, inclusive
 
 function harness(t, expiry = [{ classSlotId: 'qa-slot', providerAccountKey: 'ZOOM_ACCOUNT_1', meetingId: '987654321', status: 'RELIABLE', expiryDate, source: 'END_DATE_TIME', reason: null }]) {
