@@ -183,7 +183,7 @@ test('Zoom Schedule selects Account 3, filters the board, and prefills Add Sched
   const runtime = ui(h, null);
   let tree = await runtime.settle();
   const radios = () => elements(tree).filter(node => node.props.role === 'radio');
-  // Old Zoom Account 2 is hidden while the shown week has no lessons on it.
+  // Old Zoom Account 2 never gets a board tab.
   assert.deepEqual(radios().map(text), ['Zoom Account 1', 'Zoom Account 3', 'Zoom Account 2 (New)']);
   radios()[1].props.onClick();
   tree = runtime.draw();

@@ -56,7 +56,7 @@ test('every new-assignment picker uses the visibility filter', async () => {
   const schedule = await read('components/zoom-schedule.tsx');
   assert.match(schedule, /zoomProviderAccountOptions\(form\.type === "REPLACEMENT" \? form\.originalProviderAccountKey : ""\)/);
   assert.match(schedule, /zoomProviderAccountOptions\(selected\.provider_account_key, selected\.original_provider_account_key\)/);
-  assert.match(schedule, /!account\.hidden \|\| String\(account\.key\) === boardAccount \|\| items\.some/);
+  assert.match(schedule, /ZOOM_PROVIDER_ACCOUNTS\)\.filter\(\(account\) => !account\.hidden\);/);
   const importer = await read('components/zoom-import.tsx');
   assert.match(importer, /\.filter\(\(account\) => isZoomProviderAccountSelectable\(account\.providerAccountKey\)\)/);
   assert.match(importer, /visibleMeetings\.filter\(\(meeting\) => meeting\.providerAccountKey === account\.providerAccountKey\)/);

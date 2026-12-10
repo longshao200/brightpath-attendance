@@ -271,10 +271,8 @@ export function ZoomSchedule({ teacherColor = () => TEACHER_LABEL_FALLBACK, curr
       : selectedMeetingLink?.status ?? "LOADING";
   // Provider identity is static application metadata, so account labels need
   // not wait for the week-specific schedule response.
-  // A hidden account (old Zoom Account 2) gets a board tab only while the shown week
-  // still has lessons on it, so its existing lessons stay reachable.
-  const providerAccounts = ((data?.providerAccounts as Row[] | undefined) ?? ZOOM_PROVIDER_ACCOUNTS)
-    .filter((account) => !account.hidden || String(account.key) === boardAccount || items.some((row) => String(row.provider_account_key) === String(account.key)));
+  // Hidden accounts (old Zoom Account 2) get no board tab.
+  const providerAccounts = ((data?.providerAccounts as Row[] | undefined) ?? ZOOM_PROVIDER_ACCOUNTS).filter((account) => !account.hidden);
   const visibleItems = items.filter((row) => String(row.provider_account_key) === boardAccount);
   // Board rows stay Zoom-only; a Zoom Slot Request may also target a non-Zoom Class (new meeting, Class Platform unchanged).
   const requestClasses = (data?.requestClasses as Row[] | undefined) ?? [];
