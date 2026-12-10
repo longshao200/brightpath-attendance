@@ -16,10 +16,10 @@ const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
 test('registry keeps old Account 2 as a backend identity but hides it from pickers', () => {
   assert.deepEqual(ZOOM_PROVIDER_ACCOUNTS.map(({ key, label }) => [key, label]), [
-    ['ZOOM_ACCOUNT_1', 'Zoom Account 1'], ['ZOOM_ACCOUNT_2', 'Zoom Account 2 (Old)'], ['ZOOM_ACCOUNT_3', 'Zoom Account 3'], ['ZOOM_ACCOUNT_4', 'Zoom Account 2 (New)'],
+    ['ZOOM_ACCOUNT_1', 'Zoom Account 1'], ['ZOOM_ACCOUNT_4', 'Zoom Account 2'], ['ZOOM_ACCOUNT_3', 'Zoom Account 3'], ['ZOOM_ACCOUNT_2', 'Zoom Account 2 (Old)'],
   ]);
   assert.deepEqual(ZOOM_SELECTABLE_PROVIDER_ACCOUNTS.map(({ key, label }) => [key, label]), [
-    ['ZOOM_ACCOUNT_1', 'Zoom Account 1'], ['ZOOM_ACCOUNT_3', 'Zoom Account 3'], ['ZOOM_ACCOUNT_4', 'Zoom Account 2 (New)'],
+    ['ZOOM_ACCOUNT_1', 'Zoom Account 1'], ['ZOOM_ACCOUNT_4', 'Zoom Account 2'], ['ZOOM_ACCOUNT_3', 'Zoom Account 3'],
   ]);
   assert.equal(isZoomProviderAccountKey('ZOOM_ACCOUNT_2'), true);
   assert.equal(isZoomProviderAccountSelectable('ZOOM_ACCOUNT_2'), false);
@@ -31,7 +31,7 @@ test('booking and approval availability never offers old Account 2, even when a 
   const interval = { date: '2026-12-14', start: '16:00', end: '17:00' };
   const items = [{ provider_account_key: 'ZOOM_ACCOUNT_2', status: 'BOOKED', lesson_date: '2026-12-14', start_time: '16:00', end_time: '17:00' }];
   const picker = zoomAccountAvailability(items, interval, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS);
-  assert.deepEqual(picker.states.map(({ key }) => key), ['ZOOM_ACCOUNT_1', 'ZOOM_ACCOUNT_3', 'ZOOM_ACCOUNT_4']);
+  assert.deepEqual(picker.states.map(({ key }) => key), ['ZOOM_ACCOUNT_1', 'ZOOM_ACCOUNT_4', 'ZOOM_ACCOUNT_3']);
   assert.equal(picker.full, false);
   assert.equal(zoomAccountAvailability(items, interval).states.length, 4, 'default keeps the full registry');
 });

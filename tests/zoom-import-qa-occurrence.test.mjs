@@ -130,7 +130,7 @@ test('ordinary Import GET keeps the same meeting ID separate across all four acc
   h.deps.listZoomMeetings=async()=>({data:{meetings:[fixture()]}});
   const route=new Function(...Object.keys(h.deps),javascript+'\nreturn {GET};')(...Object.values(h.deps));
   const response=await route.GET(new Request(origin+'/api/zoom-import')),body=await response.json();
-  assert.equal(response.status,200);assert.deepEqual(body.accounts.map(row=>row.providerAccountKey), ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2','ZOOM_ACCOUNT_3','ZOOM_ACCOUNT_4']);
+  assert.equal(response.status,200);assert.deepEqual(body.accounts.map(row=>row.providerAccountKey), ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4','ZOOM_ACCOUNT_3','ZOOM_ACCOUNT_2']);
   assert.deepEqual(body.meetings.map(row=>[row.providerAccountKey,row.meetingId,row.hostId]), body.accounts.map(row=>[row.providerAccountKey,'83465877569','qa-host']));
   assert.deepEqual(Object.keys(body.meetings[0].occurrences[0]).sort(),['duration','startTime','status']);
   assert.equal(body.meetings[0].targetOccurrenceId,undefined);assert.equal(body.meetings[0].joinLink,undefined);
@@ -143,7 +143,7 @@ test('ordinary Import GET keeps the same meeting ID separate across all four acc
   const partial=await (await partialRoute.GET(new Request(origin+'/api/zoom-import'))).json();
   assert.equal(partial.partial,true);
   assert.deepEqual(partial.accounts.map(row=>row.status), ['LOADED','LOADED','ERROR','LOADED']);
-  assert.deepEqual(partial.meetings.map(row=>row.providerAccountKey), ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2','ZOOM_ACCOUNT_4']);
+  assert.deepEqual(partial.meetings.map(row=>row.providerAccountKey), ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4','ZOOM_ACCOUNT_2']);
   assert.doesNotMatch(JSON.stringify(partial), /DO_NOT_EXPOSE/);
 });
 test('staging configuration ships disabled without an active expiry',async()=>{
