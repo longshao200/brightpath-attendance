@@ -11,7 +11,8 @@ import * as permissions from '../lib/zoom-schedule-permissions.mjs';
 import * as projection from '../lib/zoom-schedule-projection.mjs';
 import * as reschedule from '../lib/zoom-reschedule-draft.mjs';
 import { zoomAccountAvailability } from '../lib/zoom-account-occupancy.mjs';
-import { ZOOM_PROVIDER_ACCOUNTS } from '../lib/zoom-provider-accounts.mjs';
+import * as zoomAccounts from '../lib/zoom-provider-accounts.mjs';
+const { ZOOM_PROVIDER_ACCOUNTS } = zoomAccounts;
 import { malaysiaLessonTiming } from '../lib/lesson-time.ts';
 import { lessonIdentity } from '../lib/lesson-identity.mjs';
 import { TEACHER_LABEL_FALLBACK } from '../lib/teacher-label-colors.ts';
@@ -25,7 +26,7 @@ function ui(h, initialContext, enabled=true) {
   const clearContext=()=>{context=null;};
   const notify=(...args)=>notices.push(args);
   const same=(a,b)=>a&&b&&a.length===b.length&&a.every((value,index)=>Object.is(value,b[index]));
-  const deps={...primitives(source),...state,...contextModel,...formatters,...permissions,...projection,...reschedule,...board,ZOOM_PROVIDER_ACCOUNTS,zoomAccountAvailability,malaysiaLessonTiming,lessonIdentity,TEACHER_LABEL_FALLBACK,START_HOUR:board.ZOOM_SCHEDULE_START_HOUR,END_HOUR:board.ZOOM_SCHEDULE_END_HOUR,HOUR_HEIGHT:board.ZOOM_SCHEDULE_HOUR_HEIGHT,
+  const deps={...primitives(source),...state,...contextModel,...formatters,...permissions,...projection,...reschedule,...board,...zoomAccounts,zoomAccountAvailability,malaysiaLessonTiming,lessonIdentity,TEACHER_LABEL_FALLBACK,START_HOUR:board.ZOOM_SCHEDULE_START_HOUR,END_HOUR:board.ZOOM_SCHEDULE_END_HOUR,HOUR_HEIGHT:board.ZOOM_SCHEDULE_HOUR_HEIGHT,
     useEffect(fn,dependencies){const index=effectCursor++,old=effects[index];if(!old||!same(old.dependencies,dependencies)){effects[index]={fn,dependencies,cleanup:old?.cleanup};pending.push(index);}},
     useCallback(fn,dependencies){const index=callbackCursor++;if(!callbacks[index]||!same(callbacks[index].dependencies,dependencies))callbacks[index]={fn,dependencies};return callbacks[index].fn;},
     window:{setTimeout(fn,delay){const id=++nextTimer;if(delay===0)timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id),setInterval:()=>++nextTimer,clearInterval(){}},
@@ -182,10 +183,11 @@ test('Zoom Schedule selects Account 3, filters the board, and prefills Add Sched
   const runtime = ui(h, null);
   let tree = await runtime.settle();
   const radios = () => elements(tree).filter(node => node.props.role === 'radio');
-  assert.deepEqual(radios().map(text), ['Zoom Account 1', 'Zoom Account 2', 'Zoom Account 3', 'Zoom Account 2 (New)']);
-  radios()[2].props.onClick();
+  // Old Zoom Account 2 is hidden while the shown week has no lessons on it.
+  assert.deepEqual(radios().map(text), ['Zoom Account 1', 'Zoom Account 3', 'Zoom Account 2 (New)']);
+  radios()[1].props.onClick();
   tree = runtime.draw();
-  assert.deepEqual(radios().map(node => node.props['aria-checked']), [false, false, true, false]);
+  assert.deepEqual(radios().map(node => node.props['aria-checked']), [false, true, false]);
   const events = elements(tree).filter(node => node.props['data-zoom-card'] === 'true');
   assert.ok(events.some(node => text(node).includes(formatters.displayTime('12:00'))));
   assert.ok(events.every(node => !text(node).includes(formatters.displayTime('09:00'))));

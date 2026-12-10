@@ -11,7 +11,8 @@ import * as replacement from '../lib/zoom-replacement-booking.mjs';
 import * as occupancy from '../lib/zoom-account-occupancy.mjs';
 import * as formatters from '../lib/zoom-schedule-formatters.mjs';
 import * as board from '../lib/zoom-schedule-board.mjs';
-import { ZOOM_PROVIDER_ACCOUNTS } from '../lib/zoom-provider-accounts.mjs';
+import * as zoomAccounts from '../lib/zoom-provider-accounts.mjs';
+const { ZOOM_PROVIDER_ACCOUNTS } = zoomAccounts;
 import { ZoomTokenCache } from '../lib/zoom-token-cache.mjs';
 import { attendanceSessionForOccurrence } from '../lib/attendance-occurrence.mjs';
 import { zoomAttendanceState } from '../lib/zoom-schedule-projection.mjs';
@@ -88,7 +89,7 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
   const sync=compile(awaitSyncSource,{...h.deps,...zoom,...lifecycle},'return {removeZoomClassOccurrence};');
   const api = compile(apiSource, {
     ...h.deps, ...calendarDeps, ...zoom, ...provider, ...sync, ...scheduling, ...permissions, ...replacement, ...occupancy,
-    ZOOM_PROVIDER_ACCOUNTS, attendanceSessionForOccurrence, zoomAttendanceState, notifyApprovedZoomBooking:async()=>{}, env: {}, requireUser: async () => auth, Date: FixtureDate,
+    ...zoomAccounts, attendanceSessionForOccurrence, zoomAttendanceState, notifyApprovedZoomBooking:async()=>{}, env: {}, requireUser: async () => auth, Date: FixtureDate,
   }, 'return {POST,GET};');
   async function post(body) { return api.POST(new Request('https://local.test/api/zoom-schedule', { method: 'POST', body: JSON.stringify(body) })); }
   return {
@@ -106,7 +107,7 @@ function movedPayload(h) {
 function uiBooking(h, items) {
   const form = { classId: 'qa-class', teacherId: 'alice', type: 'EXTRA' };
   let drawer = false; const notifications = [];
-  const common = { ...formatters, ...board, ...occupancy, START_HOUR: board.ZOOM_SCHEDULE_START_HOUR, END_HOUR: board.ZOOM_SCHEDULE_END_HOUR,
+  const common = { ...zoomAccounts, ...formatters, ...board, ...occupancy, START_HOUR: board.ZOOM_SCHEDULE_START_HOUR, END_HOUR: board.ZOOM_SCHEDULE_END_HOUR,
     timeValue: total => `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`,
     // FocusScope behavior is exercised by the real Chromium dialog regression.
     releaseModalOrigin() {}, drawerOrigin:{current:null},
