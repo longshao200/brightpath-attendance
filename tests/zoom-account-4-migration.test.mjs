@@ -12,7 +12,7 @@ import { linkedPlatformLabel } from '../lib/zoom-platform-label.mjs';
 import { initializeTestSchema, loadTestBootstrapPlan, pgliteSession } from '../scripts/bootstrap-test-database.mjs';
 import { inventoryStagingZoomAccountMigration } from '../scripts/inventory-staging-zoom-account-migration.mjs';
 import {
-  ZOOM_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, zoomProviderAccountLabel, zoomProviderAccountShortLabel,
+  ZOOM_PROVIDER_ACCOUNTS, ZOOM_PROVIDER_ACCOUNT_OPTIONS, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, zoomProviderAccountLabel, zoomProviderAccountShortLabel,
 } from '../lib/zoom-provider-accounts.mjs';
 
 // Zoom Account 4 is the new Zoom Account 2 (Decision Log 2026-11-30). It is a
@@ -33,6 +33,14 @@ test('registry: Account 4 is "Zoom Account 2 (New)" and the legacy Account 2 sta
   assert.equal(zoomProviderAccountShortLabel('ZOOM_ACCOUNT_4'), 'Zoom 2 (New)');
   assert.equal(ZOOM_PROVIDER_ACCOUNTS.find(row => row.key === 'ZOOM_ACCOUNT_4').replaces, 'ZOOM_ACCOUNT_2');
   assert.equal(ZOOM_PROVIDER_ACCOUNTS.find(row => row.key === 'ZOOM_ACCOUNT_2').legacy, true);
+  // Legacy Account 2 remains a valid backend identity but is hidden from frontend choices.
+  assert.deepEqual(ZOOM_PROVIDER_ACCOUNT_OPTIONS.map(({key, label}) => [key, label]), [
+    ['ZOOM_ACCOUNT_1','Zoom Account 1'], ['ZOOM_ACCOUNT_3','Zoom Account 3'], ['ZOOM_ACCOUNT_4','Zoom Account 2 (New)'],
+  ]);
+  for (const path of ['app/page.tsx', 'components/zoom-schedule.tsx', 'components/zoom-import.tsx']) {
+    const source = await read(path);
+    assert.match(source, /ZOOM_PROVIDER_ACCOUNT_OPTIONS/);
+  }
   // Accounts 3 and 4 verify the saved host as well as the meeting ID; 1 and 2 keep their existing rule.
   assert.deepEqual(ZOOM_PROVIDER_ACCOUNTS.map(({key}) => zoomAccountRequiresHostIdentity(key)), [false, false, true, true]);
   // Short Platform labels keep both Account 2 identities apart.
