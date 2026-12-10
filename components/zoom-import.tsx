@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CheckCircle2, Download, LoaderCircle, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { ZOOM_PROVIDER_ACCOUNTS } from "@/lib/zoom-provider-accounts.mjs";
+import { ZOOM_PROVIDER_ACCOUNT_OPTIONS } from "@/lib/zoom-provider-accounts.mjs";
 import { zoomImportIdentity } from "@/lib/zoom-import.mjs";
 import { forwardZoomImportReview } from "@/lib/zoom-import-prefill.mjs";
 
@@ -61,7 +61,7 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
   const [data, setData] = useState<ImportData>({ meetings: [], accounts: [] });
   const [loadError, setLoadError] = useState("");
   const [checked, setChecked] = useState<string[]>([]);
-  const accountSections = data.accounts.length ? data.accounts : ZOOM_PROVIDER_ACCOUNTS.map(({ key, label }) => ({ providerAccountKey: key, label, status: "LOADED" }));
+  const accountSections = data.accounts.length ? data.accounts.filter((account) => account.providerAccountKey !== "ZOOM_ACCOUNT_2") : ZOOM_PROVIDER_ACCOUNT_OPTIONS.map(({ key, label }) => ({ providerAccountKey: key, label, status: "LOADED" }));
 
   async function load() {
     setLoading(true); setLoadError("");
