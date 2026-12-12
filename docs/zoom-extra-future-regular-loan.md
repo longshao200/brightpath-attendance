@@ -32,13 +32,15 @@ The loan source is the earliest Regular lesson that meets all of these:
 
 - Same Class and same Weekly Slot as the Extra; same provider account, meeting ID and host (`resolveExtraZoomSeries`).
 - `type='REGULAR'`, `status='ACTIVE'`, no Attendance session, no Substitute-specific provider change, not Soft Cancelled, no Replacement or pending Replacement request.
-- Its start is at least `LOAN_MIN_GAP` after the Extra's scheduled end. Proposed default: 12 hours. This is the window in which restore must finish.
+- It starts after the Extra's scheduled end. No minimum gap (owner decision, 12 Dec 2026).
 - Zoom GET shows exactly one active occurrence at its exact start and duration (`captureZoomOccurrence`).
 - No open loan already holds it (one loan per occurrence).
 
-"First future Regular" in practice means the first one that satisfies the gap. Extra on 10 Dec with Regular 1 on 15 Dec borrows 15 Dec. An Extra on 16 Dec with Regular 1 on 15 Dec and Regular 2 on 22 Dec borrows 22 Dec, unless 15 Dec has completed by processing time, in which case tier 1 takes it as a spent source.
+Owner decision (12 Dec 2026): borrow the nearest Regular, meaning the first one that starts after the Extra ends. Extra on 10 Dec with Regular 1 on 15 Dec borrows 15 Dec. Extra ending 12 Dec 10:00 with Regular 1 at 12 Dec 15:00 borrows Regular 1. An Extra on 16 Dec with Regular 1 on 15 Dec and Regular 2 on 22 Dec borrows 22 Dec, unless 15 Dec has completed by processing time, in which case tier 1 takes it as a spent source.
 
-Two Extras before the first Regular (10 Dec and 12 Dec) take two different occurrences (15 Dec and 22 Dec). No occurrence is borrowed twice at once.
+Two Extras cannot hold the same occurrence at once. Two Extras before the first Regular (10 Dec and 12 Dec) take two different occurrences (15 Dec and 22 Dec).
+
+Consequence of having no gap: the restore window can be short (5 hours in the 12 Dec example). The restore trigger and deadline in section 4C account for this.
 
 ## 4. Lifecycle
 
@@ -53,7 +55,7 @@ zoom-extra-loan:<bookingId>
   borrowReceipt:  zoom-extra-move:<bookingId>          (existing key, kind EXTRA)
   restoreReceipt: zoom-extra-restore:<bookingId>       (new key, kind EXTRA_RESTORE)
   currentOccurrenceId (latest verified id)
-  restoreDueAt, restoreDeadline
+  restoreDueAt, restoreDeadline (= borrowed Regular start)
 ```
 
 plus a claim `zoom-extra-loan-source:<regularLessonId>` that every other operation on that Regular can check cheaply.
@@ -68,12 +70,8 @@ plus a claim `zoom-extra-loan-source:<regularLessonId>` that every other operati
 ### B. During the loan
 
 - Class Detail, Timetable, Dashboard and History show the Extra (10 Dec) and Regular 1 (15 Dec) as today. Regular 1 gets a small "Zoom occurrence lent to Extra, return pending" note for Main Admin on the Zoom Schedule board instead of a provider-drift warning.
-- Operations that must be refused, with a clear message, while `zoom-extra-loan-source:<id>` is open (the Regular's own pointer lookup already fails closed because its occurrence is not at its time; the claim turns that into a readable reason):
-  - V3 `EDIT`, `CANCEL`, `SOFT_CANCEL`, `SOFT_RESTORE` on the borrowed Regular.
-  - Series-level Zoom writes on that meeting: `lib/zoom-class-sync.ts` calls to `updateZoomMeeting` (Class edit of time/recurrence, provider re-sync at lines ~553, ~685, ~976) and `deleteZoomMeetingOccurrence` on schedule shrink. A recurrence update can regenerate occurrences and silently drop the loan.
-  - Class Archive, Zoom Migration Center for that Class, Zoom Import repair and Class-level Zoom Restore on that meeting.
-  - The user sees: "Regular <date> has lent its Zoom occurrence to the Extra on <date>. It will return automatically after the Extra. Wait, or cancel the Extra first."
-- Substitute on the borrowed Regular stays allowed (BrightPath-only, occurrence-specific, no provider write).
+- Owner decision (12 Dec 2026): no new operation blocks during a loan. Edit Class, Regular Edit / Cancel / Soft Cancel, series-level updates, Archive, Migration Center, Zoom Restore and Substitute keep their current behaviour.
+- Accepted risk, recorded so it is not rediscovered as a bug: a series-level Zoom write on the same meeting (`updateZoomMeeting` in `lib/zoom-class-sync.ts`, Class time or recurrence edit) can regenerate occurrences and overwrite the lent one. The borrowed Regular's own V3 actions already fail closed because its occurrence is not at its time. If a loan's occurrence is gone or moved by another operation, the restore GET will not find it at the Extra time; the loan goes to `NEEDS_REVIEW` and no blind PATCH is sent.
 
 ### C. Restore (second PATCH)
 
@@ -81,6 +79,7 @@ Trigger. The restore runs at the earliest of:
 
 - the Extra is `COMPLETED` and its Attendance session is `CLOSED`;
 - the Extra's scheduled end plus `RESTORE_GRACE` (proposed 60 minutes), even if Attendance is still open;
+- the borrowed Regular's start minus a safety margin (proposed 30 minutes), because with no minimum gap this can come before end plus grace;
 - the Extra is cancelled (see E).
 
 Waiting only for `CLOSED` is not enough: a teacher who forgets to finalise Attendance would leave Regular 1 without a Zoom occurrence. Restoring Zoom does not touch Attendance, so it does not need to wait for it. The grace period protects an Extra that runs late.
@@ -100,11 +99,11 @@ Recovery cases, all driven by receipts and GET, never by a blind second PATCH:
 | Restore PATCH response lost | GET. If the occurrence is back at the original time, mark VERIFIED and publish. |
 | Zoom already restored but DB not updated | Same as above: GET proves it, publish from GET alone. |
 | Restore PATCH rejected or GET inconclusive | Loan stays `RESTORING`, lock kept, no second write. Shows on the Zoom Schedule board. Main Admin can trigger a re-verify (GET only). |
-| Still not `RESTORED` at `restoreDeadline` (proposed: borrowed Regular start minus 6 hours) | Loan `NEEDS_REVIEW`, Main Admin email and board alert. Repeating the PATCH needs an explicit Main Admin action, matching the open question in `zoom-account3-extra-request`. |
+| Still not `RESTORED` at `restoreDeadline` (borrowed Regular start) | Loan `NEEDS_REVIEW`, Main Admin email and board alert. Repeating the PATCH needs an explicit Main Admin action, matching the open question in `zoom-account3-extra-request`. |
 
 ### D. Extra rescheduled before it starts
 
-- New time still at least `LOAN_MIN_GAP` before the borrowed Regular: PATCH the same occurrence from the current Extra time to the new Extra time (a normal V3 move, same loan).
+- New time still ends before the borrowed Regular and the borrowed Regular is still the nearest one: PATCH the same occurrence from the current Extra time to the new Extra time (a normal V3 move, same loan).
 - Otherwise: restore first, then run source selection again for the new time.
 
 ### E. Extra cancelled
@@ -152,7 +151,7 @@ New module `lib/zoom-extra-loan.ts`:
 - `processExtraLoans(db)` (Worker cron, next to `processApprovedZoomExtras`)
 - `openLoanForRegular(db, lessonId)` (read-only, for guards and projections)
 
-Small changes elsewhere: guard calls in the V3 executor's pre-checks, in `zoom-class-sync.ts` series updates, Class archive, Migration Center and Zoom Restore; a projection field on the Zoom Schedule board; cancel/reschedule hooks for recurring Extras.
+Small changes elsewhere: a projection field on the Zoom Schedule board; cancel/reschedule hooks for recurring Extras. No new guards in other operations (section 4B).
 
 Rollout behind a flag `ZOOM_EXTRA_LOAN_ENABLED`, off by default. With the flag off, behaviour is identical to today.
 
@@ -161,9 +160,9 @@ Rollout behind a flag `ZOOM_EXTRA_LOAN_ENABLED`, off by default. With the flag o
 - Change target: recurring Zoom Extra source selection and provider lifecycle.
 - Expected rule: sections 2 to 4, once approved.
 - Direct consumers: `processExtraZoomBooking`, `processApprovedZoomExtras` (Worker), `recurringExtraIdentity`, Extra cancel / soft cancel / restore in `app/api/app/route.ts`, Zoom Schedule board projection, booking status lookup.
-- Conditional: V3 Regular actions, `zoom-class-sync.ts` series writes, Class archive and auto-archive, Migration Center, Zoom Restore, Zoom Import repair, booking emails (PR #386 "Zoom Meeting Ready" fires after borrow verify, not after restore).
+- Conditional: booking emails (PR #386 "Zoom Meeting Ready" fires after borrow verify, not after restore). V3 Regular actions, `zoom-class-sync.ts` series writes, Archive, Migration Center and Zoom Restore are not changed; their interaction with an open loan is the accepted risk in section 4B.
 - Not affected by design: Replacement lifecycle, QR, Attendance finalise, Lesson Notes, Google Calendar, Reports.
-- Tests to add: borrow happy path; spent source preferred over loan; gap rule; two Extras take two occurrences; lost PATCH on borrow and on restore; Zoom already restored with DB stale; restore trigger by CLOSED and by grace; cancel before start restores; reschedule within and outside the gap; every guarded operation refused during a loan; flag off equals current behaviour. SQLite and PostgreSQL.
+- Tests to add: borrow happy path; spent source preferred over loan; gap rule; two Extras take two occurrences; lost PATCH on borrow and on restore; Zoom already restored with DB stale; restore trigger by CLOSED, by grace and by borrowed-Regular margin; nearest Regular chosen; two Extras never share an occurrence; cancel before start restores; reschedule keeping and losing the same source; loan occurrence moved by another operation goes to NEEDS_REVIEW without a PATCH; flag off equals current behaviour. SQLite and PostgreSQL.
 - QA IDs: ZM-01, ZM-05, ZM-06, ZM-08, LES-02, QR-01, TIM-01, RF-01, HIS-03; CAL-03 as a no-change check.
 
 ## 9. Gate 0: real Zoom staging experiment (before any code merges)
@@ -182,8 +181,13 @@ Record each step as PASS / FAIL / BLOCKED with timestamps, account, meeting ID a
 
 ## 10. Decisions needed from the owner
 
+Decided 12 Dec 2026:
+
+- Borrow the nearest Regular that starts after the Extra ends; no minimum gap. Two Extras never share an occurrence.
+- No operation is blocked during a loan (accepted risk in section 4B).
+
+Still open:
+
 1. Loan as fallback only (spent source first), or loan always for every Extra? Recommendation: fallback only.
-2. Restore trigger: earliest of Attendance CLOSED or scheduled end plus 60 minutes? Or strictly wait for CLOSED?
-3. `LOAN_MIN_GAP` (proposed 12 h) and `restoreDeadline` (proposed borrowed Regular start minus 6 h).
-4. During a loan, block Class time/recurrence edits on that slot, or allow them after an automatic early restore?
-5. On restore failure past the deadline: alert only, or allow a Main Admin "retry PATCH" button?
+2. Restore trigger: earliest of Attendance CLOSED, scheduled end plus 60 minutes, or borrowed Regular start minus 30 minutes? Or strictly wait for CLOSED?
+3. On restore failure past the deadline: alert only, or allow a Main Admin "retry PATCH" button?
