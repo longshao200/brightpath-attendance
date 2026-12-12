@@ -1,6 +1,6 @@
 # Proposed decision: Zoom Extra borrows a future Regular occurrence (Borrow, Move, Complete, Restore)
 
-Status: PROPOSED, design only. Not approved, not implemented, no provider test run.
+Status: PROPOSED, design only. Owner decisions recorded in section 10. Not implemented, no provider test run.
 Baseline: `origin/main` at `5168def7b8b36368d579beb03b777886b02e5e17`.
 QA families: ZM, LES, QR, TIM, RF, HIS, CAL (conditional).
 
@@ -53,7 +53,8 @@ zoom-extra-loan:<bookingId>
   snapshot: account, meetingId, hostId, joinUrl, slotId,
             originalOccurrenceId, originalStart, originalDuration, takenAt
   borrowReceipt:  zoom-extra-move:<bookingId>          (existing key, kind EXTRA)
-  restoreReceipt: zoom-extra-restore:<bookingId>       (new key, kind EXTRA_RESTORE)
+  restoreReceipt: zoom-extra-restore:<bookingId>:<attempt>   (new key, kind EXTRA_RESTORE)
+  restoreAttempts, nextRestoreAt
   currentOccurrenceId (latest verified id)
   restoreDueAt, restoreDeadline (= borrowed Regular start)
 ```
@@ -75,7 +76,7 @@ plus a claim `zoom-extra-loan-source:<regularLessonId>` that every other operati
 
 ### C. Restore (second PATCH)
 
-Trigger. The restore runs at the earliest of:
+Trigger (owner decision, 12 Dec 2026). The restore runs at the earliest of:
 
 - the Extra is `COMPLETED` and its Attendance session is `CLOSED`;
 - the Extra's scheduled end plus `RESTORE_GRACE` (proposed 60 minutes), even if Attendance is still open;
@@ -86,11 +87,11 @@ Waiting only for `CLOSED` is not enough: a teacher who forgets to finalise Atten
 
 Steps:
 
-1. Under the series lock, re-read the loan record. Write `RESTORING` and a new receipt `zoom-extra-restore:<bookingId>` with `before = Extra schedule`, `resource.occurrenceId = currentOccurrenceId` (the id verified after the first PATCH, never the original one), `after = snapshot.originalStart / originalDuration`.
+1. Under the series lock, re-read the loan record. Write `RESTORING` and a new receipt `zoom-extra-restore:<bookingId>:1` with `before = Extra schedule`, `resource.occurrenceId = currentOccurrenceId` (the id verified after the first PATCH, never the original one), `after = snapshot.originalStart / originalDuration`.
 2. `runZoomOccurrenceV3` PATCHes back and GETs. Verification requires exactly one occurrence at the original start and duration, siblings unchanged, parent unchanged, the Extra-time occurrence gone.
 3. Publish in one batch: loan `RESTORED`, `currentOccurrenceId` = verified id, the Regular's `zoom-v3-resource:<regularId>` pointer updated to the verified id, source and occurrence claims released, lock released.
 
-Recovery cases, all driven by receipts and GET, never by a blind second PATCH:
+Recovery cases, all driven by receipts and GET. The borrow PATCH keeps the current rule (never re-sent). The restore PATCH is retried automatically, but only after a GET proves the previous attempt did not take effect:
 
 | Situation | What the processor does |
 | --- | --- |
@@ -98,8 +99,18 @@ Recovery cases, all driven by receipts and GET, never by a blind second PATCH:
 | First PATCH verified, publish failed | Next run sees `VERIFIED`, re-checks guards, publishes. No new PATCH. |
 | Restore PATCH response lost | GET. If the occurrence is back at the original time, mark VERIFIED and publish. |
 | Zoom already restored but DB not updated | Same as above: GET proves it, publish from GET alone. |
-| Restore PATCH rejected or GET inconclusive | Loan stays `RESTORING`, lock kept, no second write. Shows on the Zoom Schedule board. Main Admin can trigger a re-verify (GET only). |
-| Still not `RESTORED` at `restoreDeadline` (borrowed Regular start) | Loan `NEEDS_REVIEW`, Main Admin email and board alert. Repeating the PATCH needs an explicit Main Admin action, matching the open question in `zoom-account3-extra-request`. |
+| Restore PATCH rejected, or GET shows it unchanged | Automatic retry (below). |
+| GET shows the occurrence missing, at a third time, duplicated, or parent/siblings changed | No PATCH. Loan `NEEDS_REVIEW`, Main Admin email and board alert at once. |
+| Still not `RESTORED` at `restoreDeadline` (borrowed Regular start) | Retries stop (Zoom may refuse a start time in the past). Loan `NEEDS_REVIEW`, Main Admin email and board alert. |
+
+Automatic restore retry (owner decision, 12 Dec 2026: no manual button, the system PATCHes back by itself):
+
+1. A retry is allowed only when a fresh GET is conclusive that the last attempt changed nothing: exactly one active occurrence at the Extra time with id `currentOccurrenceId`, no occurrence at the original Regular time, parent recurrence, topic, timezone and siblings equal to the loan snapshot.
+2. Under the series lock, the processor closes the old attempt receipt as `FAILED_UNCHANGED` (CAS on its exact `MUTATING` content) and writes attempt `n+1` as `PREPARED` in the same batch. That CAS is the only thing that authorises the next PATCH, so two workers cannot both retry.
+3. The new attempt runs through `runZoomOccurrenceV3` unchanged: PATCH, then GET.
+4. Back-off between attempts: 2, 5, 10, then every 15 minutes (`nextRestoreAt`), until `restoreDeadline`. The first failure also posts a board warning so Main Admin can see it early; no action is required from them.
+
+This is a deliberate, scoped exception to the "a lost response never authorises a second write" rule: it applies only to the loan restore, and only after GET proves the earlier write did not land. It does not change the borrow PATCH, Replacement, or the open question in `docs/qa/zoom-account3-extra-request/README.md`.
 
 ### D. Extra rescheduled before it starts
 
@@ -162,7 +173,7 @@ Rollout behind a flag `ZOOM_EXTRA_LOAN_ENABLED`, off by default. With the flag o
 - Direct consumers: `processExtraZoomBooking`, `processApprovedZoomExtras` (Worker), `recurringExtraIdentity`, Extra cancel / soft cancel / restore in `app/api/app/route.ts`, Zoom Schedule board projection, booking status lookup.
 - Conditional: booking emails (PR #386 "Zoom Meeting Ready" fires after borrow verify, not after restore). V3 Regular actions, `zoom-class-sync.ts` series writes, Archive, Migration Center and Zoom Restore are not changed; their interaction with an open loan is the accepted risk in section 4B.
 - Not affected by design: Replacement lifecycle, QR, Attendance finalise, Lesson Notes, Google Calendar, Reports.
-- Tests to add: borrow happy path; spent source preferred over loan; gap rule; two Extras take two occurrences; lost PATCH on borrow and on restore; Zoom already restored with DB stale; restore trigger by CLOSED, by grace and by borrowed-Regular margin; nearest Regular chosen; two Extras never share an occurrence; cancel before start restores; reschedule keeping and losing the same source; loan occurrence moved by another operation goes to NEEDS_REVIEW without a PATCH; flag off equals current behaviour. SQLite and PostgreSQL.
+- Tests to add: restore auto-retry after a conclusive unchanged GET; no retry when GET shows a third state; two workers cannot both retry (CAS); retries stop at the deadline; borrow happy path; spent source preferred over loan; gap rule; two Extras take two occurrences; lost PATCH on borrow and on restore; Zoom already restored with DB stale; restore trigger by CLOSED, by grace and by borrowed-Regular margin; nearest Regular chosen; two Extras never share an occurrence; cancel before start restores; reschedule keeping and losing the same source; loan occurrence moved by another operation goes to NEEDS_REVIEW without a PATCH; flag off equals current behaviour. SQLite and PostgreSQL.
 - QA IDs: ZM-01, ZM-05, ZM-06, ZM-08, LES-02, QR-01, TIM-01, RF-01, HIS-03; CAL-03 as a no-change check.
 
 ## 9. Gate 0: real Zoom staging experiment (before any code merges)
@@ -179,15 +190,14 @@ No repository test can answer these. Run on a staging Zoom account with a throwa
 
 Record each step as PASS / FAIL / BLOCKED with timestamps, account, meeting ID and raw GET bodies. If step 2 or 4 fails, the loan design is not viable as written and needs a redesign before coding.
 
-## 10. Decisions needed from the owner
+## 10. Owner decisions
 
 Decided 12 Dec 2026:
 
+- Loan is a fallback only. A completed, attendance-closed Regular is always used first.
 - Borrow the nearest Regular that starts after the Extra ends; no minimum gap. Two Extras never share an occurrence.
 - No operation is blocked during a loan (accepted risk in section 4B).
+- Restore runs at the earliest of Attendance CLOSED, Extra end plus 60 minutes, or borrowed Regular start minus 30 minutes.
+- A failed restore is PATCHed back automatically (section 4C). No manual retry button.
 
-Still open:
-
-1. Loan as fallback only (spent source first), or loan always for every Extra? Recommendation: fallback only.
-2. Restore trigger: earliest of Attendance CLOSED, scheduled end plus 60 minutes, or borrowed Regular start minus 30 minutes? Or strictly wait for CLOSED?
-3. On restore failure past the deadline: alert only, or allow a Main Admin "retry PATCH" button?
+No decisions are open. Next gate: the Zoom staging experiment in section 9.
