@@ -24,7 +24,7 @@ export async function crossAccountFixture(t,postgres=false){
  const normalizeResult=result=>({...result,results:result.results?.map(normalizeRow)});
  const db={prepare(sql){const raw=h.db.prepare(sql);return{sql,bind(...values){raw.bind(...values);return this;},first:async()=>normalizeRow(await raw.first()),all:async()=>normalizeResult(await raw.all()),run:async()=>normalizeResult(await raw.run())};},batch:async statements=>(await h.db.batch(statements)).map(normalizeResult)};
  const getDb=()=>observeDatabase(db);
- const auth=compile(strip(await read('lib/server-auth.ts')),{env:{},getDatabase:getDb,hashPassword,randomToken,sha256},'return {getUser,requireUser,normalizeStudentName};');
+ const auth=compile(strip(await read('lib/server-auth.ts')),{env:{},getDatabase:getDb,hashPassword,randomToken,sha256},'return {getUser,requireUser,createTeacherViewCookie,normalizeStudentName};');
  const cookies={};
  for(const [id,username,name,role] of actors){
   if(role==='TEACHER')await h.exec("INSERT INTO teachers(id,english_name,email,status)VALUES(?,?,?,'ACTIVE')",[id,name,`${id}@example.test`]);

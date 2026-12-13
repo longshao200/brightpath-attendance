@@ -1,4 +1,5 @@
 "use client";
+import { OnlineUsers, StaffActivityTracker } from "@/components/online-users";
 import {ForegroundActivityTracker, TeacherLastAccess} from '@/components/account-activity';
 import {ApplicationSidebar} from '@/components/application-sidebar';
 import {ReportsV2} from '@/components/reports-v2';
@@ -3461,6 +3462,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   return (
     <div className="min-h-screen bg-background">
       <AccountThemeSession accountId={user.id} />
+      {!user.viewingAsTeacher && <StaffActivityTracker accountId={user.id} />}
       <ForegroundActivityTracker enabled={user.actorRole === "TEACHER" && user.role === "TEACHER"}/>
       <ApplicationSidebar items={visible.map(({id,icon})=>({id,icon,label:user.role === 'TEACHER' && id === 'classes'?'My Classes':user.role === 'TEACHER' && id === 'attendance'?'My Attendance':labels[id]}))} active={view} mobileNav={mobileNav} user={user} onLogout={()=>void logout()} onNavigate={target=>{
         const id=target as View;
@@ -3563,6 +3565,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                   {dashboardLessonGroups.length ? <div className="space-y-5">{dashboardLessonGroups.map(([date,rows])=><div key={date}><h3 className="mb-2 text-sm font-semibold text-slate-600">{formatLessonDate(date)}</h3><div className="space-y-2">{rows.map((row)=>{const { canOperate, canClaim }=dashboardLessonAccess(row);const state=String(row.attendance_state);const status=state==="CLOSED"?"COMPLETED":state==="NOT_RECORDED"?"Attendance Not Recorded":state;const session=row.session as Record<string,unknown>|undefined;const classRow=row.classRow as Record<string,unknown>|undefined;return <article key={String(row.occurrence_key)} className={`rounded-2xl border p-4 shadow-sm ${state==="NOT_RECORDED"?"border-rose-200 bg-white":state==="OPEN"?"border-emerald-200 bg-white":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><button className="text-left font-semibold text-sky-800 hover:underline" onClick={()=>classRow&&openClassDetail(classRow)}>{String(row.class_name)}</button><p className="mt-1 text-sm text-slate-600">{String(row.subject??"No subject")} · {String(row.start_time)}–{String(row.end_time)}</p><div className="mt-2 flex flex-wrap items-center gap-2"><StatusPill value={row.type}/><StatusPill value={status}/>{user.role==="MAIN_ADMIN"&&<span className="text-xs text-slate-500">Teacher: {String(row.teacher_name??"Unassigned")}</span>}{Boolean(row.location)&&<span className="text-xs text-slate-500">· {String(row.location)}</span>}</div></div><div className="flex shrink-0 flex-wrap gap-2">{!canOperate&&!canClaim?null:state==="NOT_RECORDED"?<Button size="sm" disabled={dashboardBusy===String(row.occurrence_key)} onClick={()=>startDashboardLesson(row,"MANUAL")}><ClipboardCheck/> Manual Attendance</Button>:state==="AVAILABLE"?<Button size="sm" disabled={dashboardBusy===String(row.occurrence_key)} onClick={()=>startDashboardLesson(row)}><QrCode/> Start QR</Button>:state==="OPEN"&&session?<Button size="sm" variant="outline" onClick={()=>{setReturnClassId(null);setActiveSession(session);}}><Eye/> Continue Attendance</Button>:state==="CLOSED"?<Button size="sm" variant="outline" onClick={()=>{setReturnClassId(null);const closed=data.history.find((item)=>item.id===row.session_id||item.id===session?.id);if(closed)setHistorySession(closed);}}><History/> View Attendance</Button>:<Button size="sm" variant="ghost" onClick={()=>classRow&&openClassDetail(classRow)}><BookOpen/> View Class</Button>}</div></div></article>;})}</div></div>)}</div>:<EmptyState icon={CalendarDays} title="No lessons this week" detail="Select another week."/>}
                 </section>
                 <section>
+                  <OnlineUsers key={user.id} />
                   <h2 className="mb-3 flex items-center gap-2 font-semibold"><History className="size-4 text-sky-700"/> Recent Attendance</h2>
                   {data.history.length ? (
                     <div className="rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">

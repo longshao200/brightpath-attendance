@@ -110,3 +110,72 @@ test('Removing the Last Login column preserves last_login_at, login writes, and 
   assert.match(component, /< 300000/);
   assert.match(read('lib/account-activity.ts'), /now\.getTime\(\) - 300000/);
 });
+
+test('Online Users limits reads to Main Admin and rejects impersonation, spoofed writes and inactive staff', async t => {
+  const h = await crossAccountFixture(t);
+  const rows = new Map();
+  const store = {
+    recordPresence(account, age) { rows.set(account, Date.now() + 300000 - age); },
+    recentStaff() { return Array.from(rows, ([account, expires]) => ({ account, expires })); },
+  };
+  const api = compile(strip(read('app/api/account/online/route.ts')), {
+    requireUser: h.auth.requireUser, getDb: () => h.db,
+    env: { TEACHER_UPDATES: { getByName: () => store } },
+  }, 'return { GET, POST };');
+  const path = '/api/account/online';
+  const post = (actor, accountId, origin = 'http://qa.local', cookie = h.cookies[actor]) =>
+    api.POST(new Request('http://qa.local' + path, {
+      method: 'POST', headers: { cookie, origin }, body: JSON.stringify({ accountId, ageMs: 0 }),
+    }));
+  const list = async () => (await (await api.GET(h.request('qa-admin', path))).json()).users;
+  assert.equal((await api.GET(h.request('junwei', path))).status, 403);
+  assert.equal((await api.GET(new Request('http://qa.local' + path))).status, 401);
+  assert.equal((await post('junwei', 'qa-admin')).status, 400);
+  assert.equal((await post('junwei', 'qa-junwei', 'https://other.test')).status, 403);
+  const view = await h.auth.createTeacherViewCookie(h.request('qa-admin', path), 'qa-junwei');
+  const cookie = h.cookies['qa-admin'] + '; ' + view.split(';')[0];
+  assert.equal((await post('qa-admin', 'qa-admin', 'http://qa.local', cookie)).status, 403);
+  assert.equal((await api.GET(new Request('http://qa.local' + path, { headers: { cookie } }))).status, 403);
+  assert.equal((await post('junwei', 'qa-junwei')).status, 204);
+  assert.equal((await post('qa-admin', 'qa-admin')).status, 204);
+  assert.deepEqual((await list()).map(row => row.role), ['TEACHER', 'MAIN_ADMIN']);
+  await h.exec("UPDATE teachers SET status='DISABLED' WHERE id='qa-junwei'");
+  assert.deepEqual((await list()).map(row => row.id), ['qa-admin']);
+  rows.set('qa-admin', Date.now());
+  assert.deepEqual(await list(), []);
+});
+
+test('Presence SQL deduplicates devices, retains newest activity and expires at five minutes', async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const database = new DatabaseSync(':memory:');
+  t.after(() => database.close());
+  let now = 1000000;
+  let alarm = null;
+  const storage = {
+    sql: { exec(query, ...args) {
+      const rows = database.prepare(query).all(...args);
+      return { toArray: () => rows, one: () => rows[0] };
+    } },
+    getAlarm: () => alarm,
+    setAlarm: time => { alarm = time; },
+  };
+  const Updates = compile(strip(read('lib/teacher-updates-object.ts')), {
+    DurableObject: class { constructor(ctx) { this.ctx = ctx; } },
+    Date: { now: () => now },
+  }, 'return TeacherUpdates;');
+  const channel = new Updates({ storage, blockConcurrencyWhile: fn => fn() }, {});
+  await channel.recordPresence('a', 0);
+  await channel.recordPresence('b', 100);
+  now += 299999;
+  assert.deepEqual((await channel.recentStaff()).map(row => row.account), ['a']);
+  now++;
+  assert.deepEqual(await channel.recentStaff(), []);
+  await channel.recordPresence('a', 0);
+  await channel.recordPresence('a', 20000);
+  await channel.alarm();
+  assert.equal(alarm, now + 300000);
+  assert.equal((await channel.recentStaff()).length, 1);
+  now = alarm;
+  await channel.alarm();
+  assert.equal(database.prepare('SELECT COUNT(*) AS n FROM presence').get().n, 0);
+});
