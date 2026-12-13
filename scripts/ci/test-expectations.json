@@ -1330,8 +1330,8 @@
       "todo": 0
     },
     "tests/teacher-last-access-runtime.test.mjs": {
-      "tests": 7,
-      "passed": 7,
+      "tests": 9,
+      "passed": 9,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

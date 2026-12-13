@@ -13,6 +13,28 @@ export class TeacherUpdates extends DurableObject<unknown> {
       ctx.storage.sql.exec("INSERT INTO update_revision VALUES(1,0,?) ON CONFLICT(singleton) DO NOTHING", crypto.randomUUID());
     });
   }
+  // Only the dedicated staff-presence instance receives these RPCs.
+  private presenceTable() {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS presence (account TEXT PRIMARY KEY, expires INTEGER NOT NULL)");
+    return sql;
+  }
+
+  async recordPresence(account: string, ageMs: number) {
+    const expires = Date.now() + 300_000 - ageMs;
+    this.presenceTable().exec(
+      "INSERT INTO presence VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET expires = MAX(expires, excluded.expires)",
+      account, expires,
+    );
+    if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(expires);
+  }
+
+  async recentStaff() {
+    return this.presenceTable().exec<{ account: string; expires: number }>(
+      "SELECT account, expires FROM presence WHERE expires > ? ORDER BY expires DESC, account", Date.now(),
+    ).toArray();
+  }
+
   revision() {
     return this.ctx.storage.sql.exec<{ revision: number; epoch: string }>("SELECT revision,epoch FROM update_revision WHERE singleton=1").one();
   }
@@ -49,6 +71,13 @@ export class TeacherUpdates extends DurableObject<unknown> {
     else socket.send("pong");
   }
   async alarm() {
+    if (this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name='presence'").toArray().length) {
+      const sql = this.presenceTable();
+      sql.exec("DELETE FROM presence WHERE expires <= ?", Date.now());
+      const { earliest } = sql.exec<{ earliest: number | null }>("SELECT MIN(expires) AS earliest FROM presence").one();
+      if (earliest !== null) await this.ctx.storage.setAlarm(earliest);
+      return;
+    }
     let next = Infinity;
     for (const socket of this.ctx.getWebSockets()) {
       const lease = socket.deserializeAttachment() as { until: number };
