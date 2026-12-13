@@ -189,7 +189,9 @@ test('Teachers Management, Classes, Timetable and Zoom pages share one teacher_i
   assert.match(teachersView, /<StatusPill value=\{t\.status\} \/>/, 'ACTIVE/PENDING badges unchanged');
   for (const header of ['Teacher', 'Email', 'Phone', 'Classes', 'Status', 'Last Access (MYT)']) assert.ok(teachersView.includes(`<TableHead>${header}</TableHead>`), header);
   const classesView = page.slice(page.indexOf('{view === "classes" && ('), page.indexOf('{view === "attendance" && ('));
-  assert.match(classesView, /<TeacherColorLabel color=\{teacherColorFor\(c\.teacher_id\)\}>\{String\(c\.teacher_name \?\? "Unassigned"\)\}<\/TeacherColorLabel>/);
+  assert.match(classesView, /const teacherColor = teacherColorFor\(c\.teacher_id\)/);
+  assert.match(page, /teacherColor=\{teacherColorFor\(selectedClass\.teacher_id\)\}/);
+  assert.match(classesView, /<TeacherColorLabel color=\{teacherColor\}>\{String\(c\.teacher_name \?\? "Unassigned"\)\}<\/TeacherColorLabel>/);
   assert.match(classesView, /<StatusPill value=\{removed\?"ARCHIVED":"ACTIVE"\} \/>/);
   assert.match(page, /<TeacherTimetable role=\{user\.role\}[^\n]*teacherColor=\{teacherColorFor\} \/>\}/);
   assert.match(page, /<ZoomSchedule currentUser=\{user\} initialContext=\{zoomContext\}[^\n]*teacherColor=\{teacherColorFor\} \/>\}/);

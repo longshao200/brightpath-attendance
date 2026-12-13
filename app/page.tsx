@@ -71,7 +71,7 @@ import type { TeacherRemovalPreview } from "@/lib/teacher-permanent-removal";
 import { applyAttendanceFinalization, attendanceMethodLabel } from "@/lib/attendance-occurrence.mjs";
 import type { ZoomClassPrefill } from "@/components/zoom-import";
 import { queueZoomClassReview } from "@/lib/zoom-import-prefill.mjs";
-import { buildTeacherLabelColorIndex, teacherLabelColor } from "@/lib/teacher-label-colors";
+import { buildTeacherLabelColorIndex, teacherLabelColor, classTeacherStyle, type TeacherLabelColor } from "@/lib/teacher-label-colors";
 import { TeacherColorLabel } from "@/components/teacher-color-label";
 
 type User = {
@@ -2331,7 +2331,7 @@ function ReplacedLessonDialog({ classRow, original, replacement, post, close, vi
   return <AlertDialog open onOpenChange={(open) => !open && !busy && close()}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>This lesson already has a Replacement Lesson.</AlertDialogTitle><AlertDialogDescription><strong>{formatLessonDate(original.lesson_date)}</strong><br />Replacement: {formatLessonDate(replacement.lesson_date)} · {String(replacement.start_time)}–{String(replacement.end_time)}</AlertDialogDescription></AlertDialogHeader>{error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Close</AlertDialogCancel><Button type="button" variant="outline" onClick={viewReplacement}><Eye /> View Replacement</Button><Button type="button" variant="destructive" disabled={busy} onClick={() => void removeReplacement()}><CalendarX /> {busy ? "Removing…" : "Remove Replacement"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>;
 }
 
-function ClassDetail({ classRow, data, post, refresh, close, schedule, scheduleReplacement, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent, onBulk }: { classRow: Record<string, unknown>; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; refresh: () => Promise<boolean>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void; onBulk?: StudentBulkExecutor }) {
+function ClassDetail({ classRow, teacherColor, data, post, refresh, close, schedule, scheduleReplacement, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent, onBulk }: { classRow: Record<string, unknown>; teacherColor: TeacherLabelColor; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; refresh: () => Promise<boolean>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void; onBulk?: StudentBulkExecutor }) {
   const removed = classRow.status === "REMOVED" || classRow.status === "ARCHIVED";
   const [zoomMeetingId, setZoomMeetingId] = useState(String(classRow.zoom_meeting_id ?? ""));
   const initialZoomState = !classRow.zoom_meeting_id ? "FAILED" : classRow.zoom_reconciliation_state === "PROVIDER_MISSING" ? "MISSING" : classRow.zoom_reconciliation_state === "SCHEDULE_MISMATCH" ? "FAILED" : "HEALTHY";
@@ -2519,7 +2519,19 @@ function ClassDetail({ classRow, data, post, refresh, close, schedule, scheduleR
     <>
       <Dialog open onOpenChange={(value) => !value && close()}>
         <DialogContent data-class-lesson-details="true" className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl">
-          <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2">{String(classRow.name)} {removed && <StatusPill value="ARCHIVED" />}</DialogTitle><DialogDescription>{String(classRow.subject)} · {String(classRow.teacher_name ?? "Unassigned")} · {String(classRow.location ?? "No location")}</DialogDescription><CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_sync_status ?? classRow.calendar_status} connected={Boolean(classRow.teacher_calendar_connected)} /></DialogHeader>
+          <DialogHeader className="class-teacher-surface min-w-0 rounded-xl border p-4 pr-10 text-left" style={classTeacherStyle(teacherColor)}>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              <span className="class-teacher-icon rounded-lg p-2"><BookOpen className="size-5" aria-hidden="true" /></span>
+              <span className="min-w-0 flex-1 wrap-anywhere">{String(classRow.name)}</span>
+              {removed && <StatusPill value="ARCHIVED" />}
+            </DialogTitle>
+            <DialogDescription className="flex flex-wrap items-center gap-2 wrap-anywhere">
+              {String(classRow.subject)}
+              <TeacherColorLabel color={teacherColor}>{String(classRow.teacher_name ?? "Unassigned")}</TeacherColorLabel>
+              {String(classRow.location ?? "No location")}
+            </DialogDescription>
+            <CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_sync_status ?? classRow.calendar_status} connected={Boolean(classRow.teacher_calendar_connected)} />
+          </DialogHeader>
     {!removed && Boolean(classRow.calendar_sync_enabled) && <div className="flex items-center gap-2 text-xs text-slate-600"><Button size="sm" variant="outline" disabled={busy === "calendar-sync"} onClick={() => void retryCalendarSync()}>{busy === "calendar-sync" ? "Retrying Calendar…" : "Retry Calendar sync"}</Button><span>Future Regular lessons only</span></div>}
     {slotProviderInfo.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500">{slotProviderInfo.map(({ slot, mapping }) => <span key={String(slot.id)} className={mapping?.status === "ACTIVE" && (mapping.zoom_topic_snapshot === undefined || mapping.zoom_topic_snapshot === `${String(classRow.name)} · ${String(classRow.subject)}`) ? "text-emerald-700" : "text-amber-700"}>Zoom · {WEEKDAYS[Number(slot.weekday)]} · {String(mapping?.provider_account_key ?? "Account pending")}{mapping?.status === "ACTIVE" && (mapping.zoom_topic_snapshot === undefined || mapping.zoom_topic_snapshot === `${String(classRow.name)} · ${String(classRow.subject)}`) ? <>{" · "}<ZoomMeetingCopy classId={String(classRow.id)} classSlotId={String(slot.id)} meetingId={String(mapping.external_resource_id).replace(/^zoom-series:(\d+):.*$/, "$1")} canCopyUrl={canCopyZoomUrl}/></> : " · Sync failed"}</span>)}{!removed&&failedSlotProviderSync&&<Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={()=>void retryZoomSetup()}>{busy==="zoom-setup"?"Retrying…":"Retry Zoom setup"}</Button>}</div>}
     {classRow.platform_type === "ZOOM" && slotProviderInfo.length === 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500"><span className={`font-semibold ${zoomSyncFailed ? "text-rose-700" : "text-emerald-700"}`}>Zoom · {zoomProviderState === "MISSING" ? "Meeting missing" : zoomProviderState === "FAILED" ? "Select Zoom host to create meeting" : "Connected"}</span>{zoomMeetingId && <ZoomMeetingCopy key={zoomMeetingId} classId={String(classRow.id)} meetingId={zoomMeetingId} canCopyUrl={canCopyZoomUrl}/>}{!removed && zoomProviderState === "HEALTHY" && <Button size="sm" variant="ghost" disabled={busy === "zoom-check"} onClick={() => void checkZoomMeeting()}>{busy === "zoom-check" ? "Checking…" : "Check Zoom status"}</Button>}{!removed && zoomSyncFailed && <><select aria-label="Zoom Host" className="h-8 rounded-md border bg-white px-2 text-xs" value={retryZoomHostId} onChange={(event)=>setRetryZoomHostId(event.target.value)}><option value="">Select Zoom host</option>{retryZoomHosts.map((host)=><option key={String(host.id)} value={String(host.id)}>{String(host.name)}</option>)}</select><Button size="sm" variant="ghost" disabled={Boolean(busy) || !retryZoomHostId} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Recreating…" : zoomProviderState === "MISSING" ? "Recreate Zoom Meeting" : "Retry Zoom setup"}</Button></>}</div>}
@@ -3697,9 +3709,10 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {data.classes.map((c) => {
                     const removed = c.status === "REMOVED" || c.status === "ARCHIVED";
-                    return <article key={String(c.id)} className={`rounded-2xl border p-5 shadow-sm ${removed?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}>
+                    const teacherColor = teacherColorFor(c.teacher_id);
+                    return <article key={String(c.id)} className="class-teacher-surface min-w-0 rounded-2xl border p-5 shadow-sm" style={classTeacherStyle(teacherColor)}>
                       <div className="flex items-start justify-between gap-3">
-                        <div className={`rounded-xl p-2 ${removed?"bg-slate-200 text-slate-600":"bg-sky-50 text-sky-700"}`}><BookOpen className="size-5" /></div>
+                        <div className="class-teacher-icon rounded-xl p-2"><BookOpen className="size-5" aria-hidden="true" /></div>
                         <div className="flex items-center gap-1">
                           <StatusPill value={removed?"ARCHIVED":"ACTIVE"} />
                           <DropdownMenu>
@@ -3712,12 +3725,12 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                           </DropdownMenu>
                         </div>
                       </div>
-                      <h3 className="mt-5 text-lg font-semibold">{String(c.name)}</h3>
+                      <h3 className="mt-5 wrap-anywhere text-lg font-semibold">{String(c.name)}</h3>
                       <p className="mt-1 text-sm text-slate-500">{String(c.subject)}</p>
                       <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
                         <div>
                           <dt className="text-slate-400">Teacher</dt>
-                          <dd className="mt-1 font-medium"><TeacherColorLabel color={teacherColorFor(c.teacher_id)}>{String(c.teacher_name ?? "Unassigned")}</TeacherColorLabel></dd>
+                          <dd className="mt-1 font-medium"><TeacherColorLabel color={teacherColor}>{String(c.teacher_name ?? "Unassigned")}</TeacherColorLabel></dd>
                         </div>
                         <div>
                           <dt className="text-slate-400">Students</dt>
@@ -3914,6 +3927,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         <ClassDetail
           onBulk={handleStudentBulk}
           classRow={selectedClass}
+          teacherColor={teacherColorFor(selectedClass.teacher_id)}
           data={data}
           post={post}
           refresh={async () => Boolean(await load(++dataVersion.current))}

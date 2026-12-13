@@ -77,3 +77,12 @@ export function teacherLabelColor(index: ReadonlyMap<string, string>, teacherId:
   if (!id || id === "null" || id === "undefined") return { ...TEACHER_LABEL_FALLBACK };
   return teacherLabelColorFromHex(index.get(id));
 }
+
+/** Class identity follows the class teacher, independent of individual lesson assignments. */
+export function classTeacherStyle(color: TeacherLabelColor): import("react").CSSProperties & Record<`--class-${string}`, string> {
+  return {
+    "--class-tint": color.background,
+    "--class-accent": color.accent,
+    "--class-ink": color.text,
+  } as const;
+}
