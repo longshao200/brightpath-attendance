@@ -388,3 +388,19 @@ html.dark :is(button, a)[class~="bg-[#0e3a5a]"], html.dark :is(button, a)[class~
 html.dark [class~="bg-[#f2f8fb]"], html.dark [class~="bg-[#f4f8fb]"], html.dark [class~="bg-[#eef6fa]"], html.dark [class~="bg-[#eaf5fb]"], html.dark [class~="bg-[#eef8fc]"], html.dark [class~="bg-[#f7fbfd]"], html.dark [class~="bg-[#f8fafc]"], html.dark [class~="bg-[#fafbfd]"] { background-color: var(--card); }
 html.dark [class~="bg-[#fff9e9]"] { background-color: color-mix(in srgb, var(--color-amber-500) 16%, var(--card)); }
 html.dark [class~="bg-[#eef8ff]"] { background-color: color-mix(in srgb, var(--color-sky-500) 16%, var(--card)); }
+
+/* Keep teacher identity separate from attendance, archive and sync states. */
+.class-teacher-surface {
+  --tint-strength: 38%;
+  background-color: var(--card);
+  background-image: linear-gradient(125deg, color-mix(in srgb, var(--class-tint) var(--tint-strength), transparent), transparent 78%);
+  border-color: color-mix(in srgb, var(--class-accent) 38%, var(--border));
+  border-inline-start: 4px solid var(--class-accent);
+}
+html.dark .class-teacher-surface {
+  --tint-strength: 12%;
+}
+.class-teacher-icon {
+  background-color: var(--class-tint);
+  color: var(--class-ink);
+}

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { classWeeklySchedule } from '../lib/class-weekly-schedule.mjs';
 import { linkedPlatformLabel } from '../lib/zoom-platform-label.mjs';
 import { component, primitives, text, elements } from './support/component-runtime.mjs';
-import { buildTeacherLabelColorIndex, teacherLabelColor } from '../lib/teacher-label-colors.ts';
+import { buildTeacherLabelColorIndex, teacherLabelColor, classTeacherStyle } from '../lib/teacher-label-colors.ts';
 
 // 2027-01-03 is a Sunday, 2027-01-05 a Tuesday, 2027-01-07 a Thursday.
 const slots = [
@@ -41,7 +41,7 @@ const data = { weeklySlots: slots, slotProviderMappings: [], legacyZoomMappings:
 for (const role of ['MAIN_ADMIN', 'TEACHER']) test(`actual Class card shows Weekly Schedule lines for ${role} and keeps Teacher/Students/Platform`, () => {
   const opened = [];
   const colors = buildTeacherLabelColorIndex([{ id: 't-cheok', label_color: '#F9FFDB' }]);
-  const render = component(source, { ...primitives(source), classWeeklySchedule, linkedPlatformLabel, data, user: { role }, openClassDetail: (c) => opened.push(c.id), teacherColorFor: (id) => teacherLabelColor(colors, id) }, 'ClassCard');
+  const render = component(source, { ...primitives(source), classTeacherStyle, classWeeklySchedule, linkedPlatformLabel, data, user: { role }, openClassDetail: (c) => opened.push(c.id), teacherColorFor: (id) => teacherLabelColor(colors, id) }, 'ClassCard');
   const tree = render({ id: 'c1', name: 'History 1', subject: '历史', status: 'ACTIVE', teacher_id: 't-cheok', teacher_name: 'CHEOK SIM LIU', student_count: 0, platform_type: 'GOOGLE_MEET', start_time: '21:00', end_time: '22:00' });
   const all = text(tree);
   assert.match(all, /Weekly Schedule/);
@@ -52,6 +52,8 @@ for (const role of ['MAIN_ADMIN', 'TEACHER']) test(`actual Class card shows Week
   const teacherLabel = elements(tree).find((node) => node.type === 'TeacherColorLabel');
   assert.equal(text(teacherLabel), 'CHEOK SIM LIU');
   assert.equal(teacherLabel.props.color.background, '#F9FFDB');
+  assert.equal(tree.props.style["--class-tint"], "#F9FFDB");
+  assert.equal(render({ id: "c1", teacher_id: null }).props.style["--class-tint"], "#F1F5F9");
   elements(tree).find((node) => node.type === 'Button' && text(node).includes('Open Class Detail')).props.onClick();
   assert.deepEqual(opened, ['c1']);
 });
