@@ -1,7 +1,8 @@
+import {currentMalaysiaDate} from '../../lib/regular-lesson-dates.mjs';
 import { retireAutoArchiveStatement } from '../../lib/class-auto-archive.ts';
 import * as lessonPlatform from '../../lib/lesson-platform.mjs';
 import {timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings} from '../../lib/database-operation-timing.ts';
-import { captureZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '../../lib/zoom-occurrence-v3.mjs';
+import { unchangedZoomReturn, captureZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '../../lib/zoom-occurrence-v3.mjs';
 import {readFileSync} from 'node:fs';
 import {zoomMeetingJoinUrl} from '../../lib/zoom-schedule-projection.mjs';
 import ts from 'typescript';
@@ -21,7 +22,7 @@ const replacementHelperSource=readFileSync(new URL('../../lib/zoom-replacement-c
 const bookingLifecycleSource=readFileSync(new URL('../../lib/zoom-replacement-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const extraHelperSource=readFileSync(new URL('../../lib/zoom-extra-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
-const extraHelperNames=['approveExtraZoomBooking','extraZoomMeetingResource','processApprovedZoomExtras','processExtraZoomBooking','resolveExtraZoomSeries','recurringExtraIdentity','verifyRecurringExtraProvider','withRecurringExtraLock','recurringExtraTimeBusy','recurringExtraCommitGuard','cancelUnpublishedExtra'];
+const extraHelperNames=['extraLoanNotices','approveExtraZoomBooking','extraZoomMeetingResource','processApprovedZoomExtras','processExtraZoomBooking','resolveExtraZoomSeries','recurringExtraIdentity','verifyRecurringExtraProvider','withRecurringExtraLock','recurringExtraTimeBusy','recurringExtraCommitGuard','cancelUnpublishedExtra'];
 export function compile(source, dependencies = {}, result = '') {
   dependencies = { retireAutoArchiveStatement, ...lessonPlatform, ...zoomAccountMigration, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
@@ -52,7 +53,7 @@ export function compile(source, dependencies = {}, result = '') {
   if(source!==extraHelperSource && (dependencies.getDb||dependencies.db) && extraHelperNames.some(name=>source.includes(name)&&!dependencies[name])){
     const imports={...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,validateZoomBookingInput};
     const series=compile(v3HelperSource,imports,'return {lockZoomV3Series:lock,zoomV3ExtraTimeBusy,zoomV3Schedule,zoomV3SeriesLockKey:lockKey};');
-    const helpers=compile(extraHelperSource,{...imports,...series},'return {'+extraHelperNames.join(',')+'};');
+    const helpers=compile(extraHelperSource,{unchangedZoomReturn,currentMalaysiaDate,zoomExtraLoanEnabled:()=>false,...imports,...series},'return {'+extraHelperNames.join(',')+'};');
     dependencies={...helpers,...dependencies};
   }
 

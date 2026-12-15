@@ -11,6 +11,7 @@ import { PostgresD1Database } from "../lib/postgres-d1-adapter";
 import { processApprovedZoomExtras } from "../lib/zoom-extra-booking-lifecycle";
 import { archiveExpiredClasses, processAutoArchiveEffects } from "../lib/class-auto-archive";
 import { syncLessonToGoogle, deleteOwnedFutureGoogleEvent } from "../lib/google-calendar-sync";
+import { deliverZoomNotification, usableNotificationEmail } from "../lib/zoom-notification-delivery";
 import { notifyApprovedZoomBooking } from "../lib/zoom-approval-email";
 import { finalizeDueQrAttendance } from "../lib/attendance-auto-finalize";
 import { processDueReminders, stagingEmailConfiguration } from "../lib/email-notifications";
@@ -195,6 +196,15 @@ const worker = {
         captureUpdateRecipients(db, "/api/zoom-schedule", body, env.BRIGHTPATH_DATABASE === "postgres")
           .then(capture => publishCommittedUpdate(db, env, capture, body, { ok: true, lessonId: result.lessonId }, Date.now())),
       ]);
+    }, async (bookingId, regular) => {
+      const admins = await db.prepare("SELECT id,recovery_email FROM accounts WHERE role='MAIN_ADMIN' AND status='ACTIVE'").all<Record<string, unknown>>();
+      for (const admin of admins.results) {
+        const email = usableNotificationEmail(admin.recovery_email);
+        if (!email) continue;
+        const text = `Zoom could not confirm the Regular occurrence for ${regular} MYT. Check Zoom Schedule and the original meeting before class.`;
+        await deliverZoomNotification(db, env as unknown as Record<string, unknown>, 'approved', bookingId, String(admin.id), email,
+          { subject: 'Zoom Extra return needs review', text, html: `<p>${text}</p>` }, 'extra-loan-review');
+      }
     }).catch(() => console.error("scheduled_task_failed", { task: "zoom_extra_booking" })));
     // Preserve the existing environment gates and cadence for unrelated work.
     if (env.ENVIRONMENT !== "staging" || env.BRIGHTPATH_DATABASE !== "postgres") return;

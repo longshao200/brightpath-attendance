@@ -1,0 +1,219 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { stripTypeScriptTypes } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { currentMalaysiaDate } from '../lib/regular-lesson-dates.mjs';
+import * as occurrence from '../lib/zoom-occurrence-v3.mjs';
+
+// Compile the same server functions as the routes, with a deterministic clock and no network.
+function load(path, deps, exports) {
+  const src = readFileSync(new URL('../lib/' + path, import.meta.url), 'utf8')
+    .replace(/^import .*;$/gm, '').replace(/^export /gm, '');
+  return Function(...Object.keys(deps), stripTypeScriptTypes(src) + '\nreturn {' + exports + '};')(...Object.values(deps));
+}
+
+function fixture(t, enabled = true) {
+  const sql = new DatabaseSync(':memory:');
+  t.after(() => sql.close());
+  sql.exec(`
+    CREATE TABLE classes(id,platform_type,status);
+    CREATE TABLE teachers(id,status);
+    CREATE TABLE class_teachers(class_id,teacher_id);
+    CREATE TABLE class_weekly_slots(id,class_id,status,platform_type);
+    CREATE TABLE class_slot_provider_mappings(slot_id,provider_account_key,external_resource_id,provider,status);
+    CREATE TABLE zoom_class_mappings(class_slot_id,class_id,provider_account_key,zoom_meeting_id,zoom_host_id,disposition);
+    CREATE TABLE audit_logs(id TEXT PRIMARY KEY,account_id,action TEXT NOT NULL,entity_type,entity_id,metadata);
+    CREATE TABLE attendance_sessions(lesson_instance_id,class_id,status);
+    CREATE TABLE lesson_instances(id TEXT PRIMARY KEY,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,
+      reason,calendar_sync_enabled,platform_type,substitute_teacher_id,replaces_lesson_id,qr_revision DEFAULT 7);
+    CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,class_id,teacher_id,lesson_type,status,lesson_date,start_time,end_time,
+      notes,calendar_sync_enabled,provider_meeting_kind,provider_account_key,provider_meeting_id,reviewed_by_account_id,
+      reviewed_at,updated_at,provider_status,approved_lesson_id,original_lesson_id,original_occurrence_date);
+    INSERT INTO classes VALUES('c','ZOOM','ACTIVE');
+    INSERT INTO teachers VALUES('t','ACTIVE');
+    INSERT INTO class_teachers VALUES('c','t');
+    INSERT INTO class_weekly_slots VALUES('s','c','ACTIVE','ZOOM');
+    INSERT INTO class_slot_provider_mappings VALUES('s','ZOOM_ACCOUNT_1','5151','ZOOM','ACTIVE');
+    INSERT INTO zoom_class_mappings VALUES('s','c','ZOOM_ACCOUNT_1','5151','host','LINKED');
+  `);
+  const db = {
+    prepare(query) {
+      const statement = sql.prepare(query);
+      let params = [];
+      return {
+        bind(...values) { params = values; return this; },
+        first() { return statement.get(...params) ?? null; },
+        all() { return {results: statement.all(...params)}; },
+        run() { return {meta: statement.run(...params)}; },
+      };
+    },
+    batch(statements) {
+      sql.exec('BEGIN');
+      try {
+        const result = statements.map(s => s.run());
+        sql.exec('COMMIT');
+        return result;
+      } catch (error) { sql.exec('ROLLBACK'); throw error; }
+    },
+  };
+  const provider = {id:5151, host_id:'host', type:8, join_url:'https://zoom.us/j/5151',topic:'Math',timezone:'Asia/Kuala_Lumpur',
+    recurrence:{type:2}, occurrences:[]};
+  const writes = [];
+  let now = Date.parse('2026-12-14T16:01Z'); // Already Dec 15 MYT.
+  const controls = { enabled, failRead:false, reject:false, lose:false, busy:false };
+  const deps = {...occurrence, getDb:()=>db, Date:class extends Date {static now(){return now;}}};
+  const life = load('zoom-lifecycle-v3.ts', deps,'zoomV3Schedule,lockZoomV3Series:lock,zoomV3SeriesLockKey:lockKey');
+  const service = load('zoom-extra-booking-lifecycle.ts', {
+    ...deps,...life,currentMalaysiaDate,zoomExtraLoanEnabled:()=>controls.enabled,
+    isZoomProviderAccountKey:k=>k==='ZOOM_ACCOUNT_1', validateZoomBookingInput:()=>{}, zoomV3ExtraTimeBusy:()=>controls.busy,
+    getZoomAccessToken:async ()=>'token',
+    getZoomMeeting:async () => {
+      if (controls.failRead) throw new Error('offline');
+      return {data:structuredClone(provider)};
+    },
+    patchZoomMeetingOccurrence:async (account,token,id,occurrenceId,target) => {
+      writes.push({account,id,occurrenceId,target});
+      if (controls.reject) throw new Error('rate limited');
+      const item = provider.occurrences.find(r=>r.occurrence_id===occurrenceId);
+      Object.assign(item,{start_time:target.startTime,duration:target.duration,occurrence_id:'changed-'+writes.length});
+      if (controls.lose) { controls.failRead=true; throw new Error('response lost'); }
+    },
+  }, 'approveExtraZoomBooking,resolveExtraZoomSeries,processExtraZoomBooking,processApprovedZoomExtras,recurringExtraIdentity,recurringExtraCommitGuard,verifyRecurringExtraProvider');
+  const get = (query,...args)=>sql.prepare(query).get(...args);
+  const receipt = (id='b') => JSON.parse(get("SELECT metadata FROM audit_logs WHERE id=?", 'zoom-extra-move:'+id)?.metadata ?? 'null');
+  const regular = (day, time='09', key=day+'-'+time) => {
+    sql.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,platform_type)
+      VALUES(?,'c','s','t','REGULAR','ACTIVE',?,?,?,'ZOOM')`).run(key,'2026-12-'+day,time+':00',String(+time+1).padStart(2,'0')+':00');
+    provider.occurrences.push({occurrence_id:key,start_time:'2026-12-'+day+'T'+time+':00:00+08:00',duration:60});
+  };
+  const approve = async (id='b',day='15',start='13:00',end='14:30')=>{
+    sql.prepare(`INSERT INTO zoom_booking_requests(id,class_id,teacher_id,lesson_type,status,lesson_date,start_time,end_time,provider_status)
+      VALUES(?,'c','t','EXTRA','PENDING',?,?,?,'DISABLED')`).run(id,'2026-12-'+day,start,end);
+    await service.approveExtraZoomBooking(db,get('SELECT * FROM zoom_booking_requests WHERE id=?',id),'admin',await service.resolveExtraZoomSeries(db,'c','s'));
+  };
+  const process = (id='b')=>service.processExtraZoomBooking(db,id);
+  const tick = ()=>service.processApprovedZoomExtras(db, async()=>{});
+  const at = stamp=>{now=Date.parse('2026-12-'+stamp+':00+08:00');};
+  return {sql,db,service,controls,provider,writes,get,receipt,regular,approve,process,tick,at};
+}
+
+test('MYT tomorrow is a hard lower bound, no spent fallback, returns even after flag is off',async t=>{
+  const h=fixture(t);
+  h.regular('14'); h.regular('15','18'); h.regular('18'); h.regular('16');
+  h.sql.exec("UPDATE lesson_instances SET status='COMPLETED' WHERE id='14-09'; INSERT INTO attendance_sessions VALUES('14-09','c','CLOSED')");
+  const before = h.get("SELECT * FROM lesson_instances WHERE id='16-09'");
+  await h.approve();
+  const result=await h.process();
+  assert.equal(result.joinUrl,h.provider.join_url);
+  assert.equal(h.writes[0].occurrenceId,'16-09');
+  assert.equal(h.receipt().loan.status,'ON_LOAN');
+  h.controls.enabled=false;
+  h.sql.prepare("UPDATE lesson_instances SET status='COMPLETED' WHERE id=?").run(result.lessonId);
+  h.sql.prepare("INSERT INTO attendance_sessions VALUES(?,'c','CLOSED')").run(result.lessonId);
+  h.at('15T14:29');await h.tick();assert.equal(h.writes.length,1);
+  h.at('15T14:30');await h.tick();await h.tick();
+  assert.equal(h.writes.length,2);
+  assert.equal(h.writes[1].occurrenceId,'changed-1');
+  assert.deepEqual(h.writes[1].target,{startTime:'2026-12-16T09:00:00+08:00',duration:60});
+  assert.equal(h.receipt().loan.status,'RESTORED');
+  assert.equal(JSON.parse(h.get("SELECT metadata FROM audit_logs WHERE id='zoom-v3-resource:16-09'").metadata).resource.occurrenceId,'changed-2');
+  assert.deepEqual(h.get("SELECT * FROM lesson_instances WHERE id='16-09'"),before);
+  assert.equal(h.get("SELECT COUNT(*) n FROM audit_logs WHERE action='ZOOM_EXTRA_SOURCE'").n,0);
+});
+
+test('no future source waits, disabled mode retains historical selection',async t=>{
+  for(const enabled of [true,false]){
+    const h=fixture(t,enabled);
+    h.regular('14');h.regular('15','18');
+    h.sql.exec("UPDATE lesson_instances SET status='COMPLETED' WHERE id='14-09'; INSERT INTO attendance_sessions VALUES('14-09','c','CLOSED')");
+    await h.approve();
+    if(enabled)await assert.rejects(h.process(),/tomorrow/);else await h.process();
+    assert.equal(h.writes.length,enabled?0:1);
+  }
+});
+
+test('overnight Extra excludes earlier Regular, two Extras cannot share a source',async t=>{
+  const h=fixture(t);
+  h.regular('16','00'); h.regular('16','01');h.regular('17');h.regular('18');
+  await h.approve('b2','16','02:00','03:00');
+  h.sql.exec("UPDATE zoom_booking_requests SET updated_at='2026-12-10' WHERE id='b2'");
+  await h.approve('b','15','23:00','01:00');
+  await h.tick();
+  assert.equal(h.receipt('b').sourceId,'17-09');
+  assert.equal(h.receipt('b2').sourceId,'18-09');
+  assert.deepEqual(h.writes.map(w=>w.occurrenceId),['17-09','18-09']);
+});
+
+test('lost response in either direction reconciles by GET without replay',async t=>{
+  const h=fixture(t);
+  h.regular('16');await h.approve();h.controls.lose=true;
+  await assert.rejects(h.process(),/offline/);
+  h.controls.failRead=false;await h.tick();assert.equal(h.receipt().loan.status,'ON_LOAN');
+  h.at('15T15:30');await h.tick();assert.equal(h.receipt().loan.restore.phase,'MUTATING');
+  h.controls.failRead=false;h.at('15T15:32');await h.tick();
+  assert.equal(h.receipt().loan.status,'RESTORED');assert.equal(h.writes.length,2);
+});
+
+test('unchanged return backs off and retries, drift stops without a second return PATCH',async t=>{
+  for(const drift of [true,false]){
+    const h=fixture(t);
+    h.regular('16');await h.approve();await h.process();
+    h.controls.reject=true;h.at('15T15:30');await h.tick();await h.tick();
+    assert.equal(h.writes.length,2);
+    h.controls.reject=false;h.at('15T15:32');
+    if(drift)h.provider.topic='Changed';
+    await h.tick();
+    assert.equal(h.receipt().loan.status,drift?'NEEDS_REVIEW':'RESTORED');
+    assert.equal(h.writes.length,drift?2:3);
+  }
+});
+
+test('a changed Regular, missing occurrence or elapsed deadline stops provider writes',async t=>{
+  for(const reason of ['source','occurrence','deadline']){
+    const h=fixture(t);h.regular('16');await h.approve();await h.process();
+    if(reason==='source')h.sql.exec("UPDATE lesson_instances SET start_time='08:00' WHERE type='REGULAR'");
+    if(reason==='occurrence')h.provider.occurrences=[];
+    h.at(reason==='deadline'?'16T09:00':'15T15:30');await h.tick();
+    assert.equal(h.receipt().loan.status,'NEEDS_REVIEW');assert.equal(h.writes.length,1);
+  }
+});
+
+test('pre-start cancellation returns early, Restore queues a fresh selection with the same Extra ID',async t=>{
+  const h=fixture(t);h.regular('16');await h.approve();const {lessonId}=await h.process();
+  h.sql.exec("UPDATE lesson_instances SET status='CANCELLED' WHERE type='EXTRA'");
+  await h.tick();assert.equal(h.receipt().loan.status,'RETURNED_EARLY');
+  const identity=await h.service.recurringExtraIdentity(h.db,h.get('SELECT * FROM lesson_instances WHERE id=?',lessonId));
+  assert.equal(identity.kind,'OK');await h.service.verifyRecurringExtraProvider(h.db,identity);
+  const commit=h.service.recurringExtraCommitGuard(identity,h.db);
+  h.db.batch([h.db.prepare("UPDATE lesson_instances SET status='ACTIVE' WHERE type='EXTRA'"),...commit.requeue]);
+  assert.equal(h.receipt(),null);await h.tick();
+  assert.equal(h.receipt().lessonId,lessonId);assert.equal(h.receipt().loan.status,'ON_LOAN');
+  assert.equal(h.writes[2].occurrenceId,'changed-2');
+});
+
+test('two overlapping processors can issue just one outbound PATCH',async t=>{
+  const h=fixture(t);
+  h.regular('16');await h.approve();
+  await Promise.allSettled([h.process(),h.process()]);
+  await h.tick();
+  assert.equal(h.writes.length,1);assert.equal(h.receipt().loan.status,'ON_LOAN');
+});
+
+test('pending Replacement, substitute, Attendance and cancelled sources are skipped',async t=>{
+  const h=fixture(t);
+  for(const day of ['16','17','18','19','20'])h.regular(day);
+  h.sql.exec(`
+    INSERT INTO zoom_booking_requests(id,lesson_type,status,original_lesson_id) VALUES('pending','REPLACEMENT','PENDING','16-09');
+    UPDATE lesson_instances SET substitute_teacher_id='other' WHERE id='17-09';
+    INSERT INTO attendance_sessions VALUES('18-09','c','OPEN');
+    UPDATE lesson_instances SET status='CANCELLED' WHERE id='19-09';
+  `);
+  await h.approve();await h.process();assert.equal(h.writes[0].occurrenceId,'20-09');
+});
+
+test('return safety margin never moves a still-running Extra and allows a same-day return',async t=>{
+  const h=fixture(t);h.regular('16','09');await h.approve('b','16','07:00','08:50');await h.process();
+  h.at('16T08:49');await h.tick();assert.equal(h.writes.length,1);
+  h.at('16T08:50');await h.tick();assert.equal(h.receipt().loan.status,'RESTORED');
+});

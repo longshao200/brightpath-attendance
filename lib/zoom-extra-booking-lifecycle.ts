@@ -1,7 +1,8 @@
 import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import type { ApplicationDatabase } from '@/lib/database';
-import { captureZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
-import { getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, type ZoomProviderAccountKey } from '@/lib/zoom-api';
+import { unchangedZoomReturn, captureZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
+import { currentMalaysiaDate } from '@/lib/regular-lesson-dates.mjs';
+import { zoomExtraLoanEnabled, getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, type ZoomProviderAccountKey } from '@/lib/zoom-api';
 import { lock as lockZoomV3Series, lockKey as zoomV3SeriesLockKey, zoomV3ExtraTimeBusy, zoomV3Schedule } from '@/lib/zoom-lifecycle-v3';
 import { validateZoomBookingInput } from '@/lib/zoom-scheduling.mjs';
 
@@ -9,8 +10,19 @@ type Row = Record<string, unknown>;
 type Series = { slotId: string | null; account: ZoomProviderAccountKey; meetingId: string; hostId: string };
 type Resource = Series & { occurrenceId: string; joinUrl: string };
 type Schedule = ReturnType<typeof zoomV3Schedule>;
-type Approval = { series: Series; classId: unknown; teacherId: unknown; target: Schedule; lessonId?: string };
+type Approval = { series: Series; classId: unknown; teacherId: unknown; target: Schedule; lessonId?: string; futureLoan?: boolean };
+type Loan = {
+  status: 'BORROWING' | 'ON_LOAN' | 'RESTORING' | 'RESTORED' | 'RETURNED_EARLY' | 'NEEDS_REVIEW';
+  pointer: string | null; takenAt: number; teacher: unknown; classId: string;
+  restore?: ReturnMove; retryBaseline?: ReturnMove; attempt?: number; retryAt?: number; early?: boolean; warning?: string;
+};
+type ReturnMove = {
+  kind: 'EXTRA_RESTORE'; resource: Resource; before: Schedule; after: Schedule;
+  phase: 'PREPARED' | 'MUTATING' | 'VERIFIED'; verifiedOccurrenceId?: string;
+};
 type Receipt = {
+  loan?: Loan;
+  parent?: { topic?: string; timezone?: string; recurrence?: unknown };
   key: string; kind: 'EXTRA'; phase: 'PREPARED' | 'MUTATING' | 'VERIFIED' | 'PUBLISHED';
   bookingId: string; sourceId: string; lessonId: string; resource: Resource;
   before: Schedule; after: Schedule; verifiedOccurrenceId?: string;
@@ -81,7 +93,7 @@ export async function approveExtraZoomBooking(db: ApplicationDatabase, booking: 
     db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
       SELECT ?,?,'ZOOM_EXTRA_APPROVED','ZOOM_BOOKING',id,? FROM zoom_booking_requests WHERE id=? AND ${activeApproval}
       AND approved_lesson_id IS NULL AND provider_account_key=? AND reviewed_by_account_id=? ON CONFLICT(id) DO NOTHING`)
-      .bind(approvalKey(booking.id), actorId, JSON.stringify({ series, classId: booking.class_id, teacherId: booking.teacher_id, target: schedule(booking), lessonId }), booking.id, series.account, actorId),
+      .bind(approvalKey(booking.id), actorId, JSON.stringify({ series, classId: booking.class_id, teacherId: booking.teacher_id, target: schedule(booking), lessonId, futureLoan: zoomExtraLoanEnabled() }), booking.id, series.account, actorId),
     db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type)
       SELECT ?,class_id,?,teacher_id,'EXTRA','ACTIVE',lesson_date,start_time,end_time,notes,calendar_sync_enabled,'ZOOM' FROM zoom_booking_requests
       WHERE id=? AND ${activeApproval} AND approved_lesson_id IS NULL AND provider_account_key=? AND reviewed_by_account_id=?
@@ -98,14 +110,20 @@ export async function approveExtraZoomBooking(db: ApplicationDatabase, booking: 
   }
 }
 
-const eligibleSource = `li.class_id=? AND (li.class_slot_id=? OR (li.class_slot_id IS NULL AND CAST(? AS TEXT) IS NULL))
-  AND li.type='REGULAR' AND li.status='COMPLETED'
+const matchingSlot = `li.class_id=? AND (li.class_slot_id=? OR (li.class_slot_id IS NULL AND CAST(? AS TEXT) IS NULL))
+  AND li.type='REGULAR'`;
+const completedSource = `li.status='COMPLETED'
   AND EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.class_id=li.class_id AND ats.status='CLOSED')
-  AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status='OPEN')
-  AND NOT EXISTS (SELECT 1 FROM lesson_instances repl WHERE repl.replaces_lesson_id=li.id AND repl.status<>'CANCELLED')
+  AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status='OPEN')`;
+const noReplacement = `NOT EXISTS (SELECT 1 FROM lesson_instances repl WHERE repl.replaces_lesson_id=li.id AND repl.status<>'CANCELLED')
   AND NOT EXISTS (SELECT 1 FROM zoom_booking_requests req WHERE req.lesson_type='REPLACEMENT' AND req.status='PENDING'
     AND (req.original_lesson_id=li.id OR (req.original_lesson_id IS NULL AND req.class_id=li.class_id AND req.original_occurrence_date=li.lesson_date)))
   AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.id='zoom-restored-provider:'||li.id)`;
+const eligibleSource = `${matchingSlot} AND ${completedSource} AND ${noReplacement}`;
+const loanSource = `${matchingSlot} AND li.status='ACTIVE' AND li.substitute_teacher_id IS NULL
+  AND (li.platform_type IS NULL OR li.platform_type='ZOOM')
+  AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id)
+  AND ${noReplacement}`;
 const sourceParams = (booking: Row, series: Series) => [booking.class_id, series.slotId, series.slotId];
 
 async function meeting(resource: Series) {
@@ -113,27 +131,45 @@ async function meeting(resource: Series) {
   return (await getZoomMeeting(resource.account, token, Number(resource.meetingId), { showPreviousOccurrences: true })).data;
 }
 
-async function findSource(db: ApplicationDatabase, booking: Row, series: Series) {
-  const { results } = await db.prepare(`SELECT li.* FROM lesson_instances li WHERE ${eligibleSource}
+const endOf = (value: Schedule) => Date.parse(value.startTime) + value.duration * 60_000;
+const today = () => currentMalaysiaDate(new Date(Date.now()));
+const canBorrow = (before: Schedule, after: Schedule) => before.startTime.slice(0, 10) > today()
+  && Date.parse(before.startTime) > endOf(after) && Date.parse(after.startTime) > Date.now();
+const pointerKeyFor = (id: unknown) => `zoom-v3-resource:${String(id)}`;
+async function pointerSnapshot(db: ApplicationDatabase, id: unknown) {
+  const row = await db.prepare('SELECT metadata FROM audit_logs WHERE id=?').bind(pointerKeyFor(id)).first<Row>();
+  return row ? String(row.metadata) : null;
+}
+
+async function findSource(db: ApplicationDatabase, booking: Row, series: Series, future = false) {
+  const { results } = await db.prepare(`SELECT li.* FROM lesson_instances li WHERE ${future ? loanSource + ' AND li.lesson_date>?' : eligibleSource}
     AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.id='zoom-extra-source:'||li.id)
-    ORDER BY li.lesson_date DESC, li.start_time DESC`).bind(...sourceParams(booking, series)).all<Row>();
+    ORDER BY ${future ? 'li.lesson_date,li.start_time,li.id' : 'li.lesson_date DESC,li.start_time DESC'}`)
+    .bind(...sourceParams(booking, series), ...(future ? [today()] : [])).all<Row>();
   if (!results.length) return null;
 
   const provider = await meeting(series);
+  if (future) assertDestinationFree(provider, schedule(booking));
   for (const source of results) {
     const before = schedule(source);
+    if (future && !canBorrow(before, schedule(booking))) continue;
     if (results.some(other => other.id !== source.id && same(schedule(other), before))) {
-      return blocked('Multiple completed Regular lessons share this exact Weekly Slot and time. Review their lesson identities.');
+      return blocked('Multiple Regular lessons share this exact Weekly Slot and time. Review their lesson identities.');
     }
-    const previous = await read<{ resource: Resource; cancelled: boolean; softCancelled?: boolean }>(db, `zoom-v3-resource:${String(source.id)}`);
+    const pointer = await pointerSnapshot(db, source.id);
+    const previous = pointer ? JSON.parse(pointer) : null;
+    if (future && previous && (!same(previous.schedule, before) || previous.resource.joinUrl !== provider.join_url
+      || previous.resource.meetingType === 2)) continue;
     if (previous && (previous.cancelled || previous.softCancelled || previous.resource.account !== series.account
       || previous.resource.meetingId !== series.meetingId || previous.resource.hostId !== series.hostId || !previous.resource.occurrenceId)) continue;
     const exact = (provider.occurrences ?? []).filter(row => typeof row.start_time === 'string' && Date.parse(row.start_time) === Date.parse(before.startTime)
       && Number(row.duration) === before.duration && !['deleted', 'cancelled'].includes(String(row.status).toLowerCase()));
     if (exact.length === 0) continue;
+    if (future && exact.length !== 1) return blocked('Multiple Zoom occurrences match the same Regular lesson.');
     const resource: Resource = captureZoomOccurrence(provider, { ...series, joinUrl: provider.join_url }, before, previous?.resource.occurrenceId ?? "");
-    if (!await read(db, occurrenceClaimKey(resource))) return { source, before, resource };
+    if (!await read(db, occurrenceClaimKey(resource))) return { source, before, resource, pointer };
   }
+  if (future) return null;
   return blocked('No completed Regular lesson has an exact available occurrence in this Zoom series. Review the historical provider occurrences.');
 }
 
@@ -159,13 +195,16 @@ async function stillEligible(db: ApplicationDatabase, booking: Row, state: Recei
   const { resource } = state;
   const current = await resolveExtraZoomSeries(db, String(booking.class_id), resource.slotId ?? undefined);
   if (!same(current, { slotId: resource.slotId, account: resource.account, meetingId: resource.meetingId, hostId: resource.hostId })) return false;
-  const source = await db.prepare(`SELECT li.* FROM lesson_instances li WHERE li.id=? AND ${eligibleSource}`)
+  const source = await db.prepare(`SELECT li.* FROM lesson_instances li WHERE li.id=? AND ${state.loan ? loanSource : eligibleSource}`)
     .bind(state.sourceId, ...sourceParams(booking, resource)).first<Row>();
   const currentBooking = await db.prepare(`SELECT b.* FROM zoom_booking_requests b
     WHERE id=? AND ${activeApproval}
     AND EXISTS(SELECT 1 FROM classes c WHERE c.id=b.class_id AND c.status='ACTIVE')
     AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id AND t.status='ACTIVE'
       WHERE ct.class_id=b.class_id AND ct.teacher_id=b.teacher_id)`).bind(booking.id).first<Row>();
+  if (state.loan && (!source || state.loan.teacher !== source.teacher_id
+    || await pointerSnapshot(db, state.sourceId) !== state.loan.pointer
+    || !await approvedLoanLesson(db, state, booking))) return false;
   return Boolean(source && same(schedule(source), state.before) && currentBooking
     && currentBooking.class_id === booking.class_id && currentBooking.teacher_id === booking.teacher_id
     && currentBooking.provider_account_key === resource.account && same(schedule(currentBooking), state.after)
@@ -184,16 +223,25 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
   }
   const { series } = approval;
   let state = await read<Receipt>(db, key);
+  if (state?.loan?.status === 'NEEDS_REVIEW') return blocked('This occurrence needs Main Admin review.');
   if ((!state || state.phase === 'PREPARED') && Date.parse(after.startTime) <= Date.now()) {
     return blocked('The approved Extra time has passed. Schedule a new Extra for a future time.');
   }
   if (!state) {
     const current = await resolveExtraZoomSeries(db, String(booking.class_id), series.slotId ?? undefined);
     if (!same(current, series)) return blocked('The approved Weekly Slot mapping changed. Review the Class Zoom mapping.');
-    const selected = await findSource(db, booking, series);
+    const future = approval.futureLoan === true;
+    if (future && !zoomExtraLoanEnabled()) return blocked('New Zoom occurrence loans are paused.');
+    const selected = await findSource(db, booking, series, future);
+    if (!selected && future) return blocked('Extra approved. Waiting for an available Regular from tomorrow onwards, after the Extra ends.');
     if (!selected) return null;
     const initial: Receipt = { key, kind: 'EXTRA', phase: 'PREPARED', bookingId, lessonId: approval.lessonId ?? crypto.randomUUID(),
       sourceId: String(selected.source.id), resource: selected.resource, before: selected.before, after };
+    if (future) {
+      initial.loan = { status: 'BORROWING', classId: String(booking.class_id), teacher: selected.source.teacher_id,
+        pointer: selected.pointer, takenAt: Date.now() };
+      if (!await approvedLoanLesson(db, initial, booking)) return blocked('The approved Extra lesson has changed.');
+    }
     const actor = String(booking.reviewed_by_account_id);
     await lockZoomV3Series(initial, actor, db);
     try {
@@ -205,7 +253,7 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
       await db.batch([
         lockRow(db, initial),
         db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
-          SELECT ?,?,'ZOOM_EXTRA_MOVE','ZOOM_BOOKING',?,? WHERE NOT EXISTS(SELECT 1 FROM audit_logs WHERE id IN (?,?))
+          SELECT ?,?,'${future ? 'ZOOM_EXTRA_LOAN' : 'ZOOM_EXTRA_MOVE'}','ZOOM_BOOKING',?,? WHERE NOT EXISTS(SELECT 1 FROM audit_logs WHERE id IN (?,?))
           AND EXISTS(SELECT 1 FROM audit_logs WHERE id=? AND metadata=?) ON CONFLICT(id) DO NOTHING`)
           .bind(key, actor, bookingId, initialMetadata, sourceClaim, occurrenceClaim, zoomV3SeriesLockKey(initial.resource), JSON.stringify({ owner: key })),
         reserve(sourceClaim, 'LESSON_INSTANCE', initial.sourceId),
@@ -224,25 +272,62 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
 
   if (state.phase === 'PUBLISHED') return null;
   await lockZoomV3Series(state, String(booking.reviewed_by_account_id), db);
-  state = (await read<Receipt>(db, key))!;
-  if (state.phase === 'PUBLISHED') {
+  const locked = state;
+  state = await read<Receipt>(db, key);
+  if (!state) { await unlockLoan(db, locked).run(); return null; }
+  if (state.phase === 'PUBLISHED' || state.loan?.status === 'NEEDS_REVIEW') {
     await releasePreparedLock(db, state);
     return null;
   }
   try {
     const prepared = state;
+    const future = prepared.loan;
+    let firstGet = true;
+    let loanToken: string | undefined;
+    if (future && prepared.phase === 'PREPARED' && (!zoomExtraLoanEnabled() || !canBorrow(prepared.before, prepared.after)
+      || !await stillEligible(db, booking, prepared))) {
+      await abandonPrepared(db, prepared);
+      return null;
+    }
     const verified: Receipt = await runZoomOccurrenceV3(state, {
-      get: meeting,
-      save: (before: Receipt, after: Receipt) => save(db, before, after),
+      get: async (resource: Resource) => {
+        const data = await meeting(resource);
+        if (future && firstGet && prepared.phase === 'PREPARED') assertDestinationFree(data, prepared.after);
+        firstGet = false;
+        return data;
+      },
+      save: async (before: Receipt, after: Receipt) => {
+        if (future && after.phase === 'MUTATING') loanToken = await getZoomAccessToken(before.resource.account);
+        if (future && after.phase === 'MUTATING' && (!zoomExtraLoanEnabled() || !canBorrow(before.before, before.after))) {
+          return blocked('The borrowing window closed. Recheck the next Regular lesson.');
+        }
+        return save(db, before, after);
+      },
       guard: async () => await stillEligible(db, booking, prepared)
         && !await zoomV3ExtraTimeBusy(db, booking, prepared.resource.account),
       mutate: async (resource: Resource, target: Schedule) => {
-        const token = await getZoomAccessToken(resource.account);
+        const token = loanToken ?? await getZoomAccessToken(resource.account);
+        if (future && (!zoomExtraLoanEnabled() || !canBorrow(prepared.before, prepared.after))) {
+          // This invocation won the CAS but has not sent anything. Expire its reservation.
+          const current = await read<Receipt>(db, prepared.key);
+          if (current?.phase === 'MUTATING' && current.loan?.takenAt === future.takenAt) {
+            await save(db, current, prepared);
+            await abandonPrepared(db, prepared);
+          }
+          return;
+        }
         await patchZoomMeetingOccurrence(resource.account, token, Number(resource.meetingId), resource.occurrenceId, target);
       },
     });
     await publish(db, booking, verified);
     return { bookingId, classId: String(booking.class_id), lessonId: verified.lessonId, joinUrl: verified.resource.joinUrl };
+  } catch (error) {
+    // A failed preflight has sent no PATCH. Release only the exact still-PREPARED
+    // receipt so the Extra can be cancelled or reselected on the next tick.
+    if (state.loan && state.phase === 'PREPARED' && same(await read(db, state.key), state)) {
+      await abandonPrepared(db, state);
+    }
+    throw error;
   } finally {
     await releasePreparedLock(db, state);
   }
@@ -270,7 +355,7 @@ async function publish(db: ApplicationDatabase, booking: Row, state: Receipt) {
       THEN action ELSE NULL END WHERE id=?`).bind(receipt, zoomV3SeriesLockKey(resource), JSON.stringify({ owner: state.key }), state.key),
     db.prepare(`UPDATE zoom_booking_requests SET updated_at=CURRENT_TIMESTAMP WHERE id=? AND ${activeApproval}`).bind(booking.id),
     db.prepare(`UPDATE audit_logs SET action=CASE WHEN EXISTS (SELECT 1 FROM zoom_booking_requests WHERE id=? AND ${activeApproval})
-      AND EXISTS(SELECT 1 FROM lesson_instances li WHERE li.id=? AND ${eligibleSource}) THEN action ELSE NULL END WHERE id=?`)
+      AND EXISTS(SELECT 1 FROM lesson_instances li WHERE li.id=? AND ${state.loan ? loanSource : eligibleSource}) THEN action ELSE NULL END WHERE id=?`)
       .bind(booking.id, state.sourceId, ...sourceParams(booking, resource), state.key),
     // Approval already created this lesson. Only a legacy approval without a lesson row inserts it here.
     db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type)
@@ -279,7 +364,7 @@ async function publish(db: ApplicationDatabase, booking: Row, state: Receipt) {
       .bind(state.lessonId, resource.slotId, booking.id, state.lessonId),
     db.prepare("UPDATE zoom_booking_requests SET provider_meeting_id=?,provider_status='BOOKED',approved_lesson_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .bind(resource.meetingId, state.lessonId, booking.id),
-    db.prepare("UPDATE audit_logs SET metadata=? WHERE id=?").bind(JSON.stringify({ ...state, phase: 'PUBLISHED' }), state.key),
+    db.prepare("UPDATE audit_logs SET metadata=? WHERE id=?").bind(JSON.stringify({ ...state, phase: 'PUBLISHED', ...(state.loan && { loan: { ...state.loan, status: 'ON_LOAN' } }) }), state.key),
     db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?")
       .bind(JSON.stringify({ owner: null }), zoomV3SeriesLockKey(resource), JSON.stringify({ owner: state.key })),
   ]);
@@ -287,7 +372,7 @@ async function publish(db: ApplicationDatabase, booking: Row, state: Receipt) {
 
 export async function extraZoomMeetingResource(db: ApplicationDatabase, booking: Row, lessonId: string) {
   const state = await read<Receipt>(db, receiptKey(booking.id));
-  if (state?.phase !== 'PUBLISHED' || state.lessonId !== lessonId || !state.verifiedOccurrenceId
+  if (state?.phase !== 'PUBLISHED' || (state.loan && state.loan.status !== 'ON_LOAN') || state.lessonId !== lessonId || !state.verifiedOccurrenceId
     || state.resource.account !== booking.provider_account_key || state.resource.meetingId !== booking.zoom_meeting_id
     || !same(state.after, schedule(booking))) return null;
   const provider = await meeting(state.resource);
@@ -322,6 +407,9 @@ export async function recurringExtraIdentity(db: ApplicationDatabase, lesson: Ro
       && String(booking.approved_lesson_id) === String(lesson.id) && booking.class_id === lesson.class_id && booking.teacher_id === lesson.teacher_id) {
       return { kind: 'UNPUBLISHED', booking, series: approval.series };
     }
+  }
+  if (state?.loan && !['ON_LOAN', 'RETURNED_EARLY'].includes(state.loan.status)) {
+    return unproven('The Zoom occurrence return is being verified. Check the Zoom Schedule.');
   }
   if (!state || state.phase !== 'PUBLISHED' || state.kind !== 'EXTRA' || state.bookingId !== booking.id
     || state.lessonId !== lesson.id || !state.verifiedOccurrenceId) {
@@ -411,9 +499,20 @@ export async function recurringExtraTimeBusy(db: ApplicationDatabase, extra: Rec
  * operation still owns the series lock, the published receipt is byte-identical, and the booking still
  * names this exact lesson, account and meeting. Any drift makes the write match zero rows.
  */
-export function recurringExtraCommitGuard(extra: RecurringExtra) {
+export function recurringExtraCommitGuard(extra: RecurringExtra, db?: ApplicationDatabase) {
   const { booking, state } = extra;
   return {
+    // An early return freed the original claims. A later Restore queues a fresh
+    // selection in the same transaction as reactivation, retaining the lesson ID.
+    requeue: db && state.loan?.status === 'RETURNED_EARLY' ? [
+      db.prepare(`UPDATE zoom_booking_requests SET provider_status='DISABLED',provider_meeting_id=NULL,updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND approved_lesson_id=? AND EXISTS(SELECT 1 FROM lesson_instances WHERE id=? AND status='ACTIVE')
+        AND EXISTS(SELECT 1 FROM audit_logs WHERE id=? AND metadata=?)`)
+        .bind(booking.id, state.lessonId, state.lessonId, state.key, JSON.stringify(state)),
+      db.prepare(`UPDATE audit_logs SET id=? WHERE id=? AND metadata=? AND EXISTS(
+        SELECT 1 FROM zoom_booking_requests WHERE id=? AND provider_meeting_id IS NULL AND provider_status='DISABLED')`)
+        .bind(`${state.key}:returned:${crypto.randomUUID()}`, state.key, JSON.stringify(state), booking.id),
+    ] : [],
     sql: `EXISTS(SELECT 1 FROM audit_logs lk WHERE lk.id=? AND lk.metadata=?)
       AND EXISTS(SELECT 1 FROM audit_logs rc WHERE rc.id=? AND rc.metadata=?)
       AND EXISTS(SELECT 1 FROM zoom_booking_requests zb WHERE zb.id=? AND zb.approved_lesson_id=? AND zb.lesson_type='EXTRA' AND zb.provider_meeting_kind='RECURRING'
@@ -434,17 +533,44 @@ export async function verifyRecurringExtraProvider(db: ApplicationDatabase, iden
     return blocked('The Class Zoom mapping changed since this Extra was published.');
   }
   const provider = await meeting(state.resource);
+  if (state.loan?.status === 'RETURNED_EARLY') {
+    if (!zoomExtraLoanEnabled() || Date.parse(state.after.startTime) <= Date.now()) return blocked('A fresh future Zoom loan is unavailable.');
+    const returned = state.loan.restore?.verifiedOccurrenceId;
+    if (!returned) return blocked('Missing verified return.');
+    captureZoomOccurrence(provider, state.resource, state.before, returned);
+    return;
+  }
   captureZoomOccurrence(provider, state.resource, state.after, state.verifiedOccurrenceId);
 }
 
 export async function processApprovedZoomExtras(
   db: ApplicationDatabase,
   published: (result: NonNullable<Awaited<ReturnType<typeof processExtraZoomBooking>>>) => Promise<void>,
+  notifyReview?: (bookingId: string, regular: string) => Promise<void>,
 ) {
+  // Drain existing loans even when new borrowing is disabled. Read only active receipts.
+  const loans = await db.prepare(`SELECT a.account_id,a.metadata FROM zoom_booking_requests b
+    JOIN audit_logs a ON a.id='zoom-extra-move:'||b.id
+    WHERE b.lesson_type='EXTRA' AND b.provider_meeting_kind='RECURRING' AND a.action='ZOOM_EXTRA_LOAN'`).all<Row>();
+  for (const row of loans.results) {
+    try {
+      await processReturn(db, JSON.parse(String(row.metadata)), String(row.account_id));
+    } catch {
+      console.warn('brightpath_zoom_extra_return_pending');
+    }
+  }
+  if (notifyReview) {
+    const reviews = await db.prepare("SELECT a.metadata FROM zoom_booking_requests b JOIN audit_logs a ON a.id='zoom-extra-move:'||b.id WHERE b.lesson_type='EXTRA' AND a.action='ZOOM_EXTRA_REVIEW'").all<Row>();
+    for (const row of reviews.results) {
+      const state: Receipt = JSON.parse(String(row.metadata));
+      await notifyReview(state.bookingId, localStamp(state.before)).catch(() => console.warn('zoom_extra_review_notice_failed'));
+    }
+  }
   // The earliest Extra gets the first eligible source. A request whose date is long past and that never
   // started a provider receipt can no longer be processed; it must not starve later requests.
   const cutoff = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString().slice(0, 10);
   const { results } = await db.prepare(`SELECT id FROM zoom_booking_requests z WHERE ${activeApproval}
+    AND NOT EXISTS(SELECT 1 FROM audit_logs r WHERE r.id='zoom-extra-move:'||z.id AND r.action='ZOOM_EXTRA_REVIEW')
     AND (lesson_date>=? OR EXISTS(SELECT 1 FROM audit_logs r WHERE r.id='zoom-extra-move:'||z.id))
     ORDER BY lesson_date,start_time,id LIMIT 20`).bind(cutoff).all<Row>();
   for (const booking of results) {
@@ -457,4 +583,217 @@ export async function processApprovedZoomExtras(
       await db.prepare(`UPDATE zoom_booking_requests SET updated_at=CURRENT_TIMESTAMP WHERE id=? AND ${activeApproval}`).bind(booking.id).run();
     }
   }
+}
+
+async function approvedLoanLesson(db: ApplicationDatabase, state: Receipt, booking: Row) {
+  const extra = await db.prepare(`SELECT * FROM lesson_instances WHERE id=? AND class_id=? AND teacher_id=?
+    AND type='EXTRA' AND status='ACTIVE' AND platform_type='ZOOM'
+    AND NOT EXISTS(SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=?)`)
+    .bind(state.lessonId, booking.class_id, booking.teacher_id, state.lessonId).first<Row>();
+  return extra && booking.approved_lesson_id === extra.id && extra.class_slot_id === state.resource.slotId
+    && same(schedule(extra), state.after);
+}
+
+function assertDestinationFree(data: Awaited<ReturnType<typeof meeting>>, target: Schedule) {
+  if (data.occurrences?.some(row => row.start_time && !['cancelled', 'deleted'].includes(String(row.status).toLowerCase())
+    && Date.parse(row.start_time) === Date.parse(target.startTime))) {
+    return blocked('Another occurrence occupies the destination. Check the Zoom series.');
+  }
+}
+
+// A losing CAS must roll back the whole batch, including claims and the V3 pointer.
+function receiptFence(db: ApplicationDatabase, state: Receipt) {
+  return db.prepare(`UPDATE audit_logs SET action=CASE WHEN metadata=? AND EXISTS(
+    SELECT 1 FROM audit_logs WHERE id=? AND metadata=?) THEN action ELSE NULL END WHERE id=?`)
+    .bind(JSON.stringify(state), zoomV3SeriesLockKey(state.resource), JSON.stringify({ owner: state.key }), state.key);
+}
+function unlockLoan(db: ApplicationDatabase, state: Receipt) {
+  return db.prepare('UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?')
+    .bind(JSON.stringify({ owner: null }), zoomV3SeriesLockKey(state.resource), JSON.stringify({ owner: state.key }));
+}
+function releaseClaims(db: ApplicationDatabase, state: Receipt) {
+  return db.prepare("DELETE FROM audit_logs WHERE id IN (?,?) AND metadata=? AND action='ZOOM_EXTRA_SOURCE'")
+    .bind(claimKey(state.sourceId), occurrenceClaimKey(state.resource), JSON.stringify(state.key));
+}
+async function abandonPrepared(db: ApplicationDatabase, state: Receipt) {
+  if (state.phase !== 'PREPARED' || !state.loan) return;
+  await db.batch([lockRow(db, state), receiptFence(db, state), releaseClaims(db, state),
+    db.prepare("UPDATE audit_logs SET id=?,action='ZOOM_EXTRA_RELEASED' WHERE id=?")
+      .bind(`${state.key}:released:${crypto.randomUUID()}`, state.key), unlockLoan(db, state)]);
+}
+
+async function returnEligible(db: ApplicationDatabase, state: Receipt) {
+  const { account, meetingId, hostId, slotId } = state.resource;
+  const loan = state.loan!;
+  if (!same(await resolveExtraZoomSeries(db, loan.classId, slotId ?? undefined), { slotId, account, meetingId, hostId })) return false;
+  const source = await db.prepare(`SELECT li.* FROM lesson_instances li WHERE li.id=? AND ${loanSource}
+    AND EXISTS(SELECT 1 FROM classes c WHERE c.id=li.class_id AND c.status='ACTIVE')`)
+    .bind(state.sourceId, loan.classId, slotId, slotId).first<Row>();
+  return Boolean(source && source.teacher_id === loan.teacher && same(schedule(source), state.before)
+    && await pointerSnapshot(db, state.sourceId) === loan.pointer
+    && await read(db, claimKey(state.sourceId)) === state.key
+    && await read(db, occurrenceClaimKey(state.resource)) === state.key);
+}
+
+async function publishReturn(db: ApplicationDatabase, state: Receipt, actor: string) {
+  const loan = state.loan!, move = loan.restore!;
+  if (move.phase !== 'VERIFIED' || !move.verifiedOccurrenceId) return blocked('Return verification missing.');
+  const pointer = {
+    ...(loan.pointer ? JSON.parse(loan.pointer) : {}),
+    resource: { ...state.resource, occurrenceId: move.verifiedOccurrenceId },
+    schedule: state.before, cancelled: false, generation: crypto.randomUUID(), receiptKey: state.key,
+  };
+  const pointerId = pointerKeyFor(state.sourceId);
+  const finished = { ...state, loan: { ...loan, status: loan.early ? 'RETURNED_EARLY' : 'RESTORED', warning: undefined } };
+  await db.batch([
+    lockRow(db, state), receiptFence(db, state),
+    db.prepare(`UPDATE audit_logs SET action=CASE WHEN EXISTS(SELECT 1 FROM lesson_instances li WHERE li.id=? AND ${loanSource})
+      THEN action ELSE NULL END WHERE id=?`).bind(state.sourceId, loan.classId, state.resource.slotId, state.resource.slotId, state.key),
+    db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
+      VALUES(?,?,'ZOOM_LIFECYCLE_V3','LESSON_INSTANCE',?,?) ON CONFLICT(id) DO UPDATE
+      SET metadata=excluded.metadata WHERE audit_logs.metadata=?`).bind(pointerId, actor, state.sourceId, JSON.stringify(pointer), loan.pointer),
+    db.prepare(`UPDATE audit_logs SET action=CASE WHEN EXISTS(SELECT 1 FROM audit_logs WHERE id=? AND metadata=?)
+      THEN 'ZOOM_EXTRA_RETURNED' ELSE NULL END,metadata=? WHERE id=?`)
+      .bind(pointerId, JSON.stringify(pointer), JSON.stringify(finished), state.key),
+    releaseClaims(db, state), unlockLoan(db, state),
+  ]);
+}
+
+function returnDue(state: Receipt, extra: Row, now: number) {
+  const end = endOf(state.after);
+  if (extra.status === 'CANCELLED' && now < Date.parse(state.after.startTime)) return true;
+  if (now < end) return false;
+  return (extra.status === 'COMPLETED' && Number(extra.closed) === 1)
+    || now >= Math.min(end + 60 * 60_000, Date.parse(state.before.startTime) - 30 * 60_000);
+}
+
+async function flagReview(db: ApplicationDatabase, state: Receipt, warning: string) {
+  const review = { ...state, loan: { ...state.loan, status: 'NEEDS_REVIEW', warning } };
+  await db.batch([lockRow(db, state), receiptFence(db, state),
+    db.prepare("UPDATE audit_logs SET action='ZOOM_EXTRA_REVIEW',metadata=? WHERE id=?")
+      .bind(JSON.stringify(review), state.key), unlockLoan(db, state)]);
+}
+
+async function processReturn(db: ApplicationDatabase, initial: Receipt, actor: string) {
+  const deadline = Date.parse(initial.before.startTime);
+  const now = Date.now();
+  if (initial.loan!.status === 'BORROWING' && now < Date.parse(initial.after.startTime)) return;
+  if (initial.loan!.status === 'ON_LOAN' && now < endOf(initial.after)) {
+    if (now >= Date.parse(initial.after.startTime)) return;
+    const extra = await db.prepare("SELECT status FROM lesson_instances WHERE id=?").bind(initial.lessonId).first<Row>();
+    if (extra?.status !== 'CANCELLED') return;
+  }
+  if (now < Math.min(initial.loan!.retryAt ?? 0, deadline)) return;
+  await lockZoomV3Series(initial, actor, db);
+  let state = initial;
+  try {
+    const current = await read<Receipt>(db, initial.key);
+    if (!current || !same(initial, current)) {
+      if (!current || ['RESTORED', 'RETURNED_EARLY', 'NEEDS_REVIEW'].includes(current.loan?.status ?? '')) await unlockLoan(db, initial).run();
+      return;
+    }
+    const loan = state.loan!;
+    if (loan.status === 'BORROWING') {
+      // Uncertain outbound writes are GET-only in the booking processor. Never reassign their claims.
+      if (now >= Date.parse(state.after.startTime)) {
+        if (state.phase === 'PREPARED') return await abandonPrepared(db, state);
+        return await flagReview(db, state, 'The outbound Zoom occurrence is unverified.');
+      }
+      return;
+    }
+    if (!loan.restore) {
+      const extra = await db.prepare(`SELECT li.*, CASE WHEN EXISTS(SELECT 1 FROM attendance_sessions a
+        WHERE a.lesson_instance_id=li.id AND a.status='CLOSED') THEN 1 ELSE 0 END AS closed
+        FROM lesson_instances li WHERE li.id=? AND li.class_id=? AND li.type='EXTRA'`)
+        .bind(state.lessonId, loan.classId).first<Row>();
+      if (!extra || !same(schedule(extra), state.after)) return await flagReview(db, state, 'Extra schedule changed.');
+      if (!returnDue(state, extra, now)) return;
+      const restore: ReturnMove = { kind: 'EXTRA_RESTORE', phase: 'PREPARED',
+        resource: { ...state.resource, occurrenceId: state.verifiedOccurrenceId! }, before: state.after, after: state.before };
+      state = await save(db, state, { ...state, loan: { ...loan, status: 'RESTORING', restore,
+        early: extra.status === 'CANCELLED' && now < Date.parse(state.after.startTime), attempt: 1 } });
+    }
+
+    let move = state.loan!.restore!;
+    if (move.phase === 'MUTATING') {
+      const data = await meeting(move.resource);
+      if (unchangedZoomReturn(data, move)) {
+        if (Date.now() >= deadline) return await flagReview(db, state, 'Regular start reached before return.');
+        // The backoff elapsed. Archive the exact unchanged attempt before arming another PATCH.
+        const retry: ReturnMove = { kind: move.kind, phase: 'PREPARED', resource: move.resource, before: move.before, after: move.after };
+        const next: Receipt = { ...state, loan: { ...state.loan!, restore: retry, retryBaseline: move, attempt: state.loan!.attempt! + 1 } };
+        await db.batch([lockRow(db, state), receiptFence(db, state),
+          db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
+            VALUES(?,?,'ZOOM_EXTRA_UNCHANGED','ZOOM_BOOKING',?,?)`)
+            .bind(crypto.randomUUID(), actor, state.bookingId, JSON.stringify(state)),
+          db.prepare('UPDATE audit_logs SET metadata=? WHERE id=?').bind(JSON.stringify(next), state.key)]);
+        state = next;
+        move = retry;
+      }
+    }
+    let beforePatch = move.phase === 'PREPARED';
+    await runZoomOccurrenceV3(move, {
+      get: async (resource: Resource) => {
+        const data = await meeting(resource);
+        if (beforePatch) {
+          if (!same({topic:data.topic,timezone:data.timezone,recurrence:data.recurrence}, state.parent)) {
+            return blocked('Zoom parent changed while the occurrence was on loan.');
+          }
+          if (state.loan!.retryBaseline && !unchangedZoomReturn(data, state.loan!.retryBaseline)) {
+            return blocked('Zoom changed between return attempts.');
+          }
+          assertDestinationFree(data, move.after);
+          const exact = captureZoomOccurrence(data, resource, move.before, '');
+          if (exact.occurrenceId !== resource.occurrenceId) return blocked('The lent occurrence ID changed.');
+          beforePatch = false;
+        }
+        return data;
+      },
+      guard: () => returnEligible(db, state),
+      save: async (_before: ReturnMove, after: ReturnMove) => {
+        if (after.phase === 'MUTATING' && Date.now() >= deadline) return blocked('Regular start reached before return.');
+        const delay = [2, 5, 10, 15][Math.min(3, state.loan!.attempt! - 1)];
+        state = await save(db, state, { ...state, loan: { ...state.loan!, restore: after, retryBaseline: undefined,
+          retryAt: after.phase === 'MUTATING' ? Date.now() + delay * 60_000 : undefined } });
+        return after;
+      },
+      mutate: async (resource: Resource, target: Schedule) => {
+        const token = await getZoomAccessToken(resource.account);
+        if (Date.now() < deadline) await patchZoomMeetingOccurrence(resource.account, token, Number(resource.meetingId), resource.occurrenceId, target);
+      },
+    });
+    await publishReturn(db, state, actor);
+  } catch (error) {
+    if (!same(state, await read(db, state.key))) return;
+    if (Date.now() >= deadline) return await flagReview(db, state, 'Regular start reached without a confirmed return.');
+    if (error instanceof ZoomV3Blocked) {
+      const move = state.loan!.restore;
+      if (move?.phase !== 'MUTATING' || !unchangedZoomReturn(await meeting(move.resource), move)) {
+        return await flagReview(db, state, error.message);
+      }
+    }
+    await save(db, state, { ...state, loan: { ...state.loan!, warning: 'Zoom return pending verification.' } });
+  } finally {
+    // Do not unlock a newer run that has already won the receipt CAS.
+    await db.prepare(`UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=? AND EXISTS(
+      SELECT 1 FROM audit_logs WHERE id=? AND metadata=?)`).bind(JSON.stringify({owner:null}), zoomV3SeriesLockKey(state.resource),
+      JSON.stringify({owner:state.key}), state.key, JSON.stringify(state)).run();
+  }
+}
+
+const localStamp = (value: Schedule) => value.startTime.slice(0, 16).replace('T', ' ');
+
+// The route only exposes these fields to Main Admin. Never return a provider receipt or join URL.
+export async function extraLoanNotices(db: ApplicationDatabase) {
+  const rows = await db.prepare(`SELECT a.metadata,c.name FROM audit_logs a
+    JOIN zoom_booking_requests b ON a.id='zoom-extra-move:'||b.id JOIN classes c ON c.id=b.class_id
+    WHERE b.lesson_type='EXTRA' AND a.action IN ('ZOOM_EXTRA_LOAN','ZOOM_EXTRA_REVIEW') ORDER BY a.action DESC,b.lesson_date,b.start_time`).all<Row>();
+  return rows.results.map(row => {
+    const state: Receipt = JSON.parse(String(row.metadata));
+    const loan = state.loan!;
+    const message = loan.status === 'NEEDS_REVIEW' ? 'Check the original Zoom meeting before class. ' + loan.warning
+      : loan.warning ?? (loan.status === 'BORROWING' ? 'Waiting for Zoom verification.' : 'Zoom occurrence lent to Extra. Automatic return pending.');
+    return { bookingId: state.bookingId, className: row.name, regular: localStamp(state.before),
+      extra: localStamp(state.after), message, warning: Boolean(loan.warning) };
+  });
 }

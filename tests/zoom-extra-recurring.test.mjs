@@ -11,8 +11,8 @@ const seriesLock = 'zoom-v3-lock:ZOOM_ACCOUNT_1:5151';
 const writes = h => h.calls.filter(call => ['PATCH', 'POST', 'DELETE'].includes(call.method));
 const read = async (h, sql, values = []) => (await h.exec(sql, values)).results[0];
 
-async function setup(t, postgres = false) {
-  const h = await zoomRepairFixture(t, postgres, true);
+async function setup(t, postgres = false, futureLoan = false) {
+  const h = await zoomRepairFixture(t, postgres, true, {zoomExtraLoanEnabled: () => futureLoan});
   const meeting = h.meetings.get('ZOOM_ACCOUNT_1:5151');
   const historical = h.deps.addDays(h.today, -7);
   await h.exec('UPDATE lesson_instances SET lesson_date=? WHERE id=?', [historical, sourceId]);
@@ -661,4 +661,48 @@ for (const action of ['cancel_lesson', 'restore_lesson']) test(`Extra ${action} 
     await revert();
   }
   assert.equal((await act('qa-admin', action)).status, 200);
+});
+
+for (const postgres of [false, true]) test(`opt-in Extra moves the next Regular and handles Cancel and Restore (${postgres ? 'PostgreSQL' : 'SQLite'})`, async t => {
+  const {h, meeting, submit, approve, body, process} = await setup(t, postgres, true);
+  const future = h.deps.addDays(h.date, 7);
+  await h.exec('UPDATE lesson_instances SET lesson_date=? WHERE id=?', [future, sourceId]);
+  meeting.occurrences[0].start_time = `${future}T09:00:00+08:00`;
+  const source = await read(h, 'SELECT * FROM lesson_instances WHERE id=?', [sourceId]);
+  assert.equal((await submit()).status, 201);
+  const approved = await approve();
+  assert.equal(approved.body.providerMeetingId, '5151', JSON.stringify(approved));
+  assert.equal(writes(h).length, 1);
+  const board = await h.call('qa-admin', 'zoom-schedule');
+  assert.equal(board.body.extraLoans[0].regular, future + ' 09:00');
+  assert.equal((await h.call('ngck', 'zoom-schedule')).body.extraLoans, undefined);
+  const extraId = approved.body.lessonId;
+  assert.ok(extraId);
+  const appSource = strip(await readFile(new URL('../app/api/app/route.ts', import.meta.url), 'utf8'));
+  const route = compile(appSource, {
+    ...h.routeDeps,
+    deleteOwnedFutureGoogleEvent: async () => ({ status: 'SUCCESS' }),
+    syncLessonToGoogle: async () => ({ status: 'SUCCESS' }),
+  }, 'return {POST};');
+  const act = async action => {
+    const response = await route.POST(h.request('qa-admin', '/api/app', { action, classId, occurrenceId: extraId, lessonDate: body.lessonDate }));
+    return { status: response.status, body: await response.json() };
+  };
+
+  const cancelled = await act('cancel_lesson');
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled));
+  await process();
+  const receipt = JSON.parse((await read(h, 'SELECT metadata FROM audit_logs WHERE id=?', ['zoom-extra-move:' + body.bookingId])).metadata);
+  assert.equal(receipt.loan.status, 'RETURNED_EARLY');
+  assert.deepEqual(writes(h).map(w => w.method), ['PATCH', 'PATCH']);
+  assert.equal(Date.parse(meeting.occurrences[0].start_time), Date.parse(`${future}T09:00:00+08:00`));
+  assert.deepEqual(await read(h, 'SELECT * FROM lesson_instances WHERE id=?', [sourceId]), source);
+
+  const restored = await act('restore_lesson');
+  assert.equal(restored.status, 200, JSON.stringify(restored));
+  await process();
+  const fresh = JSON.parse((await read(h, 'SELECT metadata FROM audit_logs WHERE id=?', ['zoom-extra-move:' + body.bookingId])).metadata);
+  assert.equal(fresh.loan.status, 'ON_LOAN');
+  assert.equal(fresh.lessonId, extraId);
+  assert.equal(writes(h).length, 3);
 });

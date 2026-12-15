@@ -17,7 +17,7 @@ import { eligibleZoomReplacementLessons } from "@/lib/zoom-replacement-booking.m
 import { withZoomAccountLabel } from "@/lib/zoom-account-occupancy.mjs";
 import { savedZoomReplacementHost } from "@/lib/zoom-one-off-booking";
 import { ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
-import { approveExtraZoomBooking, extraZoomMeetingResource, processExtraZoomBooking, resolveExtraZoomSeries } from "@/lib/zoom-extra-booking-lifecycle";
+import { extraLoanNotices, approveExtraZoomBooking, extraZoomMeetingResource, processExtraZoomBooking, resolveExtraZoomSeries } from "@/lib/zoom-extra-booking-lifecycle";
 import { getZoomAccessToken, getZoomMeeting, ZoomApiError, type ZoomProviderAccountKey } from "@/lib/zoom-api";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { zoomAttendanceState, zoomMeetingJoinUrl } from "@/lib/zoom-schedule-projection.mjs";
@@ -365,7 +365,8 @@ export async function GET(request: Request) {
       replacementSourceRows(user).then(value=>{sourcesMs=performance.now()-readsStarted;return value;}),
       getDb().prepare(`SELECT c.id,c.name,c.subject,c.teacher_id,c.platform_type,1 AS can_request_booking FROM classes c WHERE c.status='ACTIVE' AND (?='MAIN_ADMIN' OR ${zoomBookingTeacherScope}) ORDER BY c.name,c.id`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Row>().then(result=>result.results),
     ]);
-    return Response.json({ ...schedule, requestClasses, ...(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()?{zoomLifecycleV3:true}:{}), replacementSourceLessons, providerAccounts: ZOOM_PROVIDER_ACCOUNTS, accountCapacity: ZOOM_PROVIDER_ACCOUNTS.length, weekStart: start, weekEnd: end, capacity: capacity(), canApprove: user.role === "MAIN_ADMIN", teacherId: user.teacherId }, { headers: { "Cache-Control": "private, no-store", "Server-Timing": `auth;dur=${authMs.toFixed(1)}, schedule;dur=${scheduleMs.toFixed(1)}, sources;dur=${sourcesMs.toFixed(1)}, total;dur=${(performance.now()-started).toFixed(1)}` } });
+    const extraLoans = user.role === 'MAIN_ADMIN' ? await extraLoanNotices(getDb()) : undefined;
+    return Response.json({ ...schedule, extraLoans, requestClasses, ...(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()?{zoomLifecycleV3:true}:{}), replacementSourceLessons, providerAccounts: ZOOM_PROVIDER_ACCOUNTS, accountCapacity: ZOOM_PROVIDER_ACCOUNTS.length, weekStart: start, weekEnd: end, capacity: capacity(), canApprove: user.role === "MAIN_ADMIN", teacherId: user.teacherId }, { headers: { "Cache-Control": "private, no-store", "Server-Timing": `auth;dur=${authMs.toFixed(1)}, schedule;dur=${scheduleMs.toFixed(1)}, sources;dur=${sourcesMs.toFixed(1)}, total;dur=${(performance.now()-started).toFixed(1)}` } });
   } catch (error) {
     if (error instanceof Response) return error;
     return Response.json({ error: error instanceof Error ? error.message : "Unable to load Zoom Schedule." }, { status: 500 });
