@@ -1,45 +1,72 @@
-# Recurring Zoom Extra borrowing
+# Zoom Extra: borrow a future Regular, fall back to a completed one
 
-This implementation supersedes the two-tier proposal in #392. It is off by default. Only the literal server setting `ZOOM_EXTRA_LOAN_ENABLED=true` opts new approvals into borrowing. No deployment or real Zoom test is included.
+This replaces the off-by-default design from #395. The owner confirmed on 15 December 2026:
 
-## Selection and return
+- Delete the `ZOOM_EXTRA_LOAN_ENABLED` flag. Every new approval uses the rules below. Rollback means redeploying the previous version.
+- Lend a one-off (type 2) Class meeting as well as a recurring (type 8) one.
+- When no future Regular can be lent at that moment, move a completed Regular's spent occurrence for good. When neither exists, block with a notice to create a Zoom meeting manually.
+
+This supersedes the 29 November rule in `docs/lesson-platform-override-v2.md` that blocked a Class with no recurring Zoom mapping. No deployment, schema change or real Zoom test is included.
+
+## Flow
 
 ```mermaid
 flowchart TD
-  A["Approve recurring Extra"] --> B{"Loan enabled at approval?"}
-  B -->|No| C["Existing completed Regular flow"]
-  B -->|Yes| D["Find nearest eligible Regular"]
-  D -->|None| E["Keep Extra approved and waiting"]
-  E -->|Worker| D
-  D -->|Found| F["Reserve lesson and occurrence"]
-  F --> G["PATCH one occurrence to Extra time"]
-  G --> H{"GET confirms move?"}
-  H -->|Yes| I["Publish Extra and release series lock"]
-  H -->|Uncertain| J["Recheck by GET only"]
-  J --> H
-  I --> K["Worker checks end or cancellation"]
-  K --> L["PATCH verified ID back to Regular time"]
-  L --> M{"GET confirms return?"}
-  M -->|Yes| N["Update pointer and release claims"]
-  M -->|Unchanged| O["Back off and recheck"]
-  O -->|Verified unchanged| L
-  M -->|Drift or deadline| P["Main Admin review"]
+  A["Admin approves Extra"] --> B["GET Class meeting, read type"]
+  B -->|8 recurring| C["Nearest future Regular with an exact occurrence"]
+  B -->|2 one-off| D["Nearest future Regular at the meeting's own time"]
+  B -->|other| X["Block: no fixed lesson time"]
+  C --> E{"Future Regular can be lent now?"}
+  D --> E
+  E -->|Yes| F["Receipt: loan, type, original time; claim"]
+  E -->|No| G{"Completed Regular, attendance closed, occurrence still in Zoom?"}
+  G -->|Yes| H["Receipt: permanent move; claim"]
+  G -->|No| Y["Block: create a Zoom meeting manually"]
+  F --> P["PATCH: occurrence_id for type 8, meeting time only for type 2"]
+  H --> P
+  P --> V["GET verifies, publish Extra with the same link"]
+  V --> L{"Loan?"}
+  L -->|No| Z["Done, nothing to return"]
+  L -->|Yes| R["Return after the Extra, same type"]
+  R --> Q{"GET verifies return?"}
+  Q -->|Yes| S["Release claims"]
+  Q -->|Unchanged| R
+  Q -->|Drift or Regular start| M["Main Admin review"]
 ```
 
-Choose the earliest materialized ACTIVE Regular in the same class and weekly slot whose local date is strictly later than today's date in Asia/Kuala_Lumpur **and** whose start is strictly after the scheduled Extra end. Recheck the date at the outbound PATCH. This permits a later Regular on the Extra date when approved on an earlier day. A return to the original time is still allowed on the Regular date.
+## Selection
 
-Exclude substituted, attended, replaced, pending replacement, one-off restored or claimed sources. Require a single exact live occurrence, matching account, meeting, host, duration and any prior verified pointer. An enabled approval never falls back to a spent occurrence. Turning off the flag pauses unstarted loan approvals. Past approvals retain their original mode. In-flight verification and returns continue.
+The approval and every Worker tick (once a minute) try in this order. A blocked attempt is shown to the Main Admin at approval and retried by the Worker until the Extra start time passes.
 
-The approval API and scheduled Worker share one receipt at `zoom-extra-move:<bookingId>`. The loan snapshot includes the original resource, schedule, prior pointer and both V3 mutation receipts. Claims prevent concurrent use. Each outbound or return PATCH needs the series lock and a successful atomic receipt transition. GET checks the parent, siblings and latest occurrence ID. No new meeting or whole-series write is allowed.
+1. Loan. The earliest ACTIVE Regular of the same Class and Weekly Slot whose MYT date is after today and whose start is after the Extra end. Exclude substituted, attended, replaced, pending replacement, one-off restored or claimed sources.
+2. Fallback. The latest COMPLETED Regular with closed attendance whose occurrence is still in Zoom at its exact time. The move is permanent. This is the selection used before #395.
+3. Neither: block with "Create a Zoom meeting for this Extra manually."
 
-The existing Worker starts the return on the first tick after the Extra ends and attendance is closed with a completed lesson. Otherwise it uses the earlier of end plus 60 minutes or Regular start minus 30 minutes, bounded below by Extra end. A pre-start cancellation triggers an early return on the next tick. Restoring that Extra requeues selection under its existing lesson ID. A later cancellation keeps the normal end rule.
+Approvals saved without `futureLoan: true` in the approval receipt (before #395, or while its flag was off) keep completed-only selection.
 
-The return uses the verified post-borrow ID. Retry after 2, 5, 10, then 15 minutes only when GET confirms the exact unchanged pre-image. At Regular start prohibit further PATCH requests. Escalate drift or an unverified deadline through Zoom Schedule and the Main Admin email delivery ledger. Preserve claims for investigation. Check the account, host, parent, siblings, original schedule, latest ID and receipt before manual reconciliation.
+## Meeting types
 
-## Scope and release checks
+The Worker reads the meeting `type` on every attempt.
 
-No schema change. The Regular row, QR, attendance, notes, calendar and Replacement lifecycle remain independent. Existing permission checks apply. Only Main Admin sees loan notices. The existing Extra UI has no reschedule operation. Unexpected schedule drift requires review. An external series regeneration can invalidate a loan. A gap shorter than a Worker interval may leave no return attempt before the deadline.
+- Type 8 (recurring): unchanged. The occurrence must exist once at the Regular's exact time and duration. PATCH always carries `occurrence_id`; `patchZoomMeetingOccurrence` still refuses an empty ID.
+- Type 2 (one-off): the meeting itself is the lesson. Its `start_time` and `duration` must equal the Regular's. PATCH goes to the meeting with only `start_time` (UTC) and `duration`, so topic, timezone, settings and link stay. The receipt records `meetingType: 2` and an empty occurrence ID. A Regular that already has a V3 lifecycle pointer is not lent, and the return writes no pointer, because V3 reads a type 2 pointer as a restored one-off.
+- Any other type: block. There is no fixed time to lend.
 
-Before enablement, use an isolated, explicitly approved staging meeting. Verify both PATCH/GET pairs, including whether Zoom permits moving an elapsed occurrence back, any ID rotation, join URL, parent and siblings. Check cancellation, failed responses, Teacher visibility, printed QR, attendance and lesson history, timetable and calendar against the deployed SHA. Do not enable without real provider evidence.
+One one-off meeting can serve one Extra at a time, because the occurrence claim key is the account and meeting ID. While it is lent, the Regular has no meeting at its own time until the return.
 
-QA scope includes ZM-01, ZM-05, ZM-06, ZM-08, LES-02, QR-01, TIM-01, RF-01, RF-04, HIS-03 and conditional CAL-03.
+## Return
+
+Unchanged from #395. The Worker returns a loan on the first tick after the Extra ends with closed attendance; otherwise at the earlier of end plus 60 minutes or Regular start minus 30 minutes. A pre-start cancellation returns early. GET verifies the return. An unchanged meeting is retried after 2, 5, 10 and 15 minutes. Drift, a changed type or reaching Regular start stops provider writes and flags Main Admin review.
+
+## Change impact
+
+- Direct: `lib/zoom-extra-booking-lifecycle.ts` (selection, both PATCH sites, verified-ID checks, return publication), `lib/zoom-occurrence-v3.mjs` (one-off rows in the return check), `lib/zoom-api.ts` (flag removed), `wrangler.staging.jsonc`.
+- Downstream, reading the Extra lesson row and receipt as before: Class Detail, Timetable, Dashboard, Zoom Schedule board and meeting link, approval email, Extra QR and attendance, Main Admin loan notices. The Regular row, QR, notes, attendance and calendar are not written.
+- Conditional: Edit Class, Class sync, Restore V3 and account migration do not read loan claims. A write to a lent meeting is caught at return as drift and goes to Main Admin review; it is not prevented. Restore V3 shares `zoom-occurrence-v3.mjs`; its tests must stay green. Google Calendar follows the existing Extra sync (CAL-03, conditional).
+- Unchanged: Class Model V2 and Weekly Slot IDs, no whole-series write, no new meeting, server permission checks, no schema change.
+
+QA scope: ZM-01, ZM-05, ZM-06, ZM-08, LES-02, QR-01, TIM-01, RF-01, RF-04, HIS-03 and conditional CAL-03.
+
+## Before production
+
+Run on staging with a dedicated test meeting of each type, with separate authorization: lend and return, the permanent fallback move, cancellation before start, a failed and a lost response. Confirm that Zoom accepts a PATCH on a meeting or occurrence that has already been held, and that the join URL, host, topic and other occurrences do not change. No result counts as PASS before that run.

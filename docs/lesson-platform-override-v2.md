@@ -17,6 +17,8 @@ The user explicitly confirmed on 29 November 2026: **preserve current recurring 
 | Any Class → non-Zoom Extra | Independent lesson with its own Platform and date; Class/Weekly Slots unchanged. |
 | Zoom Extra | Existing recurring Extra lifecycle, as confirmed above. |
 
+Update, 15 December 2026: the owner replaced the Zoom Extra source rules above. A one-off Class meeting can now be lent, and a completed Regular is only the fallback. See `docs/zoom-extra-future-regular-loan.md`.
+
 Removing a Zoom-origin non-Zoom Replacement verifies the original provider identity using GET, then restores the same Regular ID. A same-account occupancy conflict blocks the complete removal. Provider transport failure changes neither lesson nor Calendar. Drift leaves a cancelled Replacement and a recoverable REPLACED source through the existing original-Restore retry action. The cancelled Replacement itself cannot be restored.
 
 ## Data and release boundaries

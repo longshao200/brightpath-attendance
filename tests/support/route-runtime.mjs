@@ -2,7 +2,7 @@ import {currentMalaysiaDate} from '../../lib/regular-lesson-dates.mjs';
 import { retireAutoArchiveStatement } from '../../lib/class-auto-archive.ts';
 import * as lessonPlatform from '../../lib/lesson-platform.mjs';
 import {timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings} from '../../lib/database-operation-timing.ts';
-import { unchangedZoomReturn, captureZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '../../lib/zoom-occurrence-v3.mjs';
+import { unchangedZoomReturn, captureZoomOccurrence, runZoomOccurrenceV3, zoomOccurrenceRows, ZoomV3Blocked } from '../../lib/zoom-occurrence-v3.mjs';
 import {readFileSync} from 'node:fs';
 import {zoomMeetingJoinUrl} from '../../lib/zoom-schedule-projection.mjs';
 import ts from 'typescript';
@@ -53,7 +53,7 @@ export function compile(source, dependencies = {}, result = '') {
   if(source!==extraHelperSource && (dependencies.getDb||dependencies.db) && extraHelperNames.some(name=>source.includes(name)&&!dependencies[name])){
     const imports={...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,validateZoomBookingInput};
     const series=compile(v3HelperSource,imports,'return {lockZoomV3Series:lock,zoomV3ExtraTimeBusy,zoomV3Schedule,zoomV3SeriesLockKey:lockKey};');
-    const helpers=compile(extraHelperSource,{unchangedZoomReturn,currentMalaysiaDate,zoomExtraLoanEnabled:()=>false,...imports,...series},'return {'+extraHelperNames.join(',')+'};');
+    const helpers=compile(extraHelperSource,{unchangedZoomReturn,zoomOccurrenceRows,currentMalaysiaDate,...imports,...series},'return {'+extraHelperNames.join(',')+'};');
     dependencies={...helpers,...dependencies};
   }
 

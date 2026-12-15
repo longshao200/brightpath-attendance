@@ -11,8 +11,8 @@ const seriesLock = 'zoom-v3-lock:ZOOM_ACCOUNT_1:5151';
 const writes = h => h.calls.filter(call => ['PATCH', 'POST', 'DELETE'].includes(call.method));
 const read = async (h, sql, values = []) => (await h.exec(sql, values)).results[0];
 
-async function setup(t, postgres = false, futureLoan = false) {
-  const h = await zoomRepairFixture(t, postgres, true, {zoomExtraLoanEnabled: () => futureLoan});
+async function setup(t, postgres = false) {
+  const h = await zoomRepairFixture(t, postgres, true);
   const meeting = h.meetings.get('ZOOM_ACCOUNT_1:5151');
   const historical = h.deps.addDays(h.today, -7);
   await h.exec('UPDATE lesson_instances SET lesson_date=? WHERE id=?', [historical, sourceId]);
@@ -663,8 +663,8 @@ for (const action of ['cancel_lesson', 'restore_lesson']) test(`Extra ${action} 
   assert.equal((await act('qa-admin', action)).status, 200);
 });
 
-for (const postgres of [false, true]) test(`opt-in Extra moves the next Regular and handles Cancel and Restore (${postgres ? 'PostgreSQL' : 'SQLite'})`, async t => {
-  const {h, meeting, submit, approve, body, process} = await setup(t, postgres, true);
+for (const postgres of [false, true]) test(`an Extra borrows the next Regular and handles Cancel and Restore (${postgres ? 'PostgreSQL' : 'SQLite'})`, async t => {
+  const {h, meeting, submit, approve, body, process} = await setup(t, postgres);
   const future = h.deps.addDays(h.date, 7);
   await h.exec('UPDATE lesson_instances SET lesson_date=? WHERE id=?', [future, sourceId]);
   meeting.occurrences[0].start_time = `${future}T09:00:00+08:00`;
