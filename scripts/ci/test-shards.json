@@ -406,6 +406,7 @@
       "tests/zoom-evening-booking-runtime.test.mjs",
       "tests/zoom-expiry-end-date-autofill.test.mjs",
       "tests/zoom-extra-account3.test.mjs",
+      "tests/zoom-extra-loan.test.mjs",
       "tests/zoom-extra-recurring.test.mjs",
       "tests/zoom-import-create-class-review.test.mjs",
       "tests/zoom-import-existing-classes.test.mjs",

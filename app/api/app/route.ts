@@ -2164,7 +2164,7 @@ export async function POST(request: Request) {
             const reactivated = (row: Record<string, unknown>, unchanged: boolean, calendarSync = "SKIPPED") => Response.json({ ok: true, restored: true, ...(unchanged ? { unchanged: true } : {}), reactivatedOccurrence: { ...row, occurrence_id: occurrenceId, status: "ACTIVE", reason: extra.booking.notes ?? null, zoom_soft_cancelled: false }, calendarSync });
             if (occurrence.status === "ACTIVE") return reactivated(occurrence, true);
             const authorized = async () => { try { await ensureClassAccess(user, classId); if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, occurrenceId); return true; } catch { return false; } };
-            const commit = recurringExtraCommitGuard(extra);
+            const commit = recurringExtraCommitGuard(extra, db);
             const guard = `id=? AND class_id=? AND type='EXTRA' AND status='CANCELLED' AND COALESCE(teacher_id,'')=? AND COALESCE(class_slot_id,'')=? AND lesson_date=? AND start_time=? AND end_time=?
               AND EXISTS(SELECT 1 FROM classes c WHERE c.id=lesson_instances.class_id AND c.status='ACTIVE')
               AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id)
@@ -2184,6 +2184,7 @@ export async function POST(request: Request) {
                     .bind(id(), user.id, JSON.stringify({ scheduledTeacherId: occurrence.teacher_id ?? null, operatorTeacherId: user.teacherId ?? null, zoomRecurringExtra: true, providerWrites: 0 }), ...guardValues),
                   db.prepare(`UPDATE lesson_instances SET status='ACTIVE',reason=?,updated_at=CURRENT_TIMESTAMP WHERE ${guard}`).bind(extra.booking.notes ?? null, ...guardValues),
                   db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND qr_revision=?").bind(qrRevision, occurrenceId, classId, qrRevision + 1),
+                  ...commit.requeue,
                 ]);
                 changed = Number(writes[1].meta.changes) === 1;
               });

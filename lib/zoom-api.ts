@@ -319,6 +319,11 @@ export async function deleteZoomMeetingOccurrence(providerAccountKey: ZoomProvid
   return zoomRequest<void>(providerAccountKey, `/meetings/${meetingId}?occurrence_id=${encodeURIComponent(occurrenceId)}`, token, { method: "DELETE" });
 }
 
+/** Off unless explicitly enabled. Disabling new loans must never disable returns. */
+export function zoomExtraLoanEnabled(runtime = env as unknown as { ZOOM_EXTRA_LOAN_ENABLED?: string }) {
+  return runtime.ZOOM_EXTRA_LOAN_ENABLED === 'true';
+}
+
 /** V3 is opt-in on the server. Never enable before separately authorized QA. */
 export function zoomLifecycleV3Enabled(runtime: { ZOOM_LIFECYCLE_V3?: string } = env as unknown as { ZOOM_LIFECYCLE_V3?: string }) {
   return runtime.ZOOM_LIFECYCLE_V3 === "true";
