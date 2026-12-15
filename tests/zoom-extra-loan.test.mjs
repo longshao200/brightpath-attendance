@@ -136,8 +136,12 @@ test('no future source waits, disabled mode retains historical selection',async 
 test('overnight Extra excludes earlier Regular, two Extras cannot share a source',async t=>{
   const h=fixture(t);
   h.regular('16','00'); h.regular('16','01');h.regular('17');h.regular('18');
-  await h.approve('b','15','23:00','01:00');await h.process();
-  await h.approve('b2','16','02:00','03:00');await h.process('b2');
+  await h.approve('b2','16','02:00','03:00');
+  h.sql.exec("UPDATE zoom_booking_requests SET updated_at='2026-12-10' WHERE id='b2'");
+  await h.approve('b','15','23:00','01:00');
+  await h.tick();
+  assert.equal(h.receipt('b').sourceId,'17-09');
+  assert.equal(h.receipt('b2').sourceId,'18-09');
   assert.deepEqual(h.writes.map(w=>w.occurrenceId),['17-09','18-09']);
 });
 

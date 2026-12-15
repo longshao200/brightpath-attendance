@@ -14,7 +14,7 @@ type Approval = { series: Series; classId: unknown; teacherId: unknown; target: 
 type Loan = {
   status: 'BORROWING' | 'ON_LOAN' | 'RESTORING' | 'RESTORED' | 'RETURNED_EARLY' | 'NEEDS_REVIEW';
   pointer: string | null; takenAt: number; teacher: unknown; classId: string;
-  restore?: ReturnMove; attempt?: number; retryAt?: number; early?: boolean; warning?: string;
+  restore?: ReturnMove; retryBaseline?: ReturnMove; attempt?: number; retryAt?: number; early?: boolean; warning?: string;
 };
 type ReturnMove = {
   kind: 'EXTRA_RESTORE'; resource: Resource; before: Schedule; after: Schedule;
@@ -149,6 +149,7 @@ async function findSource(db: ApplicationDatabase, booking: Row, series: Series,
   if (!results.length) return null;
 
   const provider = await meeting(series);
+  if (future) assertDestinationFree(provider, schedule(booking));
   for (const source of results) {
     const before = schedule(source);
     if (future && !canBorrow(before, schedule(booking))) continue;
@@ -320,6 +321,13 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
     });
     await publish(db, booking, verified);
     return { bookingId, classId: String(booking.class_id), lessonId: verified.lessonId, joinUrl: verified.resource.joinUrl };
+  } catch (error) {
+    // A failed preflight has sent no PATCH. Release only the exact still-PREPARED
+    // receipt so the Extra can be cancelled or reselected on the next tick.
+    if (state.loan && state.phase === 'PREPARED' && same(await read(db, state.key), state)) {
+      await abandonPrepared(db, state);
+    }
+    throw error;
   } finally {
     await releasePreparedLock(db, state);
   }
@@ -541,7 +549,9 @@ export async function processApprovedZoomExtras(
   notifyReview?: (bookingId: string, regular: string) => Promise<void>,
 ) {
   // Drain existing loans even when new borrowing is disabled. Read only active receipts.
-  const loans = await db.prepare("SELECT account_id,metadata FROM audit_logs WHERE action='ZOOM_EXTRA_LOAN'").all<Row>();
+  const loans = await db.prepare(`SELECT a.account_id,a.metadata FROM zoom_booking_requests b
+    JOIN audit_logs a ON a.id='zoom-extra-move:'||b.id
+    WHERE b.lesson_type='EXTRA' AND b.provider_meeting_kind='RECURRING' AND a.action='ZOOM_EXTRA_LOAN'`).all<Row>();
   for (const row of loans.results) {
     try {
       await processReturn(db, JSON.parse(String(row.metadata)), String(row.account_id));
@@ -550,7 +560,7 @@ export async function processApprovedZoomExtras(
     }
   }
   if (notifyReview) {
-    const reviews = await db.prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_EXTRA_REVIEW'").all<Row>();
+    const reviews = await db.prepare("SELECT a.metadata FROM zoom_booking_requests b JOIN audit_logs a ON a.id='zoom-extra-move:'||b.id WHERE b.lesson_type='EXTRA' AND a.action='ZOOM_EXTRA_REVIEW'").all<Row>();
     for (const row of reviews.results) {
       const state: Receipt = JSON.parse(String(row.metadata));
       await notifyReview(state.bookingId, localStamp(state.before)).catch(() => console.warn('zoom_extra_review_notice_failed'));
@@ -562,7 +572,7 @@ export async function processApprovedZoomExtras(
   const { results } = await db.prepare(`SELECT id FROM zoom_booking_requests z WHERE ${activeApproval}
     AND NOT EXISTS(SELECT 1 FROM audit_logs r WHERE r.id='zoom-extra-move:'||z.id AND r.action='ZOOM_EXTRA_REVIEW')
     AND (lesson_date>=? OR EXISTS(SELECT 1 FROM audit_logs r WHERE r.id='zoom-extra-move:'||z.id))
-    ORDER BY updated_at,lesson_date,start_time,id LIMIT 20`).bind(cutoff).all<Row>();
+    ORDER BY lesson_date,start_time,id LIMIT 20`).bind(cutoff).all<Row>();
   for (const booking of results) {
     try {
       const result = await processExtraZoomBooking(db, String(booking.id));
@@ -711,7 +721,7 @@ async function processReturn(db: ApplicationDatabase, initial: Receipt, actor: s
         if (Date.now() >= deadline) return await flagReview(db, state, 'Regular start reached before return.');
         // The backoff elapsed. Archive the exact unchanged attempt before arming another PATCH.
         const retry: ReturnMove = { kind: move.kind, phase: 'PREPARED', resource: move.resource, before: move.before, after: move.after };
-        const next: Receipt = { ...state, loan: { ...state.loan!, restore: retry, attempt: state.loan!.attempt! + 1 } };
+        const next: Receipt = { ...state, loan: { ...state.loan!, restore: retry, retryBaseline: move, attempt: state.loan!.attempt! + 1 } };
         await db.batch([lockRow(db, state), receiptFence(db, state),
           db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
             VALUES(?,?,'ZOOM_EXTRA_UNCHANGED','ZOOM_BOOKING',?,?)`)
@@ -729,6 +739,9 @@ async function processReturn(db: ApplicationDatabase, initial: Receipt, actor: s
           if (!same({topic:data.topic,timezone:data.timezone,recurrence:data.recurrence}, state.parent)) {
             return blocked('Zoom parent changed while the occurrence was on loan.');
           }
+          if (state.loan!.retryBaseline && !unchangedZoomReturn(data, state.loan!.retryBaseline)) {
+            return blocked('Zoom changed between return attempts.');
+          }
           assertDestinationFree(data, move.after);
           const exact = captureZoomOccurrence(data, resource, move.before, '');
           if (exact.occurrenceId !== resource.occurrenceId) return blocked('The lent occurrence ID changed.');
@@ -740,7 +753,7 @@ async function processReturn(db: ApplicationDatabase, initial: Receipt, actor: s
       save: async (_before: ReturnMove, after: ReturnMove) => {
         if (after.phase === 'MUTATING' && Date.now() >= deadline) return blocked('Regular start reached before return.');
         const delay = [2, 5, 10, 15][Math.min(3, state.loan!.attempt! - 1)];
-        state = await save(db, state, { ...state, loan: { ...state.loan!, restore: after,
+        state = await save(db, state, { ...state, loan: { ...state.loan!, restore: after, retryBaseline: undefined,
           retryAt: after.phase === 'MUTATING' ? Date.now() + delay * 60_000 : undefined } });
         return after;
       },
@@ -773,8 +786,8 @@ const localStamp = (value: Schedule) => value.startTime.slice(0, 16).replace('T'
 // The route only exposes these fields to Main Admin. Never return a provider receipt or join URL.
 export async function extraLoanNotices(db: ApplicationDatabase) {
   const rows = await db.prepare(`SELECT a.metadata,c.name FROM audit_logs a
-    JOIN zoom_booking_requests b ON b.id=a.entity_id JOIN classes c ON c.id=b.class_id
-    WHERE a.action IN ('ZOOM_EXTRA_LOAN','ZOOM_EXTRA_REVIEW') ORDER BY a.action DESC,b.lesson_date,b.start_time`).all<Row>();
+    JOIN zoom_booking_requests b ON a.id='zoom-extra-move:'||b.id JOIN classes c ON c.id=b.class_id
+    WHERE b.lesson_type='EXTRA' AND a.action IN ('ZOOM_EXTRA_LOAN','ZOOM_EXTRA_REVIEW') ORDER BY a.action DESC,b.lesson_date,b.start_time`).all<Row>();
   return rows.results.map(row => {
     const state: Receipt = JSON.parse(String(row.metadata));
     const loan = state.loan!;

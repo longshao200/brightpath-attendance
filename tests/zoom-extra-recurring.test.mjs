@@ -663,7 +663,7 @@ for (const action of ['cancel_lesson', 'restore_lesson']) test(`Extra ${action} 
   assert.equal((await act('qa-admin', action)).status, 200);
 });
 
-for (const postgres of [false, true]) test(`opt-in Extra moves the next Regular and returns it on cancellation (${postgres ? 'PostgreSQL' : 'SQLite'})`, async t => {
+for (const postgres of [false, true]) test(`opt-in Extra moves the next Regular and handles Cancel and Restore (${postgres ? 'PostgreSQL' : 'SQLite'})`, async t => {
   const {h, meeting, submit, approve, body, process} = await setup(t, postgres, true);
   const future = h.deps.addDays(h.date, 7);
   await h.exec('UPDATE lesson_instances SET lesson_date=? WHERE id=?', [future, sourceId]);
@@ -676,11 +676,33 @@ for (const postgres of [false, true]) test(`opt-in Extra moves the next Regular 
   const board = await h.call('qa-admin', 'zoom-schedule');
   assert.equal(board.body.extraLoans[0].regular, future + ' 09:00');
   assert.equal((await h.call('ngck', 'zoom-schedule')).body.extraLoans, undefined);
-  await h.exec("UPDATE lesson_instances SET status='CANCELLED' WHERE id=?", [approved.body.lessonId]);
+  const extraId = approved.body.lessonId;
+  assert.ok(extraId);
+  const appSource = strip(await readFile(new URL('../app/api/app/route.ts', import.meta.url), 'utf8'));
+  const route = compile(appSource, {
+    ...h.routeDeps,
+    deleteOwnedFutureGoogleEvent: async () => ({ status: 'SUCCESS' }),
+    syncLessonToGoogle: async () => ({ status: 'SUCCESS' }),
+  }, 'return {POST};');
+  const act = async action => {
+    const response = await route.POST(h.request('qa-admin', '/api/app', { action, classId, occurrenceId: extraId, lessonDate: body.lessonDate }));
+    return { status: response.status, body: await response.json() };
+  };
+
+  const cancelled = await act('cancel_lesson');
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled));
   await process();
   const receipt = JSON.parse((await read(h, 'SELECT metadata FROM audit_logs WHERE id=?', ['zoom-extra-move:' + body.bookingId])).metadata);
   assert.equal(receipt.loan.status, 'RETURNED_EARLY');
   assert.deepEqual(writes(h).map(w => w.method), ['PATCH', 'PATCH']);
   assert.equal(Date.parse(meeting.occurrences[0].start_time), Date.parse(`${future}T09:00:00+08:00`));
   assert.deepEqual(await read(h, 'SELECT * FROM lesson_instances WHERE id=?', [sourceId]), source);
+
+  const restored = await act('restore_lesson');
+  assert.equal(restored.status, 200, JSON.stringify(restored));
+  await process();
+  const fresh = JSON.parse((await read(h, 'SELECT metadata FROM audit_logs WHERE id=?', ['zoom-extra-move:' + body.bookingId])).metadata);
+  assert.equal(fresh.loan.status, 'ON_LOAN');
+  assert.equal(fresh.lessonId, extraId);
+  assert.equal(writes(h).length, 3);
 });
