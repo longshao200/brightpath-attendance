@@ -26,6 +26,7 @@
   "vars": {
     "BRIGHTPATH_DATABASE": "postgres",
     "ENVIRONMENT": "staging",
+    "ZOOM_EXTRA_LOAN_ENABLED": "true",
     "ZOOM_ACCOUNT_1_HOST_EMAIL": "onlinezoomtuition@gmail.com",
     "ZOOM_ACCOUNT_3_HOST_EMAIL": "onlinezoomtuition03@gmail.com",
     "ZOOM_ACCOUNT_4_HOST_EMAIL": "onlinezoomtuition02@gmail.com",
