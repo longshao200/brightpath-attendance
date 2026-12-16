@@ -691,10 +691,12 @@ for (const postgres of [false, true]) test(`an Extra borrows the next Regular an
 
   const cancelled = await act('cancel_lesson');
   assert.equal(cancelled.status, 200, JSON.stringify(cancelled));
-  await process();
+  await h.drain(); // Cancel queues the return without waiting for the next scheduled tick.
   const receipt = JSON.parse((await read(h, 'SELECT metadata FROM audit_logs WHERE id=?', ['zoom-extra-move:' + body.bookingId])).metadata);
   assert.equal(receipt.loan.status, 'RETURNED_EARLY');
   assert.deepEqual(writes(h).map(w => w.method), ['PATCH', 'PATCH']);
+  await process(); // The normal scheduled retry is now a no-op.
+  assert.equal(writes(h).length, 2);
   assert.equal(Date.parse(meeting.occurrences[0].start_time), Date.parse(`${future}T09:00:00+08:00`));
   assert.deepEqual(await read(h, 'SELECT * FROM lesson_instances WHERE id=?', [sourceId]), source);
 

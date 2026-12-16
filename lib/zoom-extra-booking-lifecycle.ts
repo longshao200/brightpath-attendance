@@ -692,7 +692,8 @@ async function publishReturn(db: ApplicationDatabase, state: Receipt, actor: str
 
 function returnDue(state: Receipt, extra: Row, now: number) {
   const end = endOf(state.after);
-  if (extra.status === 'CANCELLED' && now < Date.parse(state.after.startTime)) return true;
+  // A committed manual cancellation ends the loan immediately, even if the Extra has started.
+  if (extra.status === 'CANCELLED') return true;
   if (now < end) return false;
   return (extra.status === 'COMPLETED' && Number(extra.closed) === 1)
     || now >= Math.min(end + 60 * 60_000, Date.parse(state.before.startTime) - 30 * 60_000);
@@ -710,7 +711,6 @@ async function processReturn(db: ApplicationDatabase, initial: Receipt, actor: s
   const now = Date.now();
   if (initial.loan!.status === 'BORROWING' && now < Date.parse(initial.after.startTime)) return;
   if (initial.loan!.status === 'ON_LOAN' && now < endOf(initial.after)) {
-    if (now >= Date.parse(initial.after.startTime)) return;
     const extra = await db.prepare("SELECT status FROM lesson_instances WHERE id=?").bind(initial.lessonId).first<Row>();
     if (extra?.status !== 'CANCELLED') return;
   }
@@ -742,7 +742,7 @@ async function processReturn(db: ApplicationDatabase, initial: Receipt, actor: s
       const restore: ReturnMove = { kind: 'EXTRA_RESTORE', phase: 'PREPARED',
         resource: { ...state.resource, occurrenceId: state.verifiedOccurrenceId! }, before: state.after, after: state.before };
       state = await save(db, state, { ...state, loan: { ...loan, status: 'RESTORING', restore,
-        early: extra.status === 'CANCELLED' && now < Date.parse(state.after.startTime), attempt: 1 } });
+        early: extra.status === 'CANCELLED', attempt: 1 } });
     }
 
     let move = state.loan!.restore!;
@@ -810,6 +810,22 @@ async function processReturn(db: ApplicationDatabase, initial: Receipt, actor: s
       SELECT 1 FROM audit_logs WHERE id=? AND metadata=?)`).bind(JSON.stringify({owner:null}), zoomV3SeriesLockKey(state.resource),
       JSON.stringify({owner:state.key}), state.key, JSON.stringify(state)).run();
   }
+}
+
+/** Cancel commits before this runs. Only a durable loan for the exact cancelled
+ * Extra is eligible; permanent completed-Regular reuse is left untouched.
+ * The Worker still retries the same receipt if immediate return is unavailable. */
+export async function returnCancelledExtraLoan(db: ApplicationDatabase, lessonId: string) {
+  const row = await db.prepare(`SELECT b.id AS booking_id,a.account_id,a.metadata FROM zoom_booking_requests b
+    JOIN lesson_instances li ON li.id=b.approved_lesson_id AND li.class_id=b.class_id AND li.type='EXTRA'
+    JOIN audit_logs a ON a.id='zoom-extra-move:'||b.id
+    WHERE li.id=? AND li.status='CANCELLED' AND b.lesson_type='EXTRA' AND b.provider_meeting_kind='RECURRING'
+      AND a.action='ZOOM_EXTRA_LOAN'`).bind(lessonId).first<Row>();
+  if (!row) return;
+  const state = JSON.parse(String(row.metadata)) as Receipt;
+  if (state.lessonId !== lessonId || state.bookingId !== row.booking_id || state.key !== receiptKey(row.booking_id)
+    || state.kind !== 'EXTRA' || state.phase !== 'PUBLISHED' || !state.loan) return blocked('The cancelled Extra loan receipt does not match this lesson.');
+  await processReturn(db, state, String(row.account_id));
 }
 
 const localStamp = (value: Schedule) => value.startTime.slice(0, 16).replace('T', ' ');

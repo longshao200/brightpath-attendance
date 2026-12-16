@@ -28,7 +28,7 @@ import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteF
 import { prepareZoomClassImport, syncZoomClassMeetingNames, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
-import { cancelUnpublishedExtra, recurringExtraIdentity, verifyRecurringExtraProvider, withRecurringExtraLock, recurringExtraTimeBusy, recurringExtraCommitGuard } from "@/lib/zoom-extra-booking-lifecycle";
+import { cancelUnpublishedExtra, recurringExtraIdentity, verifyRecurringExtraProvider, withRecurringExtraLock, recurringExtraTimeBusy, recurringExtraCommitGuard, returnCancelledExtraLoan } from "@/lib/zoom-extra-booking-lifecycle";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
@@ -1926,9 +1926,9 @@ export async function POST(request: Request) {
           const occurrence = requestedOccurrence;
           if (!occurrence || String(occurrence.class_id) !== classId) return Response.json({ error: "Lesson occurrence not found for this Class." }, { status: 404 });
           if (occurrence.type === "EXTRA") {
-            // Recurring Zoom Extra: BrightPath-only Soft Cancel of this exact occurrence. The Class parent
-            // meeting, the moved provider occurrence, the booking and the QR credential stay untouched,
-            // and no Zoom write is made.
+            // Recurring Zoom Extra: commit a Soft Cancel of this exact lesson first. A future
+            // Regular loan is returned separately after the series lock is released; permanent
+            // reuse, the Class parent, booking and QR credential remain untouched.
             const extra = await recurringExtraIdentity(db, occurrence);
             if (extra.kind === "BLOCKED") return Response.json({ error: extra.message, code: "ZOOM_EXTRA_CANCEL_BLOCKED" }, { status: 409 });
             if (extra.kind === "UNPUBLISHED") {
@@ -1951,7 +1951,14 @@ export async function POST(request: Request) {
               return Response.json({ ok: true, ...(unchangedPending ? { unchanged: true } : {}), cancellationStatus: "CANCELLED", zoomCleanupStatus: "SKIPPED", cancelledOccurrence: { ...occurrence, status: "CANCELLED", ...(unchangedPending ? {} : { reason }), zoom_soft_cancelled: true }, reactivatedOccurrence: null, ...calendarCleanupFeedback(cleanup, "Lesson cancelled in BrightPath, but its Google Calendar event could not be removed.") });
             }
             if (extra.kind === "OK") {
+              const queueLoanReturn = () => {
+                if (extra.state.loan?.status !== "ON_LOAN") return;
+                // Do not hold the soft-cancel lock during the return. Keep Cancel
+                // committed even if Zoom fails; the scheduled worker will retry.
+                waitUntil(returnCancelledExtraLoan(db, occurrenceId).catch(() => console.warn("brightpath_zoom_extra_cancel_return_pending")));
+              };
               if (occurrence.status === "CANCELLED") {
+                queueLoanReturn();
                 const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
                 return Response.json({ ok: cleanup.status !== "FAILED", unchanged: true, cancellationStatus: "CANCELLED", zoomCleanupStatus: "SKIPPED", cancelledOccurrence: { ...occurrence, status: "CANCELLED", zoom_soft_cancelled: true }, ...calendarCleanupFeedback(cleanup, "Lesson remains cancelled, but its Google Calendar event could not be removed.") }, { status: cleanup.status === "FAILED" ? 502 : 200 });
               }
@@ -1996,6 +2003,7 @@ export async function POST(request: Request) {
                 if (code === "ZOOM_V3_BLOCKED") return Response.json({ error: `${(error as Error).message} The lesson remains active.`, code: "ZOOM_EXTRA_CANCEL_BLOCKED" }, { status: 409 });
                 return Response.json({ error: "The Zoom occurrence could not be verified. The lesson remains active; retry Cancel.", code: "ZOOM_EXTRA_CANCEL_UNVERIFIED" }, { status: 502 });
               }
+              queueLoanReturn();
               const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
               return Response.json({ ok: true, ...(unchanged ? { unchanged: true } : {}), cancellationStatus: "CANCELLED", zoomCleanupStatus: "SKIPPED", cancelledOccurrence: { ...occurrence, status: "CANCELLED", ...(unchanged ? {} : { reason }), zoom_soft_cancelled: true }, reactivatedOccurrence: null, ...calendarCleanupFeedback(cleanup, "Lesson cancelled in BrightPath, but its Google Calendar event could not be removed.") });
             }
