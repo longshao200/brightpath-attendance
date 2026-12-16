@@ -88,7 +88,7 @@ function fixture(t, {oneOff = false} = {}) {
       Object.assign(provider,{start_time:input.startTime,duration:input.duration});
       if (controls.lose) { controls.failRead=true; throw new Error('response lost'); }
     },
-  }, 'approveExtraZoomBooking,resolveExtraZoomSeries,processExtraZoomBooking,processApprovedZoomExtras,recurringExtraIdentity,recurringExtraCommitGuard,verifyRecurringExtraProvider');
+  }, 'approveExtraZoomBooking,resolveExtraZoomSeries,processExtraZoomBooking,processApprovedZoomExtras,recurringExtraIdentity,recurringExtraCommitGuard,verifyRecurringExtraProvider,returnCancelledExtraLoan');
   const get = (query,...args)=>sql.prepare(query).get(...args);
   const receipt = (id='b') => JSON.parse(get("SELECT metadata FROM audit_logs WHERE id=?", 'zoom-extra-move:'+id)?.metadata ?? 'null');
   const regular = (day, time='09', key=day+'-'+time) => {
@@ -144,6 +144,9 @@ test('with no future Regular to lend, a completed Regular occurrence moves for g
   assert.deepEqual(h.writes.map(w=>w.occurrenceId),['14-09']);
   assert.equal(h.receipt().loan,undefined);
   assert.equal(h.get("SELECT action FROM audit_logs WHERE id='zoom-extra-move:b'").action,'ZOOM_EXTRA_MOVE');
+  h.sql.prepare("UPDATE lesson_instances SET status='CANCELLED' WHERE id=?").run(result.lessonId);
+  await h.service.returnCancelledExtraLoan(h.db,result.lessonId);
+  assert.equal(h.writes.length,1,'a permanent move is not a loan and cannot be returned');
   h.at('15T15:30');await h.tick();h.at('16T09:00');await h.tick();
   assert.equal(h.writes.length,1);
 });
@@ -315,4 +318,50 @@ test('return safety margin never moves a still-running Extra and allows a same-d
   const h=fixture(t);h.regular('16','09');await h.approve('b','16','07:00','08:50');await h.process();
   h.at('16T08:49');await h.tick();assert.equal(h.writes.length,1);
   h.at('16T08:50');await h.tick();assert.equal(h.receipt().loan.status,'RESTORED');
+});
+
+
+for (const oneOff of [false,true]) test(`manual Cancel during an Extra returns its loan immediately (${oneOff ? 'one-off' : 'recurring'})`,async t=>{
+  const h=fixture(t,{oneOff});
+  h.regular('16');await h.approve();const {lessonId}=await h.process();
+  h.at('15T13:30'); // Already started, still one hour before the scheduled end.
+  await h.service.returnCancelledExtraLoan(h.db,lessonId);
+  await h.tick();
+  assert.equal(h.writes.length,1,'an ACTIVE Extra must not be returned early');
+  h.sql.prepare("UPDATE lesson_instances SET status='CANCELLED' WHERE id=?").run(lessonId);
+  await h.service.returnCancelledExtraLoan(h.db,lessonId);
+  assert.equal(h.receipt().loan.status,'RETURNED_EARLY');
+  assert.equal(h.writes.length,2);
+  const returned=h.writes[1];
+  if(oneOff){
+    assert.equal(returned.meeting,true);
+    assert.deepEqual(returned.target,{startTime:'2026-12-16T01:00:00Z',duration:60});
+  }else{
+    assert.equal(returned.occurrenceId,'changed-1');
+    assert.deepEqual(returned.target,{startTime:'2026-12-16T09:00:00+08:00',duration:60});
+    assert.equal(JSON.parse(h.get("SELECT metadata FROM audit_logs WHERE id='zoom-v3-resource:16-09'").metadata).resource.occurrenceId,'changed-2');
+  }
+  assert.equal(h.get("SELECT status FROM lesson_instances WHERE id=?",lessonId).status,'CANCELLED');
+  assert.equal(h.get("SELECT COUNT(*) n FROM audit_logs WHERE action='ZOOM_EXTRA_SOURCE'").n,0);
+  await h.service.returnCancelledExtraLoan(h.db,lessonId);await h.tick();
+  assert.equal(h.writes.length,2,'repeat Cancel or cron must not PATCH twice');
+});
+
+test('cron returns an already-cancelled running Extra if the immediate job is missed',async t=>{
+  const h=fixture(t);h.regular('16');await h.approve();const {lessonId}=await h.process();
+  h.at('15T13:15');h.sql.prepare("UPDATE lesson_instances SET status='CANCELLED' WHERE id=?").run(lessonId);
+  await h.tick();
+  assert.equal(h.receipt().loan.status,'RETURNED_EARLY');
+  assert.equal(h.writes.length,2);
+  await h.tick();assert.equal(h.writes.length,2);
+});
+
+test('overlapping Cancel job and cron return a cancelled loan just once',async t=>{
+  const h=fixture(t);h.regular('16');await h.approve();const {lessonId}=await h.process();
+  h.at('15T13:15');h.sql.prepare("UPDATE lesson_instances SET status='CANCELLED' WHERE id=?").run(lessonId);
+  await Promise.allSettled([h.service.returnCancelledExtraLoan(h.db,lessonId),h.tick()]);
+  await h.tick();
+  assert.equal(h.receipt().loan.status,'RETURNED_EARLY');
+  assert.equal(h.writes.length,2);
+  assert.equal(JSON.parse(h.get("SELECT metadata FROM audit_logs WHERE id='zoom-v3-lock:ZOOM_ACCOUNT_1:5151'").metadata).owner,null);
 });

@@ -27,7 +27,7 @@ flowchart TD
   P --> V["GET verifies, publish Extra with the same link"]
   V --> L{"Loan?"}
   L -->|No| Z["Done, nothing to return"]
-  L -->|Yes| R["Return after the Extra, same type"]
+  L -->|Yes| R["Return on Cancel or after the Extra, same type"]
   R --> Q{"GET verifies return?"}
   Q -->|Yes| S["Release claims"]
   Q -->|Unchanged| R
@@ -56,11 +56,11 @@ One one-off meeting can serve one Extra at a time, because the occurrence claim 
 
 ## Return
 
-Unchanged from #395. The Worker returns a loan on the first tick after the Extra ends with closed attendance; otherwise at the earlier of end plus 60 minutes or Regular start minus 30 minutes. A pre-start cancellation returns early. GET verifies the return. An unchanged meeting is retried after 2, 5, 10 and 15 minutes. Drift, a changed type or reaching Regular start stops provider writes and flags Main Admin review.
+The Worker returns a loan on the first tick after the Extra ends with closed attendance; otherwise at the earlier of end plus 60 minutes or Regular start minus 30 minutes. Owner clarification (16 December 2026): a committed manual Cancel triggers the same return immediately, including after the Extra has started. The scheduled Worker also returns already-cancelled loans if the immediate job is missed. Only loans are returned; permanent completed-Regular reuse remains a local Soft Cancel. A cancelled Extra can be restored/requeued only before its scheduled start, as before. GET verifies the return. An unchanged meeting is retried after 2, 5, 10 and 15 minutes. Drift, a changed type or reaching Regular start stops provider writes and flags Main Admin review.
 
 ## Change impact
 
-- Direct: `lib/zoom-extra-booking-lifecycle.ts` (selection, both PATCH sites, verified-ID checks, return publication), `lib/zoom-occurrence-v3.mjs` (one-off rows in the return check), `lib/zoom-api.ts` (flag removed), `wrangler.staging.jsonc`.
+- Direct: `app/api/app/route.ts` (schedule return after committed Cancel), `lib/zoom-extra-booking-lifecycle.ts` (selection, both PATCH sites, verified-ID checks, return publication), `lib/zoom-occurrence-v3.mjs` (one-off rows in the return check), `lib/zoom-api.ts` (flag removed), `wrangler.staging.jsonc`.
 - Downstream, reading the Extra lesson row and receipt as before: Class Detail, Timetable, Dashboard, Zoom Schedule board and meeting link, approval email, Extra QR and attendance, Main Admin loan notices. The Regular row, QR, notes, attendance and calendar are not written.
 - Conditional: Edit Class, Class sync, Restore V3 and account migration do not read loan claims. A write to a lent meeting is caught at return as drift and goes to Main Admin review; it is not prevented. Restore V3 shares `zoom-occurrence-v3.mjs`; its tests must stay green. Google Calendar follows the existing Extra sync (CAL-03, conditional).
 - Unchanged: Class Model V2 and Weekly Slot IDs, no whole-series write, no new meeting, server permission checks, no schema change.
@@ -69,4 +69,4 @@ QA scope: ZM-01, ZM-05, ZM-06, ZM-08, LES-02, QR-01, TIM-01, RF-01, RF-04, HIS-0
 
 ## Before production
 
-Run on staging with a dedicated test meeting of each type, with separate authorization: lend and return, the permanent fallback move, cancellation before start, a failed and a lost response. Confirm that Zoom accepts a PATCH on a meeting or occurrence that has already been held, and that the join URL, host, topic and other occurrences do not change. No result counts as PASS before that run.
+Run on staging with a dedicated test meeting of each type, with separate authorization: lend and return, the permanent fallback move, cancellation before and after start, a failed and a lost response. Confirm that Zoom accepts a PATCH on a meeting or occurrence that has already been held, and that the join URL, host, topic and other occurrences do not change. No result counts as PASS before that run.
