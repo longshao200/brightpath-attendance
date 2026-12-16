@@ -15,7 +15,7 @@ import * as importModel from '../../lib/zoom-import.mjs';
 import * as accounts from '../../lib/zoom-provider-accounts.mjs';
 import * as projection from '../../lib/zoom-schedule-projection.mjs';
 import { ZoomTokenCache } from '../../lib/zoom-token-cache.mjs';
-import { shouldReconcileZoomSlot } from '../../lib/zoom-slot-reconciliation.mjs';
+import { shouldReconcileZoomSlot, planSharedZoomAddition, verifySharedZoomAddition } from '../../lib/zoom-slot-reconciliation.mjs';
 import { mapWithConcurrency } from '../../lib/bounded-concurrency.mjs';
 import * as migrationCenter from '../../lib/zoom-migration-center.mjs';
 const read = name => readFile(new URL(`../../${name}`, import.meta.url), 'utf8');
@@ -47,7 +47,7 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
     const start = new Date(/[Zz]|[+-]\d\d:\d\d$/.test(meeting.start_time) ? meeting.start_time : `${meeting.start_time}+08:00`);
     const days = String(meeting.recurrence.weekly_days).split(',').map(Number);
     meeting.occurrences = [];
-    for (let offset=0; meeting.occurrences.length < 50 && offset < 365; offset++) {
+    for (let offset=0; meeting.occurrences.length < Number(meeting.recurrence.end_times ?? 50) && offset < 365; offset++) {
       const day = new Date(start); day.setUTCDate(day.getUTCDate()+offset);
       const localDay = new Date(day.getTime()+8*60*60*1000).getUTCDay()+1;
       if (days.includes(localDay)) meeting.occurrences.push({occurrence_id:`qa-${meeting.id}-${offset}`,start_time:day.toISOString(),duration:meeting.duration,status:'available'});
@@ -88,7 +88,7 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
     throw new Error(`Unexpected fake Zoom call: ${method} ${target.pathname}`);
   };
   const zoom = compile(strip(zoomSource), {env:{ZOOM_ACCOUNT_1_HOST_EMAIL:hostEmails[1],ZOOM_ACCOUNT_3_HOST_EMAIL:hostEmails[3],ZOOM_ACCOUNT_4_HOST_EMAIL:hostEmails[4],ZOOM_LIFECYCLE_V3:v3?'true':undefined,ZOOM_ACCOUNT_ID:'account-1',ZOOM_CLIENT_ID:'qa-client',ZOOM_CLIENT_SECRET:'qa-secret',ZOOM_ACCOUNT_2_ACCOUNT_ID:'account-2',ZOOM_ACCOUNT_2_CLIENT_ID:'qa-client-2',ZOOM_ACCOUNT_2_CLIENT_SECRET:'qa-secret-2',ZOOM_ACCOUNT_3_ACCOUNT_ID:'account-3',ZOOM_ACCOUNT_3_CLIENT_ID:'qa-client-3',ZOOM_ACCOUNT_3_CLIENT_SECRET:'qa-secret-3',ZOOM_ACCOUNT_4_ACCOUNT_ID:'account-4',ZOOM_ACCOUNT_4_CLIENT_ID:'qa-client-4',ZOOM_ACCOUNT_4_CLIENT_SECRET:'qa-secret-4'},ZoomTokenCache,fetch}, 'return {getZoomAccessToken,resolveZoomMeetingHost,ZoomHostConfigurationError,getZoomMeeting,updateZoomMeeting,createZoomMeeting,deleteZoomMeeting,deleteZoomMeetingOccurrence,listZoomUsers,listZoomMeetings,ZOOM_ACCOUNT_1,ZOOM_ACCOUNT_2,ZoomApiError,zoomLifecycleV3Enabled,patchZoomMeetingOccurrence};');
-  const sync = compile(strip(syncSource), {...classFeedback,...h.deps,...zoom,...recurrence,...lifecycle,...importModel,shouldReconcileZoomSlot}, 'return {prepareZoomClassImport,reconcileZoomClassSlots,runZoomAccountMigrations,recoverTarranZoomHost,recoverCreatedZoomHost,ZoomMigrationError,syncZoomClassMeetingNames,safeReconcileZoomClassMeeting,removeZoomClassOccurrence,restoreZoomClassOccurrence};');
+  const sync = compile(strip(syncSource), {...classFeedback,...h.deps,...zoom,...recurrence,...lifecycle,...importModel,shouldReconcileZoomSlot,planSharedZoomAddition,verifySharedZoomAddition}, 'return {prepareZoomClassImport,reconcileZoomClassSlots,runZoomAccountMigrations,recoverTarranZoomHost,recoverCreatedZoomHost,ZoomMigrationError,syncZoomClassMeetingNames,safeReconcileZoomClassMeeting,removeZoomClassOccurrence,restoreZoomClassOccurrence};');
   const oneOff = compile(strip(oneOffSource), {...h.deps,...zoom}, 'return {createOrVerifyZoomBookingMeeting,savedZoomReplacementHost};');
   const deps = {...classFeedback,...h.deps,...auth,...zoom,...sync,...oneOff,...permissions,...scheduling,...replacement,...occupancy,...accounts,...projection,...importModel,mapWithConcurrency};
   const app = compile(strip(appSource), deps, 'return {POST,GET};');

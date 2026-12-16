@@ -1223,8 +1223,10 @@ export async function POST(request: Request) {
         const platform = firstSlot ? { platformType: firstSlot.platformType, platformOtherName: firstSlot.platformOtherName } : normalizePlatform(body.platformType, body.platformOtherName);
         const team = [...new Set([...(assignedTeacherId ? [assignedTeacherId] : []), ...requestedTeam])];
         await validateTeachingTeam(db, body.teacherIds, team, slots);
+        const newSlotIds = new Set<string>();
         for (const slot of slots ?? []) {
           const owner = await db.prepare("SELECT class_id FROM class_weekly_slots WHERE id=? LIMIT 1").bind(slot.id).first<Record<string, unknown>>();
+          if (!owner) newSlotIds.add(slot.id);
           if (owner && String(owner.class_id) !== classId) throw new Response(JSON.stringify({ error: "Weekly Slot not found for this Class." }), { status: 403 });
         }
         const legacySourceSlots = (slots ?? []).filter((slot) => slot.legacyMappingSource && slot.platformType === "ZOOM");
@@ -1275,6 +1277,46 @@ export async function POST(request: Request) {
               && String(previous?.provider_account_key ?? "") === String(slot.providerAccountKey ?? "");
           })
           && (slots ?? []).some((slot) => String(previousById.get(slot.id)?.end_date ?? "").slice(0, 10) !== String(slot.endDate ?? ""));
+        // A new slot can opt into a proven existing series automatically. A
+        // pending marker is not a provider link: only Zoom read-back activates it.
+        // Existing/unmapped/re-enabled slots and mixed account/schedule edits
+        // retain their original reconciliation paths.
+        const sharedAdditions = new Map<string, string>();
+        if (slots && newSlotIds.size) {
+          const eligible = slots.filter(slot => newSlotIds.has(slot.id) && slot.status === "ACTIVE" && slot.platformType === "ZOOM");
+          const unchanged = previousSlots.every(previous => {
+            const submitted = slots.find(slot => slot.id === String(previous.id));
+            return submitted?.status === "ACTIVE" && !changedZoomSlotIds.includes(submitted.id)
+              && submitted.platformType === previous.platform_type;
+          });
+          if (eligible.length && unchanged && previousSlots.some(previous => eligible.some(slot =>
+            previous.platform_type === "ZOOM" && previous.provider_account_key === slot.providerAccountKey
+            && String(previous.start_time).slice(0,5) === slot.startTime.slice(0,5)
+            && String(previous.end_time).slice(0,5) === slot.endTime.slice(0,5)
+            && Number(previous.weekday) !== slot.weekday))) {
+            const linked = (await db.prepare("SELECT provider_account_key,zoom_meeting_id,class_slot_id,zoom_host_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' AND class_slot_id IS NOT NULL").bind(classId).all<Record<string, unknown>>()).results;
+            for (const slot of eligible) {
+              const matches = linked.filter(mapping => {
+                if (mapping.provider_account_key !== slot.providerAccountKey || mapping.reconciliation_state !== "MATCHED"
+                  || !mapping.zoom_host_id || !/^\d+$/.test(String(mapping.zoom_meeting_id))) return false;
+                const members = previousSlots.filter(previous => previous.provider_account_key === mapping.provider_account_key
+                  && (String(previous.external_resource_id) === String(mapping.zoom_meeting_id)
+                    || previous.external_resource_id === `zoom-series:${String(mapping.zoom_meeting_id)}:slot:${String(previous.id)}`));
+                return members.length > 0 && members.some(member => String(member.id) === String(mapping.class_slot_id))
+                  && members.every(member => Number(member.weekday) !== slot.weekday
+                    && String(member.start_time).slice(0,5) === slot.startTime.slice(0,5)
+                    && String(member.end_time).slice(0,5) === slot.endTime.slice(0,5));
+              });
+              if (matches.length === 1) sharedAdditions.set(slot.id, `zoom-share:${String(matches[0].zoom_meeting_id)}:slot:${slot.id}`);
+            }
+          }
+        }
+        // An unresolved extension must be retried before changing its schedule
+        // or account. Keep the saved class readable; do not create a second meeting.
+        if (slots && previousSlots.some(previous => String(previous.external_resource_id).startsWith("zoom-share:"))
+          && (changedZoomSlotIds.length || previousSlots.some(previous => !slots.some(slot => slot.id === String(previous.id) && slot.status === "ACTIVE")))) {
+          return Response.json({ error: "Retry the pending shared Zoom setup before changing Weekly Schedules." }, { status: 409 });
+        }
         // Zoom cross-account moves are recorded as durable migration requests in
         // the same batch as the save; the provider work runs in the Zoom sync step.
         const accountChanged = (slots ?? []).some((slot) => slot.platformType === "ZOOM" && previousById.has(slot.id)
@@ -1287,6 +1329,9 @@ export async function POST(request: Request) {
         }) : { inserts: [], updates: [] };
         if (migrationPlan.error) return Response.json({ error: migrationPlan.error.message }, { status: migrationPlan.error.status });
         const relationshipWrites = slots ? v2RelationshipStatements(db, classId, team, slots, true) : [];
+        for (const [slotId, reference] of sharedAdditions) relationshipWrites.push(db.prepare(
+          "UPDATE class_slot_provider_mappings SET external_resource_id=?,status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND external_resource_id=?")
+          .bind(reference, slotId, `slot:${slotId}`));
         for (const receipt of migrationPlan.inserts ?? []) relationshipWrites.push(db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,?,'CLASS',?,?) ON CONFLICT(id) DO NOTHING")
           .bind(receipt.id, user.id, ZOOM_ACCOUNT_MIGRATION_ACTION, classId, JSON.stringify(receipt.state)));
         for (const receipt of migrationPlan.updates ?? []) relationshipWrites.push(db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND action=? AND metadata=?")
