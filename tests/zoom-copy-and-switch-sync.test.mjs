@@ -212,3 +212,44 @@ test('Class Save feedback keeps account-switch success apart from schedule-sync 
   // Older responses without zoomScheduleSync.
   assert.equal(zoomSyncNotice({zoomSync:'FAILED',zoomMigrations:[committed]}), 'Zoom account switched to Zoom Account 3. Zoom schedule sync failed. Retry Zoom setup from Class details.');
 });
+
+
+// Edit Class shared addition: actual route, DB relationship writes, reconciler,
+// provider mock and read-back. The other account has the same numeric ID and
+// must remain entirely untouched.
+for (const loseResponse of [false,true]) test(`Edit Class shared slot extends one exact series without duplicate meetings (lost PATCH response: ${loseResponse})`, async t => {
+  const h=await zoomRepairFixture(t);
+  const first=h.deps.addDays(h.today,1), second=h.deps.addDays(h.today,2);
+  const weekday=date=>new Date(date+"T00:00:00Z").getUTCDay();
+  await h.exec("UPDATE class_weekly_slots SET start_date=?,weekday=? WHERE id='qa-fixed-slot'",[first,weekday(first)]);
+  await h.exec("UPDATE lesson_instances SET lesson_date=? WHERE id='qa-fixed-occ'",[h.deps.addDays(h.today,-7)]);
+  await h.exec("UPDATE lesson_instances SET lesson_date=? WHERE id='qa-zoom-source'",[h.deps.addDays(h.today,-14)]);
+  const parent=h.meetings.get("ZOOM_ACCOUNT_1:5151");
+  parent.start_time=first+"T09:00:00+08:00";
+  parent.recurrence={type:2,repeat_interval:1,weekly_days:String(weekday(first)+1),end_times:4};
+  parent.occurrences=Array.from({length:4},(_,i)=>({occurrence_id:"original-"+i,start_time:h.deps.addDays(first,7*i)+"T09:00:00+08:00",duration:60,status:"available"}));
+  const other=structuredClone(h.meetings.get("ZOOM_ACCOUNT_2:5151")), originalLink=parent.join_url, last=parent.occurrences.at(-1).start_time;
+  const submitted=await slots(h);
+  submitted.push({id:"qa-added-shared",startDate:second,startTime:"09:00",endTime:"10:00",platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_1",assignmentMode:"FIXED",teacherIds:["qa-junwei"],status:"ACTIVE"});
+  const saved=await h.call("qa-admin","app",{action:"edit_class",classId:"qa-fixed",name:"QA Zoom",subject:"Math",teacherIds:["qa-junwei","qa-ngck"],startDate:h.today,startTime:"09:00",endTime:"10:00",calendarSyncEnabled:false,weeklySlots:submitted});
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  const member=async()=>plain((await h.exec("SELECT external_resource_id,status FROM class_slot_provider_mappings WHERE slot_id='qa-added-shared'")).results[0]);
+  assert.deepEqual(await member(),{external_resource_id:"zoom-share:5151:slot:qa-added-shared",status:"DISABLED"});
+  assert.equal(method(h,"PATCH").length,0);
+  if(loseResponse) h.losePatchResponse();
+  const firstSync=await sync(h,saved.body.changedZoomSlotIds);
+  if(loseResponse){
+    assert.equal(firstSync.status,502,JSON.stringify(firstSync.body));
+    assert.equal((await member()).status,"DISABLED");
+    const recovered=await retry(h);
+    assert.equal(recovered.status,200,JSON.stringify(recovered.body));
+  } else assert.equal(firstSync.status,200,JSON.stringify(firstSync.body));
+  assert.deepEqual(await member(),{external_resource_id:"zoom-series:5151:slot:qa-added-shared",status:"ACTIVE"});
+  assert.equal(parent.join_url,originalLink);
+  assert.equal(Date.parse(parent.occurrences.at(-1).start_time),Date.parse(last));
+  assert.deepEqual(h.meetings.get("ZOOM_ACCOUNT_2:5151"),other);
+  assert.equal(method(h,"PATCH").length,1);
+  assert.equal(method(h,"POST").length,0);assert.equal(method(h,"DELETE").length,0);
+  const again=await sync(h,saved.body.changedZoomSlotIds);
+  assert.equal(again.status,200,JSON.stringify(again.body));assert.equal(method(h,"PATCH").length,1);
+});
