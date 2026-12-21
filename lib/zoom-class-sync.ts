@@ -572,6 +572,9 @@ async function reconcileAddedZoomSlots(mapping: Row, members: Row[], additions: 
       if (!linked) throw new Error("zoom_shared_addition_unverified");
     };
     await assertFrame();
+    // A per-lesson Zoom receipt alone does not block: a Soft Cancel/Restore
+    // never touched Zoom, and a real cancel, moved time or borrowed occurrence
+    // is refused by the planner's read of the actual future occurrences.
     // Published Extra loans may have released the series lock, but still own
     // their occurrence until the return is verified. A whole-series PATCH
     // also cannot safely regenerate a future cancelled/moved/restored lesson.
@@ -585,7 +588,6 @@ async function reconcileAddedZoomSlots(mapping: Row, members: Row[], additions: 
     const exceptions = await db.prepare(`SELECT 1 FROM lesson_instances li WHERE li.class_id=? AND li.class_slot_id IN (${placeholders})
       AND li.lesson_date>=? AND (li.status IN ('CANCELLED','REPLACED') OR li.substitute_teacher_id IS NOT NULL
         OR (li.type!='REGULAR' AND li.status NOT IN ('COMPLETED','CANCELLED'))
-        OR EXISTS(SELECT 1 FROM audit_logs a WHERE a.id IN ('zoom-v3-resource:'||li.id,'zoom-restored-provider:'||li.id,'zoom-extra-source:'||li.id))
         OR EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED'))
         OR EXISTS(SELECT 1 FROM zoom_booking_requests b WHERE b.class_id=li.class_id AND b.lesson_type='REPLACEMENT'
           AND b.status IN ('PENDING','BOOKED') AND (b.original_lesson_id=li.id OR (b.original_lesson_id IS NULL AND b.original_occurrence_date=li.lesson_date)))) LIMIT 1`)
