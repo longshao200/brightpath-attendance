@@ -1898,8 +1898,8 @@
       "todo": 0
     },
     "tests/zoom-import-interaction-performance.test.mjs": {
-      "tests": 6,
-      "passed": 6,
+      "tests": 7,
+      "passed": 7,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
