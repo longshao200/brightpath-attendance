@@ -88,24 +88,48 @@ async function loadProviderAccount(providerAccountKey: ZoomProviderAccountKey) {
     if (pageToken) seenPageTokens.add(pageToken);
   } while (pageToken);
   const listedEntries = meetings.map((meeting) => ({ host, hostIndex: 0, meeting }));
-  const hydratedEntries = await mapWithConcurrency(listedEntries, ZOOM_REQUEST_CONCURRENCY, async ({ host, hostIndex, meeting: listedMeeting }) => {
+  // One account per loader invocation. Share in-flight reads across pages,
+  // never the listed rows (each row is its own fallback on provider failure).
+  async function readDetail(parentMeetingId: string) {
+    try {
+      const detailedMeeting = (await getZoomMeeting(providerAccountKey, token, Number(parentMeetingId))).data;
+      if (String(detailedMeeting.id) !== parentMeetingId || detailedMeeting.host_id !== host.id) return null;
+      logRecurrenceShape("detail", detailedMeeting as unknown as Row);
+      return detailedMeeting;
+    } catch (error) {
+      logGetFailure("get_zoom_meeting_details", error, { hostIndex: 0 });
+      return undefined;
+    }
+  }
+  const details = new Map<string, ReturnType<typeof readDetail>>();
+  const started = Date.now();
+  let eligibleRows = 0;
+  const hydratedEntries = await mapWithConcurrency(listedEntries, ZOOM_REQUEST_CONCURRENCY, async ({ host, meeting: listedMeeting }) => {
     logRecurrenceShape("list", listedMeeting as unknown as Row);
     const listed = listedMeeting as unknown as Row;
     const parentMeetingId = listed.parent_meeting_id ?? listed.recurring_meeting_id ?? listed.id;
     if (listedMeeting.type === 8 && Number.isSafeInteger(Number(parentMeetingId))) {
-      try {
-        const detailedMeeting = (await getZoomMeeting(providerAccountKey, token, Number(parentMeetingId))).data;
-        if (String(detailedMeeting.id) !== String(parentMeetingId) || detailedMeeting.host_id !== host.id) {
-          return null;
-        }
-        logRecurrenceShape("detail", detailedMeeting as unknown as Row);
+      eligibleRows++;
+      const id = String(parentMeetingId);
+      let pending = details.get(id);
+      if (!pending) {
+        pending = readDetail(id);
+        details.set(id, pending);
+      }
+      const detailedMeeting = await pending;
+      if (detailedMeeting === null) return null;
+      if (detailedMeeting) {
         return { host, meeting: detailedMeeting };
-      } catch (error) {
-        logGetFailure("get_zoom_meeting_details", error, { hostIndex });
       }
     }
     return { host, meeting: listedMeeting };
   });
+  if (typeof env !== "undefined" && (env as unknown as { ENVIRONMENT?: string }).ENVIRONMENT === "staging") {
+    console.info("zoom_import_detail_summary", {
+      providerAccountKey, eligibleRows, detailRequests: details.size,
+      avoidedRequests: eligibleRows - details.size, durationMs: Date.now() - started,
+    });
+  }
   return hydratedEntries.flatMap((entry) => {
     if (!entry) return [];
     const { host, meeting } = entry;
