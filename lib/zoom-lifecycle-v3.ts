@@ -68,7 +68,8 @@ async function framesFor(lesson: Row, actorId: string, booking?: Row, original?:
   for(const target of [lesson,original].filter(Boolean) as Row[]){
     add('audit_logs',"SELECT * FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'",[pointerKey(target.id)],false);
   }
-  if(resource?.meetingType===2)add('audit_logs',"SELECT * FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'",[`zoom-restored-provider:${resource.restoreLessonId}`]);
+  // Only a Restore-created one-off carries an ownership receipt; an original one-time meeting has none.
+  if(resource?.meetingType===2&&resource.restoreLessonId)add('audit_logs',"SELECT * FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'",[`zoom-restored-provider:${resource.restoreLessonId}`]);
   // One transaction/connection for independent snapshots, rather than opening
   // a connection and BEGIN/SET/COMMIT for every row on Hyperdrive.
   const results=await db.batch(reads.map(read=>db.prepare(read.sql).bind(...read.values)));
@@ -114,6 +115,8 @@ async function resolve(lesson: Row, allowRestored=false): Promise<Pointer> {
   if(!meeting)return blocked('The original recurring meeting is unavailable.');
   if(resource.joinUrl&&resource.joinUrl!==meeting.join_url)return blocked('The original Regular Join Link changed.');
   resource.joinUrl=meeting.join_url;
+  // A one-time Zoom meeting (type 2) has no occurrence selector; label it so identity() does not expect a recurring series.
+  if(!restoredRow&&meeting.type===2)resource.meetingType=2;
   const schedule=zoomV3Schedule(lesson);
   // Legacy deleted occurrences lack a trustworthy original link/host receipt.
   if(lesson.status==='CANCELLED')return blocked('Original V3 cancellation identity/link receipt is missing. Exact recovery is unsupported.');

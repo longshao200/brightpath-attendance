@@ -98,3 +98,13 @@ test('an ongoing Regular without Attendance can Soft Cancel and Restore until it
  const f=await setup(t),{h}=f;await h.exec("UPDATE auth_sessions SET expires_at='2099-12-31T00:00:00Z'");t.mock.timers.enable({apis:['Date'],now:Date.parse(`${h.date}T09:15:00+08:00`)});
  assert.equal((await f.cancel()).status,200);assert.equal((await f.restore()).status,200);assert.deepEqual(writes(h),[]);assert.deepEqual(f.meeting,f.initial);
 });
+for(const v3 of [false,true])test(`one-time Zoom meeting (type 2) Soft Cancels and Restores without Zoom writes (V3=${v3})`,async t=>{
+ const f=await setup(t,false,'ZOOM_ACCOUNT_1',v3),{h}=f,[occurrence]=f.meeting.occurrences;
+ // Zoom returns a one-time meeting as type 2 with no recurrence or occurrences.
+ Object.assign(f.meeting,{type:2,start_time:occurrence.start_time,duration:occurrence.duration});delete f.meeting.recurrence;delete f.meeting.occurrences;
+ const initial=structuredClone(f.meeting);
+ const cancelled=await f.cancel();assert.equal(cancelled.status,200,JSON.stringify(cancelled));assert.equal(cancelled.body.softCancelled,true);
+ assert.equal((await row(h,f.id)).status,'CANCELLED');assert.equal((await f.cancel()).status,200);
+ const restored=await f.restore();assert.equal(restored.status,200,JSON.stringify(restored));assert.equal((await row(h,f.id)).status,'ACTIVE');
+ assert.deepEqual(writes(h),[]);assert.deepEqual(f.meeting,initial);
+});
