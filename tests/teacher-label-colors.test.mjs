@@ -127,6 +127,7 @@ test('TeacherColorLabel renders the resolved color as inline style', () => {
   const display = buildTeacherDisplay({teachers, weeklySlots:[{id:'s',class_id:'c',assignment_mode:'TEAM'}],
     classTeachers:['a','b','a'].map(teacher_id => ({class_id:'c',teacher_id}))}, id => teacherLabelColor(colors,id));
   const row = {type:'REGULAR',class_id:'c',class_slot_id:'s'};
+  assert.deepEqual(display.team('c').map(m=>m.id), ['a'], 'Class team exposes only the first saved Teacher');
   const members = display.lesson(row);
   assert.deepEqual(members.map(m=>m.id), ['a']);
   const html = renderToStaticMarkup(createElement(TeacherChips,{members,compact:true}));
@@ -255,7 +256,7 @@ for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'
   const admin = await load('qa-admin');
   const teacher = await load('qa-outsider');
   const byId = rows => Object.fromEntries(rows.map(row => [row.id, row]));
-  const mapped = admin.find(row => row.username === accountFor('#FFF2CC'));
+  const mapped = admin.find(row => row.username === accountFor('#FFD6DF'));
   assert.ok(mapped);
   assert.equal(byId(admin)[mapped.id].username, accountFor('#FFF2CC'), 'Main Admin projection unchanged');
   for (const rows of [admin, teacher]) {
