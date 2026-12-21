@@ -241,6 +241,7 @@ test('app API sends label_color to Teacher sessions without exposing other Teach
   const route = read('app/api/app/route.ts');
   assert.match(route, /\(SELECT a\.username FROM accounts a WHERE a\.teacher_id=teachers\.id LIMIT 1\) AS label_username/);
   assert.match(route, /teachers: \(teachers\.results as Record<string, unknown>\[\]\)\.map\(\(\{ label_username, \.\.\.row \}\) => withTeacherLabelColor\(row, label_username \?\? row\.username\)\)/);
+  assert.match(route, /SELECT ct\.class_id,ct\.teacher_id,t\.english_name AS teacher_name,t\.status AS teacher_status[\s\S]*ORDER BY ct\.class_id,ct\.created_at,ct\.teacher_id/);
   const teacherQuery = route.slice(route.indexOf(': db.prepare(`SELECT id,english_name,chinese_name,email,phone,status'), route.indexOf("FROM teachers WHERE status='ACTIVE' ORDER BY english_name`).all()"));
   assert.doesNotMatch(teacherQuery, /a\.username,|\busername AS username/);
 });
