@@ -29,7 +29,7 @@ const edit=(f,slots=f.body.weeklySlots,name=f.body.name)=>f.h.call('ngck','app',
 const sync=(f,changedZoomSlotIds)=>f.h.call('ngck','app',{action:'sync_saved_class_zoom',classId:f.classId,...(changedZoomSlotIds===undefined?{}:{changedZoomSlotIds})});
 const retry=f=>f.h.call('ngck','app',{action:'retry_zoom_class_setup',classId:f.classId});
 
-for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`${postgres?'PostgreSQL':'SQLite'} ${account}: multi-day import, repeated/concurrent retry, ordinary refresh and Edit preserve one exact resource`,async t=>{
+for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4'])test(`${postgres?'PostgreSQL':'SQLite'} ${account}: multi-day import, repeated/concurrent retry, ordinary refresh and Edit preserve one exact resource`,async t=>{
   const f=await imported(t,account,postgres),{h}=f;
   const slots=await h.exec('SELECT slot_id,external_resource_id,status FROM class_slot_provider_mappings WHERE slot_id IN (?,?) ORDER BY slot_id',f.body.weeklySlots.map(s=>s.id));
   assert.equal(slots.results.length,2);assert.ok(slots.results.every(s=>s.status==='ACTIVE'));
@@ -55,7 +55,7 @@ for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_
   assert.deepEqual(await h.exec('SELECT * FROM lesson_calendar_links ORDER BY id'),calendar);assert.equal(h.providerCalls(),0);
 });
 
-for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`${account}: shared schedule Edit patches one recurring resource, keeps both weekdays, and retries a lost PATCH response without POST`,async t=>{
+for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4'])test(`${account}: shared schedule Edit patches one recurring resource, keeps both weekdays, and retries a lost PATCH response without POST`,async t=>{
   const f=await imported(t,account),{h}=f;
   const slots=f.body.weeklySlots.map(s=>({...s,startTime:'19:00',endTime:'20:00'}));
   const saved=await edit(f,slots);assert.equal(saved.status,200);
@@ -226,7 +226,7 @@ for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'}: le
   assert.deepEqual(await h.exec('SELECT * FROM attendance_records ORDER BY id'),history);
 });
 
-for(const [account,meetingId] of [['ZOOM_ACCOUNT_1','9292'],['ZOOM_ACCOUNT_2','9191']])test(`same-name exact identity import ${account}/${meetingId} creates an independent Class and cannot duplicate ownership`,async t=>{
+for(const [account,meetingId] of [['ZOOM_ACCOUNT_1','9292'],['ZOOM_ACCOUNT_4','9191']])test(`same-name exact identity import ${account}/${meetingId} creates an independent Class and cannot duplicate ownership`,async t=>{
   const f=await imported(t),{h}=f;
   h.meetings.set(`${account}:${meetingId}`,{...structuredClone(h.meetings.get('ZOOM_ACCOUNT_1:9191')),id:Number(meetingId),join_url:`https://zoom.us/j/${meetingId}`});
   const draft=constructZoomClassPrefill({providerAccountKey:account,meetingId,hostId:'qa-host',topic:f.body.name,weeklySchedules:f.body.weeklySlots.map(s=>({startDate:s.startDate,startTime:s.startTime,endTime:s.endTime}))},()=>crypto.randomUUID());

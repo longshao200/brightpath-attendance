@@ -23,7 +23,7 @@ for(const postgres of [false,true])for(const actor of ['qa-admin','ngck'])test(`
  const missing=await h.call(actor,'zoom-schedule');assert.equal(missing.status,200);assert.deepEqual(missing.body.replacementSourceLessons.filter(row=>row.class_id==='qa-fixed'),[],'unmapped Zoom sources are never offered');
 });
 
-for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`Extra approve for actual imported class keeps provider verification and calendar gates (${account}, ${postgres?'Postgres':'SQLite'})`,async t=>{
+for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4'])test(`Extra approve for actual imported class keeps provider verification and calendar gates (${account}, ${postgres?'Postgres':'SQLite'})`,async t=>{
  const h=await zoomRepairFixture(t,postgres);
  const day=h.date,meetingId='9191';
  h.meetings.set(`${account}:${meetingId}`,{id:9191,host_id:'qa-host',topic:'Imported Math',type:8,timezone:'Asia/Kuala_Lumpur',start_time:`${day}T18:00:00+08:00`,duration:60,join_url:'https://zoom.us/j/9191',recurrence:{type:2,repeat_interval:1,weekly_days:String(new Date(day+'T00:00:00Z').getUTCDay()+1),end_times:50},occurrences:[]});

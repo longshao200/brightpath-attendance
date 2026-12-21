@@ -27,17 +27,17 @@ function configure(h) {
   }
 }
 
-for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'} Import routes shared-tenant hosts and preserves all four provider identities through save`, async t => {
+for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'} Import routes shared-tenant hosts and preserves the three selectable provider identities through save`, async t => {
   const h = await zoomRepairFixture(t, postgres);
   configure(h);
   const original = await h.identity();
   const preview = await h.call('qa-admin', 'zoom-import');
   assert.equal(preview.status, 200);
   assert.equal(preview.body.partial, false);
-  assert.equal(preview.body.meetings.length, 4);
+  assert.equal(preview.body.meetings.length, 3);
   assert.deepEqual(h.calls.filter(c => /\/users\/[^/]+\/meetings$/.test(c.path)).map(c => [c.account, c.path]).sort(),
-    [1, 2, 3, 4].map(slot => [account(slot), `/v2/users/host-${slot}/meetings`]).sort());
-  for (const slot of [1, 2, 3, 4]) {
+    [1, 4, 3].map(slot => [account(slot), `/v2/users/host-${slot}/meetings`]).sort());
+  for (const slot of [1, 4, 3]) {
     const row = preview.body.meetings.find(row => row.providerAccountKey === account(slot));
     assert.equal(row.hostId, host(slot).id);
     assert.equal(row.meetingId, String(9100 + slot));
@@ -91,7 +91,7 @@ test('Import Preview collects every meeting page for each resolved provider host
     return { meetings: [pagedMeeting(key, 103), { ...pagedMeeting(key, 104), host_id: 'wrong-host' }], nextPageToken: '' };
   });
   assert.equal(body.partial, false);
-  for (const slot of [1, 2, 3, 4]) {
+  for (const slot of [1, 4, 3]) {
     const key = account(slot);
     assert.deepEqual(calls.filter(([provider]) => provider === key).map(([, cursor]) => cursor), [undefined, 'second', 'last']);
     assert.deepEqual(body.meetings.filter(row => row.providerAccountKey === key).map(row => [row.meetingId, row.hostId]),
@@ -106,8 +106,8 @@ test('Import Preview stops at the final meeting page even when that page is empt
     return { meetings: [] };
   });
   assert.equal(body.partial, false);
-  assert.equal(body.meetings.length, 4);
-  for (const slot of [1, 2, 3, 4]) assert.deepEqual(calls.filter(([key]) => key === account(slot)).map(([, cursor]) => cursor), [undefined, 'final']);
+  assert.equal(body.meetings.length, 3);
+  for (const slot of [1, 4, 3]) assert.deepEqual(calls.filter(([key]) => key === account(slot)).map(([, cursor]) => cursor), [undefined, 'final']);
 });
 
 test('Import Preview rejects repeated meeting pagination tokens without returning incomplete account candidates', async () => {
@@ -120,7 +120,7 @@ test('Import Preview rejects repeated meeting pagination tokens without returnin
     assert.equal(body.partial, true);
     assert.equal(body.accounts.find(row => row.providerAccountKey === account(3)).status, 'ERROR');
     assert.ok(body.meetings.every(row => row.providerAccountKey !== account(3)));
-    assert.equal(body.meetings.length, 3);
+    assert.equal(body.meetings.length, 2);
     assert.deepEqual(calls.filter(([key]) => key === account(3)).map(([, cursor]) => cursor),
       cycle ? [undefined, 'repeat', 'cycle'] : [undefined, 'repeat']);
   }
@@ -136,7 +136,7 @@ test('Import Preview reports a later meeting page API failure and discards that 
   assert.equal(body.partial, true);
   assert.equal(body.accounts.find(row => row.providerAccountKey === account(3)).status, 'ERROR');
   assert.ok(body.meetings.every(row => row.providerAccountKey !== account(3)));
-  assert.equal(body.meetings.length, 3);
+  assert.equal(body.meetings.length, 2);
   assert.deepEqual(calls.filter(([key]) => key === account(3)).map(([, cursor]) => cursor), [undefined, 'failed-page']);
 });
 
@@ -144,7 +144,7 @@ test('Import fails closed for missing, ambiguous, inactive and ineligible hosts 
   const h = await zoomRepairFixture(t);
   configure(h);
   const before = await snapshot(h);
-  for (const slot of [1, 2, 3, 4]) {
+  for (const slot of [1, 4, 3]) {
     const key = account(slot), intended = host(slot);
     const validUsers = h.usersByAccount.get(key);
     for (const users of [[], [intended, { ...intended, id: 'duplicate' }],
@@ -177,7 +177,11 @@ for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'
       const saved = await h.call('qa-admin', 'app', { action: 'add_class', ...draft,
         teacherIds: ['qa-ngck'], subject: 'Math', startDate: h.date, calendarSyncEnabled: false });
       assert.ok(saved.status >= 400, JSON.stringify(saved));
-      assert.match(saved.body.error, /host is required|identity changed/i);
+      if (slot === 2) {
+        assert.equal(saved.status, 400);
+        assert.match(saved.body.error, /imported Zoom meeting identity/);
+        assert.ok(h.calls.every(c => c.account !== key));
+      } else assert.match(saved.body.error, /host is required|identity changed/i);
       assert.deepEqual(await snapshot(h), before);
     }
   }
