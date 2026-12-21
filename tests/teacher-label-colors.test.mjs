@@ -256,14 +256,14 @@ for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'
   const admin = await load('qa-admin');
   const teacher = await load('qa-outsider');
   const byId = rows => Object.fromEntries(rows.map(row => [row.id, row]));
-  const mapped = admin.find(row => row.username === accountFor('#FFD6DF'));
+  const mapped = admin.find(row => row.username === accountFor('#FFF59D'));
   assert.ok(mapped);
   assert.equal(byId(admin)[mapped.id].username, accountFor('#FFF2CC'), 'Main Admin projection unchanged');
   for (const rows of [admin, teacher]) {
     const rowsById = byId(rows);
-    assert.equal(rowsById[mapped.id].label_color, '#FFD6DF');
+    assert.equal(rowsById[mapped.id].label_color, '#FFF59D');
     assert.equal(rowsById['qa-outsider'].label_color, null, 'username without an approved color stays neutral');
-    assert.equal(teacherLabelColor(buildTeacherLabelColorIndex(rows), mapped.id).background, '#FFD6DF');
+    assert.equal(teacherLabelColor(buildTeacherLabelColorIndex(rows), mapped.id).background, '#FFF59D');
   }
   for (const row of teacher) { assert.equal('username' in row, false, 'Teacher session never receives usernames'); assert.equal('label_username' in row, false); }
 });
