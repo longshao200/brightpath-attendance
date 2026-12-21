@@ -700,7 +700,7 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
   const db = getDb();
   await clearArchiveCleanupReceipts(classId);
   let providerRequests = 0;
-  const desired = await db.prepare(`SELECT ws.id AS class_slot_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,ws.platform_type,ws.status,
+  const desired = await db.prepare(`SELECT ws.id AS class_slot_id,ws.weekday,ws.start_date,ws.end_date,ws.start_time,ws.end_time,ws.platform_type,ws.status,
     c.id AS class_id,c.name,c.subject,pm.provider_account_key,pm.status AS provider_mapping_status,pm.external_resource_id
     FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
     LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'

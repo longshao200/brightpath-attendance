@@ -102,3 +102,53 @@ test("shared addition accepts a complete end-date bounded series without losing 
   const plan=planSharedZoomAddition(series,owner,[monday],[wednesday],fixedNow);
   assert.equal(plan.dates.at(-1),"2027-01-04");
 });
+
+// Shared series range: Zoom runs from the first future date to the latest slot
+// End Date (extended if needed, never shortened); lessons follow each slot.
+const rangeNow = Date.parse("2026-12-21T10:00:00+08:00");
+const rangeOwner = {zoom_meeting_id:"8951",zoom_host_id:"host"};
+const tuesday = {weekday:2,start_date:"2026-12-22",end_date:"2026-12-22",start_time:"11:30",end_time:"13:30"};
+const wedFrom23 = {weekday:3,start_date:"2026-12-23",end_date:"2026-12-25",start_time:"11:30",end_time:"13:30"};
+function rangeSeries(dates, days="3") {
+  return {id:8951,host_id:"host",join_url:"https://zoom.us/j/8951",type:8,topic:"BA · Math",timezone:"Asia/Kuala_Lumpur",
+    duration:120,recurrence:{type:2,repeat_interval:1,weekly_days:days,end_times:dates.length},
+    occurrences:dates.map((date,i)=>({occurrence_id:String(i+1),start_time:date+"T11:30:00+08:00",duration:120,status:"available"}))};
+}
+test("shared addition extends the Zoom series past its original expiry to the latest slot End Date", () => {
+  const plan=planSharedZoomAddition(rangeSeries(["2026-12-22"]),rangeOwner,[tuesday],[wedFrom23],rangeNow);
+  assert.deepEqual(plan.dates,["2026-12-22","2026-12-23"]);
+  assert.equal(plan.input.recurrence.weeklyDays,"3,4");
+  assert.equal(plan.input.recurrence.endTimes,2);
+  assert.equal(plan.input.type,undefined);
+  assert.doesNotThrow(()=>verifySharedZoomAddition(rangeSeries(plan.dates,"3,4"),plan,rangeNow));
+});
+test("Zoom range may hold a weekday after its own slot End Date", () => {
+  const plan=planSharedZoomAddition(rangeSeries(["2026-12-22"]),rangeOwner,[tuesday],[{...wedFrom23,end_date:"2026-12-30"}],rangeNow);
+  assert.deepEqual(plan.dates,["2026-12-22","2026-12-23","2026-12-29","2026-12-30"]);
+});
+test("an earlier slot End Date never shortens the original Zoom series", () => {
+  const original=["2026-12-22","2026-12-29","2027-01-05"];
+  const plan=planSharedZoomAddition(rangeSeries(original),rangeOwner,[tuesday],[wedFrom23],rangeNow);
+  assert.equal(plan.dates.at(-1),"2027-01-05");
+  assert.deepEqual(plan.dates,["2026-12-22","2026-12-23","2026-12-29","2026-12-30","2027-01-05"]);
+});
+test("addition whose End Date precedes its first natural date is refused", () => {
+  assert.throws(()=>planSharedZoomAddition(rangeSeries(["2026-12-22"]),rangeOwner,[tuesday],[{...wedFrom23,end_date:"2026-12-22"}],rangeNow),/unverified/);
+});
+test("a future one-time meeting is converted in place to a weekly series", () => {
+  const oneTime={id:8951,host_id:"host",join_url:"https://zoom.us/j/8951",type:2,topic:"BA · Math",timezone:"Asia/Kuala_Lumpur",duration:120,start_time:"2026-12-22T03:30:00Z"};
+  const plan=planSharedZoomAddition(oneTime,rangeOwner,[tuesday],[wedFrom23],rangeNow);
+  assert.equal(plan.input.type,8);
+  assert.equal(plan.meetingId,"8951");
+  assert.equal(plan.joinUrl,"https://zoom.us/j/8951");
+  assert.deepEqual(plan.dates,["2026-12-22","2026-12-23"]);
+  assert.doesNotThrow(()=>verifySharedZoomAddition(rangeSeries(plan.dates,"3,4"),plan,rangeNow));
+  for (const change of [{start_time:"2026-12-21T05:00:00Z"},{start_time:"2026-12-22T04:00:00Z"},{duration:60},{start_time:"2026-12-23T03:30:00Z"}])
+    assert.throws(()=>planSharedZoomAddition({...oneTime,...change},rangeOwner,[tuesday],[wedFrom23],rangeNow),/unverified/);
+});
+test("the Zoom update request carries the type only for an in-place conversion", async () => {
+  const api=await readFile(new URL("../lib/zoom-api.ts",import.meta.url),"utf8");
+  assert.match(api,/input\.type === undefined \? \{\} : \{ type: input\.type \}/);
+  const sync=await readFile(new URL("../lib/zoom-class-sync.ts",import.meta.url),"utf8");
+  assert.match(sync,/SELECT ws\.id AS class_slot_id,ws\.weekday,ws\.start_date,ws\.end_date,ws\.start_time/);
+});

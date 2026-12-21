@@ -74,7 +74,8 @@ export type CreateZoomMeetingInput = {
   recurrence?: { type: 2; repeatInterval: number; weeklyDays: string; endTimes: number };
 };
 
-export type UpdateZoomMeetingInput = Partial<CreateZoomMeetingInput>;
+// `type` is sent only to convert a one-time meeting (2) to a fixed-time recurring one (8) in place.
+export type UpdateZoomMeetingInput = Partial<CreateZoomMeetingInput> & { type?: 8 };
 
 /** An intentionally sparse error that is safe to record in server logs. */
 export class ZoomApiError extends Error {
@@ -305,6 +306,7 @@ export async function updateZoomMeeting(providerAccountKey: ZoomProviderAccountK
       ...(input.startTime === undefined ? {} : { start_time: input.startTime }),
       ...(input.duration === undefined ? {} : { duration: input.duration }),
       ...(input.timezone === undefined ? {} : { timezone: input.timezone }),
+      ...(input.type === undefined ? {} : { type: input.type }),
       ...(input.recurrence === undefined ? {} : { recurrence: { type: input.recurrence.type, repeat_interval: input.recurrence.repeatInterval, weekly_days: input.recurrence.weeklyDays, end_times: input.recurrence.endTimes } }),
     }),
   });
