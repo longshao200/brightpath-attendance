@@ -54,8 +54,9 @@ export function teacherLabelColorFromHex(hex: unknown): TeacherLabelColor {
   const background = hex.toUpperCase();
   return {
     background,
-    border: shade(background, 0.22),
-    accent: shade(background, 0.38),
+    // Keep the border close to the approved colour while preserving a clear edge.
+    border: shade(background, 0.12),
+    accent: shade(background, 0.25),
     text: luminance(background) >= 0.18 ? "#000000" : "#FFFFFF",
     known: true,
   };
