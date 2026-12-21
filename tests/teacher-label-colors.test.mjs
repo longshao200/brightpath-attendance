@@ -30,7 +30,7 @@ test('server-only config normalizes every default account key', () => {
   assert.ok(Object.isFrozen(TEACHER_LABEL_COLORS));
   assert.equal(teacherLabelHexForUsername('not-approved'), null);
   assert.equal(teacherLabelHexForUsername(null), null);
-  assert.deepEqual(withTeacherLabelColor({ id: 't-9', english_name: 'Yap' }, accountFor('#A8D08D')), { id: 't-9', english_name: 'Yap', label_color: '#A8D08D' });
+  assert.deepEqual(withTeacherLabelColor({ id: 't-9', english_name: 'Yap' }, accountFor('#51624A')), { id: 't-9', english_name: 'Yap', label_color: '#A8D08D' });
   assert.equal(withTeacherLabelColor({ id: 'x' }, null).label_color, null);
 });
 
@@ -39,17 +39,17 @@ const projected = (id, username, extra = {}) => withTeacherLabelColor({ id, ...e
 
 test('client resolves colors by teacher_id and server label_color, never by display name or username', () => {
   const teachers = [
-    projected('t-1', accountFor('#00FF00'), { english_name: 'Alex Tan', chinese_name: '陈' }),
-    projected('t-2', accountFor('#C9DAF8'), { english_name: 'Alex Tan', chinese_name: '陈' }),
-    projected('t-3', 'someone-else', { english_name: accountFor('#FFF2CC'), chinese_name: accountFor('#FFF2CC') }),
-    projected('t-4', accountFor('#B3E4FF'), { english_name: 'Teacher C' }),
-    { id: 't-5', english_name: 'Raw', username: accountFor('#00FFFF') },
+    projected('t-1', accountFor('#90CAF9'), { english_name: 'Alex Tan', chinese_name: '陈' }),
+    projected('t-2', accountFor('#C4B5FD'), { english_name: 'Alex Tan', chinese_name: '陈' }),
+    projected('t-3', 'someone-else', { english_name: accountFor('#FFD6DF'), chinese_name: accountFor('#FFD6DF') }),
+    projected('t-4', accountFor('#64B5F6'), { english_name: 'Teacher C' }),
+    { id: 't-5', english_name: 'Raw', username: accountFor('#26C6DA') },
   ];
   const index = buildTeacherLabelColorIndex(teachers);
-  assert.equal(teacherLabelColor(index, 't-1').background, '#00FF00');
-  assert.equal(teacherLabelColor(index, 't-2').background, '#C9DAF8', 'same-name Teachers stay distinct');
+  assert.equal(teacherLabelColor(index, 't-1').background, '#90CAF9');
+  assert.equal(teacherLabelColor(index, 't-2').background, '#C4B5FD', 'same-name Teachers stay distinct');
   assert.equal(teacherLabelColor(index, 't-3').known, false, 'a display name equal to an approved username is ignored');
-  assert.equal(teacherLabelColor(index, 't-4').background, '#B3E4FF');
+  assert.equal(teacherLabelColor(index, 't-4').background, '#64B5F6');
   assert.equal(teacherLabelColor(index, 't-5').known, false, 'the client never maps a raw username');
   assert.equal(teacherLabelColor(index, 'Alex Tan').known, false, 'a name is not a teacher_id');
 });
@@ -171,12 +171,12 @@ test('Centre Timetable colors lessons by assigned Teacher, not by class ID', () 
     lesson('d', { teacher_id: null, teacher_name: 'Teaching Team', start_time: '16:00', end_time: '17:00' }),
   ]);
   const [math, science, sameClassOtherTeacher, team] = cards(html);
-  assert.match(math, /data-teacher-color="#FFFF00"/);
-  assert.match(science, /data-teacher-color="#FFFF00"/, 'different classes of the same Teacher share a color');
-  assert.match(sameClassOtherTeacher, /data-teacher-color="#C9DAF8"/, 'same class with a different Teacher changes color');
+  assert.match(math, /data-teacher-color="#26C6DA"/);
+  assert.match(science, /data-teacher-color="#26C6DA"/, 'different classes of the same Teacher share a color');
+  assert.match(sameClassOtherTeacher, /data-teacher-color="#8C6B4F"/, 'same class with a different Teacher changes color');
   assert.match(team, /data-teacher-color="fallback"/);
   for (const card of [math, science, sameClassOtherTeacher]) assert.doesNotMatch(card, /bg-(sky|teal|violet|amber|indigo|emerald)-50/);
-  assert.match(math, /background-color:#FFFF00/);
+  assert.match(math, /background-color:#26C6DA/);
 });
 
 test('Timetable status and Attendance tones stay independent of Teacher colors', () => {
@@ -251,9 +251,9 @@ for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'
   assert.equal(byId(admin)[mapped.id].username, accountFor('#FFF2CC'), 'Main Admin projection unchanged');
   for (const rows of [admin, teacher]) {
     const rowsById = byId(rows);
-    assert.equal(rowsById[mapped.id].label_color, '#FFF2CC');
+    assert.equal(rowsById[mapped.id].label_color, '#FFD6DF');
     assert.equal(rowsById['qa-outsider'].label_color, null, 'username without an approved color stays neutral');
-    assert.equal(teacherLabelColor(buildTeacherLabelColorIndex(rows), mapped.id).background, '#FFF2CC');
+    assert.equal(teacherLabelColor(buildTeacherLabelColorIndex(rows), mapped.id).background, '#FFD6DF');
   }
   for (const row of teacher) { assert.equal('username' in row, false, 'Teacher session never receives usernames'); assert.equal('label_username' in row, false); }
 });
