@@ -552,7 +552,7 @@ export function ZoomSchedule({ lessonTeachers, teacherColor = () => TEACHER_LABE
                 const geometry = zoomScheduleGeometry(start, end);
                 if (!geometry) return null;
                 const { top, height } = geometry;
-                const members = lessonTeachers?.(row) ?? [{ id: String(row.teacher_id ?? ""), name: String(row.teacher_name ?? "Unassigned"), color: teacherColor(row.teacher_id) }];
+                const members = (lessonTeachers?.(row) ?? [{ id: String(row.teacher_id ?? ""), name: String(row.teacher_name ?? "Unassigned"), color: teacherColor(row.teacher_id) }]).slice(0, 1);
                 const rowTeacherColor = members[0].color;
                 const surface = classTeacherStyle(rowTeacherColor, members);
                 const activeColor = rowTeacherColor.known && !["PENDING", "CANCELLED", "REPLACED", "REJECTED"].includes(String(row.status));
