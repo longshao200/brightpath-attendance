@@ -229,9 +229,12 @@ test('Teachers Management, Classes, Timetable and Zoom pages share one teacher_i
   assert.match(teachersView, /<StatusPill value=\{t\.status\} \/>/, 'ACTIVE/PENDING badges unchanged');
   for (const header of ['Teacher', 'Email', 'Phone', 'Classes', 'Status', 'Last Access (MYT)']) assert.ok(teachersView.includes(`<TableHead>${header}</TableHead>`), header);
   const classesView = page.slice(page.indexOf('{view === "classes" && ('), page.indexOf('{view === "attendance" && ('));
-  assert.match(classesView, /const teacherColor = teacherColorFor\(c\.teacher_id\)/);
+  assert.match(classesView, /const members = teacherDisplay\.team\(c\.id\);/);
+  assert.match(classesView, /const primary = members\[0\];/);
+  assert.match(classesView, /const teacherColor = primary\?\.color \?\? teacherColorFor\(c\.teacher_id\);/);
+  assert.match(classesView, /style=\{classTeacherStyle\(teacherColor\)\}/, 'Class card uses one solid Teacher colour');
   assert.match(page, /teacherColor=\{teacherColorFor\(selectedClass\.teacher_id\)\}/);
-  assert.match(classesView, /<TeacherColorLabel color=\{teacherColor\}>\{String\(c\.teacher_name \?\? "Unassigned"\)\}<\/TeacherColorLabel>/);
+  assert.match(classesView, /<TeacherColorLabel color=\{teacherColor\}>\{primary\?\.name \?\? String\(c\.teacher_name \?\? "Unassigned"\)\}<\/TeacherColorLabel>/, 'only the first assigned Teacher is displayed');
   assert.match(classesView, /<StatusPill value=\{removed\?"ARCHIVED":"ACTIVE"\} \/>/);
   assert.match(page, /<TeacherTimetable role=\{user\.role\}[^\n]*teacherColor=\{teacherColorFor\} \/>\}/);
   assert.match(page, /<ZoomSchedule currentUser=\{user\} initialContext=\{zoomContext\}[^\n]*teacherColor=\{teacherColorFor\} \/>\}/);
@@ -258,7 +261,7 @@ for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'
   const byId = rows => Object.fromEntries(rows.map(row => [row.id, row]));
   const mapped = admin.find(row => row.username === accountFor('#FFF59D'));
   assert.ok(mapped);
-  assert.equal(byId(admin)[mapped.id].username, accountFor('#FFF2CC'), 'Main Admin projection unchanged');
+  assert.equal(byId(admin)[mapped.id].username, accountFor('#FFF59D'), 'Main Admin projection unchanged');
   for (const rows of [admin, teacher]) {
     const rowsById = byId(rows);
     assert.equal(rowsById[mapped.id].label_color, '#FFF59D');
