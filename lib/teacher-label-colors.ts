@@ -119,12 +119,10 @@ export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[
 /** Hard stops keep each teammate's exact HEX visible even on compact cards. */
 export function classTeacherStyle(color: TeacherLabelColor, group: TeacherChip[] = []): import("react").CSSProperties & Record<`--class-${string}`, string> {
   const primary = group[0]?.color ?? color;
-  const stripe = group.length > 1 ? `linear-gradient(to bottom, ${group.map(({ color }, i) =>
-    `${color.background} ${100*i/group.length}% ${100*(i+1)/group.length}%`).join(", ")})` : "none";
   return {
-    "--class-tint": group.length > 1 ? TEACHER_LABEL_FALLBACK.background : primary.background,
+    "--class-tint": primary.background,
     "--class-accent": primary.border,
-    "--class-stripe": stripe,
-    "--class-ink": group.length > 1 ? TEACHER_LABEL_FALLBACK.text : primary.text,
+    "--class-stripe": "none",
+    "--class-ink": primary.text,
   };
 }
