@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { addTimetableDays, buildTimetableDataset, formatClock, positionTimetableOverlaps, TIMETABLE_DAYS, timetableWeekStart, visibleTimetableRange, type TimetableLesson } from "@/lib/timetable";
 import { timetableDateHeaderOffset, timetableGridTemplate, timetableIntervalPixels } from "@/lib/timetable-geometry.mjs";
-import type { TeacherLabelColor } from "@/lib/teacher-label-colors";
+import type { LessonTeachers, TeacherChip, TeacherLabelColor } from "@/lib/teacher-label-colors";
 
 const HOUR_COLUMN_WIDTH = 88;
 const DAY_COLUMN_WIDTH = 84;
@@ -61,16 +61,18 @@ function compactPlatformLabel(platformType?: string) {
   return "OTHER";
 }
 
-function LessonContent({ lesson }: { lesson: TimetableLesson }) {
+function LessonContent({ lesson, members }: { lesson: TimetableLesson; members?: TeacherChip[] }) {
   return <>
     <strong className="block truncate text-xs leading-tight">{lesson.className}</strong>
-    <span className="mt-0.5 block truncate text-[10px] leading-tight text-slate-600">{lesson.subject}</span>
-    <span title={lesson.teacherName} className={lesson.status === "CANCELLED" ? "mt-0.5 block max-w-full truncate text-[10px] font-semibold leading-tight text-slate-700" : "mt-1 inline-block max-w-full truncate rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700"}>{lesson.teacherName}</span>
-    {lesson.status === "CANCELLED" ? <span className="mt-1 block text-[8px] font-bold leading-tight"><span>CANCELLED</span><span className="ml-1">{compactPlatformLabel(lesson.platformType)}</span><span className="block">{lesson.type}</span></span> : <><span className={`mt-1 inline-block rounded px-1 py-0.5 text-[8px] font-bold tracking-wide ${typeBadge(lesson)}`}>{lesson.type}</span><span className="ml-1 inline-block rounded bg-white/75 px-1 py-0.5 text-[8px] font-bold tracking-wide">{compactPlatformLabel(lesson.platformType)}</span></>}
+    <span className="mt-0.5 block truncate text-[10px] leading-tight text-inherit">{lesson.subject}</span>
+    {members?.length ? <span className="mt-1 flex gap-0.5" title={members.map(m => m.name).join(", ")}>
+      {members.map(({ id, name, color }) => <span key={id} className="min-w-0 truncate rounded border px-1 text-[10px] font-semibold" style={{ backgroundColor: color.background, color: color.text, borderColor: color.border }}>{name}</span>)}
+    </span> : <span title={lesson.teacherName} className={lesson.status === "CANCELLED" ? "mt-0.5 block max-w-full truncate text-[10px] font-semibold leading-tight text-slate-700" : "mt-1 inline-block max-w-full truncate rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700"}>{lesson.teacherName}</span>}
+    {lesson.status === "CANCELLED" ? <span className="mt-1 block text-[8px] font-bold leading-tight"><span>CANCELLED</span><span className="ml-1">{compactPlatformLabel(lesson.platformType)}</span><span className="block">{lesson.type}</span></span> : <><span className={`mt-1 inline-block rounded px-1 py-0.5 text-[8px] font-bold tracking-wide ${typeBadge(lesson)}`}>{lesson.type}</span><span className="ml-1 inline-block rounded bg-white/90 px-1 py-0.5 text-[8px] font-bold tracking-wide text-slate-800">{compactPlatformLabel(lesson.platformType)}</span></>}
   </>;
 }
 
-export function TeacherTimetable({ teacherColor, role, effectiveTeacherId, setTeacherId, teachers, classes, upcoming, attendanceLessons, weekStart, setWeekStart }: { role: "MAIN_ADMIN" | "TEACHER"; effectiveTeacherId: string | null; setTeacherId: (value: string) => void; teachers: Record<string, unknown>[]; classes: Record<string, unknown>[]; upcoming: Record<string, unknown>[]; attendanceLessons: Record<string, unknown>[]; weekStart: string; setWeekStart: (value: string) => void; openLesson?: (lesson: TimetableLesson) => void; teacherColor?: TeacherColorResolver }) {
+export function TeacherTimetable({ lessonTeachers, teacherColor, role, effectiveTeacherId, setTeacherId, teachers, classes, upcoming, attendanceLessons, weekStart, setWeekStart }: { role: "MAIN_ADMIN" | "TEACHER"; effectiveTeacherId: string | null; setTeacherId: (value: string) => void; teachers: Record<string, unknown>[]; classes: Record<string, unknown>[]; upcoming: Record<string, unknown>[]; attendanceLessons: Record<string, unknown>[]; weekStart: string; setWeekStart: (value: string) => void; openLesson?: (lesson: TimetableLesson) => void; lessonTeachers?: LessonTeachers; teacherColor?: TeacherColorResolver }) {
   const [today, setToday] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" }));
   useEffect(() => { const timer = window.setInterval(() => setToday(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" })), 60000); return () => window.clearInterval(timer); }, []);
   const [exporting, setExporting] = useState(false); const [exportError, setExportError] = useState("");
@@ -79,7 +81,9 @@ export function TeacherTimetable({ teacherColor, role, effectiveTeacherId, setTe
   const exportInProgress = useRef(false); const desktopTimetable = useRef<HTMLDivElement>(null); const toolbar = useRef<HTMLDivElement>(null); const timetableViewport = useRef<HTMLDivElement>(null);
   const weekEnd = addTimetableDays(weekStart, 6); const selectedTeacher = effectiveTeacherId ?? "ALL";
   const teacherScope = role === "TEACHER" ? effectiveTeacherId : selectedTeacher === "ALL" ? null : selectedTeacher;
-  const weeklyLessons = buildTimetableDataset(mergeOccurrences(upcoming, attendanceLessons), classes, teacherScope, weekStart, weekEnd);
+  const occurrences = mergeOccurrences(upcoming, attendanceLessons);
+  const membersByKey = new Map(occurrences.map(row => [String(row.occurrence_key ?? row.id), lessonTeachers?.(row)]));
+  const weeklyLessons = buildTimetableDataset(occurrences, classes, teacherScope, weekStart, weekEnd);
   const lessons = platformFilter === "ALL" ? weeklyLessons : weeklyLessons.filter((lesson) => lesson.platformType === platformFilter);
   const { start, end } = visibleTimetableRange(lessons); const hours = Array.from({ length: (end - start) / 60 }, (_, index) => start + index * 60);
   const timeGridWidth = hours.length * HOUR_COLUMN_WIDTH;
@@ -137,7 +141,7 @@ export function TeacherTimetable({ teacherColor, role, effectiveTeacherId, setTe
               return <div key={date} data-timetable-day-row data-date={date} data-lanes={lanes} className="grid border-b border-slate-200 last:border-b-0" style={{ gridTemplateColumns }}>
                 <div data-timetable-day-axis data-browser-date-focus={date === focusDate || date === today || undefined} data-selected-day-header={date === focusDate || undefined} data-today={date === today || undefined} aria-current={date === today ? "date" : undefined} className={`sticky left-0 z-20 flex items-center justify-center border-r border-slate-200 px-2 text-center ${date === focusDate || date === today ? "browser-selected-date bg-sky-100 ring-1 ring-inset ring-sky-200" : "bg-slate-50"}`} style={{ height: rowHeight }}><div><strong className="block text-sm text-slate-700">{day}{date === today && <span data-timetable-today-label className="block text-[9px] text-sky-700">Today</span>}</strong><span className="text-[10px] tabular-nums text-slate-400">{date.slice(8)}</span></div></div>
                 <div data-browser-date-focus={date === focusDate || date === today || undefined} data-selected-day-body={date === focusDate || undefined} className={`relative ${date === focusDate || date === today ? "browser-selected-date bg-sky-50/40" : ""}`} style={{ height: rowHeight, backgroundImage: "repeating-linear-gradient(to right, rgb(226 232 240 / .8) 0, rgb(226 232 240 / .8) 1px, transparent 1px, transparent 44px)", backgroundSize: "44px 100%" }}>
-                  {dayLessons.map((lesson) => { const geometry = timetableIntervalPixels(lesson.startTime, lesson.endTime, start, end, timeGridWidth); const lessonTone = tone(lesson, teacherColor); return <article data-timetable-lesson data-lane={lesson.lane} data-teacher-color={lessonTone.teacherColor} key={lesson.key} className={`absolute z-10 overflow-hidden rounded-[3px] border px-1.5 py-1 text-left shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${lessonTone.className}`} style={{ ...lessonTone.style, left: geometry.offset + 1, width: Math.max(22, geometry.span - 2), top: lesson.lane * LANE_HEIGHT + 1, height: LANE_HEIGHT - 2 }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} /></article>; })}
+                  {dayLessons.map((lesson) => { const geometry = timetableIntervalPixels(lesson.startTime, lesson.endTime, start, end, timeGridWidth); const members = membersByKey.get(lesson.key); const lessonTone = tone(lesson, members?.length === 1 ? () => members[0].color : teacherColor); return <article data-timetable-lesson data-lane={lesson.lane} data-teacher-color={lessonTone.teacherColor} key={lesson.key} className={`absolute z-10 overflow-hidden rounded-[3px] border px-1.5 py-1 text-left shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${lessonTone.className}`} style={{ ...lessonTone.style, left: geometry.offset + 1, width: Math.max(22, geometry.span - 2), top: lesson.lane * LANE_HEIGHT + 1, height: LANE_HEIGHT - 2 }} title={`${lesson.className} · ${lesson.subject} · ${compactTimeRange(lesson)}`}><LessonContent lesson={lesson} members={members} /></article>; })}
                 </div>
               </div>;
             })}

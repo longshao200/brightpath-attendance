@@ -14,7 +14,7 @@ import { zoomAccountAvailability } from '../lib/zoom-account-occupancy.mjs';
 import * as zoomAccounts from '../lib/zoom-provider-accounts.mjs';
 import { malaysiaLessonTiming } from '../lib/lesson-time.ts';
 import { lessonIdentity } from '../lib/lesson-identity.mjs';
-import { TEACHER_LABEL_FALLBACK } from '../lib/teacher-label-colors.ts';
+import { classTeacherStyle, TEACHER_LABEL_FALLBACK } from '../lib/teacher-label-colors.ts';
 const [raw,page] = await Promise.all(['components/zoom-schedule.tsx','app/page.tsx'].map(name=>readFile(new URL(`../${name}`,import.meta.url),'utf8')));
 const source=raw.replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 
@@ -25,7 +25,7 @@ function ui(h, initialContext, enabled=true) {
   const clearContext=()=>{context=null;};
   const notify=(...args)=>notices.push(args);
   const same=(a,b)=>a&&b&&a.length===b.length&&a.every((value,index)=>Object.is(value,b[index]));
-  const deps={...primitives(source),...state,...contextModel,...formatters,...permissions,...projection,...reschedule,...board,...zoomAccounts,zoomAccountAvailability,malaysiaLessonTiming,lessonIdentity,TEACHER_LABEL_FALLBACK,START_HOUR:board.ZOOM_SCHEDULE_START_HOUR,END_HOUR:board.ZOOM_SCHEDULE_END_HOUR,HOUR_HEIGHT:board.ZOOM_SCHEDULE_HOUR_HEIGHT,
+  const deps={...primitives(source),...state,...contextModel,...formatters,...permissions,...projection,...reschedule,...board,...zoomAccounts,zoomAccountAvailability,malaysiaLessonTiming,lessonIdentity,classTeacherStyle,TEACHER_LABEL_FALLBACK,START_HOUR:board.ZOOM_SCHEDULE_START_HOUR,END_HOUR:board.ZOOM_SCHEDULE_END_HOUR,HOUR_HEIGHT:board.ZOOM_SCHEDULE_HOUR_HEIGHT,
     useEffect(fn,dependencies){const index=effectCursor++,old=effects[index];if(!old||!same(old.dependencies,dependencies)){effects[index]={fn,dependencies,cleanup:old?.cleanup};pending.push(index);}},
     useCallback(fn,dependencies){const index=callbackCursor++;if(!callbacks[index]||!same(callbacks[index].dependencies,dependencies))callbacks[index]={fn,dependencies};return callbacks[index].fn;},
     window:{setTimeout(fn,delay){const id=++nextTimer;if(delay===0)timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id),setInterval:()=>++nextTimer,clearInterval(){}},

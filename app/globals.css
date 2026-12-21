@@ -391,16 +391,26 @@ html.dark [class~="bg-[#eef8ff]"] { background-color: color-mix(in srgb, var(--c
 
 /* Keep teacher identity separate from attendance, archive and sync states. */
 .class-teacher-surface {
-  --tint-strength: 38%;
-  background-color: var(--card);
-  background-image: linear-gradient(125deg, color-mix(in srgb, var(--class-tint) var(--tint-strength), transparent), transparent 78%);
-  border-color: color-mix(in srgb, var(--class-accent) 38%, var(--border));
-  border-inline-start: 4px solid var(--class-accent);
+  background-color: color-mix(in srgb, var(--class-tint) 44%, var(--card));
+  background-image: var(--class-stripe);
+  background-repeat: no-repeat;
+  background-size: 6px 100%;
+  border-color: var(--class-accent);
+  border-inline-start-width: 3px;
 }
 html.dark .class-teacher-surface {
-  --tint-strength: 12%;
+  background-color: color-mix(in srgb, var(--class-tint) 22%, var(--card));
 }
 .class-teacher-icon {
   background-color: var(--class-tint);
   color: var(--class-ink);
+}
+.zoom-teacher-surface {
+  background-color: color-mix(in srgb, var(--class-tint) 54%, white);
+  border-color: var(--class-accent);
+  color: #0f172a;
+}
+html.dark .zoom-teacher-surface {
+  background-color: color-mix(in srgb, var(--class-tint) 28%, var(--card));
+  color: #fff;
 }

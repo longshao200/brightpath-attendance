@@ -7,8 +7,8 @@ test("shared Teacher and Admin schedule prioritizes class details and exposes a 
   const ui = await read("components/zoom-schedule.tsx");
   const card = ui.slice(ui.indexOf('data-zoom-card="true"'), ui.indexOf("</button>;", ui.indexOf('data-zoom-card="true"')));
   assert.ok(card.indexOf("lessonIdentity(row)") < card.indexOf("displayTime(row.start_time)"));
-  assert.ok(card.indexOf("displayTime(row.start_time)") < card.indexOf("teacher_name"));
-  assert.ok(card.indexOf("teacher_name") < card.indexOf("eventLabel(row)"));
+  assert.ok(card.indexOf("displayTime(row.start_time)") < card.indexOf("<TeacherChips members={members}"));
+  assert.ok(card.indexOf("<TeacherChips members={members}") < card.indexOf("eventLabel(row)"));
   assert.doesNotMatch(card, /provider_account_label/);
   assert.doesNotMatch(ui, />2 accounts</);
   assert.doesNotMatch(ui, /one meeting each/);

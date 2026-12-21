@@ -1,4 +1,4 @@
-import { classTeacherStyle, teacherLabelColorFromHex } from "../lib/teacher-label-colors.ts";
+import { buildTeacherDisplay, classTeacherStyle, teacherLabelColorFromHex } from "../lib/teacher-label-colors.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {qrHarness,read,compile} from './support/qr-workflow-runtime.mjs';
@@ -27,7 +27,7 @@ test('History shows Regular with actual Replacement schedule while Class Detail 
  const detail=component(classSource,{...primitives(classSource),classTeacherStyle,...state,...attendance,activeRosterForClass:()=>[],buildClassStudentsPreview:()=>({visible:[],preview:[],items:[],remaining:0,total:0}),getMalaysiaDefaults:()=>({date:'2026-10-17'}),isRetiredScheduleOccurrence:()=>false,classDetailLessonAccess:()=>({inMyLessons:true,canOperate:true}),linkedPlatformLabel:()=> 'Physical'},'ClassDetail');
  const actual={...session,occurrence_id:'replacement',occurrence_key:'instance:replacement',attendance_state:'UPCOMING',occurrence_status:'ACTIVE',original_occurrence_date:'2026-10-19'};
  const data={user:{role:'TEACHER',teacherId:'alice'},weeklySlots:[],slotProviderMappings:[],students:[],classTeachers:[],teachers:[],upcoming:[actual],attendanceLessons:[],history:[]};
- const detailTree=detail({teacherColor:teacherLabelColorFromHex('#E4DFEC'),classRow:{id:'class',name:'Math',subject:'Math',status:'ACTIVE',platform_type:'OTHER'},data});
+ const detailTree=detail({teacherDisplay:buildTeacherDisplay(data,()=>teacherLabelColorFromHex(null)),teacherColor:teacherLabelColorFromHex('#E4DFEC'),classRow:{id:'class',name:'Math',subject:'Math',status:'ACTIVE',platform_type:'OTHER'},data});
  assert.equal(elements(detailTree).find(n=>n.type==='DialogHeader').props.style['--class-tint'],'#E4DFEC');
  assert.ok(elements(detailTree).some(n=>n.type==='StatusPill'&&n.props.value==='REPLACEMENT'));assert.match(text(detailTree),/19:00.*20:00/);assert.equal(actual.type,'REPLACEMENT');
 });

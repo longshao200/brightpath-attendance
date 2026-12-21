@@ -49,8 +49,8 @@ test("full-width cards prioritize class, time, teacher and type without account 
   assert.match(card, /line-clamp-2/);
   assert.match(card, /whitespace-nowrap/);
   assert.ok(card.indexOf("lessonIdentity(row)") < card.indexOf("displayTime(row.start_time)"));
-  assert.ok(card.indexOf("displayTime(row.start_time)") < card.indexOf("teacher_name"));
-  assert.ok(card.indexOf("teacher_name") < card.indexOf("eventLabel(row)"));
+  assert.ok(card.indexOf("displayTime(row.start_time)") < card.indexOf("<TeacherChips members={members}"));
+  assert.ok(card.indexOf("<TeacherChips members={members}") < card.indexOf("eventLabel(row)"));
   assert.doesNotMatch(card, /provider_account_label/);
 });
 
