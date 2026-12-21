@@ -19,10 +19,17 @@ function module(path, deps = {}) {
 }
 
 const APPROVED = TEACHER_LABEL_COLORS;
+const EXPECTED_APPROVED = {
+  tsaiyt: '#FFD6DF', ngck: '#FFF59D', tanyq: '#90CAF9', tarran: '#64B5F6',
+  lewjc: '#E1BEE7', yapfy: '#51624A', jackiepyh: '#B04F6F', yeawyj: '#C4B5FD',
+  khorre: '#2E1065', douglasbjf: '#FF8A4C', foov: '#EF5350', leeps: '#8C6B4F',
+  lingjs: '#26C6DA', trialclass: '#BBDEFB',
+};
 const accountFor = hex => Object.keys(APPROVED).find(key => APPROVED[key] === hex);
 
 test('server-only config normalizes every default account key', () => {
   assert.equal(Object.keys(TEACHER_LABEL_COLORS).length, 14);
+  assert.deepEqual(TEACHER_LABEL_COLORS, EXPECTED_APPROVED, 'all 14 account colours must match the approved Colour Sample table exactly');
   for (const [username, hex] of Object.entries(APPROVED)) {
     assert.equal(teacherLabelHexForUsername(username), hex, username);
     assert.equal(teacherLabelHexForUsername(` ${username.toUpperCase()} `), hex, 'username lookup ignores case and padding');
