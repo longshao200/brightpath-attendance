@@ -152,3 +152,15 @@ test("the Zoom update request carries the type only for an in-place conversion",
   const sync=await readFile(new URL("../lib/zoom-class-sync.ts",import.meta.url),"utf8");
   assert.match(sync,/SELECT ws\.id AS class_slot_id,ws\.weekday,ws\.start_date,ws\.end_date,ws\.start_time/);
 });
+test("a per-lesson Zoom receipt (e.g. Soft Cancel then Restore) does not block a shared addition; real Zoom changes are still refused by the planner", async () => {
+  const sync=await readFile(new URL("../lib/zoom-class-sync.ts",import.meta.url),"utf8");
+  const guard=sync.slice(sync.indexOf("const exceptions = await db.prepare"),sync.indexOf('if (exceptions) throw new Error("zoom_shared_addition_busy")'));
+  assert.ok(guard.length>0);
+  assert.doesNotMatch(guard,/zoom-v3-resource:|zoom-restored-provider:|zoom-extra-source:/);
+  const plan=planSharedZoomAddition(rangeSeries(["2026-12-22"]),rangeOwner,[tuesday],[wedFrom23],rangeNow);
+  assert.deepEqual(plan.dates,["2026-12-22","2026-12-23"]);
+  for (const modify of [m=>{m.occurrences=[];m.recurrence.end_times=0;},m=>{m.occurrences[0].start_time="2026-12-22T15:00:00+08:00";},m=>{m.occurrences[0].status="deleted";}]) {
+    const meeting=rangeSeries(["2026-12-22"]); modify(meeting);
+    assert.throws(()=>planSharedZoomAddition(meeting,rangeOwner,[tuesday],[wedFrom23],rangeNow),/unverified/);
+  }
+});
