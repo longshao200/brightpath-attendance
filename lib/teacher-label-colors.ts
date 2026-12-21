@@ -90,15 +90,17 @@ export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[
   function chip(id: unknown, name: unknown): TeacherChip {
     return { id: String(id ?? ""), name: String(names.get(String(id)) ?? name ?? "Unassigned"), color: colorFor(id) };
   }
+  // The API orders class_teachers by created_at then teacher_id.
+  // Keep only the first active assignment for each Class.
   for (const member of data.classTeachers) {
     if (!member.teacher_id || member.teacher_status === "DISABLED") continue;
     const key = String(member.class_id);
-    const group = teams.get(key) ?? new Map<string, TeacherChip>();
-    group.set(String(member.teacher_id), chip(member.teacher_id, member.teacher_name));
-    teams.set(key, group);
+    if (teams.has(key)) continue;
+    teams.set(key, new Map([[String(member.teacher_id), chip(member.teacher_id, member.teacher_name)]]));
   }
-  function team(id: unknown) {
-    return Array.from(teams.get(String(id))?.values() ?? []);
+  function team(id: unknown): TeacherChip[] {
+    const first = teams.get(String(id))?.values().next().value as TeacherChip | undefined;
+    return first ? [first] : [];
   }
   function lesson(row: Row): TeacherChip[] {
     if (row.substitute_teacher_id) return [chip(row.substitute_teacher_id, row.substitute_teacher_name)];
@@ -117,12 +119,10 @@ export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[
 /** Hard stops keep each teammate's exact HEX visible even on compact cards. */
 export function classTeacherStyle(color: TeacherLabelColor, group: TeacherChip[] = []): import("react").CSSProperties & Record<`--class-${string}`, string> {
   const primary = group[0]?.color ?? color;
-  const stripe = group.length > 1 ? `linear-gradient(to bottom, ${group.map(({ color }, i) =>
-    `${color.background} ${100*i/group.length}% ${100*(i+1)/group.length}%`).join(", ")})` : "none";
   return {
-    "--class-tint": group.length > 1 ? TEACHER_LABEL_FALLBACK.background : primary.background,
+    "--class-tint": primary.background,
     "--class-accent": primary.border,
-    "--class-stripe": stripe,
-    "--class-ink": group.length > 1 ? TEACHER_LABEL_FALLBACK.text : primary.text,
+    "--class-stripe": "none",
+    "--class-ink": primary.text,
   };
 }

@@ -19,10 +19,17 @@ function module(path, deps = {}) {
 }
 
 const APPROVED = TEACHER_LABEL_COLORS;
+const EXPECTED_APPROVED = {
+  tsaiyt: '#FFD6DF', ngck: '#FFF59D', tanyq: '#90CAF9', tarran: '#64B5F6',
+  lewjc: '#E1BEE7', yapfy: '#51624A', jackiepyh: '#B04F6F', yeawyj: '#C4B5FD',
+  khorre: '#2E1065', douglasbjf: '#FF8A4C', foov: '#EF5350', leeps: '#8C6B4F',
+  lingjs: '#26C6DA', trialclass: '#BBDEFB',
+};
 const accountFor = hex => Object.keys(APPROVED).find(key => APPROVED[key] === hex);
 
 test('server-only config normalizes every default account key', () => {
   assert.equal(Object.keys(TEACHER_LABEL_COLORS).length, 14);
+  assert.deepEqual(TEACHER_LABEL_COLORS, EXPECTED_APPROVED, 'all 14 account colours must match the approved Colour Sample table exactly');
   for (const [username, hex] of Object.entries(APPROVED)) {
     assert.equal(teacherLabelHexForUsername(username), hex, username);
     assert.equal(teacherLabelHexForUsername(` ${username.toUpperCase()} `), hex, 'username lookup ignores case and padding');
@@ -30,7 +37,7 @@ test('server-only config normalizes every default account key', () => {
   assert.ok(Object.isFrozen(TEACHER_LABEL_COLORS));
   assert.equal(teacherLabelHexForUsername('not-approved'), null);
   assert.equal(teacherLabelHexForUsername(null), null);
-  assert.deepEqual(withTeacherLabelColor({ id: 't-9', english_name: 'Yap' }, accountFor('#A8D08D')), { id: 't-9', english_name: 'Yap', label_color: '#A8D08D' });
+  assert.deepEqual(withTeacherLabelColor({ id: 't-9', english_name: 'Yap' }, accountFor('#51624A')), { id: 't-9', english_name: 'Yap', label_color: '#51624A' });
   assert.equal(withTeacherLabelColor({ id: 'x' }, null).label_color, null);
 });
 
@@ -39,23 +46,23 @@ const projected = (id, username, extra = {}) => withTeacherLabelColor({ id, ...e
 
 test('client resolves colors by teacher_id and server label_color, never by display name or username', () => {
   const teachers = [
-    projected('t-1', accountFor('#00FF00'), { english_name: 'Alex Tan', chinese_name: '陈' }),
-    projected('t-2', accountFor('#C9DAF8'), { english_name: 'Alex Tan', chinese_name: '陈' }),
-    projected('t-3', 'someone-else', { english_name: accountFor('#FFF2CC'), chinese_name: accountFor('#FFF2CC') }),
-    projected('t-4', accountFor('#B3E4FF'), { english_name: 'Teacher C' }),
-    { id: 't-5', english_name: 'Raw', username: accountFor('#00FFFF') },
+    projected('t-1', accountFor('#90CAF9'), { english_name: 'Alex Tan', chinese_name: '陈' }),
+    projected('t-2', accountFor('#C4B5FD'), { english_name: 'Alex Tan', chinese_name: '陈' }),
+    projected('t-3', 'someone-else', { english_name: accountFor('#FFD6DF'), chinese_name: accountFor('#FFD6DF') }),
+    projected('t-4', accountFor('#64B5F6'), { english_name: 'Teacher C' }),
+    { id: 't-5', english_name: 'Raw', username: accountFor('#26C6DA') },
   ];
   const index = buildTeacherLabelColorIndex(teachers);
-  assert.equal(teacherLabelColor(index, 't-1').background, '#00FF00');
-  assert.equal(teacherLabelColor(index, 't-2').background, '#C9DAF8', 'same-name Teachers stay distinct');
+  assert.equal(teacherLabelColor(index, 't-1').background, '#90CAF9');
+  assert.equal(teacherLabelColor(index, 't-2').background, '#C4B5FD', 'same-name Teachers stay distinct');
   assert.equal(teacherLabelColor(index, 't-3').known, false, 'a display name equal to an approved username is ignored');
-  assert.equal(teacherLabelColor(index, 't-4').background, '#B3E4FF');
+  assert.equal(teacherLabelColor(index, 't-4').background, '#64B5F6');
   assert.equal(teacherLabelColor(index, 't-5').known, false, 'the client never maps a raw username');
   assert.equal(teacherLabelColor(index, 'Alex Tan').known, false, 'a name is not a teacher_id');
 });
 
 test('unknown, pending and unassigned Teachers use the neutral fallback', () => {
-  const index = buildTeacherLabelColorIndex([projected('pending', null, { english_name: 'New' }), projected('other', 'not-approved'), { english_name: 'No id', label_color: '#FFF2CC' }, { id: 'bad', label_color: 'javascript:alert(1)' }]);
+  const index = buildTeacherLabelColorIndex([projected('pending', null, { english_name: 'New' }), projected('other', 'not-approved'), { english_name: 'No id', label_color: '#FFD6DF' }, { id: 'bad', label_color: 'javascript:alert(1)' }]);
   for (const id of ['pending', 'other', 'bad', 'missing', null, undefined, '', 'null', 'undefined']) {
     const color = teacherLabelColor(index, id);
     assert.equal(color.known, false, String(id));
@@ -120,11 +127,13 @@ test('TeacherColorLabel renders the resolved color as inline style', () => {
   const display = buildTeacherDisplay({teachers, weeklySlots:[{id:'s',class_id:'c',assignment_mode:'TEAM'}],
     classTeachers:['a','b','a'].map(teacher_id => ({class_id:'c',teacher_id}))}, id => teacherLabelColor(colors,id));
   const row = {type:'REGULAR',class_id:'c',class_slot_id:'s'};
+  assert.deepEqual(display.team('c').map(m=>m.id), ['a'], 'Class team exposes only the first saved Teacher');
   const members = display.lesson(row);
-  assert.deepEqual(members.map(m=>m.id), ['a','b']);
+  assert.deepEqual(members.map(m=>m.id), ['a']);
   const html = renderToStaticMarkup(createElement(TeacherChips,{members,compact:true}));
-  assert.match(html,/background-color:#FF8A4C.*background-color:#51624A/);
-  assert.match(classTeacherStyle(members[0].color,members)['--class-stripe'],/#FF8A4C 0% 50%, #51624A 50% 100%/);
+  assert.match(html,/background-color:#FF8A4C/);
+  assert.doesNotMatch(html,/background-color:#51624A|>B</);
+  assert.equal(classTeacherStyle(members[0].color,members)['--class-stripe'],'none');
   for (const type of ['REGULAR','EXTRA','REPLACEMENT']) {
     const assigned = {...row,type,teacher_id:'a'};
     assert.equal(display.lesson(assigned)[0].color.background,'#FF8A4C');
@@ -133,9 +142,9 @@ test('TeacherColorLabel renders the resolved color as inline style', () => {
   }
   assert.equal(display.lesson({...row,class_id:'other'})[0].color.known,false);
   assert.equal(display.lesson({...row,type:'EXTRA'})[0].color.known,false);
-  const known = renderToStaticMarkup(createElement(TeacherColorLabel, { color: teacherLabelColorFromHex('#FFE599') }, 'Tsai'));
-  assert.match(known, /data-teacher-color="#FFE599"/);
-  assert.match(known, /background-color:#FFE599/);
+  const known = renderToStaticMarkup(createElement(TeacherColorLabel, { color: teacherLabelColorFromHex('#FFD6DF') }, 'Tsai'));
+  assert.match(known, /data-teacher-color="#FFD6DF"/);
+  assert.match(known, /background-color:#FFD6DF/);
   assert.match(known, />Tsai</);
   const fallback = renderToStaticMarkup(createElement(TeacherColorLabel, { color: TEACHER_LABEL_FALLBACK }, 'Unassigned'));
   assert.match(fallback, /data-teacher-color="fallback"/);
@@ -148,7 +157,7 @@ const { TeacherTimetable } = module('components/teacher-timetable.tsx', {
   '@/components/ui/button': { Button: control }, '@/components/ui/popover': { Popover: control, PopoverContent: control, PopoverTrigger: control },
   '@/components/ui/select': { Select: control, SelectContent: control, SelectItem: control, SelectTrigger: control, SelectValue: control },
 });
-const teachers = [projected('a-id', accountFor('#FFFF00'), { english_name: 'Ling' }), projected('b-id', accountFor('#C9DAF8'), { english_name: 'Lee' })];
+const teachers = [projected('a-id', accountFor('#26C6DA'), { english_name: 'Ling' }), projected('b-id', accountFor('#8C6B4F'), { english_name: 'Lee' })];
 const classes = [
   { id: 'math', name: 'Math', subject: 'Math', teacher_id: 'a-id', teacher_name: 'Ling', platform_type: 'ZOOM' },
   { id: 'sci', name: 'Science', subject: 'Science', teacher_id: 'a-id', teacher_name: 'Ling', platform_type: 'ZOOM' },
@@ -171,12 +180,12 @@ test('Centre Timetable colors lessons by assigned Teacher, not by class ID', () 
     lesson('d', { teacher_id: null, teacher_name: 'Teaching Team', start_time: '16:00', end_time: '17:00' }),
   ]);
   const [math, science, sameClassOtherTeacher, team] = cards(html);
-  assert.match(math, /data-teacher-color="#FFFF00"/);
-  assert.match(science, /data-teacher-color="#FFFF00"/, 'different classes of the same Teacher share a color');
-  assert.match(sameClassOtherTeacher, /data-teacher-color="#C9DAF8"/, 'same class with a different Teacher changes color');
+  assert.match(math, /data-teacher-color="#26C6DA"/);
+  assert.match(science, /data-teacher-color="#26C6DA"/, 'different classes of the same Teacher share a color');
+  assert.match(sameClassOtherTeacher, /data-teacher-color="#8C6B4F"/, 'same class with a different Teacher changes color');
   assert.match(team, /data-teacher-color="fallback"/);
   for (const card of [math, science, sameClassOtherTeacher]) assert.doesNotMatch(card, /bg-(sky|teal|violet|amber|indigo|emerald)-50/);
-  assert.match(math, /background-color:#FFFF00/);
+  assert.match(math, /background-color:#26C6DA/);
 });
 
 test('Timetable status and Attendance tones stay independent of Teacher colors', () => {
@@ -190,7 +199,7 @@ test('Timetable status and Attendance tones stay independent of Teacher colors',
   assert.match(cancelled, /bg-slate-100 text-slate-500/); assert.doesNotMatch(cancelled, /data-teacher-color|background-color/);
   assert.match(open, /bg-emerald-50/); assert.doesNotMatch(open, /background-color/);
   assert.match(closed, /bg-slate-50 text-slate-600/); assert.doesNotMatch(closed, /background-color/);
-  assert.match(extra, /data-teacher-color="#FFFF00"/);
+  assert.match(extra, /data-teacher-color="#26C6DA"/);
   assert.match(html, /bg-teal-100 text-teal-800[^"]*">EXTRA</, 'lesson type badge keeps its own color');
 });
 
@@ -220,9 +229,12 @@ test('Teachers Management, Classes, Timetable and Zoom pages share one teacher_i
   assert.match(teachersView, /<StatusPill value=\{t\.status\} \/>/, 'ACTIVE/PENDING badges unchanged');
   for (const header of ['Teacher', 'Email', 'Phone', 'Classes', 'Status', 'Last Access (MYT)']) assert.ok(teachersView.includes(`<TableHead>${header}</TableHead>`), header);
   const classesView = page.slice(page.indexOf('{view === "classes" && ('), page.indexOf('{view === "attendance" && ('));
-  assert.match(classesView, /const teacherColor = teacherColorFor\(c\.teacher_id\)/);
+  assert.match(classesView, /const members = teacherDisplay\.team\(c\.id\);/);
+  assert.match(classesView, /const primary = members\[0\];/);
+  assert.match(classesView, /const teacherColor = primary\?\.color \?\? teacherColorFor\(c\.teacher_id\);/);
+  assert.match(classesView, /style=\{classTeacherStyle\(teacherColor\)\}/, 'Class card uses one solid Teacher colour');
   assert.match(page, /teacherColor=\{teacherColorFor\(selectedClass\.teacher_id\)\}/);
-  assert.match(classesView, /<TeacherColorLabel color=\{teacherColor\}>\{String\(c\.teacher_name \?\? "Unassigned"\)\}<\/TeacherColorLabel>/);
+  assert.match(classesView, /<TeacherColorLabel color=\{teacherColor\}>\{primary\?\.name \?\? String\(c\.teacher_name \?\? "Unassigned"\)\}<\/TeacherColorLabel>/, 'only the first assigned Teacher is displayed');
   assert.match(classesView, /<StatusPill value=\{removed\?"ARCHIVED":"ACTIVE"\} \/>/);
   assert.match(page, /<TeacherTimetable role=\{user\.role\}[^\n]*teacherColor=\{teacherColorFor\} \/>\}/);
   assert.match(page, /<ZoomSchedule currentUser=\{user\} initialContext=\{zoomContext\}[^\n]*teacherColor=\{teacherColorFor\} \/>\}/);
@@ -233,6 +245,7 @@ test('app API sends label_color to Teacher sessions without exposing other Teach
   const route = read('app/api/app/route.ts');
   assert.match(route, /\(SELECT a\.username FROM accounts a WHERE a\.teacher_id=teachers\.id LIMIT 1\) AS label_username/);
   assert.match(route, /teachers: \(teachers\.results as Record<string, unknown>\[\]\)\.map\(\(\{ label_username, \.\.\.row \}\) => withTeacherLabelColor\(row, label_username \?\? row\.username\)\)/);
+  assert.match(route, /SELECT ct\.class_id,ct\.teacher_id,t\.english_name AS teacher_name,t\.status AS teacher_status[\s\S]*ORDER BY ct\.class_id,ct\.created_at,ct\.teacher_id/);
   const teacherQuery = route.slice(route.indexOf(': db.prepare(`SELECT id,english_name,chinese_name,email,phone,status'), route.indexOf("FROM teachers WHERE status='ACTIVE' ORDER BY english_name`).all()"));
   assert.doesNotMatch(teacherQuery, /a\.username,|\busername AS username/);
 });
@@ -246,14 +259,14 @@ for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'
   const admin = await load('qa-admin');
   const teacher = await load('qa-outsider');
   const byId = rows => Object.fromEntries(rows.map(row => [row.id, row]));
-  const mapped = admin.find(row => row.username === accountFor('#FFF2CC'));
+  const mapped = admin.find(row => row.username === accountFor('#FFF59D'));
   assert.ok(mapped);
-  assert.equal(byId(admin)[mapped.id].username, accountFor('#FFF2CC'), 'Main Admin projection unchanged');
+  assert.equal(byId(admin)[mapped.id].username, accountFor('#FFF59D'), 'Main Admin projection unchanged');
   for (const rows of [admin, teacher]) {
     const rowsById = byId(rows);
-    assert.equal(rowsById[mapped.id].label_color, '#FFF2CC');
+    assert.equal(rowsById[mapped.id].label_color, '#FFF59D');
     assert.equal(rowsById['qa-outsider'].label_color, null, 'username without an approved color stays neutral');
-    assert.equal(teacherLabelColor(buildTeacherLabelColorIndex(rows), mapped.id).background, '#FFF2CC');
+    assert.equal(teacherLabelColor(buildTeacherLabelColorIndex(rows), mapped.id).background, '#FFF59D');
   }
   for (const row of teacher) { assert.equal('username' in row, false, 'Teacher session never receives usernames'); assert.equal('label_username' in row, false); }
 });
