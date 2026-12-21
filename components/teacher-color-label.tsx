@@ -18,10 +18,10 @@ export function TeacherColorLabel({ color, children, size = "md", className = ""
 }
 
 export function TeacherChips({ members, compact = false }: { members: import("@/lib/teacher-label-colors").TeacherChip[]; compact?: boolean }) {
-  const label = members.map(member => member.name).join(", ");
-  return <span title={label} aria-label={label} className={compact ? "flex min-w-0 gap-0.5" : "flex min-w-0 flex-wrap gap-1"}>
-    {members.map(member => <TeacherColorLabel key={member.id} color={member.color} title={member.name}
-      className={compact ? "min-w-0 shrink" : ""} size={compact ? "xs" : "sm"}>{member.name}</TeacherColorLabel>)}
+  const first = members[0];
+  if (!first) return null;
+  return <span title={first.name} aria-label={first.name} className={compact ? "flex min-w-0 gap-0.5" : "flex min-w-0 flex-wrap gap-1"}>
+    <TeacherColorLabel color={first.color} title={first.name} className={compact ? "min-w-0 shrink" : ""} size={compact ? "xs" : "sm"}>{first.name}</TeacherColorLabel>
   </span>;
 }
 
