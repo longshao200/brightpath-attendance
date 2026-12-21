@@ -41,7 +41,7 @@ const data = { weeklySlots: slots, slotProviderMappings: [], legacyZoomMappings:
 for (const role of ['MAIN_ADMIN', 'TEACHER']) test(`actual Class card shows Weekly Schedule lines for ${role} and keeps Teacher/Students/Platform`, () => {
   const opened = [];
   const colors = buildTeacherLabelColorIndex([{ id: 't-cheok', label_color: '#F9FFDB' }]);
-  const render = component(source, { ...primitives(source), classTeacherStyle, classWeeklySchedule, linkedPlatformLabel, data, user: { role }, openClassDetail: (c) => opened.push(c.id), teacherColorFor: (id) => teacherLabelColor(colors, id) }, 'ClassCard');
+  const render = component(source, { ...primitives(source), teacherDisplay: {team: () => []}, classTeacherStyle, classWeeklySchedule, linkedPlatformLabel, data, user: { role }, openClassDetail: (c) => opened.push(c.id), teacherColorFor: (id) => teacherLabelColor(colors, id) }, 'ClassCard');
   const tree = render({ id: 'c1', name: 'History 1', subject: '历史', status: 'ACTIVE', teacher_id: 't-cheok', teacher_name: 'CHEOK SIM LIU', student_count: 0, platform_type: 'GOOGLE_MEET', start_time: '21:00', end_time: '22:00' });
   const all = text(tree);
   assert.match(all, /Weekly Schedule/);

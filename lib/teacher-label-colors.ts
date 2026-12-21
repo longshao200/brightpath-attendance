@@ -56,7 +56,7 @@ export function teacherLabelColorFromHex(hex: unknown): TeacherLabelColor {
     background,
     border: shade(background, 0.22),
     accent: shade(background, 0.38),
-    text: luminance(background) > 0.35 ? "#0F172A" : "#FFFFFF",
+    text: luminance(background) >= 0.18 ? "#000000" : "#FFFFFF",
     known: true,
   };
 }
@@ -78,11 +78,51 @@ export function teacherLabelColor(index: ReadonlyMap<string, string>, teacherId:
   return teacherLabelColorFromHex(index.get(id));
 }
 
-/** Class identity follows the class teacher, independent of individual lesson assignments. */
-export function classTeacherStyle(color: TeacherLabelColor): import("react").CSSProperties & Record<`--class-${string}`, string> {
+type Row = Record<string, unknown>;
+export type TeacherChip = { id: string; name: string; color: TeacherLabelColor };
+export type LessonTeachers = (row: Row) => TeacherChip[];
+
+/** Use only relationships already visible to the signed-in user. */
+export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[]; weeklySlots: Row[] }, colorFor: (id: unknown) => TeacherLabelColor) {
+  const names = new Map(data.teachers.map(t => [String(t.id), t.english_name]));
+  const teams = new Map<string, Map<string, TeacherChip>>();
+  const slots = new Map(data.weeklySlots.map(s => [String(s.id), s]));
+  function chip(id: unknown, name: unknown): TeacherChip {
+    return { id: String(id ?? ""), name: String(names.get(String(id)) ?? name ?? "Unassigned"), color: colorFor(id) };
+  }
+  for (const member of data.classTeachers) {
+    if (!member.teacher_id || member.teacher_status === "DISABLED") continue;
+    const key = String(member.class_id);
+    const group = teams.get(key) ?? new Map<string, TeacherChip>();
+    group.set(String(member.teacher_id), chip(member.teacher_id, member.teacher_name));
+    teams.set(key, group);
+  }
+  function team(id: unknown) {
+    return Array.from(teams.get(String(id))?.values() ?? []);
+  }
+  function lesson(row: Row): TeacherChip[] {
+    if (row.substitute_teacher_id) return [chip(row.substitute_teacher_id, row.substitute_teacher_name)];
+    if (row.teacher_id) return [chip(row.teacher_id, row.teacher_name)];
+    const slot = slots.get(String(row.class_slot_id));
+    if (row.type === "REGULAR" && slot?.assignment_mode === "TEAM" && slot.class_id === row.class_id) {
+      const members = team(row.class_id);
+      if (members.length) return members;
+      return [chip(null, "Teaching Team")];
+    }
+    return [chip(null, row.teacher_name)];
+  }
+  return { team, lesson };
+}
+
+/** Hard stops keep each teammate's exact HEX visible even on compact cards. */
+export function classTeacherStyle(color: TeacherLabelColor, group: TeacherChip[] = []): import("react").CSSProperties & Record<`--class-${string}`, string> {
+  const primary = group[0]?.color ?? color;
+  const stripe = group.length > 1 ? `linear-gradient(to bottom, ${group.map(({ color }, i) =>
+    `${color.background} ${100*i/group.length}% ${100*(i+1)/group.length}%`).join(", ")})` : "none";
   return {
-    "--class-tint": color.background,
-    "--class-accent": color.accent,
-    "--class-ink": color.text,
-  } as const;
+    "--class-tint": group.length > 1 ? TEACHER_LABEL_FALLBACK.background : primary.background,
+    "--class-accent": primary.border,
+    "--class-stripe": stripe,
+    "--class-ink": group.length > 1 ? TEACHER_LABEL_FALLBACK.text : primary.text,
+  };
 }

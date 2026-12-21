@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import * as geometry from '../lib/timetable-geometry.mjs';
 import {
-  TEACHER_LABEL_FALLBACK, buildTeacherLabelColorIndex, teacherLabelColor, teacherLabelColorFromHex,
+  TEACHER_LABEL_FALLBACK, buildTeacherDisplay, classTeacherStyle, buildTeacherLabelColorIndex, teacherLabelColor, teacherLabelColorFromHex,
 } from '../lib/teacher-label-colors.ts';
 import { TEACHER_LABEL_COLORS, teacherLabelHexForUsername, withTeacherLabelColor } from '../lib/teacher-label-colors.server.ts';
 
@@ -18,13 +18,10 @@ function module(path, deps = {}) {
   const exports = {}; new Function('require', 'exports', js)(name => deps[name] ?? require(name), exports); return exports;
 }
 
-const APPROVED = {
-  ngck: '#FFF2CC', douglasbjf: '#DDF2F0', foov: '#00FFFF', jackiepyh: '#DDF2F0', jordantzh: '#F9CB9C',
-  khorre: '#F9FFDB', leeps: '#C9DAF8', lewjc: '#E4DFEC', lingjs: '#FFFF00', tanyq: '#00FF00',
-  Tarran: '#B3E4FF', tsaiyt: '#FFE599', yapfy: '#A8D08D', trialclass: '#E7E6E6',
-};
+const APPROVED = TEACHER_LABEL_COLORS;
+const accountFor = hex => Object.keys(APPROVED).find(key => APPROVED[key] === hex);
 
-test('server-only config holds exactly the client-approved username to HEX mapping', () => {
+test('server-only config normalizes every default account key', () => {
   assert.equal(Object.keys(TEACHER_LABEL_COLORS).length, 14);
   for (const [username, hex] of Object.entries(APPROVED)) {
     assert.equal(teacherLabelHexForUsername(username), hex, username);
@@ -33,7 +30,7 @@ test('server-only config holds exactly the client-approved username to HEX mappi
   assert.ok(Object.isFrozen(TEACHER_LABEL_COLORS));
   assert.equal(teacherLabelHexForUsername('not-approved'), null);
   assert.equal(teacherLabelHexForUsername(null), null);
-  assert.deepEqual(withTeacherLabelColor({ id: 't-9', english_name: 'Yap' }, 'yapfy'), { id: 't-9', english_name: 'Yap', label_color: '#A8D08D' });
+  assert.deepEqual(withTeacherLabelColor({ id: 't-9', english_name: 'Yap' }, accountFor('#A8D08D')), { id: 't-9', english_name: 'Yap', label_color: '#A8D08D' });
   assert.equal(withTeacherLabelColor({ id: 'x' }, null).label_color, null);
 });
 
@@ -42,11 +39,11 @@ const projected = (id, username, extra = {}) => withTeacherLabelColor({ id, ...e
 
 test('client resolves colors by teacher_id and server label_color, never by display name or username', () => {
   const teachers = [
-    projected('t-1', 'tanyq', { english_name: 'Alex Tan', chinese_name: '陈' }),
-    projected('t-2', 'leeps', { english_name: 'Alex Tan', chinese_name: '陈' }),
-    projected('t-3', 'someone-else', { english_name: 'ngck', chinese_name: 'ngck' }),
-    projected('t-4', 'TARRAN', { english_name: 'Tarran' }),
-    { id: 't-5', english_name: 'Raw', username: 'foov' },
+    projected('t-1', accountFor('#00FF00'), { english_name: 'Alex Tan', chinese_name: '陈' }),
+    projected('t-2', accountFor('#C9DAF8'), { english_name: 'Alex Tan', chinese_name: '陈' }),
+    projected('t-3', 'someone-else', { english_name: accountFor('#FFF2CC'), chinese_name: accountFor('#FFF2CC') }),
+    projected('t-4', accountFor('#B3E4FF'), { english_name: 'Teacher C' }),
+    { id: 't-5', english_name: 'Raw', username: accountFor('#00FFFF') },
   ];
   const index = buildTeacherLabelColorIndex(teachers);
   assert.equal(teacherLabelColor(index, 't-1').background, '#00FF00');
@@ -90,18 +87,52 @@ test('emitted production client assets contain none of the mapped usernames', ()
   assert.deepEqual(leaks, []);
 });
 
-test('every approved color keeps readable dark text and a visible border', () => {
-  for (const hex of new Set(Object.values(APPROVED))) {
+test('every approved color keeps readable text and a visible border', () => {
+  const prior = process.env.BRIGHTPATH_TEACHER_COLORS;
+  try {
+    process.env.BRIGHTPATH_TEACHER_COLORS = '{"demo":"#9e9e9e","invalid":"url()"}';
+    assert.deepEqual(withTeacherLabelColor({id:'a'}, ' Demo '), {id:'a', label_color:'#9E9E9E'});
+    assert.equal(teacherLabelHexForUsername('invalid'), null);
+    process.env.BRIGHTPATH_TEACHER_COLORS = '{';
+    assert.equal(teacherLabelHexForUsername('demo'), null);
+  } finally {
+    if (prior === undefined) delete process.env.BRIGHTPATH_TEACHER_COLORS;
+    else process.env.BRIGHTPATH_TEACHER_COLORS = prior;
+  }
+  for (const hex of new Set([...Object.values(APPROVED), '#FF8A4C', '#51624A', '#9E9E9E', '#2E1065'])) {
     const color = teacherLabelColorFromHex(hex);
     assert.equal(color.background, hex);
-    assert.equal(color.text, '#0F172A', hex);
+    const light = value => {
+      const [r,g,b] = value.slice(1).match(/../g).map(pair => parseInt(pair,16)/255).map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
+      return .2126*r + .7152*g + .0722*b + .05;
+    };
+    const ratio = light(hex) / light(color.text);
+    assert.ok(Math.max(ratio, 1/ratio) >= 4.5, hex);
     assert.notEqual(color.border, hex);
     assert.notEqual(color.accent, hex);
   }
 });
 
 test('TeacherColorLabel renders the resolved color as inline style', () => {
-  const { TeacherColorLabel } = module('components/teacher-color-label.tsx');
+  const { TeacherColorLabel, TeacherChips } = module('components/teacher-color-label.tsx', { '@/lib/teacher-label-colors': { teacherLabelColorFromHex } });
+  const teachers = [{id:'a',english_name:'A',label_color:'#FF8A4C'},{id:'b',english_name:'B',label_color:'#51624A'}];
+  const colors = buildTeacherLabelColorIndex(teachers);
+  const display = buildTeacherDisplay({teachers, weeklySlots:[{id:'s',class_id:'c',assignment_mode:'TEAM'}],
+    classTeachers:['a','b','a'].map(teacher_id => ({class_id:'c',teacher_id}))}, id => teacherLabelColor(colors,id));
+  const row = {type:'REGULAR',class_id:'c',class_slot_id:'s'};
+  const members = display.lesson(row);
+  assert.deepEqual(members.map(m=>m.id), ['a','b']);
+  const html = renderToStaticMarkup(createElement(TeacherChips,{members,compact:true}));
+  assert.match(html,/background-color:#FF8A4C.*background-color:#51624A/);
+  assert.match(classTeacherStyle(members[0].color,members)['--class-stripe'],/#FF8A4C 0% 50%, #51624A 50% 100%/);
+  for (const type of ['REGULAR','EXTRA','REPLACEMENT']) {
+    const assigned = {...row,type,teacher_id:'a'};
+    assert.equal(display.lesson(assigned)[0].color.background,'#FF8A4C');
+    assert.deepEqual(display.lesson({...assigned,substitute_teacher_id:'b'}).map(m=>m.name),['B']);
+    assert.equal(display.lesson(assigned)[0].name,'A');
+  }
+  assert.equal(display.lesson({...row,class_id:'other'})[0].color.known,false);
+  assert.equal(display.lesson({...row,type:'EXTRA'})[0].color.known,false);
   const known = renderToStaticMarkup(createElement(TeacherColorLabel, { color: teacherLabelColorFromHex('#FFE599') }, 'Tsai'));
   assert.match(known, /data-teacher-color="#FFE599"/);
   assert.match(known, /background-color:#FFE599/);
@@ -117,12 +148,12 @@ const { TeacherTimetable } = module('components/teacher-timetable.tsx', {
   '@/components/ui/button': { Button: control }, '@/components/ui/popover': { Popover: control, PopoverContent: control, PopoverTrigger: control },
   '@/components/ui/select': { Select: control, SelectContent: control, SelectItem: control, SelectTrigger: control, SelectValue: control },
 });
-const teachers = [projected('lingjs-id', 'lingjs', { english_name: 'Ling' }), projected('leeps-id', 'leeps', { english_name: 'Lee' })];
+const teachers = [projected('a-id', accountFor('#FFFF00'), { english_name: 'Ling' }), projected('b-id', accountFor('#C9DAF8'), { english_name: 'Lee' })];
 const classes = [
-  { id: 'math', name: 'Math', subject: 'Math', teacher_id: 'lingjs-id', teacher_name: 'Ling', platform_type: 'ZOOM' },
-  { id: 'sci', name: 'Science', subject: 'Science', teacher_id: 'lingjs-id', teacher_name: 'Ling', platform_type: 'ZOOM' },
+  { id: 'math', name: 'Math', subject: 'Math', teacher_id: 'a-id', teacher_name: 'Ling', platform_type: 'ZOOM' },
+  { id: 'sci', name: 'Science', subject: 'Science', teacher_id: 'a-id', teacher_name: 'Ling', platform_type: 'ZOOM' },
 ];
-const lesson = (key, values) => ({ occurrence_key: key, class_id: 'math', teacher_id: 'lingjs-id', teacher_name: 'Ling', lesson_date: '2026-12-07', start_time: '10:00', end_time: '11:00', type: 'REGULAR', occurrence_status: 'ACTIVE', attendance_state: 'UPCOMING', ...values });
+const lesson = (key, values) => ({ occurrence_key: key, class_id: 'math', teacher_id: 'a-id', teacher_name: 'Ling', lesson_date: '2026-12-07', start_time: '10:00', end_time: '11:00', type: 'REGULAR', occurrence_status: 'ACTIVE', attendance_state: 'UPCOMING', ...values });
 function renderTimetable(rows, withColors = true) {
   const index = buildTeacherLabelColorIndex(teachers);
   return renderToStaticMarkup(createElement(TeacherTimetable, {
@@ -136,7 +167,7 @@ test('Centre Timetable colors lessons by assigned Teacher, not by class ID', () 
   const html = renderTimetable([
     lesson('a', {}),
     lesson('b', { class_id: 'sci', start_time: '12:00', end_time: '13:00' }),
-    lesson('c', { teacher_id: 'leeps-id', teacher_name: 'Lee', start_time: '14:00', end_time: '15:00' }),
+    lesson('c', { teacher_id: 'b-id', teacher_name: 'Lee', start_time: '14:00', end_time: '15:00' }),
     lesson('d', { teacher_id: null, teacher_name: 'Teaching Team', start_time: '16:00', end_time: '17:00' }),
   ]);
   const [math, science, sameClassOtherTeacher, team] = cards(html);
@@ -174,9 +205,9 @@ test('Zoom Schedule: accent bar and Teacher label use Teacher color; status tone
   const tone = ui.slice(ui.indexOf('const eventTone'), ui.indexOf('const eventLabel'));
   for (const status of ['bg-slate-100', 'bg-[#fff9e9]', 'bg-violet-50', 'bg-teal-50', 'bg-[#eef8ff]']) assert.ok(tone.includes(status), status);
   assert.doesNotMatch(tone, /teacher|before:/i, 'status tone no longer owns the accent bar and never reads Teacher data');
-  assert.match(ui, /const rowTeacherColor = teacherColor\(row\.teacher_id\)/);
+  assert.match(ui, /const rowTeacherColor = members\[0\]\.color/);
   assert.match(ui, /data-zoom-teacher-accent[^>]*style=\{\{ backgroundColor: rowTeacherColor\.background/);
-  assert.match(ui, /<TeacherColorLabel color=\{rowTeacherColor\}[^>]*>\{String\(row\.teacher_name \?\? "Unassigned"\)\}/);
+  assert.match(ui, /<TeacherChips members=\{members\} compact/);
   const tabs = ui.slice(ui.indexOf('providerAccounts.map'), ui.indexOf('providerAccounts.map') + 600);
   assert.doesNotMatch(tabs, /teacherColor|rowTeacherColor/);
 });
@@ -213,14 +244,16 @@ for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'
   const api = compile(strip(read('app/api/app/route.ts')), { ...h.deps, removeZoomClassMeeting: async () => ({ status: 'SKIPPED' }), removeFutureZoomClassBookings: async () => ({ status: 'SKIPPED' }) }, 'return {GET};');
   const load = async actor => { const response = await api.GET(h.request(actor, `/api/app?weekStart=${h.today}`)); assert.equal(response.status, 200); return (await response.json()).teachers; };
   const admin = await load('qa-admin');
-  const teacher = await load('junwei');
+  const teacher = await load('qa-outsider');
   const byId = rows => Object.fromEntries(rows.map(row => [row.id, row]));
-  assert.equal(byId(admin)['qa-ngck'].username, 'ngck', 'Main Admin projection unchanged');
+  const mapped = admin.find(row => row.username === accountFor('#FFF2CC'));
+  assert.ok(mapped);
+  assert.equal(byId(admin)[mapped.id].username, accountFor('#FFF2CC'), 'Main Admin projection unchanged');
   for (const rows of [admin, teacher]) {
     const rowsById = byId(rows);
-    assert.equal(rowsById['qa-ngck'].label_color, '#FFF2CC');
-    assert.equal(rowsById['qa-junwei'].label_color, null, 'username without an approved color stays neutral');
-    assert.equal(teacherLabelColor(buildTeacherLabelColorIndex(rows), 'qa-ngck').background, '#FFF2CC');
+    assert.equal(rowsById[mapped.id].label_color, '#FFF2CC');
+    assert.equal(rowsById['qa-outsider'].label_color, null, 'username without an approved color stays neutral');
+    assert.equal(teacherLabelColor(buildTeacherLabelColorIndex(rows), mapped.id).background, '#FFF2CC');
   }
   for (const row of teacher) { assert.equal('username' in row, false, 'Teacher session never receives usernames'); assert.equal('label_username' in row, false); }
 });

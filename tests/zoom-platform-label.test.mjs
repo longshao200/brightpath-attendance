@@ -30,7 +30,7 @@ test('actual My Classes cards render the linked accounts and preserve Open Class
  const page=readFileSync('app/page.tsx','utf8'),begin=page.indexOf('data.classes.map((c) => {');
  const source='function ClassCard(c: Record<string,unknown>) '+page.slice(begin+'data.classes.map((c) => '.length,page.indexOf('\n                  })}',begin)+20);
  const opened=[];
- const render=component(source,{...primitives(source),classTeacherStyle,linkedPlatformLabel,classWeeklySchedule,data,user:{role:'TEACHER'},teacherColorFor:()=>TEACHER_LABEL_FALLBACK,openClassDetail:c=>opened.push(c.id)},'ClassCard');
+ const render=component(source,{...primitives(source), teacherDisplay: {team: () => []},classTeacherStyle,linkedPlatformLabel,classWeeklySchedule,data,user:{role:'TEACHER'},teacherColorFor:()=>TEACHER_LABEL_FALLBACK,openClassDetail:c=>opened.push(c.id)},'ClassCard');
  const tree=render({id:'c',name:'Math',status:'ACTIVE',platform_type:'ZOOM'});
  assert.match(text(tree),/Zoom 1 \/ Zoom 2/);
  elements(tree).find(node=>node.type==='Button'&&text(node).includes('Open Class Detail')).props.onClick();

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { teacherLabelColorFromHex } from '../lib/teacher-label-colors.ts';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { compile } from './support/route-runtime.mjs';
@@ -27,7 +28,7 @@ test('actual archived Teacher menu offers Permanently Remove only to Main Admin'
 
 test('actual Teacher picker drops permanently missing identities while keeping archived identity available for reassignment review',()=>{
  const source=page.slice(page.indexOf('function TeacherPicker('),page.indexOf('function WeeklyScheduleEditor('));
- const render=component(source,primitives(source),'TeacherPicker');const changes=[];
+ const render=component(source,{...primitives(source),teacherLabelColorFromHex},'TeacherPicker';const changes=[];
  const tree=render({label:'Team',selected:['alice'],teachers:[{id:'bob',english_name:'QA Bob',status:'ACTIVE'}],onChange:ids=>changes.push(ids)});
  assert.match(text(tree),/No Teachers selected yet/);assert.doesNotMatch(text(tree),/QA Alice/);elements(tree).find(node=>node.type==='Select').props.onValueChange('bob');assert.deepEqual(changes,[['bob']]);
  const archived=render({label:'Team',selected:['alice'],teachers:[{id:'alice',english_name:'QA Alice',status:'DISABLED'}],onChange(){}});assert.match(text(archived),/QA Alice/);

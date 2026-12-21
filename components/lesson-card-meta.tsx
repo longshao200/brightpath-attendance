@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { lessonCalendarStatusLabel } from "@/lib/lesson-calendar-state.mjs";
 
-export function LessonTeacherBadge({ name }: { name: string }) {
+export function LessonTeacherBadge({ name, color }: { name: string; color?: import("@/lib/teacher-label-colors").TeacherLabelColor }) {
+  if (color) return <span className="max-w-full break-words rounded-md border px-2 py-1 text-xs font-semibold" style={{ backgroundColor: color.background, borderColor: color.border, color: color.text }}>{name}</span>;
   return <span className="inline-flex max-w-full items-center rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">{name}</span>;
 }
 
