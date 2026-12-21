@@ -85,3 +85,53 @@ test("Import shares detail reads per account and request, retaining ordered rows
     assert.equal(summary.avoidedRequests, 4);
   }
 });
+
+test("Import excludes legacy credentials before OAuth and records failed and successful account timings", async () => {
+  const route = await read("app/api/zoom-import/route.ts");
+  const registry = await import("../lib/zoom-provider-accounts.mjs");
+  const calls = [], logs = [];
+  const deps = {
+    ...registry, mapWithConcurrency, ZOOM_REQUEST_CONCURRENCY: 5,
+    env: { ENVIRONMENT: "staging" }, console: { info: (event, data) => logs.push({event, data}) },
+    importUser: async () => ({ role: "MAIN_ADMIN", actorRole: "MAIN_ADMIN" }),
+    getDb: () => ({ prepare() { return { bind() { return this; }, all: async () => ({ results: [] }) }; } }),
+    zoomImportOwnershipSelect: "select", groupZoomImportCandidates: rows => rows,
+    getZoomAccessToken: async key => {
+      calls.push(key);
+      if (key === "ZOOM_ACCOUNT_2") await new Promise(resolve => setTimeout(resolve, 200));
+      if (key === "ZOOM_ACCOUNT_3") throw new Error("private error");
+      return "private token";
+    },
+    resolveZoomMeetingHost: async () => ({ host: { id: "private host" } }),
+    listZoomMeetings: async () => ({ data: { meetings: [] } }),
+  };
+  const source = [
+    route.slice(route.indexOf("const clean ="), route.indexOf("const safeError")),
+    route.slice(route.indexOf("async function loadProviderAccount"), route.indexOf("// Temporary fixture-only GET diagnostic")),
+    route.slice(route.indexOf("export async function GET")).replaceAll("export async", "async"),
+  ].join("\n");
+  const api = new Function(...Object.keys(deps), stripTypeScriptTypes(source) + "\nreturn {GET, POST};")(...Object.values(deps));
+  const url = "https://example.test/api/zoom-import";
+  const result = await (await api.GET(new Request(url))).json();
+  assert.deepEqual(calls, ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_4", "ZOOM_ACCOUNT_3"]);
+  assert.deepEqual(result.accounts.map(a => a.providerAccountKey), calls);
+  assert.equal(result.partial, true);
+  const summaries = logs.filter(x => x.event === "zoom_import_detail_summary").map(x => x.data);
+  assert.equal(summaries.length, 3);
+  assert.equal(summaries.find(a => a.providerAccountKey === "ZOOM_ACCOUNT_3").failedStage, "token");
+  for (const a of summaries) {
+    assert.equal(a.totalMs, a.tokenMs + a.hostMs + a.listMs + a.detailMs + a.normalizationMs);
+  }
+  assert.ok(logs.some(x => x.event === "zoom_import_request_summary" && x.data.databaseMs >= 0));
+  assert.doesNotMatch(JSON.stringify(logs), /private/);
+  const res = await api.POST(new Request(url, { method: "POST", body: JSON.stringify({
+    providerAccountKey: "ZOOM_ACCOUNT_2", action: "ignore", hostId: "host", meetingId: "123",
+  }) }));
+  assert.equal(res.status, 400);
+  const app = await read("app/api/app/route.ts");
+  const guard = app.slice(app.indexOf("if (importSource && (!importedSlot"), app.indexOf("const usesImportedMeeting"));
+  const validate = new Function("ZOOM_PROVIDER_ACCOUNTS", "importedProviderAccountKey",
+    "const importSource = {}, importedSlot = {}, importedMeetingId = '123';" + guard);
+  assert.throws(() => validate(registry.ZOOM_PROVIDER_ACCOUNTS, "ZOOM_ACCOUNT_2"), e => e.status === 400);
+  validate(registry.ZOOM_PROVIDER_ACCOUNTS, "ZOOM_ACCOUNT_4");
+});
