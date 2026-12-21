@@ -36,10 +36,10 @@ for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'} sav
   const actor=await h.auth.getUser(new Request('https://qa.local/api/auth/me',{headers:{cookie:view}}));assert.equal(actor.role,'TEACHER');assert.equal(actor.actorRole,'MAIN_ADMIN');assert.equal(actor.zoomSchedulingEnabled,false);
 });
 
-for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`Import review rename on ${account} updates only the reused meeting topic, retains Class on failure and retries identically`,async t=>{
+for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4'])test(`Import review rename on ${account} updates only the reused meeting topic, retains Class on failure and retries identically`,async t=>{
   const h=await zoomRepairFixture(t),meetingId='9191';
-  h.meetings.set(`${account}:${meetingId}`,{...structuredClone(h.meetings.get(`${account}:5151`)),id:Number(meetingId),topic:'Imported old name',start_time:`${h.date}T18:00:00+08:00`,occurrences:[],recurrence:{type:2,repeat_interval:1,weekly_days:[h.date,...(account==='ZOOM_ACCOUNT_2'?[h.deps.addDays(h.date,2)]:[])].map(date=>new Date(date+'T00:00:00Z').getUTCDay()+1).join(',')}});
-  const draft=constructZoomClassPrefill({providerAccountKey:account,meetingId,hostId:'qa-host',topic:'Imported old name',detectedSubject:'Math',weeklySchedules:[{weekday:0,startDate:h.date,startTime:'18:00',endTime:'19:00'},...(account==='ZOOM_ACCOUNT_2'?[{weekday:2,startDate:h.deps.addDays(h.date,2),startTime:'18:00',endTime:'19:00'}]:[])]},()=>crypto.randomUUID());
+  h.meetings.set(`${account}:${meetingId}`,{...structuredClone(h.meetings.get("ZOOM_ACCOUNT_1:5151")),id:Number(meetingId),topic:'Imported old name',start_time:`${h.date}T18:00:00+08:00`,occurrences:[],recurrence:{type:2,repeat_interval:1,weekly_days:[h.date,...(account==='ZOOM_ACCOUNT_4'?[h.deps.addDays(h.date,2)]:[])].map(date=>new Date(date+'T00:00:00Z').getUTCDay()+1).join(',')}});
+  const draft=constructZoomClassPrefill({providerAccountKey:account,meetingId,hostId:'qa-host',topic:'Imported old name',detectedSubject:'Math',weeklySchedules:[{weekday:0,startDate:h.date,startTime:'18:00',endTime:'19:00'},...(account==='ZOOM_ACCOUNT_4'?[{weekday:2,startDate:h.deps.addDays(h.date,2),startTime:'18:00',endTime:'19:00'}]:[])]},()=>crypto.randomUUID());
   draft.name='Reviewed new name';draft.teacherIds=['qa-junwei','qa-ngck'];draft.weeklySlots.forEach(slot=>{slot.teacherIds=['qa-ngck'];});
   const body={action:'add_class',...draft,startDate:h.date,calendarSyncEnabled:false};
   const recurrence=structuredClone(h.meetings.get(`${account}:${meetingId}`).recurrence);
@@ -53,7 +53,7 @@ for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`Import review ren
   const patches=h.calls.filter(call=>call.method==='PATCH');assert.ok(patches.every(call=>call.account===account&&call.path.endsWith('/9191')));assert.ok(patches.every(call=>Object.keys(call.body).join()==='topic'));
   const before=h.calls.length;assert.equal((await h.call('ngck','app',body)).body.zoomSync,'MATCHED');assert.equal(h.calls.length,before);
   assert.equal((await h.call('ngck','app',{...body,importSource:{...body.importSource,meetingId:'9292'}})).status,409);
-  assert.equal((await h.call('ngck','app',{...body,importSource:{...body.importSource,providerAccountKey:account==='ZOOM_ACCOUNT_1'?'ZOOM_ACCOUNT_2':'ZOOM_ACCOUNT_1'}})).status,400);
+  assert.equal((await h.call('ngck','app',{...body,importSource:{...body.importSource,providerAccountKey:account==='ZOOM_ACCOUNT_1'?'ZOOM_ACCOUNT_4':'ZOOM_ACCOUNT_1'}})).status,400);
   const renamed=await h.call('ngck','app',{...body,action:'edit_class',classId:saved.body.id,name:'Imported multi-slot rename'});
   assert.equal(renamed.status,200);assert.deepEqual(renamed.body.changedZoomSlotIds,[]);
   assert.equal((await h.call('ngck','app',{action:'sync_saved_class_zoom',classId:saved.body.id,changedZoomSlotIds:[]})).body.zoomSync,'MATCHED');

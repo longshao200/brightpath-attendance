@@ -11,7 +11,7 @@ async function setup(t,{account='ZOOM_ACCOUNT_1',source='created',postgres=false
  const dates=[h.date,h.deps.addDays(h.date,2)];
  let classId,slotId,originalId,meetingId;
  if(source==='imported'){
-  meetingId='9191';const base=structuredClone(h.meetings.get(`${account}:5151`));
+  meetingId='9191';const base=structuredClone(h.meetings.get("ZOOM_ACCOUNT_1:5151"));
   h.meetings.set(`${account}:${meetingId}`,{...base,id:9191,topic:'Shared · Math',start_time:`${dates[0]}T09:00:00+08:00`,duration:60,occurrences:[],recurrence:{type:2,repeat_interval:1,weekly_days:dates.map(d=>new Date(d+'T00:00:00Z').getUTCDay()+1).join(',')}});
   await h.zoom.updateZoomMeeting(account,await h.zoom.getZoomAccessToken(account),9191,{startTime:`${dates[0]}T09:00:00`,recurrence:{type:2,repeatInterval:1,weeklyDays:h.meetings.get(`${account}:9191`).recurrence.weekly_days,endTimes:50}});
   const draft=constructZoomClassPrefill({providerAccountKey:account,meetingId,hostId:'qa-host',topic:'Shared · Math',weeklySchedules:dates.map(startDate=>({startDate,startTime:'09:00',endTime:'10:00'}))},()=>crypto.randomUUID());
@@ -35,7 +35,7 @@ const book=async(f,approval=false)=>{
 };
 const retry=(f,approval=false)=>f.h.call('qa-admin','zoom-schedule',approval?{action:'approve',bookingId:f.body.bookingId}:f.body);
 
-for(const postgres of [false,true])for(const source of ['created','imported'])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])for(const approval of [false,true])
+for(const postgres of [false,true])for(const source of ['created','imported'])for(const account of ['ZOOM_ACCOUNT_1',source==='imported'?'ZOOM_ACCOUNT_4':'ZOOM_ACCOUNT_2'])for(const approval of [false,true])
 test(`${postgres?'PostgreSQL':'SQLite'} ${source} ${account} ${approval?'approval':'direct'}: exact source removed, siblings retained, cancel Replacement restores one fresh Regular`,async t=>{
  const f=await setup(t,{postgres,source,account,team:approval}),{h}=f;
  const before=structuredClone(h.meetings.get(`${account}:${f.meetingId}`).occurrences),history=await h.exec('SELECT * FROM attendance_records ORDER BY id'),calendar=await h.exec('SELECT * FROM lesson_calendar_links ORDER BY id');
@@ -85,7 +85,7 @@ for(const change of ['mapping','Attendance','slot','source'])test(`${change} cha
  h.hook(null);await retry(f);assert.equal(posts(h).length,1);assert.equal(deletes(h).length,0);
 });
 
-for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])for(const approval of [false,true])test(`${account} ${approval?'approval':'direct'} replaces an owned restored one-off without touching the series`,async t=>{
+for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4'])for(const approval of [false,true])test(`${account} ${approval?'approval':'direct'} replaces an owned restored one-off without touching the series`,async t=>{
  const f=await setup(t,{account,source:'imported'}),{h}=f;
  assert.equal((await h.legacyCancel(f.originalId)).status,200);
  const restored=await h.call('qa-admin','app',{action:'restore_lesson',classId:f.classId,occurrenceId:f.originalId});assert.equal(restored.status,200,JSON.stringify(restored));
@@ -144,7 +144,7 @@ test('a verified standby Replacement deleted externally blocks source cancellati
  assert.equal((await retry(f)).status,502);assert.equal(deletes(h).length,before);assert.equal(posts(h).length,1);assert.equal((await lesson(h,f.originalId)).status,'ACTIVE');
 });
 
-for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])test(`${account}: Replacement can use the same account while preserving the recurring parent`,async t=>{
+for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4'])test(`${account}: Replacement can use the same account while preserving the recurring parent`,async t=>{
  const f=await setup(t,{account,source:'imported'}),{h}=f;f.body.providerAccountKey=account;
  const parent=h.meetings.get(`${account}:${f.meetingId}`),before=structuredClone(parent);
  const booked=await book(f);assert.equal(booked.body.status,'BOOKED',JSON.stringify(booked));

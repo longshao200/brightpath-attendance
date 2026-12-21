@@ -1111,7 +1111,7 @@ export async function POST(request: Request) {
           if (!teacherAccess || Number(teacherAccess.zoom_scheduling_enabled) !== 1) return Response.json({ error: "Zoom Schedule access denied." }, { status: 403 });
         }
         const importedSlot = importSource ? slots?.find((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === importedProviderAccountKey) : null;
-        if (importSource && (!importedSlot || !ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === importedProviderAccountKey) || !/^\d+$/.test(importedMeetingId))) {
+        if (importSource && (!importedSlot || !ZOOM_PROVIDER_ACCOUNTS.some((account) => !account.hidden && account.key === importedProviderAccountKey) || !/^\d+$/.test(importedMeetingId))) {
           throw new Response(JSON.stringify({ error: "The imported Zoom meeting identity no longer matches an active Zoom Weekly Schedule. Review the Zoom Account and try again." }), { status: 400, headers: { "content-type": "application/json" } });
         }
         const usesImportedMeeting = Boolean(importSource && importedSlot);

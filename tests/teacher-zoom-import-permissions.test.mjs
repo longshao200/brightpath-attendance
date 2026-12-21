@@ -1,3 +1,4 @@
+import { isZoomProviderAccountSelectable } from '../lib/zoom-provider-accounts.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -12,8 +13,8 @@ function harness(user) {
   const get = source.slice(source.indexOf('export async function GET')).replaceAll('export ','');
   const funcs = compile(auth + '\n' + get,{
     requireUser:async()=>user,getDb:()=>db,Response,zoomImportOwnershipSelect,zoomImportDisposition,zoomImportMutationId,
-    clean:value=>typeof value==='string'?value.trim():'',providerAccount:value=>['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'].includes(value)?value:null,
-    ZOOM_ACCOUNT_1:'ZOOM_ACCOUNT_1',ZOOM_ACCOUNT_2:'ZOOM_ACCOUNT_2',
+    clean:value=>typeof value==='string'?value.trim():'',providerAccount:value=>isZoomProviderAccountSelectable(value)?value:null,
+
     loadProviderAccount:async(key)=>{providerReads++;return key==='ZOOM_ACCOUNT_1'?[{providerAccountKey:key,meetingId:'123',supported:true}]:[];},
     groupZoomImportCandidates:rows=>rows,zoomProviderAccountLabel:key=>key,schedulesMatch:()=>true,logGetFailure:()=>{},safeError:()=>({error:'error'}),ZoomApiError:class extends Error{},
   },'return {GET,POST};');
@@ -21,7 +22,7 @@ function harness(user) {
 }
 test('Teacher preview uses organization accounts and redacts unrelated Class identity',async()=>{
   const h=harness(teacher('alice'));const response=await h.GET(new Request('https://example.test/api/zoom-import'));assert.equal(response.status,200);
-  const data=await response.json();assert.equal(data.meetings[0].disposition,'LINKED');assert.equal(data.meetings[0].classId,null);assert.equal(data.meetings[0].className,'Linked BrightPath Class');assert.equal(h.providerReads(),4);h.sqlite.close();
+  const data=await response.json();assert.equal(data.meetings[0].disposition,'LINKED');assert.equal(data.meetings[0].classId,null);assert.equal(data.meetings[0].className,'Linked BrightPath Class');assert.equal(h.providerReads(),3);h.sqlite.close();
 });
 test('Main Admin preview retains Class identity; unauthenticated roles never read provider accounts',async()=>{
   const h=harness({role:'MAIN_ADMIN',actorRole:'MAIN_ADMIN'});assert.equal((await (await h.GET(new Request('https://example.test'))).json()).meetings[0].classId,'other');h.sqlite.close();

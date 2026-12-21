@@ -77,9 +77,9 @@ test("repeated occurrences collapse within one account and one-time meetings are
   assert.equal(normalizeZoomMeeting({ id: 98, type: 2, topic: "Math · Replacement", start_time: "2026-10-03T19:00:00", duration: 60 }).supported, false);
 });
 
-test("import fetches all configured account slots independently and returns partial status", async () => {
+test("import fetches selectable account slots independently and returns partial status", async () => {
   const route = await read("app/api/zoom-import/route.ts");
-  assert.match(route, /ZOOM_PROVIDER_ACCOUNTS\.map\(/);
+  assert.match(route, /ZOOM_SELECTABLE_PROVIDER_ACCOUNTS\.map\(/);
   assert.match(route, /Promise\.allSettled/);
   assert.match(route, /status: providerResults\[index\]\.status === "fulfilled" \? "LOADED" : "ERROR"/);
   assert.match(route, /error: "Unable to load provider meetings\."/);

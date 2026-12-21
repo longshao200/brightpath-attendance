@@ -9,7 +9,7 @@ import ts from 'typescript';
 import {occurrenceAt} from '../../lib/zoom-class-lifecycle.mjs';
 import {validateZoomBookingInput} from '../../lib/zoom-scheduling.mjs';
 import { DatabaseSync } from 'node:sqlite';
-import { isZoomProviderAccountKey, ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity, zoomProviderAccountLabel } from '../../lib/zoom-provider-accounts.mjs';
+import { isZoomProviderAccountSelectable, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity, zoomProviderAccountLabel } from '../../lib/zoom-provider-accounts.mjs';
 import * as zoomAccountMigration from '../../lib/zoom-account-migration.mjs';
 import {withTeacherLabelColor} from '../../lib/teacher-label-colors.server.ts';
 
@@ -24,7 +24,7 @@ const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',impor
 const extraHelperSource=readFileSync(new URL('../../lib/zoom-extra-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const extraHelperNames=['extraLoanNotices','approveExtraZoomBooking','extraZoomMeetingResource','processApprovedZoomExtras','processExtraZoomBooking','resolveExtraZoomSeries','recurringExtraIdentity','verifyRecurringExtraProvider','withRecurringExtraLock','recurringExtraTimeBusy','recurringExtraCommitGuard','cancelUnpublishedExtra','returnCancelledExtraLoan'];
 export function compile(source, dependencies = {}, result = '') {
-  dependencies = { retireAutoArchiveStatement, ...lessonPlatform, ...zoomAccountMigration, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
+  dependencies = { retireAutoArchiveStatement, ...lessonPlatform, ...zoomAccountMigration, isZoomProviderAccountSelectable, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if(/withTeacherLabelColor/.test(source))dependencies={withTeacherLabelColor,...dependencies};
   if (!dependencies.finalizeAttendanceStatements && /finalizeAttendanceStatements|attendanceSessionLocks/.test(source)) {

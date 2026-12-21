@@ -37,7 +37,10 @@ test('booking and approval availability never offers old Account 2, even when a 
 });
 
 test('server validation still accepts old Account 2 for existing data', async () => {
-  for (const path of ['app/api/app/route.ts', 'app/api/zoom-schedule/route.ts', 'app/api/zoom-import/route.ts']) {
+  const importer = await read('app/api/zoom-import/route.ts');
+  assert.match(importer, /ZOOM_SELECTABLE_PROVIDER_ACCOUNTS\.map/);
+  assert.match(importer, /isZoomProviderAccountSelectable\(value\)/);
+  for (const path of ['app/api/app/route.ts', 'app/api/zoom-schedule/route.ts']) {
     const source = await read(path);
     assert.doesNotMatch(source, /ZOOM_SELECTABLE_PROVIDER_ACCOUNTS|isZoomProviderAccountSelectable/, `${path} must not narrow backend identity`);
     assert.match(source, /ZOOM_PROVIDER_ACCOUNTS/);
