@@ -270,3 +270,15 @@ for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'
   }
   for (const row of teacher) { assert.equal('username' in row, false, 'Teacher session never receives usernames'); assert.equal('label_username' in row, false); }
 });
+
+
+test('Class cards and Zoom Schedule share the same 78%-white teacher surface formula in light and dark mode', () => {
+  const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+  const shared = css.slice(css.indexOf('.class-teacher-surface,\\n.zoom-teacher-surface'), css.indexOf('.class-teacher-icon'));
+  assert.match(shared, /background-color:\\s*color-mix\\(in srgb, var\\(--class-tint\\) 22%, #ffffff\\)/);
+  assert.match(shared, /border-color:\\s*var\\(--class-accent\\)/);
+  const dark = css.slice(css.indexOf('html.dark .class-teacher-surface,\\nhtml.dark .zoom-teacher-surface'));
+  assert.match(dark, /background-color:\\s*color-mix\\(in srgb, var\\(--class-tint\\) 22%, #ffffff\\)/);
+  assert.doesNotMatch(css, /class-teacher-surface \\{\\s*background-color: color-mix\\([^\\n]*44%/);
+  assert.doesNotMatch(css, /zoom-teacher-surface \\{\\s*background-color: color-mix\\([^\\n]*54%/);
+});
