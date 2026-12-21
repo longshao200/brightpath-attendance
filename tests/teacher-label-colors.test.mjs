@@ -30,7 +30,7 @@ test('server-only config normalizes every default account key', () => {
   assert.ok(Object.isFrozen(TEACHER_LABEL_COLORS));
   assert.equal(teacherLabelHexForUsername('not-approved'), null);
   assert.equal(teacherLabelHexForUsername(null), null);
-  assert.deepEqual(withTeacherLabelColor({ id: 't-9', english_name: 'Yap' }, accountFor('#51624A')), { id: 't-9', english_name: 'Yap', label_color: '#A8D08D' });
+  assert.deepEqual(withTeacherLabelColor({ id: 't-9', english_name: 'Yap' }, accountFor('#51624A')), { id: 't-9', english_name: 'Yap', label_color: '#51624A' });
   assert.equal(withTeacherLabelColor({ id: 'x' }, null).label_color, null);
 });
 
@@ -55,7 +55,7 @@ test('client resolves colors by teacher_id and server label_color, never by disp
 });
 
 test('unknown, pending and unassigned Teachers use the neutral fallback', () => {
-  const index = buildTeacherLabelColorIndex([projected('pending', null, { english_name: 'New' }), projected('other', 'not-approved'), { english_name: 'No id', label_color: '#FFF2CC' }, { id: 'bad', label_color: 'javascript:alert(1)' }]);
+  const index = buildTeacherLabelColorIndex([projected('pending', null, { english_name: 'New' }), projected('other', 'not-approved'), { english_name: 'No id', label_color: '#FFD6DF' }, { id: 'bad', label_color: 'javascript:alert(1)' }]);
   for (const id of ['pending', 'other', 'bad', 'missing', null, undefined, '', 'null', 'undefined']) {
     const color = teacherLabelColor(index, id);
     assert.equal(color.known, false, String(id));
@@ -121,10 +121,11 @@ test('TeacherColorLabel renders the resolved color as inline style', () => {
     classTeachers:['a','b','a'].map(teacher_id => ({class_id:'c',teacher_id}))}, id => teacherLabelColor(colors,id));
   const row = {type:'REGULAR',class_id:'c',class_slot_id:'s'};
   const members = display.lesson(row);
-  assert.deepEqual(members.map(m=>m.id), ['a','b']);
+  assert.deepEqual(members.map(m=>m.id), ['a']);
   const html = renderToStaticMarkup(createElement(TeacherChips,{members,compact:true}));
-  assert.match(html,/background-color:#FF8A4C.*background-color:#51624A/);
-  assert.match(classTeacherStyle(members[0].color,members)['--class-stripe'],/#FF8A4C 0% 50%, #51624A 50% 100%/);
+  assert.match(html,/background-color:#FF8A4C/);
+  assert.doesNotMatch(html,/background-color:#51624A|>B</);
+  assert.equal(classTeacherStyle(members[0].color,members)['--class-stripe'],'none');
   for (const type of ['REGULAR','EXTRA','REPLACEMENT']) {
     const assigned = {...row,type,teacher_id:'a'};
     assert.equal(display.lesson(assigned)[0].color.background,'#FF8A4C');
@@ -148,7 +149,7 @@ const { TeacherTimetable } = module('components/teacher-timetable.tsx', {
   '@/components/ui/button': { Button: control }, '@/components/ui/popover': { Popover: control, PopoverContent: control, PopoverTrigger: control },
   '@/components/ui/select': { Select: control, SelectContent: control, SelectItem: control, SelectTrigger: control, SelectValue: control },
 });
-const teachers = [projected('a-id', accountFor('#FFFF00'), { english_name: 'Ling' }), projected('b-id', accountFor('#C9DAF8'), { english_name: 'Lee' })];
+const teachers = [projected('a-id', accountFor('#26C6DA'), { english_name: 'Ling' }), projected('b-id', accountFor('#8C6B4F'), { english_name: 'Lee' })];
 const classes = [
   { id: 'math', name: 'Math', subject: 'Math', teacher_id: 'a-id', teacher_name: 'Ling', platform_type: 'ZOOM' },
   { id: 'sci', name: 'Science', subject: 'Science', teacher_id: 'a-id', teacher_name: 'Ling', platform_type: 'ZOOM' },
@@ -190,7 +191,7 @@ test('Timetable status and Attendance tones stay independent of Teacher colors',
   assert.match(cancelled, /bg-slate-100 text-slate-500/); assert.doesNotMatch(cancelled, /data-teacher-color|background-color/);
   assert.match(open, /bg-emerald-50/); assert.doesNotMatch(open, /background-color/);
   assert.match(closed, /bg-slate-50 text-slate-600/); assert.doesNotMatch(closed, /background-color/);
-  assert.match(extra, /data-teacher-color="#FFFF00"/);
+  assert.match(extra, /data-teacher-color="#26C6DA"/);
   assert.match(html, /bg-teal-100 text-teal-800[^"]*">EXTRA</, 'lesson type badge keeps its own color');
 });
 
