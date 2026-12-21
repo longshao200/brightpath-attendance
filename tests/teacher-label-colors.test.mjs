@@ -134,9 +134,9 @@ test('TeacherColorLabel renders the resolved color as inline style', () => {
   }
   assert.equal(display.lesson({...row,class_id:'other'})[0].color.known,false);
   assert.equal(display.lesson({...row,type:'EXTRA'})[0].color.known,false);
-  const known = renderToStaticMarkup(createElement(TeacherColorLabel, { color: teacherLabelColorFromHex('#FFE599') }, 'Tsai'));
-  assert.match(known, /data-teacher-color="#FFE599"/);
-  assert.match(known, /background-color:#FFE599/);
+  const known = renderToStaticMarkup(createElement(TeacherColorLabel, { color: teacherLabelColorFromHex('#FFD6DF') }, 'Tsai'));
+  assert.match(known, /data-teacher-color="#FFD6DF"/);
+  assert.match(known, /background-color:#FFD6DF/);
   assert.match(known, />Tsai</);
   const fallback = renderToStaticMarkup(createElement(TeacherColorLabel, { color: TEACHER_LABEL_FALLBACK }, 'Unassigned'));
   assert.match(fallback, /data-teacher-color="fallback"/);
