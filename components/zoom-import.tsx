@@ -1,15 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CheckCircle2, Download, LoaderCircle, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountSelectable } from "@/lib/zoom-provider-accounts.mjs";
+import { ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountSelectable, zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
 import { zoomImportIdentity } from "@/lib/zoom-import.mjs";
 import { forwardZoomImportReview } from "@/lib/zoom-import-prefill.mjs";
 
 type Row = Record<string, unknown>;
-type ImportData = { meetings: Row[]; accounts: Row[]; partial?: boolean };
+type AccountLoad = { status: "LOADING" | "LOADED" | "ERROR"; error?: string };
 
 export type ZoomClassPrefill = {
   mutationId: string;
@@ -57,21 +57,42 @@ export function ZoomImportCreateClassButton({ onClick }: { onClick: () => void }
 }
 
 export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notify: (message: string, kind?: "success" | "error") => void; openCreateClass: (drafts: ZoomClassPrefill[]) => void; openClassDetail?: (classId: string) => void }) {
-  const [open, setOpen] = useState(false), [loading, setLoading] = useState(false);
-  const [data, setData] = useState<ImportData>({ meetings: [], accounts: [] });
-  const [loadError, setLoadError] = useState("");
+  const [open, setOpen] = useState(false);
+  const [meetings, setMeetings] = useState<Row[]>([]);
+  const [accountLoads, setAccountLoads] = useState<Record<string, AccountLoad>>({});
   const [checked, setChecked] = useState<string[]>([]);
+  // Each account request carries the generation it was started in, so a reply that
+  // arrives after the panel was reopened (or the account retried) is dropped.
+  const generations = useRef<Record<string, number>>({});
   // Hidden accounts (old Zoom Account 2) are not offered for import: a new Class should
   // not be created on them. Their existing mappings are untouched.
-  const accountSections = (data.accounts.length ? data.accounts : ZOOM_SELECTABLE_PROVIDER_ACCOUNTS.map(({ key, label }) => ({ providerAccountKey: key, label, status: "LOADED" })))
+  const accountSections = ZOOM_SELECTABLE_PROVIDER_ACCOUNTS.map(({ key, label }) => ({ providerAccountKey: key, label, ...(accountLoads[key] ?? { status: "LOADING" }) }))
     .filter((account) => isZoomProviderAccountSelectable(account.providerAccountKey));
-  const visibleMeetings = data.meetings.filter((meeting) => isZoomProviderAccountSelectable(meeting.providerAccountKey));
+  const visibleMeetings = meetings.filter((meeting) => isZoomProviderAccountSelectable(meeting.providerAccountKey));
+  const allSettled = accountSections.every((account) => account.status !== "LOADING");
 
-  async function load() {
-    setLoading(true); setLoadError("");
-    try { setData(await json("/api/zoom-import")); }
-    catch (error) { const message = error instanceof Error ? error.message : "Unable to load Zoom meetings."; setLoadError(message); notify(message, "error"); }
-    finally { setLoading(false); }
+  async function loadAccount(key: string) {
+    const generation = (generations.current[key] ?? 0) + 1;
+    generations.current[key] = generation;
+    setAccountLoads((current) => ({ ...current, [key]: { status: "LOADING" } }));
+    let loaded: Row[] = [], next: AccountLoad;
+    try {
+      const body = await json(`/api/zoom-import?account=${encodeURIComponent(key)}`);
+      const account = (body.accounts as Row[] | undefined)?.find((row) => row.providerAccountKey === key);
+      loaded = (body.meetings as Row[]).filter((meeting) => meeting.providerAccountKey === key);
+      next = account?.status === "ERROR" ? { status: "ERROR", error: "Unable to load meetings for this account." } : { status: "LOADED" };
+    } catch (error) {
+      next = { status: "ERROR", error: error instanceof Error ? error.message : "Unable to load Zoom meetings." };
+    }
+    if (generations.current[key] !== generation) return;
+    setMeetings((current) => [...current.filter((meeting) => meeting.providerAccountKey !== key), ...loaded]);
+    setAccountLoads((current) => ({ ...current, [key]: next }));
+    if (next.status === "ERROR") notify(`${zoomProviderAccountLabel(key)}: ${next.error}`, "error");
+  }
+
+  function load() {
+    setMeetings([]); setChecked([]);
+    for (const { key } of ZOOM_SELECTABLE_PROVIDER_ACCOUNTS) void loadAccount(key);
   }
 
   function review(meetings: Row[]) {
@@ -82,15 +103,13 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
     });
   }
 
-  const selectedMeetings = data.meetings.filter((meeting) => checked.includes(candidateKey(meeting)) && meeting.disposition === "UNLINKED" && meeting.supported);
+  const selectedMeetings = meetings.filter((meeting) => checked.includes(candidateKey(meeting)) && meeting.disposition === "UNLINKED" && meeting.supported);
   return <><Button size="sm" variant="outline" className="gap-1.5" onClick={() => { setOpen(true); void load(); }}><Download className="size-3.5"/>Import from Zoom</Button>
     <Sheet open={open} onOpenChange={setOpen}><SheetContent className="w-full overflow-y-auto p-0 sm:max-w-2xl"><SheetHeader className="border-b bg-slate-50 p-6"><SheetTitle>Import from Zoom</SheetTitle><SheetDescription>Select a recurring or one-time Zoom meeting, then review every detail in the normal Create Class editor before saving.</SheetDescription></SheetHeader>
       <div className="space-y-5 p-4 sm:p-6">
-        {checked.length > 0 && <section className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 p-3 shadow-sm"><div><p className="text-sm font-semibold text-sky-950">{checked.length} Zoom {checked.length === 1 ? "Class" : "Classes"} selected</p><p className="text-xs text-sky-800">Each Class will be reviewed and saved separately.</p></div><Button size="sm" onClick={() => review(data.meetings.filter((meeting) => checked.includes(candidateKey(meeting))))}>Review {checked.length} {checked.length === 1 ? "Class" : "Classes"}</Button></section>}
-        {loading && <p className="flex items-center gap-2 text-sm text-slate-600"><LoaderCircle className="size-4 animate-spin"/>Reading Zoom meetings…</p>}
-        {!loading && loadError && <div role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-700"><p>{loadError}</p><Button className="mt-3" size="sm" variant="outline" onClick={() => void load()}>Retry</Button></div>}
-        {!loading && !loadError && !visibleMeetings.length && <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">No upcoming Zoom meetings were found.</p>}
-        {!loading && !loadError && accountSections.map((account) => <section key={String(account.providerAccountKey)} aria-label={String(account.label)} className="space-y-3"><div className="border-b border-slate-200 pb-2"><h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#123b57]">{String(account.label)}</h3></div>{account.status === "ERROR" && <p role="alert" className="text-sm text-rose-700">Unable to load meetings for this account.</p>}{visibleMeetings.filter((meeting) => meeting.providerAccountKey === account.providerAccountKey).map((meeting) => {
+        {checked.length > 0 && <section className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 p-3 shadow-sm"><div><p className="text-sm font-semibold text-sky-950">{checked.length} Zoom {checked.length === 1 ? "Class" : "Classes"} selected</p><p className="text-xs text-sky-800">Each Class will be reviewed and saved separately.</p></div><Button size="sm" onClick={() => review(meetings.filter((meeting) => checked.includes(candidateKey(meeting))))}>Review {checked.length} {checked.length === 1 ? "Class" : "Classes"}</Button></section>}
+        {allSettled && !visibleMeetings.length && !accountSections.some((account) => account.status === "ERROR") && <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">No upcoming Zoom meetings were found.</p>}
+        {accountSections.map((account) => <section key={String(account.providerAccountKey)} aria-label={String(account.label)} aria-busy={account.status === "LOADING"} className="space-y-3"><div className="border-b border-slate-200 pb-2"><h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#123b57]">{String(account.label)}</h3></div>{account.status === "LOADING" && <p className="flex items-center gap-2 text-sm text-slate-600"><LoaderCircle className="size-4 animate-spin"/>Reading Zoom meetings…</p>}{account.status === "ERROR" && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-rose-700"><p>{account.error ?? "Unable to load meetings for this account."}</p><Button className="mt-2" size="sm" variant="outline" onClick={() => void loadAccount(account.providerAccountKey)}>Retry</Button></div>}{visibleMeetings.filter((meeting) => meeting.providerAccountKey === account.providerAccountKey).map((meeting) => {
           const linked = meeting.disposition === "LINKED";
           const needsReview = meeting.disposition === "REVIEW_REQUIRED";
           const selected = checked.includes(candidateKey(meeting));

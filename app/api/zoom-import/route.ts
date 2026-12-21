@@ -259,7 +259,11 @@ export async function GET(request: Request) {
     stage = "database_initialization";
     const db = getDb();
     stage = "zoom_oauth_token_acquisition";
-    const providerKeys = ZOOM_SELECTABLE_PROVIDER_ACCOUNTS.map(({ key }) => key);
+    // Optional ?account= loads one provider account so the panel can render each
+    // account as soon as it is ready. Without it every selectable account loads.
+    const requestedAccount = new URL(request.url).searchParams.get("account");
+    if (requestedAccount !== null && !providerAccount(requestedAccount)) return Response.json({ error: "Unknown Zoom account." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+    const providerKeys = requestedAccount !== null ? [requestedAccount as ZoomProviderAccountKey] : ZOOM_SELECTABLE_PROVIDER_ACCOUNTS.map(({ key }) => key);
     const providerStart = Date.now();
     const providerResults = await Promise.allSettled(providerKeys.map((key) => loadProviderAccount(key)));
     const providerEnd = Date.now();
