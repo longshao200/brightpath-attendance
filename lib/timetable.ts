@@ -101,8 +101,8 @@ export function buildTimetableDataset(
   return occurrences
     .filter((row) => String(row.lesson_date) >= weekStart && String(row.lesson_date) <= weekEnd)
     .filter((row) => !teacherId || classMap.get(String(row.class_id))?.shared_teacher_view === true || String(row.teacher_id) === teacherId || (Array.isArray(classMap.get(String(row.class_id))?.teaching_team_ids) && (classMap.get(String(row.class_id))?.teaching_team_ids as string[]).includes(teacherId)) || String(classMap.get(String(row.class_id))?.teacher_id) === teacherId)
-    // Cancellation resolves active duties but retains the scheduled card/history.
-    .filter((row) => String(row.occurrence_status ?? row.status ?? "ACTIVE") !== "REPLACED")
+    // Hide cancelled rows only after merging occurrence and attendance data.
+    .filter((row) => !["REPLACED", "CANCELLED"].includes(String(row.occurrence_status ?? row.status ?? "ACTIVE")) && row.attendance_state !== "CANCELLED")
     .map((row) => {
       const classRow = classMap.get(String(row.class_id));
       const occurrenceStatus = String(row.occurrence_status ?? row.status ?? "ACTIVE");

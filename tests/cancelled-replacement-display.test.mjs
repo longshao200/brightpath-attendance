@@ -45,22 +45,23 @@ function cards(current, teacher, cancelled = true, restored = false) {
   const common = { classes: current.classes, teachers: [], upcoming: current.upcoming, attendanceLessons: current.attendanceLessons, weekStart: '2026-10-12', setWeekStart() {}, openClass() {}, openLesson() {} };
   const html = renderToStaticMarkup(createElement(TeacherTimetable, { ...common, role: 'TEACHER', effectiveTeacherId: teacher, setTeacherId() {} }));
   const all = [...html.matchAll(/<article\b[^>]*data-timetable-lesson[^>]*>[\s\S]*?<\/article>/g)].map(match => match[0]);
-  const target = all.filter(card => /Teacher B/.test(card)); assert.equal(target.length, 1);
-  assert.match(target[0], />REPLACEMENT<\/span>/);
-  if (cancelled) assert.match(target[0], />CANCELLED<\/span>/);
-  assert.match(target[0], /Original Class/); assert.match(target[0], /2:00–3:00 PM/);
+  const target = all.filter(card => /Teacher B/.test(card)); assert.equal(target.length, cancelled ? 0 : 1);
+  if (!cancelled) {
+    assert.match(target[0], />REPLACEMENT<\/span>/);
+    assert.match(target[0], /Original Class/); assert.match(target[0], /2:00–3:00 PM/);
+  }
   const board = renderToStaticMarkup(createElement(TeacherWeeklyBoard, { ...common, teacherId: teacher }));
-  if (cancelled) assert.equal([...board.matchAll(/data-primary-status="CANCELLED"/g)].length, 2, 'one Replacement per desktop/mobile layout');
-  assert.match(board, />REPLACEMENT<\/span>/);
+  assert.doesNotMatch(board, /data-primary-status="CANCELLED"/);
+  if (cancelled) assert.doesNotMatch(board, />REPLACEMENT<\/span>/);
+  else assert.match(board, />REPLACEMENT<\/span>/);
   const dataset = model.buildTimetableDataset(current.attendanceLessons, current.classes, teacher, '2026-10-12', '2026-10-18');
-  assert.equal(dataset.filter(row => row.key === 'instance:replacement').length, 1);
+  assert.equal(dataset.filter(row => row.key === 'instance:replacement').length, cancelled ? 0 : 1);
   const original = dataset.find(row => row.key === 'instance:original');
   assert.equal(Boolean(original), restored); if (original) assert.equal(original.status, 'ACTIVE');
-  return target[0].match(/style="([^"]+)"/)[1];
 }
-for (const platform of ['ZOOM', 'GOOGLE_MEET', 'MICROSOFT_TEAMS', 'OTHER']) for (const multi of [false, true]) for (const teacher of ['alice', 'bob']) for (const recovery of ['RESTORED', 'BLOCKED', 'FAILED', 'UNCONFIRMED']) test(`${platform}/${multi ? 'multi' : 'single'}/${teacher}/${recovery}: cancelled Replacement remains distinct at its original time`, async () => {
+for (const platform of ['ZOOM', 'GOOGLE_MEET', 'MICROSOFT_TEAMS', 'OTHER']) for (const multi of [false, true]) for (const teacher of ['alice', 'bob']) for (const recovery of ['RESTORED', 'BLOCKED', 'FAILED', 'UNCONFIRMED']) test(`${platform}/${multi ? 'multi' : 'single'}/${teacher}/${recovery}: cancelled Replacement stays hidden during original recovery`, async () => {
   const data = initial(platform, multi), replacement = data.upcoming.find(row => row.id === 'replacement'), original = data.upcoming.find(row => row.id === 'original');
-  const beforeGeometry = cards(data, teacher, false, false);
+  cards(data, teacher, false, false);
   const result = { ok: true, cancellationStatus: 'CANCELLED', cancelledOccurrence: { ...replacement, status: 'CANCELLED' }, originalRestoreStatus: recovery, reactivatedOccurrence: recovery === 'RESTORED' ? { ...original, status: 'ACTIVE' } : null, ...(recovery === 'RESTORED' ? {} : { partialSuccess: true, originalRestoreWarning: 'Original recovery not confirmed.' }) };
   const old = deferred(), during = deferred(), write = deferred(), fresh = deferred(); let reads = 0;
   const h = home(data, async (path, init) => init?.method === 'POST' ? write.promise : ++reads === 1 ? old.promise : reads === 2 ? during.promise : fresh.promise);
@@ -69,7 +70,7 @@ for (const platform of ['ZOOM', 'GOOGLE_MEET', 'MICROSOFT_TEAMS', 'OTHER']) for 
   const expected = applyLessonCancellation(data, result);
   for (let retry = 0; retry < 3; retry++) {
     const shown = applyLessonCancellation(h.state(), result);
-    assert.equal(cards(shown, teacher, true, recovery === 'RESTORED'), beforeGeometry);
+    cards(shown, teacher, true, recovery === 'RESTORED');
     for (const key of ['upcoming', 'attendanceLessons']) {
       assert.equal(shown[key].length, data[key].length);
       const target = shown[key].find(row => row.id === 'replacement');

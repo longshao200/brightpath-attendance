@@ -62,5 +62,12 @@ test("regular, Extra and Replacement occurrences retain the existing timetable p
   assert.match(appRoute, /type: "REGULAR"/);
   assert.match(appRoute, /const occurrences[^;]+instances\.map/);
   assert.match(model, /row\.type \?\? "REGULAR"/);
-  assert.match(model, /String\(row\.occurrence_status \?\? row\.status \?\? "ACTIVE"\) !== "REPLACED"/);
+  const { buildTimetableDataset } = await import("../lib/timetable.ts");
+  const rows = ["REGULAR", "EXTRA", "REPLACEMENT"].flatMap(type =>
+    ["ACTIVE", "CANCELLED", "REPLACED"].map(status => ({
+      id: type + status, type, status, lesson_date: "2026-12-22", class_id: "class",
+    }))
+  );
+  const visible = buildTimetableDataset(rows, [{ id: "class" }], null, "2026-12-21", "2026-12-27");
+  assert.deepEqual(visible.map(row => row.key).sort(), ["EXTRAACTIVE", "REGULARACTIVE", "REPLACEMENTACTIVE"]);
 });
