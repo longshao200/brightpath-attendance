@@ -72,7 +72,7 @@ import type { TeacherRemovalPreview } from "@/lib/teacher-permanent-removal";
 import { applyAttendanceFinalization, attendanceMethodLabel } from "@/lib/attendance-occurrence.mjs";
 import type { ZoomClassPrefill } from "@/components/zoom-import";
 import { queueZoomClassReview } from "@/lib/zoom-import-prefill.mjs";
-import { teacherLabelColorFromHex, buildTeacherDisplay, buildTeacherLabelColorIndex, teacherLabelColor, classTeacherStyle, type TeacherLabelColor } from "@/lib/teacher-label-colors";
+import { teacherLabelColorFromHex, buildTeacherDisplay, buildTeacherLabelColorIndex, teacherLabelColor, classToneStyle, type TeacherLabelColor } from "@/lib/teacher-label-colors";
 import { DraftTeachers, TeacherChips, TeacherColorLabel } from "@/components/teacher-color-label";
 
 type User = {
@@ -2377,8 +2377,9 @@ function ReplacedLessonDialog({ classRow, original, replacement, post, close, vi
 }
 
 function ClassDetail({ classRow, teacherDisplay, teacherColor, data, post, refresh, close, schedule, scheduleReplacement, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent, onBulk }: { classRow: Record<string, unknown>; teacherDisplay: ReturnType<typeof buildTeacherDisplay>; teacherColor: TeacherLabelColor; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; refresh: () => Promise<boolean>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void; onBulk?: StudentBulkExecutor }) {
-  const detailTeacher = displayTeam(data.classTeachers, classRow.id)
-    .find(row => row.teacher_id && row.teacher_status !== "DISABLED");
+  const detailTeam = displayTeam(data.classTeachers, classRow.id)
+    .filter((row, index, rows) => row.teacher_id && row.teacher_status !== "DISABLED" && rows.findIndex(other => other.teacher_id === row.teacher_id) === index);
+  const detailTeacher = detailTeam[0];
   const detailColor = detailTeacher ? teacherLabelColorFromHex(data.teachers.find(row => row.id === detailTeacher.teacher_id)?.label_color) : teacherColor;
   const removed = classRow.status === "REMOVED" || classRow.status === "ARCHIVED";
   const [zoomMeetingId, setZoomMeetingId] = useState(String(classRow.zoom_meeting_id ?? ""));
@@ -2567,7 +2568,7 @@ function ClassDetail({ classRow, teacherDisplay, teacherColor, data, post, refre
     <>
       <Dialog open onOpenChange={(value) => !value && close()}>
         <DialogContent data-class-lesson-details="true" className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl">
-          <DialogHeader className="class-teacher-surface min-w-0 rounded-xl border p-4 pr-10 text-left" style={classTeacherStyle(detailColor)}>
+          <DialogHeader className="class-tone-head min-w-0 rounded-xl border p-4 pr-10 text-left" style={classToneStyle(detailColor)}>
             <DialogTitle className="flex flex-wrap items-center gap-2">
               <span className="class-teacher-icon rounded-lg p-2"><BookOpen className="size-5" aria-hidden="true" /></span>
               <span className="min-w-0 flex-1 wrap-anywhere">{String(classRow.name)}</span>
@@ -2575,7 +2576,7 @@ function ClassDetail({ classRow, teacherDisplay, teacherColor, data, post, refre
             </DialogTitle>
             <DialogDescription className="flex flex-wrap items-center gap-2 wrap-anywhere">
               {String(classRow.subject)}
-              <TeacherColorLabel color={detailColor}>{String(detailTeacher?.teacher_name ?? classRow.teacher_name ?? "Unassigned")}</TeacherColorLabel>
+              {detailTeam.length > 1 ? detailTeam.map((member, index) => <span key={String(member.teacher_id)} className="inline-flex items-center gap-1"><TeacherColorLabel color={teacherLabelColorFromHex(data.teachers.find(row => row.id === member.teacher_id)?.label_color)}>{String(member.teacher_name ?? "Unassigned")}</TeacherColorLabel>{index === 0 && <span className="text-xs text-slate-500">Lead</span>}</span>) : <TeacherColorLabel color={detailColor}>{String(detailTeacher?.teacher_name ?? classRow.teacher_name ?? "Unassigned")}</TeacherColorLabel>}
               {String(classRow.location ?? "No location")}
             </DialogDescription>
             <CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_sync_status ?? classRow.calendar_status} connected={Boolean(classRow.teacher_calendar_connected)} />
@@ -2591,7 +2592,7 @@ function ClassDetail({ classRow, teacherDisplay, teacherColor, data, post, refre
         <div className="space-y-2">{visibleLessons.length ? visibleLessons.map((row) => {
           const members = teacherDisplay.lesson(row).slice(0, 1);
           const primary = members[0];
-          const state=String(row.attendance_state); const session=row.session as Record<string,unknown>|undefined; return <article id={`lesson-${String(row.occurrence_key)}`} key={String(row.occurrence_key)} style={classTeacherStyle(primary.color)} className={`${state==="UPCOMING" || state==="AVAILABLE" ? "class-teacher-surface" : ""} grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto] sm:items-center ${state==="NOT_RECORDED"?"border-rose-200 bg-rose-50/70":state==="OPEN"?"border-emerald-200 bg-emerald-50/60":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{lessonLabel(row.lesson_date)}</span><StatusPill value={row.type}/><StatusPill value={state}/></div><p className="mt-1 text-sm text-slate-600">{String(row.start_time)}–{String(row.end_time)}{Boolean(row.reason)?` · ${String(row.reason)}`:""}</p>{row.type==="REPLACEMENT"&&Boolean(row.original_occurrence_date)&&<p className="mt-1 text-xs text-slate-500">Replaces: {lessonLabel(row.original_occurrence_date)}</p>}<div className="mt-2 flex flex-wrap items-center gap-2"><LessonTeacherBadge name={primary.name} color={primary.color}/><span className="text-xs text-slate-500">{linkedPlatformLabel({...classRow,...row}, data)}</span></div>{state==="NOT_RECORDED"&&<p className="mt-2 text-sm font-medium text-rose-700">Attendance still needs to be completed.</p>}</div><div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 sm:border-t-0 sm:pt-0 sm:justify-end">{lessonActions(row,state,session)}{!removed && ["UPCOMING","AVAILABLE"].includes(String(row.lesson_action_state)) && lessonAccess(row).canOperate && Boolean(row.occurrence_id) && <label className="flex items-center gap-1 text-xs"><input type="checkbox" aria-label="Lesson Calendar sync" checked={Boolean(row.calendar_sync_enabled)} disabled={busy==="calendar-sync"} onChange={(event)=>void setLessonCalendar(row,event.target.checked)}/>Calendar</label>}<LessonCalendarIndicator status={row.calendar_sync_status} canRetry={!removed && ["UPCOMING","AVAILABLE"].includes(String(row.lesson_action_state)) && lessonAccess(row).canOperate && Boolean(row.occurrence_id)} disabled={busy === "calendar-sync"} processing={calendarRetryOccurrence === String(row.occurrence_id)} onRetry={()=>void retryCalendarSync(row.occurrence_id)} recipients={Array.isArray(row.calendar_recipients) ? (row.calendar_recipients as Array<{teacherId:string;status:string}>).map(recipient=>({name:String(data.teachers.find(teacher=>teacher.id===recipient.teacherId)?.english_name ?? "Teacher"),status:recipient.status})) : []}/></div></article>; }) : <EmptyState icon={CalendarDays} title="No lessons found" detail="Effective Regular, Replacement and Extra lessons will appear here."/>}</div>
+          const state=String(row.attendance_state); const session=row.session as Record<string,unknown>|undefined; return <article id={`lesson-${String(row.occurrence_key)}`} key={String(row.occurrence_key)} style={classToneStyle(primary.color)} className={`${state==="UPCOMING" || state==="AVAILABLE" ? "class-tone-card" : ""} grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto] sm:items-center ${state==="NOT_RECORDED"?"border-rose-200 bg-rose-50/70":state==="OPEN"?"border-emerald-200 bg-emerald-50/60":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{lessonLabel(row.lesson_date)}</span><StatusPill value={row.type}/><StatusPill value={state}/></div><p className="mt-1 text-sm text-slate-600">{String(row.start_time)}–{String(row.end_time)}{Boolean(row.reason)?` · ${String(row.reason)}`:""}</p>{row.type==="REPLACEMENT"&&Boolean(row.original_occurrence_date)&&<p className="mt-1 text-xs text-slate-500">Replaces: {lessonLabel(row.original_occurrence_date)}</p>}<div className="mt-2 flex flex-wrap items-center gap-2"><LessonTeacherBadge name={primary.name} color={primary.color}/><span className="text-xs text-slate-500">{linkedPlatformLabel({...classRow,...row}, data)}</span></div>{state==="NOT_RECORDED"&&<p className="mt-2 text-sm font-medium text-rose-700">Attendance still needs to be completed.</p>}</div><div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 sm:border-t-0 sm:pt-0 sm:justify-end">{lessonActions(row,state,session)}{!removed && ["UPCOMING","AVAILABLE"].includes(String(row.lesson_action_state)) && lessonAccess(row).canOperate && Boolean(row.occurrence_id) && <label className="flex items-center gap-1 text-xs"><input type="checkbox" aria-label="Lesson Calendar sync" checked={Boolean(row.calendar_sync_enabled)} disabled={busy==="calendar-sync"} onChange={(event)=>void setLessonCalendar(row,event.target.checked)}/>Calendar</label>}<LessonCalendarIndicator status={row.calendar_sync_status} canRetry={!removed && ["UPCOMING","AVAILABLE"].includes(String(row.lesson_action_state)) && lessonAccess(row).canOperate && Boolean(row.occurrence_id)} disabled={busy === "calendar-sync"} processing={calendarRetryOccurrence === String(row.occurrence_id)} onRetry={()=>void retryCalendarSync(row.occurrence_id)} recipients={Array.isArray(row.calendar_recipients) ? (row.calendar_recipients as Array<{teacherId:string;status:string}>).map(recipient=>({name:String(data.teachers.find(teacher=>teacher.id===recipient.teacherId)?.english_name ?? "Teacher"),status:recipient.status})) : []}/></div></article>; }) : <EmptyState icon={CalendarDays} title="No lessons found" detail="Effective Regular, Replacement and Extra lessons will appear here."/>}</div>
       </section>
       <section className="min-w-0 rounded-2xl bg-slate-50/70 p-4"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><Users className="size-4 text-sky-700"/> {removed ? <>Student History ({students.length})</> : <>Current Students ({students.length})</>}</h3>{!removed && <Button size="sm" variant="outline" onClick={manage}><UserRoundPlus/> Enrol Student</Button>}</div>
         <div className="space-y-2">{studentPreview.isEmpty ? <p className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-sm text-slate-500">{removed?"No student history":EMPTY_CLASS_STUDENTS_MESSAGE}</p> : <>{studentPreview.preview.map((row)=>{const student=studentProfile(row.student_id);return <article key={String(row.student_id)} className="rounded-xl border border-slate-200 bg-white p-3"><p className="truncate font-medium">{String(row.english_full_name)}</p><div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500"><span>{String(row.level??"No level")}</span><StatusPill value={student?.status??"ACTIVE"}/></div></article>;})}<Button className="w-full" size="sm" variant="ghost" onClick={()=>setStudentsOpen(true)}>{studentPreview.actionLabel}</Button></>}</div>{error&&<p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
@@ -3767,47 +3768,53 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {data.classes.map((c) => {
                     const removed = c.status === "REMOVED" || c.status === "ARCHIVED";
-                    const members = teacherDisplay.team(c.id);
-                    const primary = members[0];
+                    const team = teacherDisplay.members(c.id);
+                    const primary = team[0];
                     const teacherColor = primary?.color ?? teacherColorFor(c.teacher_id);
-                    return <article key={String(c.id)} className="class-teacher-surface min-w-0 rounded-2xl border p-5 shadow-sm" style={classTeacherStyle(teacherColor)}>
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="class-teacher-icon rounded-xl p-2"><BookOpen className="size-5" aria-hidden="true" /></div>
-                        <div className="flex items-center gap-1">
-                          <StatusPill value={removed?"ARCHIVED":"ACTIVE"} />
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More Actions for ${String(c.name)}`} title="More Actions"><MoreVertical /></Button></DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-48">
-                              <DropdownMenuItem disabled={removed} onSelect={()=>{setReturnClassId(null);setEditClass(c);setSelectedClass(null);}}><Pencil /> Edit Class</DropdownMenuItem>
-                              {removed ? <DropdownMenuItem onSelect={()=>{setReturnClassId(null);setRestoreClassTarget(c);}}><RotateCcw /> Restore Class</DropdownMenuItem> : <DropdownMenuItem onSelect={()=>{setReturnClassId(null);setRemoveClassTarget(c);}}><Archive /> Archive Class</DropdownMenuItem>}
-                              <><DropdownMenuSeparator/><DropdownMenuItem variant="destructive" onSelect={()=>setDeleteClassTarget(c)}><Trash2 /> Permanently Remove</DropdownMenuItem></>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                    const schedule = classWeeklySchedule(c, data.weeklySlots).map((slot) => ({ ...slot, who: teacherDisplay.slot(slot.id) }));
+                    const showSlotTeachers = team.length > 1 || schedule.some((slot) => slot.who.team);
+                    return <article key={String(c.id)} data-class-card="true" className="class-tone-card min-w-0 overflow-hidden rounded-2xl border shadow-sm" style={classToneStyle(teacherColor)}>
+                      <div className="class-tone-head border-b p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="class-teacher-icon rounded-xl p-2"><BookOpen className="size-5" aria-hidden="true" /></div>
+                          <div className="flex items-center gap-1">
+                            <StatusPill value={removed?"ARCHIVED":"ACTIVE"} />
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More Actions for ${String(c.name)}`} title="More Actions"><MoreVertical /></Button></DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-48">
+                                <DropdownMenuItem disabled={removed} onSelect={()=>{setReturnClassId(null);setEditClass(c);setSelectedClass(null);}}><Pencil /> Edit Class</DropdownMenuItem>
+                                {removed ? <DropdownMenuItem onSelect={()=>{setReturnClassId(null);setRestoreClassTarget(c);}}><RotateCcw /> Restore Class</DropdownMenuItem> : <DropdownMenuItem onSelect={()=>{setReturnClassId(null);setRemoveClassTarget(c);}}><Archive /> Archive Class</DropdownMenuItem>}
+                                <><DropdownMenuSeparator/><DropdownMenuItem variant="destructive" onSelect={()=>setDeleteClassTarget(c)}><Trash2 /> Permanently Remove</DropdownMenuItem></>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
                         </div>
+                        <h3 className="mt-4 wrap-anywhere text-lg font-semibold">{String(c.name)}</h3>
+                        <p className="mt-1 text-sm text-slate-500">{String(c.subject)}</p>
                       </div>
-                      <h3 className="mt-5 wrap-anywhere text-lg font-semibold">{String(c.name)}</h3>
-                      <p className="mt-1 text-sm text-slate-500">{String(c.subject)}</p>
-                      <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
+                      <div className="p-5">
+                      <dl className="grid grid-cols-2 gap-3 text-sm">
                         <div>
                           <dt className="font-bold text-black">Teacher</dt>
-                          <dd className="mt-1 font-medium"><TeacherColorLabel color={teacherColor}>{primary?.name ?? String(c.teacher_name ?? "Unassigned")}</TeacherColorLabel></dd>
+                          <dd className="mt-1 flex flex-wrap items-center gap-1.5 font-medium">{team.length ? team.map((member, index) => <span key={member.id} className="inline-flex items-center gap-1"><TeacherColorLabel color={member.color}>{member.name}</TeacherColorLabel>{team.length > 1 && index === 0 && <span className="text-xs font-normal text-slate-500">Lead</span>}</span>) : <TeacherColorLabel color={teacherColor}>{String(c.teacher_name ?? "Unassigned")}</TeacherColorLabel>}</dd>
                         </div>
                         <div>
                           <dt className="font-bold text-black">Students</dt>
                           <dd className="mt-1 font-medium">{String(c.student_count ?? 0)}</dd>
                         </div>
-                        <div>
+                        <div className={showSlotTeachers ? "col-span-2" : ""}>
                           <dt className="font-bold text-black">Weekly Schedule</dt>
                           <dd className="mt-2">
-                            {(() => { const schedule = classWeeklySchedule(c, data.weeklySlots); return schedule.length ? <ul className="space-y-2" aria-label={`Weekly Schedule for ${String(c.name)}`}>{schedule.map((slot) => <li key={slot.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">{slot.day && <span className={`min-w-[5.5rem] rounded-lg px-2.5 py-1 text-center font-semibold ${removed?"bg-slate-200 text-slate-700":"bg-sky-50 text-sky-800"}`}>{slot.day}</span>}<span className="tabular-nums text-slate-700">{slot.time}</span></li>)}</ul> : <span className="font-medium text-slate-500">Not scheduled</span>; })()}
+                            {schedule.length ? <ul className="space-y-2" aria-label={`Weekly Schedule for ${String(c.name)}`}>{schedule.map((slot) => <li key={slot.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">{slot.day && <span className={`min-w-[5.5rem] rounded-lg px-2.5 py-1 text-center font-semibold ${removed?"bg-slate-200 text-slate-700":"bg-white/70 text-slate-800"}`}>{slot.day}</span>}<span className="tabular-nums text-slate-700">{slot.time}</span>{showSlotTeachers && slot.who.teachers.length > 0 && <span data-slot-teacher="true" className="inline-flex items-center gap-1.5 text-xs text-slate-600"><span className="inline-flex items-center" aria-hidden="true">{slot.who.teachers.map((member, index) => <span key={member.id} className={`size-2.5 rounded-full ring-2 ring-white ${index ? "-ml-1" : ""}`} style={{ backgroundColor: member.color.background }} />)}</span>{slot.who.team ? "Teaching Team" : slot.who.teachers.map((member) => member.name).join(", ")}</span>}</li>)}</ul> : <span className="font-medium text-slate-500">Not scheduled</span>}
                           </dd>
                         </div>
-                        <div className="border-l border-slate-200 pl-3">
+                        <div className={showSlotTeachers ? "" : "border-l border-slate-200 pl-3"}>
                           <dt className="font-bold text-black">Platform</dt>
                           <dd className="mt-1 font-medium">{linkedPlatformLabel(c, data)}</dd>
                         </div>
                       </dl>
                       <Button variant="outline" className="mt-5 w-full" onClick={() => openClassDetail(c)}><Eye /> Open Class Detail</Button>
+                      </div>
                     </article>;
                   })}
                 </div>
