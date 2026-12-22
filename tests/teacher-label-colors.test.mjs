@@ -195,8 +195,10 @@ test('Timetable status and Attendance tones stay independent of Teacher colors',
     lesson('closed', { attendance_state: 'CLOSED', start_time: '14:00', end_time: '15:00' }),
     lesson('extra', { type: 'EXTRA', start_time: '16:00', end_time: '17:00' }),
   ]);
-  const [cancelled, open, closed, extra] = cards(html);
-  assert.match(cancelled, /bg-slate-100 text-slate-500/); assert.doesNotMatch(cancelled, /data-teacher-color|background-color/);
+  const visible = cards(html);
+  assert.equal(visible.length, 3);
+  assert.doesNotMatch(html, /CANCELLED/);
+  const [open, closed, extra] = visible;
   assert.match(open, /bg-emerald-50/); assert.doesNotMatch(open, /background-color/);
   assert.match(closed, /bg-slate-50 text-slate-600/); assert.doesNotMatch(closed, /background-color/);
   assert.match(extra, /data-teacher-color="#26C6DA"/);
