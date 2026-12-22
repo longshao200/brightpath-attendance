@@ -553,12 +553,14 @@ async function reconcileAddedZoomSlots(mapping: Row, members: Row[], additions: 
   try {
     const now = Date.now(), today = new Date(now + 8*3600000).toISOString().slice(0,10);
     const all = [...members,...additions], ids = all.map(slot => String(slot.class_slot_id));
+    const sameDay = new Set(all.map(slot => Number(slot.weekday))).size < all.length;
     const frame = (rows: Row[]) => JSON.stringify(rows.map(slot => [
-      String(slot.class_slot_id),Number(slot.weekday),String(slot.start_date).slice(0,10),String(slot.start_time).slice(0,5),
+      String(slot.class_slot_id),Number(slot.weekday),String(slot.start_date).slice(0,10),
+      ...(sameDay ? [String(slot.end_date ?? "").slice(0,10)] : []),String(slot.start_time).slice(0,5),
       String(slot.end_time).slice(0,5),slot.provider_account_key,slot.external_resource_id,slot.provider_mapping_status
     ]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
     const snapshot = frame(all);
-    const currentFrame = async () => (await db.prepare(`SELECT ws.id AS class_slot_id,ws.weekday,ws.start_date,ws.start_time,ws.end_time,
+    const currentFrame = async () => (await db.prepare(`SELECT ws.id AS class_slot_id,ws.weekday,ws.start_date,ws.end_date,ws.start_time,ws.end_time,
       pm.provider_account_key,pm.external_resource_id,pm.status AS provider_mapping_status FROM class_weekly_slots ws
       JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
       WHERE ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'`).bind(mapping.class_id).all<Row>()).results
@@ -608,22 +610,25 @@ async function reconcileAddedZoomSlots(mapping: Row, members: Row[], additions: 
     } else {
       plan = planSharedZoomAddition(before,mapping,members,additions,now);
       await assertFrame();
-      await db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_SHARE_EXTENSION','ZOOM_SERIES',?,?)")
-        .bind(key,actorId,meetingId,JSON.stringify({snapshot,plan})).run();
-      onRequest();
-      try {
-        await updateZoomMeeting(account,token,Number(meetingId),plan.input);
-      } catch (error) {
-        // A definitive API rejection can be corrected and tried again.
-        // Timeouts and uncertain server responses retain the verification receipt.
-        if (error instanceof ZoomApiError && [400,401,403,404,429].includes(error.status)) {
-          await db.prepare("DELETE FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(key).run();
+      // The initial GET already verified every occurrence when the horizon is unchanged.
+      if (!plan.reuse) {
+        await db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_SHARE_EXTENSION','ZOOM_SERIES',?,?)")
+          .bind(key,actorId,meetingId,JSON.stringify({snapshot,plan})).run();
+        onRequest();
+        try {
+          await updateZoomMeeting(account,token,Number(meetingId),plan.input);
+        } catch (error) {
+          // A definitive API rejection can be corrected and tried again.
+          // Timeouts and uncertain server responses retain the verification receipt.
+          if (error instanceof ZoomApiError && [400,401,403,404,429].includes(error.status)) {
+            await db.prepare("DELETE FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(key).run();
+          }
+          throw error;
         }
-        throw error;
+        onRequest();
+        const after = (await getZoomMeeting(account,token,Number(meetingId),{showPreviousOccurrences:true})).data;
+        verifySharedZoomAddition(after,plan,now);
       }
-      onRequest();
-      const after = (await getZoomMeeting(account,token,Number(meetingId),{showPreviousOccurrences:true})).data;
-      verifySharedZoomAddition(after,plan,now);
     }
     await assertFrame();
     // Guard every membership in the publishing transaction (the audit action
@@ -631,8 +636,8 @@ async function reconcileAddedZoomSlots(mapping: Row, members: Row[], additions: 
     const predicates = all.map(slot => ({
       sql:`EXISTS(SELECT 1 FROM class_weekly_slots ws JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
         WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' AND ws.weekday=? AND ws.start_date=?
-        AND ws.start_time=? AND ws.end_time=? AND pm.provider_account_key=? AND pm.external_resource_id=? AND pm.status=?)`,
-      values:[slot.class_slot_id,mapping.class_id,slot.weekday,slot.start_date,slot.start_time,slot.end_time,account,slot.external_resource_id,slot.provider_mapping_status],
+        AND COALESCE(CAST(ws.end_date AS TEXT),'')=? AND ws.start_time=? AND ws.end_time=? AND pm.provider_account_key=? AND pm.external_resource_id=? AND pm.status=?)`,
+      values:[slot.class_slot_id,mapping.class_id,slot.weekday,slot.start_date,String(slot.end_date ?? "").slice(0,10),slot.start_time,slot.end_time,account,slot.external_resource_id,slot.provider_mapping_status],
     }));
     await db.batch([
       db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)

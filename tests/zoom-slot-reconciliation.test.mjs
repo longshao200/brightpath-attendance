@@ -218,3 +218,28 @@ test("Edit Class blocks Weekly Schedule changes only while a shared Zoom PATCH i
   assert.match(route,/resetPendingIds\.has\(slot\.id\)/);
   assert.match(route,/external_resource_id LIKE 'zoom-share:%'/);
 });
+
+test("Thursday teacher handoff keeps a covered series or extends its existing ID", () => {
+  const now = Date.parse("2026-12-22T15:00Z");
+  const a = {weekday:4,start_date:"2027-01-07",end_date:"2027-03-25",start_time:"20:30",end_time:"22:00"};
+  const b = {...a,start_date:"2027-04-01",end_date:"2027-10-21"};
+  function series(count) {
+    const dates = Array.from({length:count},(_,i)=>new Date(Date.UTC(2027,0,7+i*7)).toISOString().slice(0,10));
+    const meeting = makeSeries(dates,"5");
+    meeting.duration = 90;
+    meeting.occurrences.forEach((row,i)=>Object.assign(row,{duration:90,start_time:dates[i]+"T20:30:00+08:00"}));
+    return meeting;
+  }
+  const plan = planSharedZoomAddition(series(12),owner,[a],[b],now);
+  assert.equal(plan.reuse,false);
+  assert.equal(plan.meetingId,"5151");
+  assert.equal(plan.input.recurrence.weeklyDays,"5");
+  assert.equal(plan.dates.at(-1),b.end_date);
+  verifySharedZoomAddition(series(42),plan,now);
+  assert.equal(planSharedZoomAddition(series(50),owner,[a],[b],now).reuse,true);
+  for (const change of [{start_date:a.end_date},{end_time:"22:30"},{start_time:"20:00"}]) {
+    assert.throws(()=>planSharedZoomAddition(series(12),owner,[a],[{...b,...change}],now));
+  }
+  assert.throws(()=>planSharedZoomAddition(series(12),owner,[{...a,end_date:null}],[b],now));
+  assert.throws(()=>planSharedZoomAddition(series(12),owner,[a],[b,b],now));
+});
