@@ -210,8 +210,8 @@
       "todo": 0
     },
     "tests/class-card-weekly-schedule.test.mjs": {
-      "tests": 5,
-      "passed": 5,
+      "tests": 6,
+      "passed": 6,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1322,8 +1322,8 @@
       "todo": 0
     },
     "tests/teacher-label-colors.test.mjs": {
-      "tests": 16,
-      "passed": 16,
+      "tests": 19,
+      "passed": 19,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
