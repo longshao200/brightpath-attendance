@@ -389,28 +389,26 @@ html.dark [class~="bg-[#f2f8fb]"], html.dark [class~="bg-[#f4f8fb]"], html.dark 
 html.dark [class~="bg-[#fff9e9]"] { background-color: color-mix(in srgb, var(--color-amber-500) 16%, var(--card)); }
 html.dark [class~="bg-[#eef8ff]"] { background-color: color-mix(in srgb, var(--color-sky-500) 16%, var(--card)); }
 
-/* Keep teacher identity separate from attendance, archive and sync states. */
-.class-teacher-surface {
-  background-color: color-mix(in srgb, var(--class-tint) 44%, var(--card));
-  background-image: var(--class-stripe);
-  background-repeat: no-repeat;
-  background-size: 6px 100%;
+/* Teacher identity uses one consistent surface formula across every screen.
+   22% teacher colour + 78% white; labels/icons keep the original HEX. */
+.class-teacher-surface,
+.zoom-teacher-surface {
+  background-color: color-mix(in srgb, var(--class-tint) 22%, #ffffff);
+  background-image: none;
   border-color: var(--class-accent);
-  border-inline-start-width: 3px;
+  color: #17212b;
 }
-html.dark .class-teacher-surface {
-  background-color: color-mix(in srgb, var(--class-tint) 22%, var(--card));
+.class-teacher-surface {
+  border-inline-start-width: 3px;
 }
 .class-teacher-icon {
   background-color: var(--class-tint);
   color: var(--class-ink);
 }
-.zoom-teacher-surface {
-  background-color: color-mix(in srgb, var(--class-tint) 54%, white);
-  border-color: var(--class-accent);
-  color: #0f172a;
-}
+/* Preserve the approved teacher tint in dark mode instead of recalculating it
+   against the dark card surface, so the same Teacher looks the same everywhere. */
+html.dark .class-teacher-surface,
 html.dark .zoom-teacher-surface {
-  background-color: color-mix(in srgb, var(--class-tint) 28%, var(--card));
-  color: #fff;
+  background-color: color-mix(in srgb, var(--class-tint) 22%, #ffffff);
+  color: #17212b;
 }
