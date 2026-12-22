@@ -412,3 +412,27 @@ html.dark .zoom-teacher-surface {
   background-color: color-mix(in srgb, var(--class-tint) 22%, #ffffff);
   color: #17212b;
 }
+
+/* Classes page cards and Class Detail only: darker header tint, lighter body tint
+   (values from classToneStyle). Other screens keep .class-teacher-surface above. */
+.class-tone-card {
+  background-color: var(--tone-body);
+  border-color: var(--tone-line);
+  color: #17212b;
+}
+.class-tone-head {
+  background-color: var(--tone-head);
+  border-color: var(--tone-line);
+  color: #17212b;
+}
+html.dark .class-tone-card {
+  background-color: var(--tone-body-dark);
+  border-color: var(--tone-line-dark);
+  color: var(--foreground);
+}
+html.dark .class-tone-head {
+  background-color: var(--tone-head-dark);
+  border-color: var(--tone-line-dark);
+  color: var(--foreground);
+}
+html.dark :is(.class-tone-card, .class-tone-head) .text-black { color: var(--foreground); }

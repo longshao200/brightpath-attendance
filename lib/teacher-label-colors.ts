@@ -84,7 +84,7 @@ export type TeacherChip = { id: string; name: string; color: TeacherLabelColor }
 export type LessonTeachers = (row: Row) => TeacherChip[];
 
 /** Use only relationships already visible to the signed-in user. */
-export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[]; weeklySlots: Row[] }, colorFor: (id: unknown) => TeacherLabelColor) {
+export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[]; weeklySlots: Row[]; slotTeachers?: Row[] }, colorFor: (id: unknown) => TeacherLabelColor) {
   const names = new Map(data.teachers.map(t => [String(t.id), t.english_name]));
   const teams = new Map<string, Map<string, TeacherChip>>();
   const slots = new Map(data.weeklySlots.map(s => [String(s.id), s]));
@@ -114,7 +114,32 @@ export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[
     }
     return [chip(null, row.teacher_name)];
   }
-  return { team, lesson };
+  /** Every active Teacher of the Class, in the same display order Class Detail uses. */
+  function members(classId: unknown): TeacherChip[] {
+    const seen = new Set<string>();
+    return data.classTeachers
+      .filter(row => String(row.class_id) === String(classId))
+      .sort((a, b) => Number(a.display_order ?? Infinity) - Number(b.display_order ?? Infinity))
+      .filter(row => {
+        const id = String(row.teacher_id ?? "");
+        if (!row.teacher_id || row.teacher_status === "DISABLED" || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
+      .map(row => chip(row.teacher_id, row.teacher_name));
+  }
+  /** Who teaches one weekly slot: its own Teacher, or the whole Class team for a Teaching Team slot. */
+  function slot(slotId: unknown): { team: boolean; teachers: TeacherChip[] } {
+    const row = slots.get(String(slotId));
+    if (!row) return { team: false, teachers: [] };
+    if (row.assignment_mode === "TEAM") return { team: true, teachers: members(row.class_id) };
+    const seen = new Set<string>();
+    const teachers = (data.slotTeachers ?? [])
+      .filter(item => String(item.slot_id) === String(slotId) && item.teacher_id && !seen.has(String(item.teacher_id)) && seen.add(String(item.teacher_id)))
+      .map(item => chip(item.teacher_id, item.teacher_name));
+    return { team: false, teachers };
+  }
+  return { team, lesson, members, slot };
 }
 
 /** Hard stops keep each teammate's exact HEX visible even on compact cards. */
@@ -125,5 +150,42 @@ export function classTeacherStyle(color: TeacherLabelColor, group: TeacherChip[]
     "--class-accent": primary.border,
     "--class-stripe": "none",
     "--class-ink": primary.text,
+  };
+}
+
+function hue(hex: string) {
+  const [r, g, b] = channels(hex).map((value) => value / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), light = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0 };
+  const d = max - min;
+  const s = light > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: Math.round(h * 60), s: Math.round(s * 100) };
+}
+
+const NEUTRAL_TONES = {
+  "--tone-head": "#EEF2F6", "--tone-body": "#F8FAFC", "--tone-line": "#D9E0E8",
+  "--tone-head-dark": "#1B2533", "--tone-body-dark": "#151E2A", "--tone-line-dark": "#2B394C",
+};
+
+/**
+ * Classes page cards and Class Detail only: a darker header tint and a lighter body tint.
+ * Only the hue of the approved HEX is kept; lightness and saturation are the same for every
+ * Teacher, so dark colours no longer turn grey and pale colours no longer vanish.
+ * Other screens keep classTeacherStyle and the shared 22% surface.
+ */
+export function classToneStyle(color: TeacherLabelColor): import("react").CSSProperties & Record<`--${string}`, string> {
+  const base = classTeacherStyle(color);
+  if (!color.known || !HEX.test(color.background)) return { ...base, ...NEUTRAL_TONES };
+  const { h, s } = hue(color.background);
+  const body = Math.min(Math.max(s, 30), 60), head = Math.min(Math.max(s, 30), 70);
+  return {
+    ...base,
+    "--tone-head": `hsl(${h} ${head}% 85%)`,
+    "--tone-body": `hsl(${h} ${body}% 95%)`,
+    "--tone-line": `hsl(${h} ${body}% 73%)`,
+    "--tone-head-dark": `hsl(${h} ${Math.round(head * 0.5)}% 22%)`,
+    "--tone-body-dark": `hsl(${h} ${Math.round(body * 0.4)}% 15%)`,
+    "--tone-line-dark": `hsl(${h} ${Math.round(body * 0.5)}% 32%)`,
   };
 }
