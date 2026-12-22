@@ -414,7 +414,7 @@ test("source wiring: route marks shared End Date changes, the reconciler never r
   const [route,sync,worker,overrides]=await Promise.all(["../app/api/app/route.ts","../lib/zoom-class-sync.ts","../worker/index.ts","../lib/zoom-occurrence-overrides.ts"]
     .map(path=>readFile(new URL(path,import.meta.url),"utf8")));
   assert.match(route,/sharesMeeting\(previous\) && String\(previous\.end_date \?\? ""\)\.slice\(0, 10\) !== String\(slot\.endDate \?\? ""\)/);
-  assert.match(route,/if \(matches\.length === 1\) sharedAdditions\.set/);
+  assert.match(route,/sharedAdditions\.set\(slot\.id, `zoom-share:\$\{meetingId\}:slot:\$\{slot\.id\}`\)/);
   assert.doesNotMatch(sync,/reconcileSharedZoomSlots|reconcileAddedZoomSlots/);
   assert.match(sync,/existing\.results\.filter\(\(row\) => !sharedMappings\.has\(row\) && !wantedIds\.has/);
   assert.match(worker,/maintainZoomOccurrenceOverrides\(db\)/);
@@ -494,4 +494,110 @@ test("Edit Class hands Thursday to another teacher on the same Meeting ID, then 
   const anchor = (await h.exec("SELECT class_slot_id FROM zoom_class_mappings WHERE class_id='qa-fixed' AND zoom_meeting_id='5151' AND provider_account_key='ZOOM_ACCOUNT_1'")).results;
   assert.deepEqual(anchor.map(row=>row.class_slot_id),["qa-thu-b"]);
   assert.equal(localDate(parent.occurrences[0].start_time),handoff);
+});
+
+// One Class keeps one Meeting ID per Zoom account through every Edit Class.
+const posts = h => h.calls.filter(call => call.method === "POST" && /\/users\/[^/]+\/meetings$/.test(call.path));
+async function thursdayClass(t) {
+  const h = await zoomRepairFixture(t);
+  const first = h.deps.addDays(h.today,1), weekday = date => new Date(date+"T00:00:00Z").getUTCDay();
+  await h.exec("UPDATE class_weekly_slots SET start_date=?,weekday=? WHERE id='qa-fixed-slot'",[first,weekday(first)]);
+  await h.exec("UPDATE lesson_instances SET lesson_date=? WHERE id IN ('qa-fixed-occ','qa-zoom-source')",[h.deps.addDays(h.today,-7)]);
+  const parent = h.meetings.get("ZOOM_ACCOUNT_1:5151");
+  parent.start_time = first+"T09:00:00+08:00";
+  parent.recurrence = {type:2,repeat_interval:1,weekly_days:String(weekday(first)+1),end_times:8};
+  parent.occurrences = Array.from({length:8},(_,i)=>({occurrence_id:"original-"+i,start_time:h.deps.addDays(first,7*i)+"T09:00:00+08:00",duration:60,status:"available"}));
+  return {h, parent, first};
+}
+const memberOf = async (h, slotId) => ({...(await h.exec("SELECT external_resource_id,status FROM class_slot_provider_mappings WHERE slot_id=?",[slotId])).results[0]});
+
+test("same time, later dates, in one save that also changes another row: the new row joins the original meeting", async t => {
+  const {h, parent, first} = await thursdayClass(t);
+  const link = parent.join_url;
+  // The saved row comes back as "09:00:00" (database format); the new one is typed "09:00".
+  // Same save also fixes the existing row's wrong end time (10:00 -> 10:30).
+  const weeklySlots = (await fixtureSlots(h, {"qa-fixed-slot":{endDate:h.deps.addDays(first,14),startTime:"09:00:00",endTime:"10:30"}}));
+  weeklySlots.push({id:"qa-thu-later",startDate:h.deps.addDays(first,21),endDate:"",startTime:"09:00",endTime:"10:30",platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_1",assignmentMode:"FIXED",teacherIds:["qa-ngck"],status:"ACTIVE"});
+  const saved = await editClass(h, weeklySlots);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
+  assert.deepEqual(await memberOf(h,"qa-thu-later"),{external_resource_id:"zoom-series:5151:slot:qa-thu-later",status:"ACTIVE"});
+  assert.equal(posts(h).length,0);
+  assert.equal(parent.join_url,link);
+});
+
+test("a row deleted and added again in one save joins the original meeting, not a new one", async t => {
+  const {h, first} = await thursdayClass(t);
+  // The account-2 row is deleted in the same save the new account-1 row is added.
+  const weeklySlots = await fixtureSlots(h, {"qa-fixed-slot":{endDate:h.deps.addDays(first,14)},"qa-zoom-sibling-slot":null});
+  weeklySlots.push({id:"qa-again",startDate:h.deps.addDays(first,22),endDate:"",startTime:"14:00",endTime:"15:00",platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_1",assignmentMode:"FIXED",teacherIds:["qa-ngck"],status:"ACTIVE"});
+  const saved = await editClass(h, weeklySlots);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
+  assert.deepEqual(await memberOf(h,"qa-again"),{external_resource_id:"zoom-series:5151:slot:qa-again",status:"ACTIVE"});
+  assert.equal(posts(h).length,0);
+});
+
+test("same weekday with overlapping dates is refused at save; no meeting is created", async t => {
+  const {h} = await thursdayClass(t);
+  const weeklySlots = await fixtureSlots(h);
+  weeklySlots.push({...weeklySlots[0],id:"qa-clash",startTime:"11:00",endTime:"12:00"});
+  const saved = await editClass(h, weeklySlots);
+  assert.equal(saved.status,409);
+  assert.match(saved.body.error,/same weekday with overlapping dates/);
+  assert.equal(posts(h).length,0);
+});
+
+test("a row with no meeting on an account that has one joins it during sync instead of creating one", async t => {
+  const {h, first} = await thursdayClass(t);
+  const weekday = date => new Date(date+"T00:00:00Z").getUTCDay(), later = h.deps.addDays(first,2);
+  await h.exec("INSERT INTO class_weekly_slots(id,class_id,weekday,start_date,start_time,end_time,assignment_mode,platform_type)VALUES('qa-orphan','qa-fixed',?,?,'15:00','16:00','FIXED','ZOOM')",[weekday(later),later]);
+  await h.exec("INSERT INTO class_slot_provider_mappings(id,slot_id,provider,provider_account_key,external_resource_id,status)VALUES('map-orphan','qa-orphan','ZOOM','ZOOM_ACCOUNT_1','slot:qa-orphan','DISABLED')");
+  const result = await h.sync.reconcileZoomClassSlots("qa-fixed","qa-admin");
+  assert.equal(posts(h).length,0);
+  assert.equal((await memberOf(h,"qa-orphan")).external_resource_id,"zoom-series:5151:slot:qa-orphan");
+  assert.ok(result.meetingIds.every(meetingId => meetingId === "5151"),JSON.stringify(result));
+});
+
+test("a meeting deleted on Zoom is reported; no replacement meeting is created", async t => {
+  const {h, first} = await thursdayClass(t);
+  h.meetings.delete("ZOOM_ACCOUNT_1:5151");
+  const saved = await editClass(h, await fixtureSlots(h, {"qa-fixed-slot":{startTime:"10:00",endTime:"11:00"}}));
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  const synced = await syncClass(h, saved.body.changedZoomSlotIds);
+  assert.notEqual(synced.status,200);
+  assert.equal(posts(h).length,0);
+  assert.ok(!h.meetings.has("ZOOM_ACCOUNT_1:5151"));
+  void first;
+});
+
+test("a cancelled lesson no longer blocks adding a weekday: its day is removed again after the series update", async t => {
+  const {h, parent, first} = await thursdayClass(t);
+  const cancelled = h.deps.addDays(first,7);
+  await h.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,calendar_sync_enabled)VALUES('qa-cancelled','qa-fixed','qa-fixed-slot','qa-junwei','REGULAR','CANCELLED',?,'09:00','10:00',0)",[cancelled]);
+  parent.occurrences = parent.occurrences.filter(row => localDate(row.start_time) !== cancelled);
+  const weeklySlots = await fixtureSlots(h);
+  weeklySlots.push({id:"qa-wed",startDate:h.deps.addDays(first,1),endDate:"",startTime:"14:00",endTime:"15:00",platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_1",assignmentMode:"FIXED",teacherIds:["qa-junwei"],status:"ACTIVE"});
+  const saved = await editClass(h, weeklySlots);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  const synced = await syncClass(h, saved.body.changedZoomSlotIds);
+  assert.equal(synced.status,200,JSON.stringify(synced.body));
+  assert.equal(seriesPatches(h).length,1);
+  assert.ok(!parent.occurrences.some(row => localDate(row.start_time) === cancelled), "the cancelled day stays off Zoom");
+  assert.deepEqual(await memberOf(h,"qa-wed"),{external_resource_id:"zoom-series:5151:slot:qa-wed",status:"ACTIVE"});
+  assert.equal(posts(h).length,0);
+});
+
+test("Add Class with two Zoom rows on one account creates one meeting; the second row joins it", async t => {
+  const h = await zoomRepairFixture(t);
+  const tue = h.deps.addDays(h.today,1), wed = h.deps.addDays(h.today,2);
+  const row = (id, startDate, startTime, endTime) => ({id,startDate,endDate:"",startTime,endTime,platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_1",assignmentMode:"FIXED",teacherIds:["qa-junwei"],status:"ACTIVE"});
+  const created = await h.call("qa-admin","app",{action:"add_class",name:"QA Two Rows",subject:"Math",teacherIds:["qa-junwei"],startDate:tue,startTime:"09:00",endTime:"13:30",calendarSyncEnabled:false,
+    weeklySlots:[row("qa-new-tue",tue,"09:00","13:30"),row("qa-new-wed",wed,"13:30","15:30")]});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  assert.equal(posts(h).length,1,"one meeting for the Class");
+  const meetingId = String(posts(h).length && [...h.meetings.values()].find(meeting => meeting.topic === "QA Two Rows · Math").id);
+  const refs = (await h.exec("SELECT slot_id,external_resource_id,status FROM class_slot_provider_mappings WHERE slot_id IN ('qa-new-tue','qa-new-wed') ORDER BY slot_id")).results.map(r => ({...r}));
+  assert.deepEqual(refs,[{slot_id:"qa-new-tue",external_resource_id:meetingId,status:"ACTIVE"},{slot_id:"qa-new-wed",external_resource_id:`zoom-series:${meetingId}:slot:qa-new-wed`,status:"ACTIVE"}]);
+  assert.equal(created.body.zoomSync,"MATCHED");
 });

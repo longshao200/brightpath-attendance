@@ -618,9 +618,11 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
       plan = planSharedMeeting(before,mapping,all,now,previous);
       if (plan.needsPatch && plan.input) {
         // A series PATCH regenerates every future occurrence. Published Extra
-        // loans still own their occurrence, and a future cancelled, moved,
-        // substituted or attended lesson cannot be regenerated safely. Lessons
-        // retired by a schedule edit (End Date, removed slot) do not block.
+        // loans, Replacement bookings, moved lessons and a lesson in progress
+        // still own their occurrence and block. A cancelled lesson does not: its
+        // day is removed again right after the PATCH (below). A substitute
+        // changes no Zoom occurrence. Lessons retired by a schedule edit (End
+        // Date, removed slot) do not block.
         const loans = await db.prepare(`SELECT a.metadata FROM audit_logs a JOIN zoom_booking_requests b ON a.id='zoom-extra-move:'||b.id
           WHERE b.class_id=? AND a.action IN ('ZOOM_EXTRA_LOAN','ZOOM_EXTRA_REVIEW')`).bind(mapping.class_id).all<Row>();
         if (loans.results.some(row => {
@@ -629,11 +631,10 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
         })) throw new Error("zoom_shared_addition_busy");
         const placeholders = ids.map(()=>"?").join(",");
         const exceptions = await db.prepare(`SELECT 1 FROM lesson_instances li WHERE li.class_id=? AND li.class_slot_id IN (${placeholders})
-          AND li.lesson_date>=? AND ((li.status IN ('CANCELLED','REPLACED')
+          AND li.lesson_date>=? AND ((li.status='REPLACED'
               AND NOT EXISTS(SELECT 1 FROM audit_logs ra WHERE ra.action='CLASS_SCHEDULE_RETIREMENT' AND ra.entity_type='LESSON' AND ra.entity_id=li.id))
-            OR li.substitute_teacher_id IS NOT NULL
             OR (li.type!='REGULAR' AND li.status NOT IN ('COMPLETED','CANCELLED'))
-            OR EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED'))
+            OR EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status='OPEN')
             OR EXISTS(SELECT 1 FROM zoom_booking_requests b WHERE b.class_id=li.class_id AND b.lesson_type='REPLACEMENT'
               AND b.status IN ('PENDING','BOOKED') AND (b.original_lesson_id=li.id OR (b.original_lesson_id IS NULL AND b.original_occurrence_date=li.lesson_date)))) LIMIT 1`)
           .bind(mapping.class_id,...ids,today).first();
@@ -661,6 +662,21 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
           // Zoom answered the PATCH, so its outcome is known: a Retry plans again.
           await db.prepare("DELETE FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(key).run();
           throw error;
+        }
+        // The PATCH brought back the days of cancelled lessons (and of lessons
+        // restored on their own one-off meeting): remove them again, so the
+        // link does not open a lesson that is not running. A failure keeps the
+        // extension receipt; Retry plans again and finishes the removals.
+        const removed = new Set((await db.prepare(`SELECT DISTINCT li.lesson_date FROM lesson_instances li WHERE li.class_id=? AND li.class_slot_id IN (${placeholders})
+          AND li.type='REGULAR' AND li.lesson_date>=? AND ((li.status='CANCELLED'
+            AND NOT EXISTS(SELECT 1 FROM audit_logs ra WHERE ra.action='CLASS_SCHEDULE_RETIREMENT' AND ra.entity_type='LESSON' AND ra.entity_id=li.id))
+            OR (li.status='ACTIVE' AND EXISTS(SELECT 1 FROM audit_logs rp WHERE rp.id='zoom-restored-provider:'||li.id AND rp.action='ZOOM_RESTORE_PROVIDER')))`)
+          .bind(mapping.class_id,...ids,today).all<Row>()).results.map(row => String(row.lesson_date).slice(0,10)));
+        for (const occurrence of (after.occurrences ?? []) as Array<{occurrence_id?: string; start_time?: string; status?: string}>) {
+          const date = new Date(Date.parse(String(occurrence.start_time)) + 8*3600000).toISOString().slice(0,10);
+          if (!removed.has(date) || !occurrence.occurrence_id || (occurrence.status && occurrence.status !== "available")) continue;
+          onRequest();
+          await deleteZoomMeetingOccurrence(account,token,Number(meetingId),String(occurrence.occurrence_id));
         }
         patched = true;
       } else if (before.topic !== topic) {
@@ -725,7 +741,15 @@ const memberSpec = (slot: Row) => ({slotId: String(slot.class_slot_id), weekday:
 /** Reconcile every V2 Weekly Schedule independently. Class data is already
  * committed when this runs; a provider failure therefore remains visible as a
  * disabled slot projection and can safely be retried with the same slot ID. */
-export async function reconcileZoomClassSlots(classId: string, actedByAccountId: string, changedSlotIds?: string[]) {
+export async function reconcileZoomClassSlots(classId: string, actedByAccountId: string, changedSlotIds?: string[], joinPass = false): Promise<Awaited<ReturnType<typeof reconcileZoomClassSlotsOnce>>> {
+  const result = await reconcileZoomClassSlotsOnce(classId, actedByAccountId, changedSlotIds);
+  // Rows that waited for the Class's first meeting on their account now join
+  // it: one more run reconciles them through the shared meeting, never a POST.
+  if (joinPass || !result.joined) return result;
+  return reconcileZoomClassSlots(classId, actedByAccountId, undefined, true);
+}
+
+async function reconcileZoomClassSlotsOnce(classId: string, actedByAccountId: string, changedSlotIds?: string[]) {
   const db = getDb();
   await clearArchiveCleanupReceipts(classId);
   let providerRequests = 0;
@@ -736,6 +760,21 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
     WHERE ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'
     ORDER BY ws.created_at,ws.id`).bind(classId).all<Row>();
   const linked = await db.prepare("SELECT class_id,provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id,zoom_topic_snapshot,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' AND class_slot_id IS NOT NULL").bind(classId).all<Row>();
+  // One Class, one meeting per account: an account that already has a linked
+  // meeting (a legacy class-level one included) never gets a second one.
+  const classMeetings = new Map<string, Row>();
+  for (const row of (await db.prepare("SELECT provider_account_key,zoom_meeting_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' ORDER BY created_at,zoom_meeting_id").bind(classId).all<Row>()).results)
+    if (!classMeetings.has(String(row.provider_account_key))) classMeetings.set(String(row.provider_account_key), row);
+  // A Class's first Zoom save on an account: its earliest row creates the
+  // meeting, the other rows wait and then join it (see reconcileZoomClassSlots).
+  const firstRows = new Map<string, string>(), waiting = new Map<string, string>();
+  let rejoin = false;
+  for (const slot of [...desired.results].sort((a, b) => String(a.start_date).localeCompare(String(b.start_date)))) {
+    const account = String(slot.provider_account_key);
+    if (classMeetings.has(account) || !String(slot.external_resource_id ?? "slot:").startsWith("slot:")) continue;
+    if (!firstRows.has(account)) firstRows.set(account, String(slot.class_slot_id));
+    else waiting.set(String(slot.class_slot_id), account);
+  }
   // Requested cross-account moves run first. Their original mappings are
   // excluded below so no other path can PATCH, retire or replace them.
   const migrations: ZoomAccountMigrationResult[] = [];
@@ -820,6 +859,18 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
     if (shared) return shared;
     if (String(slot.external_resource_id).startsWith("zoom-share:")) return {ok:false,providerAccountKey:account,classSlotId:slotId,failureReason:"The pending shared Zoom meeting is unavailable. Review the original mapping; no new meeting was created."};
     const current = existing.results.find((row) => String(row.class_slot_id) === slotId);
+    // A row with no meeting of its own on an account where the Class already
+    // has one joins that meeting (the next run reconciles it as a shared row).
+    // It never gets a meeting of its own, and a meeting that Zoom no longer
+    // has is reported, never replaced.
+    const classMeeting = classMeetings.get(account);
+    if (!current && classMeeting && !imported?.slotIds.includes(slotId)) {
+      if (classMeeting.reconciliation_state === "PROVIDER_MISSING") return {ok: false, providerAccountKey: account, classSlotId: slotId, failureReason: "This Class's Zoom meeting no longer exists on Zoom. Review it in Class details; no new meeting was created."};
+      await db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?")
+        .bind(`zoom-share:${String(classMeeting.zoom_meeting_id)}:slot:${slotId}`, slotId, account).run();
+      rejoin = true;
+      return {ok: true, skipped: true, meetingId: String(classMeeting.zoom_meeting_id)};
+    }
     // A saved imported member or numeric provider pointer is never permission
     // to POST a replacement resource when its ownership mapping is missing.
     // Older imports have no receipt: their deterministic mutation identity is
@@ -830,6 +881,7 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
       || (imported?.slotIds.includes(slotId) && (!current || current.provider_account_key !== account))) {
       return {ok: false, providerAccountKey: account, classSlotId: slotId, failureReason: "The original meeting mapping is incomplete. Review its account and slot linkage; no replacement meeting was created."};
     }
+    if (!current && waiting.has(slotId)) return {ok: true, skipped: true};
     const topic = `${String(slot.name)} · ${String(slot.subject)}`;
     const nameOnly = Boolean(current && current.provider_account_key === account && current.reconciliation_state === "MATCHED"
       && slot.provider_mapping_status === "ACTIVE" && changedSlotIds !== undefined && !changedSlotIds.includes(slotId)
@@ -905,6 +957,14 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
       return { ok: false, providerAccountKey: account, classSlotId: slotId, failureReason: syncFailure(error).message };
     }
   }));
+  // Rows that waited for the first meeting of their account join it now.
+  for (const [slotId, account] of waiting) {
+    const first = slotResults[desired.results.findIndex((row) => String(row.class_slot_id) === firstRows.get(account))];
+    if (!first?.ok || !first.meetingId) continue;
+    await db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=? AND external_resource_id=?")
+      .bind(`zoom-share:${first.meetingId}:slot:${slotId}`, slotId, account, `slot:${slotId}`).run();
+    rejoin = true;
+  }
   const failed = staleResults.some((ok) => !ok) || slotResults.some((result) => !result.ok);
   const meetingIds = slotResults.flatMap((result) => result.meetingId ? [result.meetingId] : []);
   // Schedule sync is every slot an account switch did not handle; a switch reports itself in migrations.
@@ -912,7 +972,7 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
   const scheduleFailure = scheduleResults.find((result) => !result.ok);
   const scheduleSync = staleResults.some((ok) => !ok) || scheduleFailure ? "FAILED" as const : scheduleResults.length ? "MATCHED" as const : "SKIPPED" as const;
   console.info("zoom_class_slot_reconciliation", { class_id: classId, provider_requests: providerRequests, skipped_unchanged: slotResults.filter((result) => result.skipped).length, failed, schedule_sync: scheduleSync });
-  return { status: failed ? "FAILED" as const : meetingIds.length ? "MATCHED" as const : "SKIPPED" as const, meetingId: meetingIds[0], meetingIds, migrations, scheduleSync,
+  return { joined: rejoin, status: failed ? "FAILED" as const : meetingIds.length ? "MATCHED" as const : "SKIPPED" as const, meetingId: meetingIds[0], meetingIds, migrations, scheduleSync,
     scheduleFailureReason: scheduleFailure?.failureReason, providerRequests, failureReason: slotResults.find(result => !result.ok)?.failureReason, failures: slotResults.filter((result) => !result.ok).map((result) => ({ providerAccountKey: result.providerAccountKey, classSlotId: result.classSlotId })) };
 }
 
@@ -1164,7 +1224,12 @@ export async function reconcileZoomClassMeeting(classId: string, actedByAccountI
         .bind(providerInput(classRow).topic, actedByAccountId, providerAccountKey, existing.zoom_meeting_id).run();
       return { status: "UPDATED" as const, meetingId: String(existing.zoom_meeting_id), occurrenceCount: verification.occurrenceCount };
     } catch (error) {
-      if (!(error instanceof ZoomApiError) || (error.status !== 404 && error.zoomCode !== 3001)) throw error;
+      // A meeting deleted on Zoom is reported, never replaced: no new Meeting ID.
+      if (error instanceof ZoomApiError && (error.status === 404 || error.zoomCode === 3001)) {
+        await db.prepare("UPDATE zoom_class_mappings SET reconciliation_state='PROVIDER_MISSING',updated_at=CURRENT_TIMESTAMP WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?")
+          .bind(providerAccountKey, existing.zoom_meeting_id, classId).run();
+      }
+      throw error;
     }
   }
   // The legacy host picker lists Account 1 users. An existing standalone
@@ -1194,7 +1259,8 @@ export async function safeReconcileZoomClassMeeting(classId: string, actedByAcco
   catch (error) {
     safeLog("reconcile", classId, error);
     const existing = await mapping(classId).catch(() => null);
-    if (existing?.provider_account_key && existing.zoom_meeting_id) {
+    const missing = error instanceof ZoomApiError && (error.status === 404 || error.zoomCode === 3001);
+    if (!missing && existing?.provider_account_key && existing.zoom_meeting_id) {
       await getDb().prepare("UPDATE zoom_class_mappings SET reconciliation_state='SCHEDULE_MISMATCH',acted_by_account_id=?,updated_at=CURRENT_TIMESTAMP WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=?")
         .bind(actedByAccountId, existing.provider_account_key, existing.zoom_meeting_id, classId).run().catch(() => undefined);
     }
