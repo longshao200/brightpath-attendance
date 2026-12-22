@@ -164,3 +164,48 @@ test("a per-lesson Zoom receipt (e.g. Soft Cancel then Restore) does not block a
     assert.throws(()=>planSharedZoomAddition(meeting,rangeOwner,[tuesday],[wedFrom23],rangeNow),/unverified/);
   }
 });
+
+// "Today" is no longer frozen: the series is rebuilt from today while today's
+// lesson has not ended, and from tomorrow once the original series ran out.
+const at = (clock) => Date.parse(`2026-12-22T${clock}:00+08:00`);
+const wedTo31 = {...wedFrom23,end_date:"2026-12-31"};
+test("before today's lesson starts, the addition keeps today's lesson in the same series", () => {
+  const plan=planSharedZoomAddition(rangeSeries(["2026-12-22"]),rangeOwner,[tuesday],[wedTo31],at("03:47"));
+  assert.deepEqual(plan.dates,["2026-12-22","2026-12-23","2026-12-29","2026-12-30"]);
+  assert.equal(plan.input.startTime,"2026-12-22T11:30:00");
+  assert.equal(plan.input.recurrence.endTimes,4);
+  const after=rangeSeries(plan.dates,"3,4");
+  assert.doesNotThrow(()=>verifySharedZoomAddition(after,plan,at("03:48")));
+  assert.doesNotThrow(()=>verifySharedZoomAddition(after,plan,at("14:00")));
+});
+test("during today's lesson the addition still keeps today's occurrence", () => {
+  const plan=planSharedZoomAddition(rangeSeries(["2026-12-22"]),rangeOwner,[tuesday],[wedTo31],at("12:00"));
+  assert.equal(plan.dates[0],"2026-12-22");
+});
+test("after the only original lesson ended, the same meeting is rebuilt from tomorrow", () => {
+  const plan=planSharedZoomAddition(rangeSeries(["2026-12-22"]),rangeOwner,[tuesday],[wedTo31],at("14:00"));
+  assert.deepEqual(plan.dates,["2026-12-23","2026-12-29","2026-12-30"]);
+  assert.equal(plan.meetingId,"8951");
+  assert.doesNotThrow(()=>verifySharedZoomAddition(rangeSeries(plan.dates,"3,4"),plan,at("14:01")));
+});
+test("a series whose remaining lesson was deleted on Zoom is not rebuilt", () => {
+  const deleted=rangeSeries(["2026-12-22"]); deleted.occurrences=[];
+  assert.throws(()=>planSharedZoomAddition(deleted,rangeOwner,[tuesday],[wedTo31],at("03:47")),/unverified/);
+  const open=rangeSeries(["2026-12-22"]);
+  assert.throws(()=>planSharedZoomAddition(open,rangeOwner,[tuesday],[{...wedTo31,end_date:null}],at("14:00")),/unverified/);
+});
+test("a one-time meeting can be converted on its own day before it ends", () => {
+  const oneTime={id:8951,host_id:"host",join_url:"https://zoom.us/j/8951",type:2,topic:"BA · Math",timezone:"Asia/Kuala_Lumpur",duration:120,start_time:"2026-12-22T03:30:00Z"};
+  const plan=planSharedZoomAddition(oneTime,rangeOwner,[tuesday],[wedFrom23],at("03:47"));
+  assert.equal(plan.input.type,8);
+  assert.deepEqual(plan.dates,["2026-12-22","2026-12-23"]);
+  assert.throws(()=>planSharedZoomAddition(oneTime,rangeOwner,[tuesday],[wedFrom23],at("14:00")),/unverified/);
+});
+test("Edit Class blocks Weekly Schedule changes only while a shared Zoom PATCH is unconfirmed", async () => {
+  const route=await readFile(new URL("../app/api/app/route.ts",import.meta.url),"utf8");
+  assert.doesNotMatch(route,/Retry the pending shared Zoom setup before changing Weekly Schedules/);
+  assert.match(route,/zoom-share-plan:\$\{String\(previous\.provider_account_key\)\}:\$\{share\[1\]\}/);
+  assert.match(route,/if \(slots && uncertainShare && \(/);
+  assert.match(route,/resetPendingIds\.has\(slot\.id\)/);
+  assert.match(route,/external_resource_id LIKE 'zoom-share:%'/);
+});
