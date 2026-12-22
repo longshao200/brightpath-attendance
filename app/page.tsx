@@ -3487,7 +3487,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         const id=target as View;
         if(id === "zoomMigration" && !canOpenZoomMigrationCenter) return;
         if(reportPage||view==='reports'){setReportResults(false);window.history.replaceState({},'',id==='reports'?'/reports':'/');}
-        if (id !== view) window.scrollTo({ top: 0, behavior: "instant" });
+        if (id !== view && typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "instant" });
         if(id==='history')clearHistoryFilters();
         setHistoryContextClassId(null);setReturnClassId(null);setView(id);setMobileNav(false);
       }}/>

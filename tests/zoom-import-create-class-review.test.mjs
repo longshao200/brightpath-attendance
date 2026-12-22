@@ -127,7 +127,7 @@ test("selected Zoom imports are reviewed in the normal Create Class editor", asy
   assert.match(ui, /function review\(meetings: Row\[\]\)/);
   assert.match(ui, /forwardZoomImportReview\(meetings/);
   assert.match(page, /function reviewZoomClasses\(drafts: ZoomClassPrefill\[\], resume:/);
-  assert.match(page, /if \(id !== view\) window\.scrollTo\(\{ top: 0/);
+  assert.match(page, /if \(id !== view && typeof window !== "undefined"\) window\.scrollTo\(\{ top: 0/);
   assert.match(page, /slot\.assignmentMode !== "TEAM" && .*<DraftTeachers ids=\{slot\.teacherIds\}/);
   assert.match(page, /if \(!saved && importClassQueue\.length\) resumeImport\.current\?\.\(importClassIndex\)/);
   const drafts = ["A", "B"].map(account => ({ importSource: { account, id: "42" } }));
