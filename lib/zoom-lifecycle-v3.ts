@@ -152,6 +152,8 @@ async function recoveryTimeBusy(
   const target=state.kind==='CANCEL_REPLACEMENT'?state.original!:state.lesson;
   return zoomOccurrenceTimeBusy({account:state.resource.account,lesson:target,excludedLessonIds:[state.lesson.id,state.original?.id??state.lesson.id]},excludedBookingId,db);
 }
+// A booking whose approved lesson is cancelled, replaced or rejected holds no time. A Soft Cancelled
+// Extra keeps its booking BOOKED only so it can be restored; Restore re-runs this check for itself.
 export async function zoomOccurrenceTimeBusy(input: {account: string; lesson: Row; excludedLessonIds: unknown[]}, excludedBookingId = "", db = getDb()) {
   const target=input.lesson, excluded=[input.excludedLessonIds[0],input.excludedLessonIds[1]??input.excludedLessonIds[0]];
   const date=String(target.lesson_date),account=input.account;
@@ -175,6 +177,7 @@ export async function zoomOccurrenceTimeBusy(input: {account: string; lesson: Ro
         AND ${time('li.start_time')}<? AND ${time('li.end_time')}>?)
     OR EXISTS(SELECT 1 FROM zoom_booking_requests b JOIN classes c ON c.id=b.class_id
       WHERE c.status='ACTIVE' AND b.status IN ('PENDING','BOOKED')  ${excludingBooking} AND COALESCE(b.approved_lesson_id,'') NOT IN (?,?)
+        AND NOT EXISTS(SELECT 1 FROM lesson_instances bl WHERE bl.id=b.approved_lesson_id AND bl.status IN ('CANCELLED','REPLACED','REJECTED'))
         AND b.provider_account_key=? AND b.lesson_date=? AND ${time('b.start_time')}<? AND ${time('b.end_time')}>?)
     OR EXISTS(SELECT 1 FROM classes c
       LEFT JOIN class_weekly_slots ws ON ws.class_id=c.id AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'
