@@ -3736,7 +3736,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                       <p className="mt-1 text-sm text-slate-500">{String(c.subject)}</p>
                       <dl className="mt-5 grid grid-cols-2 gap-3 text-sm">
                         <div>
-                          <dt className="text-slate-400">Teacher</dt>
+                          <dt className="font-bold text-black">Teacher</dt>
                           <dd className="mt-1 font-medium"><TeacherColorLabel color={teacherColor}>{primary?.name ?? String(c.teacher_name ?? "Unassigned")}</TeacherColorLabel></dd>
                         </div>
                         <div>
@@ -3744,13 +3744,13 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                           <dd className="mt-1 font-medium">{String(c.student_count ?? 0)}</dd>
                         </div>
                         <div>
-                          <dt className="text-slate-400">Weekly Schedule</dt>
+                          <dt className="font-bold text-black">Weekly Schedule</dt>
                           <dd className="mt-2">
                             {(() => { const schedule = classWeeklySchedule(c, data.weeklySlots); return schedule.length ? <ul className="space-y-2" aria-label={`Weekly Schedule for ${String(c.name)}`}>{schedule.map((slot) => <li key={slot.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">{slot.day && <span className={`min-w-[5.5rem] rounded-lg px-2.5 py-1 text-center font-semibold ${removed?"bg-slate-200 text-slate-700":"bg-sky-50 text-sky-800"}`}>{slot.day}</span>}<span className="tabular-nums text-slate-700">{slot.time}</span></li>)}</ul> : <span className="font-medium text-slate-500">Not scheduled</span>; })()}
                           </dd>
                         </div>
                         <div className="border-l border-slate-200 pl-3">
-                          <dt className="text-slate-400">Platform</dt>
+                          <dt className="font-bold text-black">Platform</dt>
                           <dd className="mt-1 font-medium">{linkedPlatformLabel(c, data)}</dd>
                         </div>
                       </dl>
