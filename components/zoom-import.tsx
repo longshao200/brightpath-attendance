@@ -120,7 +120,7 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
       if (restoreTop === null || !panel) return;
       event.preventDefault();
       panel.focus({ preventScroll: true });
-      panel.scrollTop = restoreTop;
+      panel.scrollTo({ top: restoreTop, behavior: "instant" });
       setRestoreTop(null);
     }} className="w-full overflow-y-auto p-0 sm:max-w-2xl"><SheetHeader className="border-b bg-slate-50 p-6"><SheetTitle>Import from Zoom</SheetTitle><SheetDescription>Select a recurring or one-time Zoom meeting, then review every detail in the normal Create Class editor before saving.</SheetDescription></SheetHeader>
       <div className="space-y-5 p-4 sm:p-6">
