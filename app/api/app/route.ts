@@ -1281,10 +1281,25 @@ export async function POST(request: Request) {
         // pending marker is not a provider link: only Zoom read-back activates it.
         // Existing/unmapped/re-enabled slots and mixed account/schedule edits
         // retain their original reconciliation paths.
+        // A pending shared addition that never reached Zoom (no extension
+        // receipt) is only a marker: re-evaluate it like a new slot on every
+        // save, so it can be edited or removed freely. Only an extension whose
+        // PATCH outcome is still unknown blocks Weekly Schedule changes.
+        const pendingShares = previousSlots.filter(previous => String(previous.external_resource_id).startsWith("zoom-share:"));
+        let uncertainShare = false;
+        for (const previous of pendingShares) {
+          const share = /^zoom-share:(\d+):slot:/.exec(String(previous.external_resource_id));
+          if (share && await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'")
+            .bind(`zoom-share-plan:${String(previous.provider_account_key)}:${share[1]}`).first()) uncertainShare = true;
+        }
+        if (slots && uncertainShare && (changedZoomSlotIds.length || previousSlots.some(previous => !slots.some(slot => slot.id === String(previous.id) && slot.status === "ACTIVE")))) {
+          return Response.json({ error: "A Zoom update for the shared meeting is still being confirmed. Retry Zoom setup first, then change Weekly Schedules." }, { status: 409 });
+        }
+        const resetPendingIds = new Set(slots && !uncertainShare ? pendingShares.map(previous => String(previous.id)).filter(slotId => slots.some(slot => slot.id === slotId && slot.status === "ACTIVE")) : []);
         const sharedAdditions = new Map<string, string>();
-        if (slots && newSlotIds.size) {
-          const eligible = slots.filter(slot => newSlotIds.has(slot.id) && slot.status === "ACTIVE" && slot.platformType === "ZOOM");
-          const unchanged = previousSlots.every(previous => {
+        if (slots && (newSlotIds.size || resetPendingIds.size)) {
+          const eligible = slots.filter(slot => (newSlotIds.has(slot.id) || resetPendingIds.has(slot.id)) && slot.status === "ACTIVE" && slot.platformType === "ZOOM");
+          const unchanged = previousSlots.filter(previous => !resetPendingIds.has(String(previous.id))).every(previous => {
             const submitted = slots.find(slot => slot.id === String(previous.id));
             return submitted?.status === "ACTIVE" && !changedZoomSlotIds.includes(submitted.id)
               && submitted.platformType === previous.platform_type;
@@ -1311,12 +1326,6 @@ export async function POST(request: Request) {
             }
           }
         }
-        // An unresolved extension must be retried before changing its schedule
-        // or account. Keep the saved class readable; do not create a second meeting.
-        if (slots && previousSlots.some(previous => String(previous.external_resource_id).startsWith("zoom-share:"))
-          && (changedZoomSlotIds.length || previousSlots.some(previous => !slots.some(slot => slot.id === String(previous.id) && slot.status === "ACTIVE")))) {
-          return Response.json({ error: "Retry the pending shared Zoom setup before changing Weekly Schedules." }, { status: 409 });
-        }
         // Zoom cross-account moves are recorded as durable migration requests in
         // the same batch as the save; the provider work runs in the Zoom sync step.
         const accountChanged = (slots ?? []).some((slot) => slot.platformType === "ZOOM" && previousById.has(slot.id)
@@ -1329,6 +1338,9 @@ export async function POST(request: Request) {
         }) : { inserts: [], updates: [] };
         if (migrationPlan.error) return Response.json({ error: migrationPlan.error.message }, { status: migrationPlan.error.status });
         const relationshipWrites = slots ? v2RelationshipStatements(db, classId, team, slots, true) : [];
+        for (const slotId of resetPendingIds) relationshipWrites.push(db.prepare(
+          "UPDATE class_slot_provider_mappings SET external_resource_id=?,status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND external_resource_id LIKE 'zoom-share:%'")
+          .bind(`slot:${slotId}`, slotId));
         for (const [slotId, reference] of sharedAdditions) relationshipWrites.push(db.prepare(
           "UPDATE class_slot_provider_mappings SET external_resource_id=?,status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND external_resource_id=?")
           .bind(reference, slotId, `slot:${slotId}`));
