@@ -272,6 +272,19 @@ test("the window rolls forward one occurrence each time a moved lesson ends", ()
   assert.deepEqual(overrideWindow(spec,Date.parse("2026-12-23T09:30:00+08:00")),["2026-12-23","2026-12-30","2027-01-06","2027-01-13","2027-01-20"]);
   assert.deepEqual(overrideWindow(spec,Date.parse("2026-12-23T10:00:00+08:00")),["2026-12-30","2027-01-06","2027-01-13","2027-01-20","2027-01-27"]);
   assert.deepEqual(overrideWindow({...spec,overrides:[]},mon21),[]);
+  // The background run covers every remaining date, not only the next five.
+  assert.equal(overrideWindow(spec,mon21,Infinity).length,10);
+});
+
+test("a background run sees every remaining occurrence and stops planning once all are moved", () => {
+  const spec={time:"16:30",duration:120,dates:[...tuesdays,...wednesdays].sort(),overrides:[{slotId:"wed",weekday:3,time:"09:00",duration:60}]};
+  const rows=[...tuesdays.map(d=>[d,"16:30"]),...wednesdays.map((d,i)=>i<5?[d,"09:00",60]:[d,"16:30"])].sort();
+  const step=planOccurrenceOverrides(mixed(rows,"3,4"),spec,mon21,Infinity);
+  assert.deepEqual(step.aligned,wednesdays.slice(0,5));
+  assert.deepEqual(step.tasks.map(t=>t.date),wednesdays.slice(5));
+  const done=planOccurrenceOverrides(mixed([...tuesdays.map(d=>[d,"16:30"]),...wednesdays.map(d=>[d,"09:00",60])].sort(),"3,4"),spec,mon21,Infinity);
+  assert.equal(done.tasks.length,0);
+  assert.deepEqual(done.aligned,wednesdays);
 });
 
 test("a later addition keeps working when earlier overrides are partly moved", () => {
@@ -283,7 +296,7 @@ test("a later addition keeps working when earlier overrides are partly moved", (
   assert.equal(plan.input.startTime,"2026-12-22T16:30:00");
 });
 
-test("Edit Class shares a weekday at another time and the worker keeps the window moved", async () => {
+test("Edit Class shares a weekday at another time and the worker moves the rest in the background", async () => {
   const [route,sync,worker,overrides]=await Promise.all(["../app/api/app/route.ts","../lib/zoom-class-sync.ts","../worker/index.ts","../lib/zoom-occurrence-overrides.ts"]
     .map(path=>readFile(new URL(path,import.meta.url),"utf8")));
   assert.match(route,/members\.every\(member => Number\(member\.weekday\) !== slot\.weekday\);/);
@@ -293,8 +306,13 @@ test("Edit Class shares a weekday at another time and the worker keeps the windo
   assert.ok(verify>0 && align>verify && publish>align);
   assert.match(sync,/overrideKey\(account,meetingId\),actorId,OVERRIDE_ACTION/);
   assert.match(worker,/maintainZoomOccurrenceOverrides\(db\)/);
-  // The worker reads Zoom only when a window date is not aligned, under the meeting lock, and backs off on failure.
-  assert.match(overrides,/if \(window\.every\(\(date: string\) => state\.aligned\.includes\(date\)\)\) continue;/);
+  // Save: next five. Worker: every remaining date, five per run, Zoom read only while a date is not handled.
+  assert.match(sync,/const result = await alignOccurrenceOverrides\(account,token,Number\(meetingId\),spec,now,onRequest\);/);
+  assert.match(overrides,/export const SAVE_WINDOW = 5, BATCH = 5;/);
+  assert.match(overrides,/overrideWindow\(state, now, Infinity\)/);
+  assert.match(overrides,/alignOccurrenceOverrides\(state\.account, token, Number\(state\.meetingId\), state, now, \(\) => \{\}, Infinity, BATCH\)/);
+  assert.match(overrides,/if \(remaining\.every\(date => done\.has\(date\)\) && !recheck\) continue;/);
+  assert.match(overrides,/todo = step\.tasks\.slice\(0, batch\)/);
   assert.match(overrides,/zoom-v3-lock:\$\{state\.account\}:\$\{state\.meetingId\}/);
   assert.match(overrides,/RETRY_MINUTES/);
 });

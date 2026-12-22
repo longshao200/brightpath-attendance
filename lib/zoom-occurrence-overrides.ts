@@ -10,31 +10,35 @@ export type OverrideSpec = {
 };
 export type OverrideState = OverrideSpec & {
   classId: string; account: string; meetingId: string; hostId: string; aligned: string[]; nextAttemptAt?: string | null;
+  // Dates left alone (missing, cancelled, or moved by an Extra); re-read now and then.
+  skipped?: string[]; checkedAt?: string | null;
 };
 
 export const OVERRIDE_ACTION = "ZOOM_OCCURRENCE_OVERRIDE";
 export const overrideKey = (account: string, meetingId: string) => `zoom-occurrence-override:${account}:${meetingId}`;
 const RETRY_MINUTES = 15;
+const RECHECK_HOURS = 12;
+/** The save moves the first five; the worker then moves the rest, five per run. */
+export const SAVE_WINDOW = 5, BATCH = 5;
 
-/** Move the next window of override occurrences to their slot's own time, then
- * read Zoom back: every planned move must now show as aligned. Returns the dates
- * that are aligned. Caller holds the meeting's lock. */
-export async function alignOccurrenceOverrides(account: ZoomProviderAccountKey, token: string, meetingId: number, spec: OverrideSpec, now: number, onRequest: () => void) {
+/** Move at most `batch` override occurrences among the next `size` to their
+ * slot's own time, then read Zoom back: every move made must now show as
+ * aligned. Returns what Zoom shows afterwards. Caller holds the meeting's lock. */
+export async function alignOccurrenceOverrides(account: ZoomProviderAccountKey, token: string, meetingId: number, spec: OverrideSpec, now: number, onRequest: () => void,
+  size = SAVE_WINDOW, batch = BATCH) {
   onRequest();
   let meeting = (await getZoomMeeting(account, token, meetingId)).data;
-  const step = planOccurrenceOverrides(meeting, spec, now);
-  for (const task of step.tasks) {
+  const step = planOccurrenceOverrides(meeting, spec, now, size), todo = step.tasks.slice(0, batch);
+  for (const task of todo) {
     onRequest();
     await patchZoomMeetingOccurrence(account, token, meetingId, task.occurrenceId, { startTime: task.startTime, duration: task.duration });
   }
-  if (step.tasks.length) {
-    onRequest();
-    meeting = (await getZoomMeeting(account, token, meetingId)).data;
-    const after = planOccurrenceOverrides(meeting, spec, now);
-    if (after.tasks.length || step.tasks.some(task => !after.aligned.includes(task.date))) throw new Error("zoom_occurrence_override_unverified");
-    return after.aligned;
-  }
-  return step.aligned;
+  if (!todo.length) return { aligned: step.aligned as string[], skipped: step.skipped as string[], remaining: 0 };
+  onRequest();
+  meeting = (await getZoomMeeting(account, token, meetingId)).data;
+  const after = planOccurrenceOverrides(meeting, spec, now, size);
+  if (todo.some(task => !after.aligned.includes(task.date))) throw new Error("zoom_occurrence_override_unverified");
+  return { aligned: after.aligned as string[], skipped: after.skipped as string[], remaining: after.tasks.length as number };
 }
 
 const same = (a: unknown, b: unknown) => String(a ?? "").slice(0, 5) === String(b ?? "").slice(0, 5);
@@ -61,9 +65,11 @@ async function stillCurrent(db: ApplicationDatabase, state: OverrideState) {
   return true;
 }
 
-/** Worker step (every minute): keep the next five override occurrences of each
- * shared meeting at their slot's own time. Only a meeting whose window has a
- * date not yet aligned is read from Zoom, so a normal minute makes no request. */
+/** Worker step (every minute): move the remaining override occurrences of each
+ * shared meeting to their slot's own time, five per run, until all are moved.
+ * Only a meeting with a date not yet handled is read from Zoom, so once a
+ * meeting is done a normal minute makes no request. Skipped dates (missing,
+ * cancelled, borrowed by an Extra) are read again every 12 hours. */
 export async function maintainZoomOccurrenceOverrides(db: ApplicationDatabase, now = Date.now()) {
   const rows = (await db.prepare("SELECT id,account_id,metadata FROM audit_logs WHERE action=?").bind(OVERRIDE_ACTION).all<Row>()).results;
   for (const row of rows) {
@@ -72,8 +78,11 @@ export async function maintainZoomOccurrenceOverrides(db: ApplicationDatabase, n
     try { state = JSON.parse(raw); } catch { continue; }
     if (!isZoomProviderAccountKey(state.account) || !/^\d+$/.test(String(state.meetingId))) continue;
     if (state.nextAttemptAt && Date.parse(state.nextAttemptAt) > now) continue;
-    const window = overrideWindow(state, now);
-    if (window.every((date: string) => state.aligned.includes(date))) continue;
+    const remaining: string[] = overrideWindow(state, now, Infinity);
+    const done = new Set([...state.aligned, ...(state.skipped ?? [])]);
+    const recheck = remaining.some(date => state.skipped?.includes(date))
+      && (!state.checkedAt || Date.parse(state.checkedAt) < now - RECHECK_HOURS * 3600000);
+    if (remaining.every(date => done.has(date)) && !recheck) continue;
     if (!await stillCurrent(db, state)) continue;
     const actor = row.account_id === null || row.account_id === undefined ? null : String(row.account_id);
     const lockKey = `zoom-v3-lock:${state.account}:${state.meetingId}`, owner = JSON.stringify({ owner: crypto.randomUUID() }), unlocked = JSON.stringify({ owner: null });
@@ -85,9 +94,9 @@ export async function maintainZoomOccurrenceOverrides(db: ApplicationDatabase, n
     let next: OverrideState;
     try {
       const token = await getZoomAccessToken(state.account);
-      const aligned = await alignOccurrenceOverrides(state.account, token, Number(state.meetingId), state, now, () => {});
-      const today = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
-      next = { ...state, aligned: [...new Set([...state.aligned, ...aligned])].filter(date => date >= today).sort(), nextAttemptAt: null };
+      const result = await alignOccurrenceOverrides(state.account, token, Number(state.meetingId), state, now, () => {}, Infinity, BATCH);
+      // Zoom's own read is the truth for every remaining date.
+      next = { ...state, aligned: result.aligned, skipped: result.skipped, checkedAt: new Date(now).toISOString(), nextAttemptAt: null };
     } catch {
       console.warn("zoom_occurrence_override_pending", { meeting_id: state.meetingId });
       next = { ...state, nextAttemptAt: new Date(now + RETRY_MINUTES * 60000).toISOString() };

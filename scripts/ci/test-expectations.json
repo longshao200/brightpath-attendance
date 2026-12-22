@@ -2234,8 +2234,8 @@
       "todo": 0
     },
     "tests/zoom-slot-reconciliation.test.mjs": {
-      "tests": 28,
-      "passed": 28,
+      "tests": 29,
+      "passed": 29,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

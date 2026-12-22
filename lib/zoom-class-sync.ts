@@ -633,8 +633,10 @@ async function reconcileAddedZoomSlots(mapping: Row, members: Row[], additions: 
     let overrideState: OverrideState | null = null;
     if (overrides.length) {
       const spec: OverrideSpec = {time:String(plan.time),duration:Number(plan.duration),dates:plan.dates as string[],overrides};
-      const aligned = await alignOccurrenceOverrides(account,token,Number(meetingId),spec,now,onRequest);
-      overrideState = {...spec,classId:String(mapping.class_id),account,meetingId,hostId:String(mapping.zoom_host_id),aligned,nextAttemptAt:null};
+      // The save moves the next five; the worker moves the rest in the background.
+      const result = await alignOccurrenceOverrides(account,token,Number(meetingId),spec,now,onRequest);
+      overrideState = {...spec,classId:String(mapping.class_id),account,meetingId,hostId:String(mapping.zoom_host_id),
+        aligned:result.aligned,skipped:result.skipped,checkedAt:null,nextAttemptAt:null};
     }
     await assertFrame();
     // Guard every membership in the publishing transaction (the audit action
