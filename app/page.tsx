@@ -155,7 +155,7 @@ function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeache
         <label className="text-sm font-medium text-slate-700">Platform<Select value={slot.platformType} onValueChange={(value) => update(index, { platformType: value, providerAccountKey: value === "ZOOM" ? slot.providerAccountKey : "" })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue /></SelectTrigger><SelectContent>{PLATFORM_OPTIONS.map(([value, name]) => <SelectItem key={value} value={value}>{name}</SelectItem>)}</SelectContent></Select></label>
         <Button type="button" size="icon" variant="ghost" disabled={slots.length === 1} aria-label="Delete weekly time" className="text-rose-700" onClick={() => setSlots(slots.filter((_, position) => position !== index))}><Trash2 /><span className="sr-only"> Remove</span></Button>
       </div>
-      <div className="mt-2"><DraftTeachers ids={slot.assignmentMode === "TEAM" ? team : slot.teacherIds} teachers={teachers} /></div>
+      {slot.assignmentMode !== "TEAM" && <div className="mt-2"><DraftTeachers ids={slot.teacherIds} teachers={teachers} /></div>}
       {slot.platformType === "ZOOM" && <label className="mt-3 block text-sm font-medium text-slate-700">Zoom Account *<Select value={slot.providerAccountKey} onValueChange={(providerAccountKey) => update(index, { providerAccountKey })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Select Zoom account" /></SelectTrigger><SelectContent>{ZOOM_SELECTABLE_PROVIDER_ACCOUNTS.map((account) => <SelectItem key={account.key} value={account.key}>{account.label}</SelectItem>)}</SelectContent></Select></label>}
       {slot.platformType === "ZOOM" && <ZoomExpiryNotice expiry={expiryForSlot(slot, zoomExpiry) ?? (slot.zoomExpiryDate ? { status: "RELIABLE", expiryDate: slot.zoomExpiryDate } : undefined)} endDate={slot.endDate} startDate={slot.startDate} derived={Boolean(slot.endDateFromZoom || (slot.zoomExpiryDate && slot.endDate === slot.zoomExpiryDate))} />}
       {slot.platformType === "OTHER" && <label className="mt-3 block text-sm font-medium text-slate-700">Platform name<Input required value={slot.platformOtherName} onChange={(event) => update(index, { platformOtherName: event.target.value })} className="mt-2 h-11 bg-white" /></label>}
@@ -2836,7 +2836,9 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     setReturnClassId(null);
     setSelectedClass(classRow);
   }
-  function reviewZoomClasses(drafts: ZoomClassPrefill[]) {
+  const resumeImport = useRef<((savedCount: number) => void) | null>(null);
+  function reviewZoomClasses(drafts: ZoomClassPrefill[], resume: (savedCount: number) => void) {
+    resumeImport.current = resume;
     queueZoomClassReview(drafts, {
       setQueue: setImportClassQueue,
       resetIndex: () => setImportClassIndex(0),
@@ -3485,6 +3487,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         const id=target as View;
         if(id === "zoomMigration" && !canOpenZoomMigrationCenter) return;
         if(reportPage||view==='reports'){setReportResults(false);window.history.replaceState({},'',id==='reports'?'/reports':'/');}
+        if (id !== view) window.scrollTo({ top: 0, behavior: "instant" });
         if(id==='history')clearHistoryFilters();
         setHistoryContextClassId(null);setReturnClassId(null);setView(id);setMobileNav(false);
       }}/>
@@ -3818,7 +3821,12 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
           return;
         }
         setDialog(null);
-        if (dialog === "class") { setImportClassQueue([]); setImportClassIndex(0); }
+        if (dialog === "class") {
+          if (!saved && importClassQueue.length) resumeImport.current?.(importClassIndex);
+          resumeImport.current = null;
+          setImportClassQueue([]);
+          setImportClassIndex(0);
+        }
         if (shouldReturnToClass) restoreClassContext();
       }} submit={(payload, onStage) => post(payload, true, onStage)} />}
       {dialog === "teacher" && <TeacherAddDialog submit={post} close={() => setDialog(null)} viewTeacher={setSelectedTeacher} editTeacher={setEditTeacher} />}{" "}
