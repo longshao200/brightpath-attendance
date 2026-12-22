@@ -178,6 +178,25 @@ test("planner limits: one weekday twice, more than fifty dated lessons, and a on
   assert.deepEqual([converted.needsPatch,converted.input.type,converted.input.startTime],[true,8,"2026-12-22T16:30:00"]);
 });
 
+test("when every slot has ended there are zero future lessons: no series PATCH, each remaining occurrence is deleted", () => {
+  const ended=[{...tue,start_date:"2026-12-01",end_date:"2026-12-15"},{...wed,start_date:"2026-12-02",end_date:"2026-12-16"}];
+  const plan=planSharedMeeting(moved(both),owner,ended,mon,saved(both));
+  assert.deepEqual([plan.dates.length,plan.needsPatch,plan.input,plan.through],[0,false,null,null]);
+  assert.deepEqual(plan.strays,[...tuesdays,...wednesdays].sort());
+  const spec={...saved(plan),strays:plan.strays};
+  const all=planOccurrenceWork(moved(both),spec,mon,Infinity);
+  assert.deepEqual(all.tasks.map(task=>task.kind),Array(20).fill("delete"));
+  const empty=zoom([],"3,4");
+  const done=planOccurrenceWork(empty,spec,mon,Infinity);
+  assert.deepEqual([done.tasks.length,done.done.length],[0,20]);
+  assert.equal(deletedDates(spec,done.done).length,20);
+  // No saved state, no End Date on Zoom's side: still zero, never a fresh fifty.
+  assert.equal(planSharedMeeting(tuesdaysOnly,owner,ended,mon).dates.length,0);
+  // Ended today after the lesson: nothing left either.
+  const today=planSharedMeeting(tuesdaysOnly,owner,[{...tue,end_date:"2026-12-22"}],Date.parse("2026-12-22T19:00:00+08:00"));
+  assert.deepEqual([today.dates.length,today.needsPatch],[0,false]);
+});
+
 test("after today's lesson ended the plan starts tomorrow", () => {
   const evening=Date.parse("2026-12-22T19:00:00+08:00");
   const plan=planSharedMeeting(tuesdaysOnly,owner,[tue,wed],evening);

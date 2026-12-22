@@ -656,7 +656,7 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
     // Single occurrences: move a slot's lessons to its own time, delete days a
     // slot does not run. A failure keeps the extension receipt, so Retry
     // verifies the series and continues from what is not done yet.
-    const spec: OverrideSpec = {time:String(plan.time),duration:Number(plan.duration),dates:plan.dates as string[],slots:plan.slots as OverrideSpec["slots"]};
+    const spec: OverrideSpec = {time:String(plan.time),duration:Number(plan.duration),dates:plan.dates as string[],slots:plan.slots as OverrideSpec["slots"],strays:(plan.strays ?? []) as string[]};
     const result = await alignOccurrenceOverrides(account,token,Number(meetingId),spec,now,onRequest);
     // A series PATCH regenerates the occurrences: only this run's deletions count.
     const kept = patched ? [] : (previous?.deleted ?? []).filter(date => date >= today && spec.dates.includes(date));
