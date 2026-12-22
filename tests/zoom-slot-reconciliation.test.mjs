@@ -421,3 +421,77 @@ test("source wiring: route marks shared End Date changes, the reconciler never r
   assert.match(overrides,/export const SAVE_WINDOW = 5, BATCH = 5;/);
   assert.match(overrides,/zoom-v3-lock:\$\{state\.account\}:\$\{state\.meetingId\}/);
 });
+
+// #414: a teacher handoff on one weekday. Two slots on Thursday with dates that
+// do not overlap share one meeting; each date belongs to the slot that runs then.
+const thuA = {class_slot_id:"thu-a",weekday:4,start_date:"2027-01-07",end_date:"2027-03-25",start_time:"20:30",end_time:"22:00"};
+const thuB = {...thuA,class_slot_id:"thu-b",start_date:"2027-04-01",end_date:"2027-10-21"};
+const thuOwner = {zoom_meeting_id:"5151",zoom_host_id:"host",class_slot_id:"thu-a"};
+const thursdays = count => Array.from({length:count},(_,i)=>new Date(Date.UTC(2027,0,7+i*7)).toISOString().slice(0,10));
+const thuSeries = count => ({id:5151,host_id:"host",join_url:"https://zoom.us/j/5151",type:8,topic:"Math",timezone:"Asia/Kuala_Lumpur",duration:90,
+  recurrence:{type:2,repeat_interval:1,weekly_days:"5",end_times:count},
+  occurrences:thursdays(count).map((date,i)=>({occurrence_id:String(i+1),start_time:`${date}T20:30:00+08:00`,duration:90,status:"available"}))});
+const handoffNow = Date.parse("2026-12-22T15:00Z");
+
+test("Thursday teacher handoff keeps one Meeting ID and runs the series to the later slot's End Date", () => {
+  const plan = planSharedMeeting(thuSeries(12),thuOwner,[thuA,thuB],handoffNow);
+  assert.deepEqual([plan.needsPatch,plan.meetingId,plan.weeklyDays,plan.through,plan.dates.length],[true,"5151","5","2027-10-21",42]);
+  assert.doesNotThrow(()=>verifySharedSeries(thuSeries(42),plan,handoffNow));
+  // Zoom already holds exactly these Thursdays: nothing to PATCH or move.
+  const covered = planSharedMeeting(thuSeries(42),thuOwner,[thuA,thuB],handoffNow);
+  assert.equal(covered.needsPatch,false);
+  assert.deepEqual(workWindow({...covered,strays:covered.strays},handoffNow,Infinity),[]);
+  // A series longer than the later slot's End Date is shortened to it (each slot
+  // follows its own End Date on Zoom); #414 kept such a series unchanged.
+  const longer = planSharedMeeting(thuSeries(50),thuOwner,[thuA,thuB],handoffNow);
+  assert.deepEqual([longer.needsPatch,longer.through],[true,"2027-10-21"]);
+});
+
+test("handoff with a gap deletes the Thursdays nobody teaches; a later slot at another time is moved", () => {
+  const late = {...thuB,start_date:"2027-04-15"};
+  const plan = planSharedMeeting(thuSeries(42),thuOwner,[thuA,late],handoffNow);
+  const work = planOccurrenceWork(thuSeries(42),{...plan,strays:plan.strays},handoffNow,Infinity);
+  assert.deepEqual(work.tasks.map(task=>[task.kind,task.date]),[["delete","2027-04-01"],["delete","2027-04-08"]]);
+  const other = planSharedMeeting(thuSeries(42),thuOwner,[thuA,{...thuB,start_time:"20:00",end_time:"21:30"}],handoffNow);
+  const moves = planOccurrenceWork(thuSeries(42),{...other,strays:other.strays},handoffNow,Infinity).tasks;
+  assert.equal(moves.length,30);
+  assert.ok(moves.every(task=>task.kind==="move" && task.date>="2027-04-01" && task.startTime.endsWith("T12:00:00.000Z")));
+});
+
+test("same-weekday slots with overlapping dates cannot share one meeting", () => {
+  assert.throws(()=>planSharedMeeting(thuSeries(12),thuOwner,[thuA,{...thuB,start_date:thuA.end_date}],handoffNow),/unverified/);
+  assert.throws(()=>planSharedMeeting(thuSeries(12),thuOwner,[{...thuA,end_date:null},thuB],handoffNow),/unverified/);
+  assert.throws(()=>planSharedMeeting(thuSeries(12),thuOwner,[thuA,thuB,{...thuB,class_slot_id:"thu-c"}],handoffNow),/unverified/);
+});
+
+test("Edit Class hands Thursday to another teacher on the same Meeting ID, then removes the first slot", async t => {
+  const h = await zoomRepairFixture(t);
+  const first = h.deps.addDays(h.today,1), weekday = date => new Date(date+"T00:00:00Z").getUTCDay();
+  await h.exec("UPDATE class_weekly_slots SET start_date=?,weekday=? WHERE id='qa-fixed-slot'",[first,weekday(first)]);
+  await h.exec("UPDATE lesson_instances SET lesson_date=? WHERE id IN ('qa-fixed-occ','qa-zoom-source')",[h.deps.addDays(h.today,-7)]);
+  const parent = h.meetings.get("ZOOM_ACCOUNT_1:5151");
+  parent.start_time = first+"T09:00:00+08:00";
+  parent.recurrence = {type:2,repeat_interval:1,weekly_days:String(weekday(first)+1),end_times:8};
+  parent.occurrences = Array.from({length:8},(_,i)=>({occurrence_id:"original-"+i,start_time:h.deps.addDays(first,7*i)+"T09:00:00+08:00",duration:60,status:"available"}));
+  const link = parent.join_url;
+  const handoff = h.deps.addDays(first,21);
+  const weeklySlots = await fixtureSlots(h, {"qa-fixed-slot":{endDate:h.deps.addDays(first,14)}});
+  weeklySlots.push({id:"qa-thu-b",startDate:handoff,endDate:"",startTime:"09:00",endTime:"10:00",platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_1",assignmentMode:"FIXED",teacherIds:["qa-ngck"],status:"ACTIVE"});
+  const saved = await editClass(h, weeklySlots);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
+  const member = (await h.exec("SELECT external_resource_id,status FROM class_slot_provider_mappings WHERE slot_id='qa-thu-b'")).results[0];
+  assert.deepEqual({...member},{external_resource_id:"zoom-series:5151:slot:qa-thu-b",status:"ACTIVE"});
+  assert.equal(h.calls.filter(call=>call.method==="POST").length,0);
+  assert.equal(parent.join_url,link);
+  assert.deepEqual(parent.occurrences.map(row=>localDate(row.start_time)),Array.from({length:8},(_,i)=>h.deps.addDays(first,7*i)));
+  h.calls.length = 0;
+  const removed = await editClass(h, await fixtureSlots(h, {"qa-fixed-slot":null}));
+  assert.equal(removed.status,200,JSON.stringify(removed.body));
+  assert.equal((await syncClass(h, removed.body.changedZoomSlotIds)).status,200);
+  assert.equal(meetingDeletes(h).length,0);
+  assert.ok(h.meetings.has("ZOOM_ACCOUNT_1:5151"));
+  const anchor = (await h.exec("SELECT class_slot_id FROM zoom_class_mappings WHERE class_id='qa-fixed' AND zoom_meeting_id='5151' AND provider_account_key='ZOOM_ACCOUNT_1'")).results;
+  assert.deepEqual(anchor.map(row=>row.class_slot_id),["qa-thu-b"]);
+  assert.equal(localDate(parent.occurrences[0].start_time),handoff);
+});

@@ -5,7 +5,7 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { createServer } from "vite";
-import { constructZoomClassPrefill, forwardZoomImportReview, queueZoomClassReview, zoomMeetingClassPrefill } from "../lib/zoom-import-prefill.mjs";
+import { importReviewReturn, constructZoomClassPrefill, forwardZoomImportReview, queueZoomClassReview, zoomMeetingClassPrefill } from "../lib/zoom-import-prefill.mjs";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const meeting = (providerAccountKey = "ZOOM_ACCOUNT_1") => ({
@@ -126,7 +126,19 @@ test("selected Zoom imports are reviewed in the normal Create Class editor", asy
   assert.match(ui, /selectedMeetings/);
   assert.match(ui, /function review\(meetings: Row\[\]\)/);
   assert.match(ui, /forwardZoomImportReview\(meetings/);
-  assert.match(page, /function reviewZoomClasses\(drafts: ZoomClassPrefill\[\]\)/);
+  assert.match(page, /function reviewZoomClasses\(drafts: ZoomClassPrefill\[\], resume:/);
+  assert.match(page, /if \(id !== view && typeof window !== "undefined"\) window\.scrollTo\(\{ top: 0/);
+  assert.match(page, /slot\.assignmentMode !== "TEAM" && .*<DraftTeachers ids=\{slot\.teacherIds\}/);
+  assert.match(page, /if \(!saved && importClassQueue\.length\) resumeImport\.current\?\.\(importClassIndex\)/);
+  const drafts = ["A", "B"].map(account => ({ importSource: { account, id: "42" } }));
+  const key = source => source.account + source.id;
+  const checked = ["A42", "B42"];
+  assert.deepEqual(importReviewReturn(drafts, 0, checked, key).selection, checked);
+  assert.deepEqual(importReviewReturn(drafts, 1, checked, key), { saved: new Set(["A42"]), selection: ["B42"] });
+  const resume = ui.slice(ui.indexOf("(savedCount) => {"), ui.indexOf("const selectedMeetings"));
+  assert.ok(resume.startsWith("(savedCount) => {"));
+  assert.doesNotMatch(resume, /\bload(?:Account)?\(/);
+  assert.match(ui, /panel\.scrollTo\(\{ top: restoreTop/);
   assert.match(page, /queueZoomClassReview\(drafts/);
   assert.match(page, /<ZoomSchedule[\s\S]*createClassFromZoom=\{reviewZoomClasses\}/);
   assert.match(page, /classPrefill=\{dialog === "class" \? importClassQueue\[importClassIndex\] \?\? null : null\}/);

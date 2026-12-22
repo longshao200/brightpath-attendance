@@ -41,10 +41,13 @@ function viewRows(current, source, teacherId, exported) {
 }
 function assertViews(current, teacher, count, status) {
   const projected = model.buildTimetableDataset(current.attendanceLessons, current.classes, teacher, '2026-10-12', '2026-10-18');
-  assert.equal(projected.length, count); assert.equal(projected.find(row => row.key === 'instance:exact').status, status);
+  const hidden = status === 'CANCELLED';
+  const visibleCount = hidden ? count - 1 : count;
+  assert.equal(projected.length, visibleCount);
+  assert.equal(projected.find(row => row.key === 'instance:exact')?.status, hidden ? undefined : status);
   for (const [source, exported, copies] of [[boardSource, 'TeacherWeeklyBoard', 2], [timetableSource, 'TeacherTimetable', 1]]) {
     const lessons = viewRows(current, source, teacher, exported);
-    assert.equal(lessons.length, count * copies); assert.equal(lessons.filter(row => row.key === 'instance:exact').length, copies);
+    assert.equal(lessons.length, visibleCount * copies); assert.equal(lessons.filter(row => row.key === 'instance:exact').length, hidden ? 0 : copies);
     assert.ok(lessons.filter(row => row.key === 'instance:exact').every(row => row.status === status));
   }
 }

@@ -155,7 +155,7 @@ function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeache
         <label className="text-sm font-medium text-slate-700">Platform<Select value={slot.platformType} onValueChange={(value) => update(index, { platformType: value, providerAccountKey: value === "ZOOM" ? slot.providerAccountKey : "" })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue /></SelectTrigger><SelectContent>{PLATFORM_OPTIONS.map(([value, name]) => <SelectItem key={value} value={value}>{name}</SelectItem>)}</SelectContent></Select></label>
         <Button type="button" size="icon" variant="ghost" disabled={slots.length === 1} aria-label="Delete weekly time" className="text-rose-700" onClick={() => setSlots(slots.filter((_, position) => position !== index))}><Trash2 /><span className="sr-only"> Remove</span></Button>
       </div>
-      <div className="mt-2"><DraftTeachers ids={slot.assignmentMode === "TEAM" ? team : slot.teacherIds} teachers={teachers} /></div>
+      {slot.assignmentMode !== "TEAM" && <div className="mt-2"><DraftTeachers ids={slot.teacherIds} teachers={teachers} /></div>}
       {slot.platformType === "ZOOM" && <label className="mt-3 block text-sm font-medium text-slate-700">Zoom Account *<Select value={slot.providerAccountKey} onValueChange={(providerAccountKey) => update(index, { providerAccountKey })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Select Zoom account" /></SelectTrigger><SelectContent>{ZOOM_SELECTABLE_PROVIDER_ACCOUNTS.map((account) => <SelectItem key={account.key} value={account.key}>{account.label}</SelectItem>)}</SelectContent></Select></label>}
       {slot.platformType === "ZOOM" && <ZoomExpiryNotice expiry={expiryForSlot(slot, zoomExpiry) ?? (slot.zoomExpiryDate ? { status: "RELIABLE", expiryDate: slot.zoomExpiryDate } : undefined)} endDate={slot.endDate} startDate={slot.startDate} derived={Boolean(slot.endDateFromZoom || (slot.zoomExpiryDate && slot.endDate === slot.zoomExpiryDate))} />}
       {slot.platformType === "OTHER" && <label className="mt-3 block text-sm font-medium text-slate-700">Platform name<Input required value={slot.platformOtherName} onChange={(event) => update(index, { platformOtherName: event.target.value })} className="mt-2 h-11 bg-white" /></label>}
@@ -1449,7 +1449,11 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       if (slots.some((slot) => slot.endDate && slot.endDate < slot.startDate)) throw new Error("A Weekly Schedule End Date cannot be earlier than its Start Date.");
       if (slots.some((slot) => slot.endTime <= slot.startTime)) throw new Error("Every Weekly Slot must end after it starts.");
       const signatures = slots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
-      if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
+      if (slots.some((slot, i) => slots.slice(0, i).some((prior, j) =>
+        signatures[i] === signatures[j] && (slot.platformType !== "ZOOM" || slot.providerAccountKey !== prior.providerAccountKey ||
+          !((prior.endDate && prior.endDate < slot.startDate) || (slot.endDate && slot.endDate < prior.startDate)))))) {
+        throw new Error("Duplicate identical Weekly Slots are not allowed.");
+      }
       await submit({ action: "edit_class", classId: classRow.id, ...Object.fromEntries(new FormData(event.currentTarget)), startDate: slots.map((slot) => slot.startDate).sort()[0], teacherIds, weeklySlots: slots }, setSaveStage);
       close(true);
     } catch (err) { setError(err instanceof ApiError && err.status >= 500 ? `Class save status could not be confirmed (${err.status}). Refresh Class details to check the saved schedule before retrying Save.` : err instanceof Error ? err.message : "Unable to edit Class."); } finally { setBusy(false); setSaveStage(""); }
@@ -2836,7 +2840,9 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     setReturnClassId(null);
     setSelectedClass(classRow);
   }
-  function reviewZoomClasses(drafts: ZoomClassPrefill[]) {
+  const resumeImport = useRef<((savedCount: number) => void) | null>(null);
+  function reviewZoomClasses(drafts: ZoomClassPrefill[], resume: (savedCount: number) => void) {
+    resumeImport.current = resume;
     queueZoomClassReview(drafts, {
       setQueue: setImportClassQueue,
       resetIndex: () => setImportClassIndex(0),
@@ -3423,7 +3429,10 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     const slot = data!.weeklySlots.find((candidate) => String(candidate.id) === String(row.class_slot_id));
     return classDetailLessonAccess(row, user!, classRow, slot, data!.classTeachers);
   }
-  const dashboardLessons = [...dashboardOccurrenceMap.values()]
+  const visibleDashboardRows = [...dashboardOccurrenceMap.values()].filter((row) =>
+    (row.occurrence_status ?? row.status) !== "CANCELLED" && row.attendance_state !== "CANCELLED"
+  );
+  const dashboardLessons = visibleDashboardRows
     .filter((row) => dashboardLessonAccess(row).inMyLessons)
     .filter((row) => String(row.lesson_date) >= dashboardWeek.start && String(row.lesson_date) <= dashboardWeek.end)
     .filter((row) => dashboardTeacherId === "all" || String(row.teacher_id) === dashboardTeacherId)
@@ -3434,7 +3443,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     .sort((a, b) => `${a.lesson_date} ${a.start_time}`.localeCompare(`${b.lesson_date} ${b.start_time}`));
   const dashboardLessonGroups = Array.from(new Map(dashboardLessons.map((row) => [String(row.lesson_date), dashboardLessons.filter((item) => item.lesson_date === row.lesson_date)])).entries());
   const current = malaysiaWeek(0);
-  const currentWeekLessonCount = [...dashboardOccurrenceMap.values()].filter((row) => dashboardLessonAccess(row).inMyLessons && !["CANCELLED", "REPLACED"].includes(String(row.attendance_state)) && String(row.lesson_date) >= current.start && String(row.lesson_date) <= current.end).length;
+  const currentWeekLessonCount = visibleDashboardRows.filter((row) => dashboardLessonAccess(row).inMyLessons && !["CANCELLED", "REPLACED"].includes(String(row.attendance_state)) && String(row.lesson_date) >= current.start && String(row.lesson_date) <= current.end).length;
   const dashboardSummary = user.role === "MAIN_ADMIN"
     ? [
         { label: "Active Students", value: data.summary.students, icon: Users },
@@ -3485,6 +3494,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         const id=target as View;
         if(id === "zoomMigration" && !canOpenZoomMigrationCenter) return;
         if(reportPage||view==='reports'){setReportResults(false);window.history.replaceState({},'',id==='reports'?'/reports':'/');}
+        if (id !== view && typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "instant" });
         if(id==='history')clearHistoryFilters();
         setHistoryContextClassId(null);setReturnClassId(null);setView(id);setMobileNav(false);
       }}/>
@@ -3818,7 +3828,12 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
           return;
         }
         setDialog(null);
-        if (dialog === "class") { setImportClassQueue([]); setImportClassIndex(0); }
+        if (dialog === "class") {
+          if (!saved && importClassQueue.length) resumeImport.current?.(importClassIndex);
+          resumeImport.current = null;
+          setImportClassQueue([]);
+          setImportClassIndex(0);
+        }
         if (shouldReturnToClass) restoreClassContext();
       }} submit={(payload, onStage) => post(payload, true, onStage)} />}
       {dialog === "teacher" && <TeacherAddDialog submit={post} close={() => setDialog(null)} viewTeacher={setSelectedTeacher} editTeacher={setEditTeacher} />}{" "}

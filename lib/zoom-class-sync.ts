@@ -682,8 +682,8 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
     const predicates = all.map(slot => ({
       sql:`EXISTS(SELECT 1 FROM class_weekly_slots ws JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
         WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' AND ws.weekday=? AND ws.start_date=?
-        AND ws.start_time=? AND ws.end_time=? AND pm.provider_account_key=? AND pm.external_resource_id=? AND pm.status=?)`,
-      values:[slot.class_slot_id,mapping.class_id,slot.weekday,slot.start_date,slot.start_time,slot.end_time,account,slot.external_resource_id,slot.provider_mapping_status],
+        AND COALESCE(CAST(ws.end_date AS TEXT),'')=? AND ws.start_time=? AND ws.end_time=? AND pm.provider_account_key=? AND pm.external_resource_id=? AND pm.status=?)`,
+      values:[slot.class_slot_id,mapping.class_id,slot.weekday,slot.start_date,String(slot.end_date ?? "").slice(0,10),slot.start_time,slot.end_time,account,slot.external_resource_id,slot.provider_mapping_status],
     }));
     await db.batch([
       db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountSelectable, zoomProviderAccountLabel } from "@/lib/zoom-provider-accounts.mjs";
 import { zoomImportIdentity } from "@/lib/zoom-import.mjs";
-import { forwardZoomImportReview } from "@/lib/zoom-import-prefill.mjs";
+import { forwardZoomImportReview, importReviewReturn } from "@/lib/zoom-import-prefill.mjs";
 
 type Row = Record<string, unknown>;
 type AccountLoad = { status: "LOADING" | "LOADED" | "ERROR"; error?: string };
@@ -56,7 +56,7 @@ export function ZoomImportCreateClassButton({ onClick }: { onClick: () => void }
   return <Button type="button" className="mt-3" size="sm" variant="outline" onClick={onClick}><Plus/>Create BrightPath Class</Button>;
 }
 
-export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notify: (message: string, kind?: "success" | "error") => void; openCreateClass: (drafts: ZoomClassPrefill[]) => void; openClassDetail?: (classId: string) => void }) {
+export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notify: (message: string, kind?: "success" | "error") => void; openCreateClass: (drafts: ZoomClassPrefill[], resume: (savedCount: number) => void) => void; openClassDetail?: (classId: string) => void }) {
   const [open, setOpen] = useState(false);
   const [meetings, setMeetings] = useState<Row[]>([]);
   const [accountLoads, setAccountLoads] = useState<Record<string, AccountLoad>>({});
@@ -95,17 +95,34 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
     for (const { key } of ZOOM_SELECTABLE_PROVIDER_ACCOUNTS) void loadAccount(key);
   }
 
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const [restoreTop, setRestoreTop] = useState<number | null>(null);
+
   function review(meetings: Row[]) {
+    const top = panel?.scrollTop ?? 0;
     forwardZoomImportReview(meetings, {
       closePanel: () => setOpen(false),
       clearSelection: () => setChecked([]),
-      openCreateClass,
+      openCreateClass: (drafts: ZoomClassPrefill[]) => openCreateClass(drafts, (savedCount) => {
+        // Earlier drafts in a batch have already been saved. Never offer them again.
+        const { saved, selection } = importReviewReturn(drafts, savedCount, checked, candidateKey);
+        if (saved.size) setMeetings(rows => rows.filter(row => !saved.has(candidateKey(row))));
+        setChecked(selection);
+        setRestoreTop(top);
+        setOpen(true);
+      }),
     });
   }
 
   const selectedMeetings = meetings.filter((meeting) => checked.includes(candidateKey(meeting)) && meeting.disposition === "UNLINKED" && meeting.supported);
   return <><Button size="sm" variant="outline" className="gap-1.5" onClick={() => { setOpen(true); void load(); }}><Download className="size-3.5"/>Import from Zoom</Button>
-    <Sheet open={open} onOpenChange={setOpen}><SheetContent className="w-full overflow-y-auto p-0 sm:max-w-2xl"><SheetHeader className="border-b bg-slate-50 p-6"><SheetTitle>Import from Zoom</SheetTitle><SheetDescription>Select a recurring or one-time Zoom meeting, then review every detail in the normal Create Class editor before saving.</SheetDescription></SheetHeader>
+    <Sheet open={open} onOpenChange={setOpen}><SheetContent ref={setPanel} onOpenAutoFocus={(event) => {
+      if (restoreTop === null || !panel) return;
+      event.preventDefault();
+      panel.focus({ preventScroll: true });
+      panel.scrollTo({ top: restoreTop, behavior: "instant" });
+      setRestoreTop(null);
+    }} className="w-full overflow-y-auto p-0 sm:max-w-2xl"><SheetHeader className="border-b bg-slate-50 p-6"><SheetTitle>Import from Zoom</SheetTitle><SheetDescription>Select a recurring or one-time Zoom meeting, then review every detail in the normal Create Class editor before saving.</SheetDescription></SheetHeader>
       <div className="space-y-5 p-4 sm:p-6">
         {checked.length > 0 && <section className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 p-3 shadow-sm"><div><p className="text-sm font-semibold text-sky-950">{checked.length} Zoom {checked.length === 1 ? "Class" : "Classes"} selected</p><p className="text-xs text-sky-800">Each Class will be reviewed and saved separately.</p></div><Button size="sm" onClick={() => review(meetings.filter((meeting) => checked.includes(candidateKey(meeting))))}>Review {checked.length} {checked.length === 1 ? "Class" : "Classes"}</Button></section>}
         {allSettled && !visibleMeetings.length && !accountSections.some((account) => account.status === "ERROR") && <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">No upcoming Zoom meetings were found.</p>}
