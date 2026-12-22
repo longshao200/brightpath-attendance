@@ -3740,7 +3740,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                           <dd className="mt-1 font-medium"><TeacherColorLabel color={teacherColor}>{primary?.name ?? String(c.teacher_name ?? "Unassigned")}</TeacherColorLabel></dd>
                         </div>
                         <div>
-                          <dt className="text-slate-400">Students</dt>
+                          <dt className="font-bold text-black">Students</dt>
                           <dd className="mt-1 font-medium">{String(c.student_count ?? 0)}</dd>
                         </div>
                         <div>

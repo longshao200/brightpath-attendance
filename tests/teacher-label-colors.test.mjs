@@ -234,6 +234,7 @@ test('Teachers Management, Classes, Timetable and Zoom pages share one teacher_i
   assert.match(classesView, /const teacherColor = primary\?\.color \?\? teacherColorFor\(c\.teacher_id\);/);
   assert.match(classesView, /style=\{classTeacherStyle\(teacherColor\)\}/, 'Class card uses one solid Teacher colour');
   assert.match(classesView, /<dt className="font-bold text-black">Teacher/);
+  assert.match(classesView, /<dt className="font-bold text-black">Students/);
   assert.match(classesView, /<dt className="font-bold text-black">Weekly Schedule/);
   assert.match(classesView, /<dt className="font-bold text-black">Platform/);
   assert.match(page, /teacherColor=\{teacherColorFor\(selectedClass\.teacher_id\)\}/);
