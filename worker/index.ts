@@ -9,6 +9,7 @@ import { captureUpdateRecipients, publishCommittedUpdate, updateScopes, type Upd
 export { TeacherUpdates } from "../lib/teacher-updates-object";
 import { PostgresD1Database } from "../lib/postgres-d1-adapter";
 import { processApprovedZoomExtras } from "../lib/zoom-extra-booking-lifecycle";
+import { maintainZoomOccurrenceOverrides } from "../lib/zoom-occurrence-overrides";
 import { archiveExpiredClasses, processAutoArchiveEffects } from "../lib/class-auto-archive";
 import { syncLessonToGoogle, deleteOwnedFutureGoogleEvent } from "../lib/google-calendar-sync";
 import { deliverZoomNotification, usableNotificationEmail } from "../lib/zoom-notification-delivery";
@@ -206,6 +207,10 @@ const worker = {
           { subject: 'Zoom Extra return needs review', text, html: `<p>${text}</p>` }, 'extra-loan-review');
       }
     }).catch(() => console.error("scheduled_task_failed", { task: "zoom_extra_booking" })));
+    // Shared meetings with slots at another time: keep the next five of those
+    // occurrences moved. Reads Zoom only when a window date is not aligned yet.
+    if (env.ZOOM_ACCOUNT_ID || env.ZOOM_ACCOUNT_2_ACCOUNT_ID || env.ZOOM_ACCOUNT_3_ACCOUNT_ID || env.ZOOM_ACCOUNT_4_ACCOUNT_ID) ctx.waitUntil(maintainZoomOccurrenceOverrides(db)
+      .catch(() => console.error("scheduled_task_failed", { task: "zoom_occurrence_override" })));
     // Preserve the existing environment gates and cadence for unrelated work.
     if (env.ENVIRONMENT !== "staging" || env.BRIGHTPATH_DATABASE !== "postgres") return;
     const minute = new Date().getUTCMinutes();

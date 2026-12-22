@@ -1254,10 +1254,20 @@ export async function POST(request: Request) {
           FROM class_weekly_slots ws LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
           WHERE ws.class_id=? AND ws.status='ACTIVE'`).bind(classId).all<Record<string, unknown>>()).results : [];
         const previousById = new Map(previousSlots.map((slot) => [String(slot.id), slot]));
+        // A slot that shares its Zoom meeting with another slot follows its own
+        // End Date on Zoom too, so an End Date change there is a Zoom change.
+        const meetingOf = (row: Record<string, unknown>) => {
+          const reference = String(row.external_resource_id ?? "");
+          const series = /^zoom-series:(\d+):slot:/.exec(reference);
+          return row.platform_type === "ZOOM" ? `${String(row.provider_account_key)}:${series ? series[1] : /^\d+$/.test(reference) ? reference : `slot:${String(row.id)}`}` : null;
+        };
+        const sharesMeeting = (row: Record<string, unknown>) => String(row.external_resource_id ?? "").startsWith("zoom-series:")
+          || previousSlots.some(other => String(other.id) !== String(row.id) && meetingOf(other) !== null && meetingOf(other) === meetingOf(row));
         const changedZoomSlotIds = (slots ?? []).filter((slot) => {
           if (slot.status !== "ACTIVE" || slot.platformType !== "ZOOM") return false;
           const previous = previousById.get(slot.id);
           return !previous
+            || (sharesMeeting(previous) && String(previous.end_date ?? "").slice(0, 10) !== String(slot.endDate ?? ""))
             || Number(previous.weekday) !== slot.weekday
             || String(previous.start_date) !== slot.startDate
             || String(previous.start_time).slice(0, 5) !== slot.startTime.slice(0, 5)
@@ -1265,8 +1275,10 @@ export async function POST(request: Request) {
             || String(previous.platform_type) !== slot.platformType
             || String(previous.provider_account_key ?? "") !== String(slot.providerAccountKey ?? "");
         }).map((slot) => slot.id);
-        // End Date governs BrightPath's Regular lesson window only. A save whose
-        // sole change is a Weekly Slot End Date never reaches the Zoom provider.
+        // For a slot with its own Zoom meeting, End Date governs BrightPath's
+        // Regular lesson window only: a save whose sole change is such an End
+        // Date never reaches the Zoom provider. (A shared slot's End Date change
+        // is counted in changedZoomSlotIds above.)
         const endDateOnlyChange = Boolean(slots) && changedZoomSlotIds.length === 0
           && text(body.name) === String(currentClass.name ?? "") && text(body.subject) === String(currentClass.subject ?? "")
           && (slots ?? []).length === previousSlots.length
@@ -1309,10 +1321,13 @@ export async function POST(request: Request) {
             return submitted?.status === "ACTIVE" && !changedZoomSlotIds.includes(submitted.id)
               && submitted.platformType === previous.platform_type;
           });
+          // A new slot joins the class's one Zoom meeting even at another time
+          // (Zoom keeps one series time and the slot's occurrences are moved one
+          // by one) and even on a weekday the meeting already has, when the dates
+          // do not overlap (a teacher handoff). Overlapping dates on one weekday,
+          // or a class with several meetings, still get their own meeting.
           if (eligible.length && unchanged && previousSlots.some(previous => eligible.some(slot =>
-            previous.platform_type === "ZOOM" && previous.provider_account_key === slot.providerAccountKey
-            && String(previous.start_time).slice(0,5) === slot.startTime.slice(0,5)
-            && String(previous.end_time).slice(0,5) === slot.endTime.slice(0,5)))) {
+            previous.platform_type === "ZOOM" && previous.provider_account_key === slot.providerAccountKey))) {
             const linked = (await db.prepare("SELECT provider_account_key,zoom_meeting_id,class_slot_id,zoom_host_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' AND class_slot_id IS NOT NULL").bind(classId).all<Record<string, unknown>>()).results;
             for (const slot of eligible) {
               const sameDay = previousSlots.filter(row => !resetPendingIds.has(String(row.id))
@@ -1326,10 +1341,8 @@ export async function POST(request: Request) {
                   && (String(previous.external_resource_id) === String(mapping.zoom_meeting_id)
                     || previous.external_resource_id === `zoom-series:${String(mapping.zoom_meeting_id)}:slot:${String(previous.id)}`));
                 return sameDay.every(row => members.includes(row)) && members.length > 0 && members.some(member => String(member.id) === String(mapping.class_slot_id))
-                  && members.every(member => (Number(member.weekday) !== slot.weekday || slots.some(saved =>
-                    saved.id === String(member.id) && ((saved.endDate && saved.endDate < slot.startDate) || (slot.endDate && slot.endDate < saved.startDate))))
-                    && String(member.start_time).slice(0,5) === slot.startTime.slice(0,5)
-                    && String(member.end_time).slice(0,5) === slot.endTime.slice(0,5));
+                  && members.every(member => Number(member.weekday) !== slot.weekday || slots.some(saved =>
+                    saved.id === String(member.id) && ((saved.endDate && saved.endDate < slot.startDate) || (slot.endDate && slot.endDate < saved.startDate))));
               });
               if (matches.length === 1) sharedAdditions.set(slot.id, `zoom-share:${String(matches[0].zoom_meeting_id)}:slot:${slot.id}`);
             }
