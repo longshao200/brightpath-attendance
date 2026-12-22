@@ -73,7 +73,7 @@ import { applyAttendanceFinalization, attendanceMethodLabel } from "@/lib/attend
 import type { ZoomClassPrefill } from "@/components/zoom-import";
 import { queueZoomClassReview } from "@/lib/zoom-import-prefill.mjs";
 import { teacherLabelColorFromHex, buildTeacherDisplay, buildTeacherLabelColorIndex, teacherLabelColor, classToneStyle, type TeacherLabelColor } from "@/lib/teacher-label-colors";
-import { DraftTeachers, TeacherChips, TeacherColorLabel } from "@/components/teacher-color-label";
+import { DraftTeachers, TeacherAvatar, TeacherChips, TeacherColorLabel } from "@/components/teacher-color-label";
 
 type User = {
   id: string;
@@ -3765,55 +3765,37 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
               </div>
 
               {data.classes.length ? (
-                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
                   {data.classes.map((c) => {
                     const removed = c.status === "REMOVED" || c.status === "ARCHIVED";
                     const team = teacherDisplay.members(c.id);
-                    const primary = team[0];
-                    const teacherColor = primary?.color ?? teacherColorFor(c.teacher_id);
-                    const schedule = classWeeklySchedule(c, data.weeklySlots).map((slot) => ({ ...slot, who: teacherDisplay.slot(slot.id) }));
-                    const showSlotTeachers = team.length > 1 || schedule.some((slot) => slot.who.team);
-                    return <article key={String(c.id)} data-class-card="true" className="class-tone-card min-w-0 overflow-hidden rounded-2xl border shadow-sm" style={classToneStyle(teacherColor)}>
-                      <div className="class-tone-head border-b p-5">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="class-teacher-icon rounded-xl p-2"><BookOpen className="size-5" aria-hidden="true" /></div>
-                          <div className="flex items-center gap-1">
-                            <StatusPill value={removed?"ARCHIVED":"ACTIVE"} />
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More Actions for ${String(c.name)}`} title="More Actions"><MoreVertical /></Button></DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="w-48">
-                                <DropdownMenuItem disabled={removed} onSelect={()=>{setReturnClassId(null);setEditClass(c);setSelectedClass(null);}}><Pencil /> Edit Class</DropdownMenuItem>
-                                {removed ? <DropdownMenuItem onSelect={()=>{setReturnClassId(null);setRestoreClassTarget(c);}}><RotateCcw /> Restore Class</DropdownMenuItem> : <DropdownMenuItem onSelect={()=>{setReturnClassId(null);setRemoveClassTarget(c);}}><Archive /> Archive Class</DropdownMenuItem>}
-                                <><DropdownMenuSeparator/><DropdownMenuItem variant="destructive" onSelect={()=>setDeleteClassTarget(c)}><Trash2 /> Permanently Remove</DropdownMenuItem></>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </div>
-                        </div>
-                        <h3 className="mt-4 wrap-anywhere text-lg font-semibold">{String(c.name)}</h3>
-                        <p className="mt-1 text-sm text-slate-500">{String(c.subject)}</p>
+                    const lead = team.find((member) => !member.placeholder) ?? team[0];
+                    const teacherColor = lead?.color ?? teacherColorFor(c.teacher_id);
+                    const teacherName = lead?.name ?? String(c.teacher_name ?? "Unassigned");
+                    const schedule = classWeeklySchedule(c, data.weeklySlots);
+                    const students = Number(c.student_count ?? 0);
+                    return <article key={String(c.id)} data-class-card="true" className="class-calm-card flex h-full min-w-0 flex-col rounded-2xl border p-5" style={classToneStyle(teacherColor)}>
+                      <div className="flex min-h-10 items-center gap-3">
+                        <TeacherAvatar color={teacherColor} name={teacherName} />
+                        <span data-class-teacher="true" className="min-w-0 flex-1 truncate text-sm font-semibold">{teacherName}</span>
+                        {removed && <StatusPill value="ARCHIVED" />}
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="-mr-2 shrink-0" aria-label={`More Actions for ${String(c.name)}`} title="More Actions"><MoreVertical /></Button></DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-48">
+                            <DropdownMenuItem disabled={removed} onSelect={()=>{setReturnClassId(null);setEditClass(c);setSelectedClass(null);}}><Pencil /> Edit Class</DropdownMenuItem>
+                            {removed ? <DropdownMenuItem onSelect={()=>{setReturnClassId(null);setRestoreClassTarget(c);}}><RotateCcw /> Restore Class</DropdownMenuItem> : <DropdownMenuItem onSelect={()=>{setReturnClassId(null);setRemoveClassTarget(c);}}><Archive /> Archive Class</DropdownMenuItem>}
+                            <><DropdownMenuSeparator/><DropdownMenuItem variant="destructive" onSelect={()=>setDeleteClassTarget(c)}><Trash2 /> Permanently Remove</DropdownMenuItem></>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
-                      <div className="p-5">
-                      <dl className="grid grid-cols-2 gap-3 text-sm">
-                        <div>
-                          <dt className="font-bold text-black">Teacher</dt>
-                          <dd className="mt-1 flex flex-wrap items-center gap-1.5 font-medium">{team.length ? team.map((member, index) => <span key={member.id} className="inline-flex items-center gap-1"><TeacherColorLabel color={member.color}>{member.name}</TeacherColorLabel>{team.length > 1 && index === 0 && <span className="text-xs font-normal text-slate-500">Lead</span>}</span>) : <TeacherColorLabel color={teacherColor}>{String(c.teacher_name ?? "Unassigned")}</TeacherColorLabel>}</dd>
-                        </div>
-                        <div>
-                          <dt className="font-bold text-black">Students</dt>
-                          <dd className="mt-1 font-medium">{String(c.student_count ?? 0)}</dd>
-                        </div>
-                        <div className={showSlotTeachers ? "col-span-2" : ""}>
-                          <dt className="font-bold text-black">Weekly Schedule</dt>
-                          <dd className="mt-2">
-                            {schedule.length ? <ul className="space-y-2" aria-label={`Weekly Schedule for ${String(c.name)}`}>{schedule.map((slot) => <li key={slot.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">{slot.day && <span className={`min-w-[5.5rem] rounded-lg px-2.5 py-1 text-center font-semibold ${removed?"bg-slate-200 text-slate-700":"bg-white/70 text-slate-800"}`}>{slot.day}</span>}<span className="tabular-nums text-slate-700">{slot.time}</span>{showSlotTeachers && slot.who.teachers.length > 0 && <span data-slot-teacher="true" className="inline-flex items-center gap-1.5 text-xs text-slate-600"><span className="inline-flex items-center" aria-hidden="true">{slot.who.teachers.map((member, index) => <span key={member.id} className={`size-2.5 rounded-full ring-2 ring-white ${index ? "-ml-1" : ""}`} style={{ backgroundColor: member.color.background }} />)}</span>{slot.who.team ? "Teaching Team" : slot.who.teachers.map((member) => member.name).join(", ")}</span>}</li>)}</ul> : <span className="font-medium text-slate-500">Not scheduled</span>}
-                          </dd>
-                        </div>
-                        <div className={showSlotTeachers ? "" : "border-l border-slate-200 pl-3"}>
-                          <dt className="font-bold text-black">Platform</dt>
-                          <dd className="mt-1 font-medium">{linkedPlatformLabel(c, data)}</dd>
-                        </div>
-                      </dl>
-                      <Button variant="outline" className="mt-5 w-full" onClick={() => openClassDetail(c)}><Eye /> Open Class Detail</Button>
+                      <h3 className="mt-4 line-clamp-2 min-h-[3.25rem] wrap-anywhere text-lg font-semibold leading-[1.45]" title={String(c.name)}>{String(c.name)}</h3>
+                      <p className="truncate text-sm text-slate-500 dark:text-slate-400">{String(c.subject)}</p>
+                      <div className="mt-4 flex-1">
+                        {schedule.length ? <ul className="space-y-1" aria-label={`Weekly Schedule for ${String(c.name)}`}>{schedule.map((slot) => <li key={slot.id} className="flex items-baseline justify-between gap-3 text-[15px]"><span>{slot.day || "Weekly"}</span><span className="tabular-nums font-semibold">{slot.time}</span></li>)}</ul> : <p className="text-[15px] text-slate-500 dark:text-slate-400">Not scheduled</p>}
+                      </div>
+                      <div className="class-calm-rule mt-4 flex items-center justify-between gap-3 border-t pt-3 text-sm text-slate-500 dark:text-slate-400">
+                        <span className="min-w-0 truncate">{students} {students === 1 ? "student" : "students"} · {linkedPlatformLabel(c, data)}</span>
+                        <Button variant="ghost" size="sm" className="-mr-2 shrink-0 font-semibold text-sky-800 dark:text-sky-300" onClick={() => openClassDetail(c)}>Open Class Detail</Button>
                       </div>
                     </article>;
                   })}
