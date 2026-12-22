@@ -167,8 +167,7 @@ test("read-back names the field that differs; single-occurrence work never touch
   assert.ok(cancelled.skipped.includes("2026-12-30") && !cancelled.tasks.some(task=>task.date==="2026-12-30"));
 });
 
-test("planner limits: one weekday twice, more than fifty dated lessons, and a one-time meeting", () => {
-  assert.throws(()=>planSharedMeeting(tuesdaysOnly,owner,[tue,{...tue,class_slot_id:"tue2"}],mon),/unverified/);
+test("planner limits: more than fifty dated lessons, and a one-time meeting", () => {
   assert.throws(()=>planSharedMeeting(tuesdaysOnly,owner,[{...tue,end_date:"2027-12-28"},{...wed,end_date:"2027-12-29"}],mon),/unverified/);
   const open=planSharedMeeting(tuesdaysOnly,owner,[{...tue,end_date:null},{...wed,end_date:null}],mon);
   assert.equal(open.through,"2027-02-23"); // the open range keeps the existing horizon
@@ -458,10 +457,18 @@ test("handoff with a gap deletes the Thursdays nobody teaches; a later slot at a
   assert.ok(moves.every(task=>task.kind==="move" && task.date>="2027-04-01" && task.startTime.endsWith("T12:00:00.000Z")));
 });
 
-test("same-weekday slots with overlapping dates cannot share one meeting", () => {
-  assert.throws(()=>planSharedMeeting(thuSeries(12),thuOwner,[thuA,{...thuB,start_date:thuA.end_date}],handoffNow),/unverified/);
-  assert.throws(()=>planSharedMeeting(thuSeries(12),thuOwner,[{...thuA,end_date:null},thuB],handoffNow),/unverified/);
-  assert.throws(()=>planSharedMeeting(thuSeries(12),thuOwner,[thuA,thuB,{...thuB,class_slot_id:"thu-c"}],handoffNow),/unverified/);
+test("same-weekday slots with overlapping dates share one meeting: each day keeps the earliest time", () => {
+  const late = {...thuA,class_slot_id:"thu-late",start_time:"22:30",end_time:"23:30"};
+  for (const slots of [[thuA,late],[late,thuA]]) {
+    const plan = planSharedMeeting(thuSeries(12),thuOwner,slots,handoffNow);
+    assert.deepEqual([plan.weeklyDays,plan.time,plan.anchorId],["5","20:30","thu-a"]);
+    // The 20:30 occurrence stays; the 22:30 lesson uses the same link, nothing is moved or deleted.
+    assert.deepEqual(planOccurrenceWork(thuSeries(12),plan,handoffNow,50).tasks,[]);
+  }
+  // Where only the later slot runs, its days move to its own time.
+  const after = planSharedMeeting(thuSeries(12),thuOwner,[thuA,{...late,end_date:"2027-04-29"}],handoffNow);
+  const due = workWindow(after,handoffNow,50);
+  assert.ok(due.length > 0 && due.every(date => date > thuA.end_date));
 });
 
 test("Edit Class hands Thursday to another teacher on the same Meeting ID, then removes the first slot", async t => {
@@ -538,14 +545,18 @@ test("a row deleted and added again in one save joins the original meeting, not 
   assert.equal(posts(h).length,0);
 });
 
-test("same weekday with overlapping dates is refused at save; no meeting is created", async t => {
-  const {h} = await thursdayClass(t);
+test("same weekday, same dates, another time: the row joins the original meeting; that day keeps the earlier time", async t => {
+  const {h, parent, first} = await thursdayClass(t);
   const weeklySlots = await fixtureSlots(h);
-  weeklySlots.push({...weeklySlots[0],id:"qa-clash",startTime:"11:00",endTime:"12:00"});
+  weeklySlots.push({...weeklySlots.find(slot => slot.id === "qa-fixed-slot"),id:"qa-same-day",startTime:"11:00",endTime:"12:00"});
   const saved = await editClass(h, weeklySlots);
-  assert.equal(saved.status,409);
-  assert.match(saved.body.error,/same weekday with overlapping dates/);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
+  assert.deepEqual(await memberOf(h,"qa-same-day"),{external_resource_id:"zoom-series:5151:slot:qa-same-day",status:"ACTIVE"});
   assert.equal(posts(h).length,0);
+  assert.equal(occurrenceCalls(h,"DELETE").length,0);
+  const firstDay = parent.occurrences.find(row => localDate(row.start_time) === first);
+  assert.equal(localTime(firstDay.start_time),"09:00");
 });
 
 test("a row that reaches sync without a meeting is reported, never given its own; saving the Class again joins it", async t => {

@@ -672,6 +672,11 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
             AND NOT EXISTS(SELECT 1 FROM audit_logs ra WHERE ra.action='CLASS_SCHEDULE_RETIREMENT' AND ra.entity_type='LESSON' AND ra.entity_id=li.id))
             OR (li.status='ACTIVE' AND EXISTS(SELECT 1 FROM audit_logs rp WHERE rp.id='zoom-restored-provider:'||li.id AND rp.action='ZOOM_RESTORE_PROVIDER')))`)
           .bind(mapping.class_id,...ids,today).all<Row>()).results.map(row => String(row.lesson_date).slice(0,10)));
+        // Two slots on one day share the occurrence: it stays while one of them runs.
+        for (const row of (await db.prepare(`SELECT DISTINCT li.lesson_date FROM lesson_instances li WHERE li.class_id=? AND li.class_slot_id IN (${placeholders})
+          AND li.type='REGULAR' AND li.status='ACTIVE' AND li.lesson_date>=?
+          AND NOT EXISTS(SELECT 1 FROM audit_logs rp WHERE rp.id='zoom-restored-provider:'||li.id AND rp.action='ZOOM_RESTORE_PROVIDER')`)
+          .bind(mapping.class_id,...ids,today).all<Row>()).results) removed.delete(String(row.lesson_date).slice(0,10));
         for (const occurrence of (after.occurrences ?? []) as Array<{occurrence_id?: string; start_time?: string; status?: string}>) {
           const date = new Date(Date.parse(String(occurrence.start_time)) + 8*3600000).toISOString().slice(0,10);
           if (!removed.has(date) || !occurrence.occurrence_id || (occurrence.status && occurrence.status !== "available")) continue;

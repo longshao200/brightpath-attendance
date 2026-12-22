@@ -1346,22 +1346,12 @@ export async function POST(request: Request) {
         if (joining.length) {
           const meetings = (await db.prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' ORDER BY (class_slot_id IS NULL),created_at,zoom_meeting_id")
             .bind(classId).all<Record<string, unknown>>()).results;
-          const meetingOfSlot = (slotId: string) => {
-            const reference = String(previousById.get(slotId)?.external_resource_id ?? "");
-            return sharedAdditions.get(slotId)?.split(":")[1] ?? (/^\d+$/.test(reference) ? reference : /^zoom-(?:series|share):(\d+):slot:/.exec(reference)?.[1] ?? null);
-          };
           for (const slot of joining) {
             // The Class's original (oldest) meeting on this account.
             const meeting = meetings.find((row) => row.provider_account_key === slot.providerAccountKey);
             if (!meeting) continue;
             if (meeting.reconciliation_state === "PROVIDER_MISSING" || !meeting.zoom_host_id || !/^\d+$/.test(String(meeting.zoom_meeting_id))) return Response.json({ error: "This Class's Zoom meeting could not be found on Zoom. Review it in Class details; no new meeting was created." }, { status: 409 });
             const meetingId = String(meeting.zoom_meeting_id);
-            // Zoom repeats a weekday once a week: two rows of one meeting on the
-            // same weekday must not overlap in dates.
-            const clash = (slots ?? []).some((other) => other.id !== slot.id && other.status === "ACTIVE" && other.platformType === "ZOOM"
-              && other.providerAccountKey === slot.providerAccountKey && other.weekday === slot.weekday && meetingOfSlot(other.id) === meetingId
-              && !((other.endDate && other.endDate < slot.startDate) || (slot.endDate && slot.endDate < other.startDate)));
-            if (clash) return Response.json({ error: "Two Zoom times on the same weekday with overlapping dates cannot share the Class's Zoom meeting. Change the dates so they do not overlap." }, { status: 409 });
             sharedAdditions.set(slot.id, `zoom-share:${meetingId}:slot:${slot.id}`);
           }
         }
