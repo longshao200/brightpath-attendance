@@ -1,3 +1,4 @@
+import { orderUpdate } from "@/lib/class-teacher-order";
 import { retireAutoArchiveStatement } from "@/lib/class-auto-archive";
 import { createZoomSoftReplacement, removeZoomSoftReplacement, zoomSoftReplacementFor } from '@/lib/zoom-lifecycle-v3';
 import { activateLessonQr, deactivateLessonQr, resetLessonQr } from "@/lib/qr-reset";
@@ -781,7 +782,7 @@ export async function GET(request: Request) {
       FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id LEFT JOIN teachers ct ON ct.id=c.teacher_id
       WHERE c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?) OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?))
       ORDER BY s.class_id,s.created_at,s.id`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Record<string, unknown>>(),
-      db.prepare(`SELECT ct.class_id,ct.teacher_id,t.english_name AS teacher_name,t.status AS teacher_status
+      db.prepare(`SELECT ct.class_id,ct.teacher_id,t.english_name AS teacher_name,t.status AS teacher_status,ct.display_order
       FROM class_teachers ct JOIN classes c ON c.id=ct.class_id JOIN teachers t ON t.id=ct.teacher_id
       WHERE (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?))
       ORDER BY ct.class_id,ct.created_at,ct.teacher_id`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>(),
@@ -1162,6 +1163,11 @@ export async function POST(request: Request) {
           .bind(classId, className, subject, assignedTeacherId, weeklyDay, startDate, startTime, endTime, platform.platformOtherName ?? platform.platformType, platform.platformType, platform.platformOtherName, calendarSyncEnabled ? 1 : 0, text(body.notes) || null);
         const dbStartedAt = performance.now();
         const relationshipWrites = slots ? v2RelationshipStatements(db, classId, team, slots, false) : [];
+        if (slots && team.length && body.saveTeacherOrder === true) {
+          const order = [...new Set([...requestedTeam, ...team])];
+          const update = orderUpdate(classId, order);
+          relationshipWrites.push(db.prepare(update.sql).bind(...update.args));
+        }
         const importPlan = importingExistingZoomMeeting && importSource
           ? await prepareZoomClassImport(importSource, slots ?? []) : null;
         const importWrites = importingExistingZoomMeeting && importPlan ? [
@@ -1215,13 +1221,27 @@ export async function POST(request: Request) {
         console.info("brightpath_class_save_stages", { operation: "add_class", class_id: classId, db_ms: Math.round(dbCompletedAt - dbStartedAt), materialization_ms: Math.round(materializationCompletedAt - dbCompletedAt), response_lookup_ms: Math.round(providerStartedAt - materializationCompletedAt), provider_ms: Math.round(providerCompletedAt - providerStartedAt), response_ms: Math.round(responseCompletedAt - providerCompletedAt), total_ms: Math.round(responseCompletedAt - classSaveStartedAt), provider_requests: "providerRequests" in zoomSync ? zoomSync.providerRequests : null, zoom_status: zoomSync.status, calendar_deferred: calendarSyncEnabled });
         return response;
       }
+      case "reorder_class_teachers": {
+        const classId = required(body.classId, "Class");
+        await ensureClassAccess(user, classId);
+        const ids = stringIds(body.teacherIds);
+        if (!ids.length || !Array.isArray(body.teacherIds) || ids.length !== body.teacherIds.length)
+          return Response.json({ error: "Invalid teacher order." }, { status: 400 });
+        const update = orderUpdate(classId, ids);
+        const result = await db.prepare(update.sql).bind(...update.args).run();
+        if (Number(result.meta.changes) !== ids.length)
+          return Response.json({ error: "Teaching team changed. Refresh Class Detail and retry." }, { status: 409 });
+        return Response.json({ ok: true });
+      }
       case "edit_class": {
         const classSaveStartedAt = performance.now();
         const classId = required(body.classId, "Class");
         const currentClass = await ensureClassAccess(user, classId);
         const slots = weeklySlotInputs(body.weeklySlots, true);
         const requestedTeam = stringIds(body.teacherIds);
-        const assignedTeacherId = user.role === "TEACHER" ? text(currentClass.teacher_id) || requestedTeam[0] || null : body.teacherId === "__unassigned" ? null : text(body.teacherId) || requestedTeam[0] || null;
+        const retainedTeacher = body.saveTeacherOrder === true && requestedTeam.includes(text(currentClass.teacher_id))
+          ? text(currentClass.teacher_id) : null;
+        const assignedTeacherId = user.role === "TEACHER" ? text(currentClass.teacher_id) || requestedTeam[0] || null : body.teacherId === "__unassigned" ? null : text(body.teacherId) || retainedTeacher || requestedTeam[0] || null;
         const startDate = required(body.startDate, "Start Date");
         const firstSlot = slots?.find((slot) => slot.status === "ACTIVE") ?? slots?.[0];
         const weeklyDay = firstSlot?.weekday ?? deriveClassWeekday(startDate);
@@ -1367,6 +1387,11 @@ export async function POST(request: Request) {
         }) : { inserts: [], updates: [] };
         if (migrationPlan.error) return Response.json({ error: migrationPlan.error.message }, { status: migrationPlan.error.status });
         const relationshipWrites = slots ? v2RelationshipStatements(db, classId, team, slots, true) : [];
+        if (slots && team.length && body.saveTeacherOrder === true) {
+          const order = [...new Set([...requestedTeam, ...team])];
+          const update = orderUpdate(classId, order);
+          relationshipWrites.push(db.prepare(update.sql).bind(...update.args));
+        }
         for (const slotId of resetPendingIds) relationshipWrites.push(db.prepare(
           "UPDATE class_slot_provider_mappings SET external_resource_id=?,status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND external_resource_id LIKE 'zoom-share:%'")
           .bind(`slot:${slotId}`, slotId));

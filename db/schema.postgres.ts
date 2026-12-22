@@ -190,6 +190,7 @@ export const classes = brightpath.table("classes", {
 ]);
 
 export const classTeachers = brightpath.table("class_teachers", {
+  displayOrder: integer("display_order"),
   classId: text("class_id").notNull().references(() => classes.id, { onDelete: "cascade" }),
   teacherId: text("teacher_id").notNull().references(() => teachers.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
