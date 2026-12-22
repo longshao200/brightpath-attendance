@@ -583,7 +583,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
         const signatures = classSlots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
         if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
         const keepsImportedMeeting = classPrefill && classSlots.some((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === classPrefill.importSource.providerAccountKey);
-        await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], teacherIds: classTeacherIds, saveTeacherOrder: true, weeklySlots: classSlots, ...(keepsImportedMeeting ? { importSource: classPrefill.importSource } : {}) }, setSaveStage);
+        await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], saveTeacherOrder: true, teacherIds: classTeacherIds, weeklySlots: classSlots, ...(keepsImportedMeeting ? { importSource: classPrefill.importSource } : {}) }, setSaveStage);
       } else await submit(values);
       onClose(true);
     } catch (err) {
