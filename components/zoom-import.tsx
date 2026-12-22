@@ -95,11 +95,11 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
     for (const { key } of ZOOM_SELECTABLE_PROVIDER_ACCOUNTS) void loadAccount(key);
   }
 
-  const panel = useRef<HTMLDivElement>(null);
-  const restoreTop = useRef<number | null>(null);
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const [restoreTop, setRestoreTop] = useState<number | null>(null);
 
   function review(meetings: Row[]) {
-    const top = panel.current?.scrollTop ?? 0;
+    const top = panel?.scrollTop ?? 0;
     forwardZoomImportReview(meetings, {
       closePanel: () => setOpen(false),
       clearSelection: () => setChecked([]),
@@ -108,7 +108,7 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
         const { saved, selection } = importReviewReturn(drafts, savedCount, checked, candidateKey);
         if (saved.size) setMeetings(rows => rows.filter(row => !saved.has(candidateKey(row))));
         setChecked(selection);
-        restoreTop.current = top;
+        setRestoreTop(top);
         setOpen(true);
       }),
     });
@@ -116,12 +116,12 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
 
   const selectedMeetings = meetings.filter((meeting) => checked.includes(candidateKey(meeting)) && meeting.disposition === "UNLINKED" && meeting.supported);
   return <><Button size="sm" variant="outline" className="gap-1.5" onClick={() => { setOpen(true); void load(); }}><Download className="size-3.5"/>Import from Zoom</Button>
-    <Sheet open={open} onOpenChange={setOpen}><SheetContent ref={panel} onOpenAutoFocus={(event) => {
-      if (restoreTop.current === null || !panel.current) return;
+    <Sheet open={open} onOpenChange={setOpen}><SheetContent ref={setPanel} onOpenAutoFocus={(event) => {
+      if (restoreTop === null || !panel) return;
       event.preventDefault();
-      panel.current.focus({ preventScroll: true });
-      panel.current.scrollTop = restoreTop.current;
-      restoreTop.current = null;
+      panel.focus({ preventScroll: true });
+      panel.scrollTop = restoreTop;
+      setRestoreTop(null);
     }} className="w-full overflow-y-auto p-0 sm:max-w-2xl"><SheetHeader className="border-b bg-slate-50 p-6"><SheetTitle>Import from Zoom</SheetTitle><SheetDescription>Select a recurring or one-time Zoom meeting, then review every detail in the normal Create Class editor before saving.</SheetDescription></SheetHeader>
       <div className="space-y-5 p-4 sm:p-6">
         {checked.length > 0 && <section className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 p-3 shadow-sm"><div><p className="text-sm font-semibold text-sky-950">{checked.length} Zoom {checked.length === 1 ? "Class" : "Classes"} selected</p><p className="text-xs text-sky-800">Each Class will be reviewed and saved separately.</p></div><Button size="sm" onClick={() => review(meetings.filter((meeting) => checked.includes(candidateKey(meeting))))}>Review {checked.length} {checked.length === 1 ? "Class" : "Classes"}</Button></section>}

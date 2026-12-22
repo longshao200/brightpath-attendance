@@ -138,7 +138,7 @@ test("selected Zoom imports are reviewed in the normal Create Class editor", asy
   const resume = ui.slice(ui.indexOf("(savedCount) => {"), ui.indexOf("const selectedMeetings"));
   assert.ok(resume.startsWith("(savedCount) => {"));
   assert.doesNotMatch(resume, /\bload(?:Account)?\(/);
-  assert.match(ui, /panel\.current\.scrollTop = restoreTop\.current/);
+  assert.match(ui, /panel\.scrollTop = restoreTop/);
   assert.match(page, /queueZoomClassReview\(drafts/);
   assert.match(page, /<ZoomSchedule[\s\S]*createClassFromZoom=\{reviewZoomClasses\}/);
   assert.match(page, /classPrefill=\{dialog === "class" \? importClassQueue\[importClassIndex\] \?\? null : null\}/);
