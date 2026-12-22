@@ -85,13 +85,16 @@ test("staging import diagnostics identify safe GET stages without logging creden
   assert.doesNotMatch(shapeBlock, /join_url|start_url|passcode|password|topic|authorization|token/);
 });
 
-test("failed previews and successful empty previews have distinct states", async () => {
+test("failed previews and successful empty previews have distinct states per account", async () => {
   const ui = await read("components/zoom-import.tsx");
-  assert.match(ui, /setLoadError\(""\)/);
-  assert.match(ui, /setLoadError\(message\)/);
-  assert.match(ui, /!loading && loadError && <div role="alert"/);
-  assert.match(ui, /!loading && !loadError && !visibleMeetings\.length/);
-  assert.match(ui, /!loading && !loadError && accountSections\.map/);
+  // Each account loads on its own request and settles independently.
+  assert.match(ui, /json\(`\/api\/zoom-import\?account=\$\{encodeURIComponent\(key\)\}`\)/);
+  assert.match(ui, /account\.status === "ERROR" && <div role="alert"/);
+  assert.match(ui, /onClick=\{\(\) => void loadAccount\(account\.providerAccountKey\)\}>Retry/);
+  // "No meetings" only once every account settled and none failed.
+  assert.match(ui, /allSettled && !visibleMeetings\.length && !accountSections\.some\(\(account\) => account\.status === "ERROR"\)/);
+  // A late reply from an earlier load never overwrites a newer one.
+  assert.match(ui, /if \(generations\.current\[key\] !== generation\) return;/);
 });
 
 test("normal Class save atomically guards and persists exact imported provider identity", async () => {
@@ -137,4 +140,12 @@ test("distinct imported Zoom Meeting IDs do not hit the ordinary same-name Class
   assert.match(add, /ZOOM_MEETING_ALREADY_USED/);
   assert.match(add, /if \(!importingExistingZoomMeeting && duplicate && body\.allowDuplicate !== true\)/);
   assert.match(add, /code: "EXACT_DUPLICATE_CLASS"/);
+});
+
+test("zoom-import GET accepts one selectable account after authorization and rejects unknown ones", async () => {
+  const route = await read("app/api/zoom-import/route.ts");
+  const get = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
+  assert.ok(get.indexOf("await importUser(request)") < get.indexOf('searchParams.get("account")'), "authorization runs first");
+  assert.match(get, /if \(requestedAccount !== null && !providerAccount\(requestedAccount\)\) return Response\.json\(\{ error: "Unknown Zoom account\." \}, \{ status: 400/);
+  assert.match(get, /const providerKeys = requestedAccount !== null \? \[requestedAccount as ZoomProviderAccountKey\] : ZOOM_SELECTABLE_PROVIDER_ACCOUNTS\.map/);
 });
