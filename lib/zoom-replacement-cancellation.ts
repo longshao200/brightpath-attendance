@@ -5,12 +5,8 @@ import { getZoomAccessToken, getZoomMeeting, deleteZoomMeeting, ZoomApiError, ty
 
 type Row = Record<string, unknown>;
 
-/** Only Replacement cancellation uses this journal. A confirmed provider phase
- * survives local activation failure, response loss, refresh and new Workers. */
-export async function confirmZoomReplacementCancellation(replacement: Row, actorId: string) {
-  const db = getDb();
-  const current = await db.prepare("SELECT li.* FROM lesson_instances li JOIN classes c ON c.id=li.class_id AND c.status='ACTIVE' WHERE li.id=? AND li.class_id=? AND li.type='REPLACEMENT' AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('OPEN','CLOSED'))").bind(replacement.id, replacement.class_id).first<Row>();
-  if (!current || !['ACTIVE','CANCELLED'].includes(String(current.status)) || ['class_slot_id','teacher_id','lesson_date','start_time','end_time','replaces_lesson_id'].some(field=>String(current[field]??'')!==String(replacement[field]??''))) throw new Error('The exact Replacement changed; refresh before retrying cancellation.');
+/** The exact Zoom identity and journal key of a Replacement's cancellation (shared with the worker's recovery retry). */
+export async function replacementCancellationIdentity(db: ReturnType<typeof getDb>, current: Row) {
   const overrideRow = await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(`zoom-restored-provider:${String(current.id)}`).first<Row>();
   const override = overrideRow ? JSON.parse(String(overrideRow.metadata)) as Row : null;
   const bookings = await db.prepare("SELECT id,provider_account_key,provider_meeting_id,provider_status FROM zoom_booking_requests WHERE approved_lesson_id=? AND class_id=? AND provider_meeting_id IS NOT NULL").bind(current.id,current.class_id).all<Row>();
@@ -20,6 +16,16 @@ export async function confirmZoomReplacementCancellation(replacement: Row, actor
   const meetingId = String(override?.meetingId ?? booking?.provider_meeting_id ?? '');
   if (!isZoomProviderAccountKey(account) || !/^\d+$/.test(meetingId) || !Number.isSafeInteger(Number(meetingId)) || Number(meetingId)<=0 || (override && override.classId !== current.class_id)) throw new Error('The exact Replacement account or meeting identity is missing or ambiguous.');
   const key = `zoom-replacement-cancel:${String(current.id)}:${account}:${meetingId}`;
+  return {override, booking, account, meetingId, key};
+}
+
+/** Only Replacement cancellation uses this journal. A confirmed provider phase
+ * survives local activation failure, response loss, refresh and new Workers. */
+export async function confirmZoomReplacementCancellation(replacement: Row, actorId: string) {
+  const db = getDb();
+  const current = await db.prepare("SELECT li.* FROM lesson_instances li JOIN classes c ON c.id=li.class_id AND c.status='ACTIVE' WHERE li.id=? AND li.class_id=? AND li.type='REPLACEMENT' AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('OPEN','CLOSED'))").bind(replacement.id, replacement.class_id).first<Row>();
+  if (!current || !['ACTIVE','CANCELLED'].includes(String(current.status)) || ['class_slot_id','teacher_id','lesson_date','start_time','end_time','replaces_lesson_id'].some(field=>String(current[field]??'')!==String(replacement[field]??''))) throw new Error('The exact Replacement changed; refresh before retrying cancellation.');
+  const {override, booking, account, meetingId, key} = await replacementCancellationIdentity(db, current);
   const read = async () => {
     const row = await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_REPLACEMENT_CANCEL'").bind(key).first<Row>();
     return row ? JSON.parse(String(row.metadata)) as Row : null;

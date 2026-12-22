@@ -21,6 +21,8 @@ const restoreHelperNames=['createFreshZoomRestoreMeeting','cancelRestoredZoomPro
 
 const replacementHelperSource=readFileSync(new URL('../../lib/zoom-replacement-cancellation.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 
+const recoveryHelperSource=readFileSync(new URL('../../lib/zoom-replacement-source-recovery.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
+
 const bookingLifecycleSource=readFileSync(new URL('../../lib/zoom-replacement-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const extraHelperSource=readFileSync(new URL('../../lib/zoom-extra-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
@@ -81,6 +83,18 @@ export function compile(source, dependencies = {}, result = '') {
     const imports={getDb:dependencies.getDb??(()=>dependencies.db),...Object.fromEntries(['getZoomAccessToken','getZoomMeeting','deleteZoomMeeting','ZoomApiError','savedZoomReplacementHost'].map(name=>[name,dependencies[name]]))};
     dependencies={...dependencies,confirmZoomReplacementCancellation:compile(helper,imports,'return confirmZoomReplacementCancellation;')};
   }
+  if(source!==bookingLifecycleSource&&source.includes('softCancelPendingZoomReplacement')&&!dependencies.softCancelPendingZoomReplacement&&(dependencies.getDb||dependencies.db)){
+    dependencies={...dependencies,softCancelPendingZoomReplacement:compile(bookingLifecycleSource,{...dependencies,occurrenceAt,getDb:dependencies.getDb??(()=>dependencies.db)},'return softCancelPendingZoomReplacement;')};
+  }
+  // Shared original-Regular recovery (route Cancel/Retry and the worker): link the real module.
+  if(source!==recoveryHelperSource&&/recoverReplacedZoomRegular|lessonCancellationConflict|retryBlockedReplacementSources/.test(source)&&!dependencies.recoverReplacedZoomRegular&&(dependencies.getDb||dependencies.db)){
+    const getDb=dependencies.getDb??(()=>dependencies.db);
+    const identity=compile(replacementHelperSource,{getDb,...Object.fromEntries(['getZoomAccessToken','getZoomMeeting','deleteZoomMeeting','ZoomApiError','savedZoomReplacementHost'].map(name=>[name,dependencies[name]]))},'return replacementCancellationIdentity;');
+    const helpers=compile(recoveryHelperSource,{...dependencies,getDb,replacementCancellationIdentity:identity},'return {recoverReplacedZoomRegular,lessonCancellationConflict,retryBlockedReplacementSources};');
+    dependencies={...helpers,...dependencies};
+  }
+  // Cancellation emails are exercised by their own tests; elsewhere they default to a no-op like the other notices.
+  for(const name of ['notifyCancelledZoomLesson','notifyCancelledZoomBooking'])if(source.includes(name)&&!dependencies[name])dependencies={...dependencies,[name]:async()=>{}};
   const javascript = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
   return new Function(...Object.keys(dependencies), `${javascript}\n${result}`)(...Object.values(dependencies));
 }

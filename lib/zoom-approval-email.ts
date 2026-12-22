@@ -1,6 +1,7 @@
 import { zoomMeetingJoinUrl } from '@/lib/zoom-schedule-projection.mjs';
 import type { ApplicationDatabase } from '@/lib/database';
 import { deliverZoomNotification, usableNotificationEmail } from '@/lib/zoom-notification-delivery';
+import { lessonPlatformTypeSql } from '@/lib/lesson-platform.mjs';
 
 const PENDING_LINK_NOTE='The class is saved in BrightPath. The Zoom meeting link will appear in BrightPath once it is ready.';
 
@@ -40,7 +41,7 @@ export async function notifyApprovedZoomBooking(db: ApplicationDatabase, runtime
     const details=`Class: ${row.class_name}\nTeacher: ${row.booked_teacher_name??''}\nType: ${row.lesson_type}\nDate: ${date}\nTime (Malaysia): ${String(row.start_time).slice(0,5)}–${String(row.end_time).slice(0,5)}`;
     for(const teacher of await classTeacherRecipients(db,row.class_id,row.teacher_id)){
       // Only a Teacher whose earlier approval said the link was still to come is followed by a ready notice.
-      const ready_notice=ready&&Boolean(await db.prepare("SELECT 1 FROM zoom_notification_deliveries WHERE request_id=? AND account_id=? AND event_type='approved' AND delivery_key NOT LIKE '%/ready' AND delivery_key NOT LIKE '%/rejected' AND message_payload LIKE ?").bind(bookingId,String(teacher.account_id),`%${PENDING_LINK_NOTE}%`).first());
+      const ready_notice=ready&&Boolean(await db.prepare("SELECT 1 FROM zoom_notification_deliveries WHERE request_id=? AND account_id=? AND event_type='approved' AND delivery_key NOT LIKE '%/ready' AND delivery_key NOT LIKE '%/rejected' AND delivery_key NOT LIKE '%/cancelled%' AND message_payload LIKE ?").bind(bookingId,String(teacher.account_id),`%${PENDING_LINK_NOTE}%`).first());
       const text=!ready
         ?`Hello ${teacher.english_name},\n\nThe ${row.lesson_type==='EXTRA'?'Extra class':'Zoom'} request for your class is approved.\n${details}\nStatus: Approved\n\n${PENDING_LINK_NOTE}`
         :ready_notice
@@ -71,4 +72,50 @@ export async function notifyRejectedZoomBooking(db: ApplicationDatabase, runtime
       await deliverZoomNotification(db,runtime,'approved',bookingId,String(teacher.account_id),teacher.recipient,{subject:'BrightPath — Zoom request not approved',text,html:`<h1>Zoom request not approved</h1><p>${escapeHtml(text).replace(/\n/g,'<br>')}</p>`},'rejected');
     }
   } catch { console.error('brightpath_zoom_rejection_notification',{requestId:bookingId,outcome:'UNCONFIRMED'}); }
+}
+
+/** Every ACTIVE Main Admin with a usable recovery email, the same list the pending-request email uses. */
+async function mainAdminRecipients(db: ApplicationDatabase) {
+  const rows=await db.prepare("SELECT id AS account_id,recovery_email FROM accounts WHERE role='MAIN_ADMIN' AND status='ACTIVE' ORDER BY id").all<Record<string,unknown>>();
+  return rows.results.flatMap(row=>{const recipient=usableNotificationEmail(row.recovery_email);return recipient?[{account_id:row.account_id,english_name:'Main Admin',recipient}]:[];});
+}
+
+/** One cancellation notice per recipient. `stamp` identifies this cancellation, so a retried request never sends
+ * twice while a later cancel of the same lesson (after a Restore) is still announced. */
+async function sendCancellationNotice(db: ApplicationDatabase, runtime: Record<string,unknown>, requestId: string, stamp: string, row: Record<string,unknown>, intro: string, footer: string) {
+  const details=`Class: ${row.class_name}\nTeacher: ${row.booked_teacher_name??''}\nType: ${row.lesson_type}\nDate: ${bookingDate(row.lesson_date)}\nTime (Malaysia): ${String(row.start_time).slice(0,5)}–${String(row.end_time).slice(0,5)}${row.reason?`\nReason: ${row.reason}`:''}`;
+  const variant=`cancelled-${stamp.replace(/[^0-9A-Za-z]/g,'')}`;
+  type Recipient={account_id:unknown;english_name:unknown;recipient:string};
+  const recipients:Recipient[]=[...(await classTeacherRecipients(db,row.class_id,row.teacher_id) as Recipient[]),...await mainAdminRecipients(db)];
+  // Each recipient has its own ledger key, so sends run in parallel and one failure never blocks the others.
+  await Promise.all(recipients.map(person=>{
+    const text=`Hello ${person.english_name},\n\n${intro}\n${details}\nStatus: Cancelled\n\n${footer}`;
+    return deliverZoomNotification(db,runtime,'approved',requestId,String(person.account_id),person.recipient,{subject:'BrightPath — Zoom lesson cancelled',text,html:`<h1>Zoom lesson cancelled</h1><p>${escapeHtml(text).replace(/\n/g,'<br>')}</p>`},variant);
+  }));
+}
+
+/** Owner decision 2026-12-22: when a Zoom lesson is cancelled, both the Class's Teachers and the Main Admins are
+ * told, whoever cancelled it. Reads durable state only: nothing is sent unless the lesson is CANCELLED now and its
+ * effective Platform is Zoom. Never touches Zoom. */
+export async function notifyCancelledZoomLesson(db: ApplicationDatabase, runtime: Record<string,unknown>, lessonId: string) {
+  try {
+    const row=await db.prepare(`SELECT li.id,li.class_id,li.teacher_id,li.type AS lesson_type,li.lesson_date,li.start_time,li.end_time,li.reason,CAST(li.updated_at AS TEXT) AS updated_at,
+        c.name AS class_name,t.english_name AS booked_teacher_name,${lessonPlatformTypeSql()} AS platform_type
+      FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=c.id
+      LEFT JOIN teachers t ON t.id=li.teacher_id
+      WHERE li.id=? AND li.status='CANCELLED' LIMIT 1`).bind(lessonId).first<Record<string,unknown>>();
+    if(!row||row.platform_type!=='ZOOM')return;
+    await sendCancellationNotice(db,runtime,lessonId,String(row.updated_at),row,'A Zoom lesson for this class was cancelled in BrightPath.','Sign in to BrightPath to see the updated schedule.');
+  } catch { console.error('brightpath_zoom_cancel_notification',{lessonId,outcome:'UNCONFIRMED'}); }
+}
+
+/** A pending Zoom request that was withdrawn before approval. Same recipients as a cancelled Zoom lesson. */
+export async function notifyCancelledZoomBooking(db: ApplicationDatabase, runtime: Record<string,unknown>, bookingId: string) {
+  try {
+    const row=await db.prepare(`SELECT z.id,z.class_id,z.teacher_id,z.lesson_type,z.lesson_date,z.start_time,z.end_time,CAST(z.updated_at AS TEXT) AS updated_at,c.name AS class_name,bt.english_name AS booked_teacher_name
+      FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id LEFT JOIN teachers bt ON bt.id=z.teacher_id
+      WHERE z.id=? AND z.status='CANCELLED' AND z.approved_lesson_id IS NULL LIMIT 1`).bind(bookingId).first<Record<string,unknown>>();
+    if(!row)return;
+    await sendCancellationNotice(db,runtime,bookingId,String(row.updated_at),row,`A pending ${row.lesson_type==='EXTRA'?'Extra class':row.lesson_type==='REPLACEMENT'?'Replacement class':'Zoom'} request for this class was cancelled before approval.`,'No lesson was created. Submit a new request in BrightPath if a different time is needed.');
+  } catch { console.error('brightpath_zoom_cancel_notification',{requestId:bookingId,outcome:'UNCONFIRMED'}); }
 }

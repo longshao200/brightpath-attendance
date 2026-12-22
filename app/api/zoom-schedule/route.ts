@@ -1,11 +1,11 @@
 import { lessonPlatformTypeSql } from '@/lib/lesson-platform.mjs';
-import { notifyApprovedZoomBooking, notifyRejectedZoomBooking } from '@/lib/zoom-approval-email';
+import { notifyApprovedZoomBooking, notifyCancelledZoomBooking, notifyRejectedZoomBooking } from '@/lib/zoom-approval-email';
 import { withDatabaseTimings, withoutDatabaseTimings } from '@/lib/database-operation-timing';
 import { notifyPendingZoomBooking } from "@/lib/zoom-booking-email";
 import { emailConfigurationIssue } from "@/lib/email-notifications";
 import { zoomLifecycleStatus } from "@/lib/zoom-lifecycle-v3";
 import { zoomLifecycleV3Enabled } from '@/lib/zoom-api';
-import { bookZoomReplacement } from "@/lib/zoom-replacement-booking-lifecycle";
+import { bookZoomReplacement, softCancelPendingZoomReplacement } from "@/lib/zoom-replacement-booking-lifecycle";
 import {restoredZoomLessonProjection} from "@/lib/zoom-restore-provider";
 import { lessonCalendarState } from "@/lib/lesson-calendar-state.mjs";
 import { syncLessonToGoogle } from "@/lib/google-calendar-sync";
@@ -264,6 +264,13 @@ function deferApprovalEmail(db: ReturnType<typeof getDb>, bookingId: string, con
     console.error('brightpath_zoom_approval_notification',{requestId:bookingId,outcome:'delivery_failed'});
   })); }
   catch { console.error('brightpath_zoom_approval_notification',{requestId:bookingId,outcome:'registration_failed'}); }
+}
+
+function deferCancellationEmail(db: ReturnType<typeof getDb>, bookingId: string) {
+  try { waitUntil(notifyCancelledZoomBooking(db,env,bookingId).catch(() => {
+    console.error('brightpath_zoom_cancel_notification',{requestId:bookingId,outcome:'delivery_failed'});
+  })); }
+  catch { console.error('brightpath_zoom_cancel_notification',{requestId:bookingId,outcome:'registration_failed'}); }
 }
 
 function deferRejectionEmail(db: ReturnType<typeof getDb>, bookingId: string) {
@@ -676,12 +683,20 @@ async function handlePost(request: Request) {
       const booking = await db.prepare("SELECT id,class_id,teacher_id,lesson_type,original_platform_type,status,provider_status,provider_account_key,provider_meeting_id FROM zoom_booking_requests WHERE id=? AND EXISTS (SELECT 1 FROM classes c WHERE c.id=zoom_booking_requests.class_id AND c.status='ACTIVE') LIMIT 1").bind(bookingId).first<Row>();
       if (!booking || booking.status !== "PENDING") return Response.json({ error: "Pending booking not found." }, { status: 404 });
       if (!await canAccessZoomClass(String(booking.class_id), "", user)) return Response.json({ error: "Class access denied." }, { status: 403 });
-      if(nonZoomSourceBooking(booking) && await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(`zoom-replacement-provider:${bookingId}`).first())return Response.json({error:'This request has a durable Zoom creation receipt. Reconcile the same booking before cancellation.',code:'ZOOM_PROVIDER_RECONCILIATION_REQUIRED'},{status:409});
+      // Owner decision 2026-12-22: a Replacement request whose approval stopped part way is Soft Cancelled in
+      // BrightPath only. The helper refuses once the original Zoom lesson was already being removed or moved.
+      if (booking.lesson_type === "REPLACEMENT") {
+        const soft = await softCancelPendingZoomReplacement(bookingId, user.id);
+        if (!soft.ok) return Response.json({ error: soft.error, code: soft.code }, { status: 409 });
+        deferCancellationEmail(db, bookingId);
+        return Response.json({ ok: true, status: "CANCELLED", retainedZoomMeetingId: soft.retainedZoomMeetingId });
+      }
       if (booking.provider_meeting_id || !["DISABLED", "FAILED"].includes(String(booking.provider_status))) {
         return Response.json({ error: "This request has provider resources and must be cancelled as a Zoom lesson." }, { status: 409 });
       }
       const result = await db.prepare("UPDATE zoom_booking_requests SET status='CANCELLED',provider_status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND provider_meeting_id IS NULL AND EXISTS (SELECT 1 FROM classes c WHERE c.id=zoom_booking_requests.class_id AND c.status='ACTIVE')").bind(bookingId).run();
       if (result.meta.changes !== 1) return Response.json({ error: "The request changed before it could be cancelled." }, { status: 409 });
+      deferCancellationEmail(db, bookingId);
       return Response.json({ ok: true, status: "CANCELLED" });
     }
     return Response.json({ error: "Unsupported Zoom booking action." }, { status: 400 });

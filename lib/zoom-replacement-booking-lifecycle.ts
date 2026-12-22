@@ -294,3 +294,37 @@ async function bookNonZoomSourceReplacement(booking: Row, actorId: string, getOr
   state=next;
   return result(false);
 }
+
+/** Soft Cancel of a PENDING Replacement whose approval stopped part way. BrightPath-only: Zoom is never called,
+ * and a Zoom meeting that the approval already created is kept on its booking row for the record.
+ * Allowed only while the original Regular is provably untouched at Zoom: the legacy receipt has not started
+ * removing the original occurrence, and a V3 receipt has not claimed its mutation. Otherwise the booking stays
+ * PENDING and only a retried approval can finish it, so BrightPath and Zoom never disagree about the original. */
+export async function softCancelPendingZoomReplacement(bookingId: string, actorId: string) {
+  const db=getDb();
+  // A new-meeting POST whose answer was lost: Zoom may or may not hold a meeting, and its ID is unknown. Only a
+  // retried approval can find it without creating a duplicate, so Cancel waits for that reconciliation.
+  const created=await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(`zoom-replacement-provider:${bookingId}`).first<Row>();
+  if(created&&JSON.parse(String(created.metadata)).phase==='CREATING')
+    return {ok:false as const,code:'ZOOM_PROVIDER_RECONCILIATION_REQUIRED',error:'This request has a durable Zoom creation receipt. Reconcile the same booking before cancellation.'};
+  const legacy=decode(await read(`zoom-replacement-booking:${bookingId}`));
+  if(legacy&&['CANCELLING_SOURCE','SOURCE_CONFIRMED','PUBLISHED'].includes(String(legacy.phase)))
+    return {ok:false as const,code:'ZOOM_REPLACEMENT_RETRY_APPROVE',error:'The original Zoom lesson was already being removed. Retry Approve to finish this Replacement.'};
+  const v3=await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3:booking-${bookingId}`).first<Row>();
+  const v3Phase=v3?String(JSON.parse(String(v3.metadata)).phase):null;
+  if(v3Phase&&v3Phase!=='PREPARED')
+    return {ok:false as const,code:'ZOOM_REPLACEMENT_RETRY_APPROVE',error:'The original Zoom lesson was already being moved. Retry Approve to finish this Replacement.'};
+  const booking=await db.prepare("SELECT provider_account_key,provider_meeting_id FROM zoom_booking_requests WHERE id=? AND status='PENDING' AND lesson_type='REPLACEMENT'").bind(bookingId).first<Row>();
+  if(!booking)return {ok:false as const,code:'ZOOM_BOOKING_CHANGED',error:'The request changed before it could be cancelled.'};
+  const cancelled="EXISTS(SELECT 1 FROM zoom_booking_requests z WHERE z.id=? AND z.status='CANCELLED')";
+  const statements=[
+    db.prepare("UPDATE zoom_booking_requests SET status='CANCELLED',provider_status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND lesson_type='REPLACEMENT'").bind(bookingId),
+    // Free any recurring-series lock this unfinished approval still owns, so the series is not blocked.
+    ...[`zoom-v3-cross:${bookingId}`,`zoom-v3:booking-${bookingId}`].map(owner=>db.prepare(`UPDATE audit_logs SET metadata=? WHERE action='ZOOM_LIFECYCLE_V3' AND id LIKE 'zoom-v3-lock:%' AND metadata=? AND ${cancelled}`).bind(JSON.stringify({owner:null}),JSON.stringify({owner}),bookingId)),
+    db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'ZOOM_BOOKING_SOFT_CANCELLED','ZOOM_BOOKING',?,? WHERE ${cancelled} ON CONFLICT(id) DO NOTHING`)
+      .bind(`zoom-booking-soft-cancel:${bookingId}`,actorId,bookingId,JSON.stringify({providerAccountKey:booking.provider_account_key??null,retainedZoomMeetingId:booking.provider_meeting_id??null,legacyPhase:legacy?.phase??null,v3Phase}),bookingId),
+  ];
+  const [updated]=await db.batch(statements);
+  if(Number(updated.meta.changes)!==1)return {ok:false as const,code:'ZOOM_BOOKING_CHANGED',error:'The request changed before it could be cancelled.'};
+  return {ok:true as const,retainedZoomMeetingId:booking.provider_meeting_id?String(booking.provider_meeting_id):null};
+}
