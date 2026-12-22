@@ -1304,10 +1304,12 @@ export async function POST(request: Request) {
             return submitted?.status === "ACTIVE" && !changedZoomSlotIds.includes(submitted.id)
               && submitted.platformType === previous.platform_type;
           });
+          // A new weekday joins the class's one Zoom meeting even at another time:
+          // Zoom keeps one series time and the slot's occurrences are moved one by
+          // one. The same weekday twice, or a class with several meetings, still
+          // gets its own meeting.
           if (eligible.length && unchanged && previousSlots.some(previous => eligible.some(slot =>
             previous.platform_type === "ZOOM" && previous.provider_account_key === slot.providerAccountKey
-            && String(previous.start_time).slice(0,5) === slot.startTime.slice(0,5)
-            && String(previous.end_time).slice(0,5) === slot.endTime.slice(0,5)
             && Number(previous.weekday) !== slot.weekday))) {
             const linked = (await db.prepare("SELECT provider_account_key,zoom_meeting_id,class_slot_id,zoom_host_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' AND class_slot_id IS NOT NULL").bind(classId).all<Record<string, unknown>>()).results;
             for (const slot of eligible) {
@@ -1318,9 +1320,7 @@ export async function POST(request: Request) {
                   && (String(previous.external_resource_id) === String(mapping.zoom_meeting_id)
                     || previous.external_resource_id === `zoom-series:${String(mapping.zoom_meeting_id)}:slot:${String(previous.id)}`));
                 return members.length > 0 && members.some(member => String(member.id) === String(mapping.class_slot_id))
-                  && members.every(member => Number(member.weekday) !== slot.weekday
-                    && String(member.start_time).slice(0,5) === slot.startTime.slice(0,5)
-                    && String(member.end_time).slice(0,5) === slot.endTime.slice(0,5));
+                  && members.every(member => Number(member.weekday) !== slot.weekday);
               });
               if (matches.length === 1) sharedAdditions.set(slot.id, `zoom-share:${String(matches[0].zoom_meeting_id)}:slot:${slot.id}`);
             }

@@ -8,6 +8,7 @@ import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZ
 import { validateZoomWeeklyMeeting, zoomSlotSeriesExpiry, zoomWeeklyRecurrence } from "@/lib/zoom-recurrence.mjs";
 import { isZoomResourceAbsent, removeExactZoomOccurrence, removeOwnedZoomMappings, removeFutureZoomOccurrences, zoomCleanupErrorCode, selectOccurrenceMapping } from "@/lib/zoom-class-lifecycle.mjs";
 import { shouldReconcileZoomSlot, planSharedZoomAddition, verifySharedZoomAddition } from "@/lib/zoom-slot-reconciliation.mjs";
+import { alignOccurrenceOverrides, OVERRIDE_ACTION, overrideKey, type OverrideSpec, type OverrideState } from "@/lib/zoom-occurrence-overrides";
 import { ZOOM_ACCOUNT_MIGRATION_ACTION, isOpenZoomAccountMigration, zoomAccountMigrationAgenda, zoomAccountMigrationId, zoomMigrationIssueSummary, zoomMigrationMeetingIssues, zoomScheduleIssues, TARRAN_OLD_ZOOM_MEETING, TARRAN_MISROUTED_ZOOM_MEETING } from "@/lib/zoom-account-migration.mjs";
 
 type Row = Record<string, unknown>;
@@ -625,6 +626,16 @@ async function reconcileAddedZoomSlots(mapping: Row, members: Row[], additions: 
       const after = (await getZoomMeeting(account,token,Number(meetingId),{showPreviousOccurrences:true})).data;
       verifySharedZoomAddition(after,plan,now);
     }
+    // Slots at another time than the series: move their next occurrences one
+    // by one. A failure keeps the extension receipt, so Retry verifies the
+    // series and continues from the occurrences that are not moved yet.
+    const overrides = ((plan.overrides ?? []) as OverrideSpec["overrides"]).map(row => ({...row, slotId: row.slotId ?? String(all.find(slot => Number(slot.weekday) === row.weekday)?.class_slot_id)}));
+    let overrideState: OverrideState | null = null;
+    if (overrides.length) {
+      const spec: OverrideSpec = {time:String(plan.time),duration:Number(plan.duration),dates:plan.dates as string[],overrides};
+      const aligned = await alignOccurrenceOverrides(account,token,Number(meetingId),spec,now,onRequest);
+      overrideState = {...spec,classId:String(mapping.class_id),account,meetingId,hostId:String(mapping.zoom_host_id),aligned,nextAttemptAt:null};
+    }
     await assertFrame();
     // Guard every membership in the publishing transaction (the audit action
     // is NOT NULL; a stale frame aborts the entire batch).
@@ -647,6 +658,9 @@ async function reconcileAddedZoomSlots(mapping: Row, members: Row[], additions: 
         db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_SHARE_MEMBER','WEEKLY_SLOT',?,?) ON CONFLICT(id) DO NOTHING")
           .bind(`zoom-share-member:${account}:${meetingId}:${String(slot.class_slot_id)}`,actorId,slot.class_slot_id,JSON.stringify({meetingId,account})),
       ]),
+      ...(overrideState ? [db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,?,'ZOOM_SERIES',?,?)
+        ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata,account_id=excluded.account_id`)
+        .bind(overrideKey(account,meetingId),actorId,OVERRIDE_ACTION,meetingId,JSON.stringify(overrideState))] : []),
       db.prepare("DELETE FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(key),
     ]);
   } finally {

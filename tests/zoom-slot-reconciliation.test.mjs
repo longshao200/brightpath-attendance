@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { shouldReconcileZoomSlot, planSharedZoomAddition, verifySharedZoomAddition } from "../lib/zoom-slot-reconciliation.mjs";
+import { shouldReconcileZoomSlot, planSharedZoomAddition, verifySharedZoomAddition, planOccurrenceOverrides, overrideWindow } from "../lib/zoom-slot-reconciliation.mjs";
 
 const healthy = { provider_account_key: "ZOOM_ACCOUNT_1", reconciliation_state: "MATCHED" };
 
@@ -67,9 +67,11 @@ test("shared addition preserves original future date horizon and calculates the 
   assert.deepEqual(plan.dates,["2026-12-16","2026-12-21","2026-12-23","2026-12-28","2026-12-30","2027-01-04"]);
   assert.doesNotThrow(()=>verifySharedZoomAddition(makeSeries(plan.dates,"2,4"),plan,fixedNow));
 });
-test("shared addition rejects a later-than-natural start and incompatible duration", () => {
-  for(const slot of [{...wednesday,start_date:"2026-12-23"},{...wednesday,end_time:"20:30"}])
-    assert.throws(()=>planSharedZoomAddition(makeSeries(originalDates),owner,[monday],[slot],fixedNow),/unverified/);
+test("shared addition rejects a later-than-natural start; another duration becomes a per-occurrence override", () => {
+  assert.throws(()=>planSharedZoomAddition(makeSeries(originalDates),owner,[monday],[{...wednesday,start_date:"2026-12-23"}],fixedNow),/unverified/);
+  const plan=planSharedZoomAddition(makeSeries(originalDates),owner,[monday],[{...wednesday,end_time:"20:30"}],fixedNow);
+  assert.equal(plan.overrides.length,1);
+  assert.equal(plan.overrides[0].weekday,wednesday.weekday);
 });
 test("shared addition refuses incomplete or moved future occurrences and one-off meetings", () => {
   for (const modify of [
@@ -217,4 +219,82 @@ test("Edit Class blocks Weekly Schedule changes only while a shared Zoom PATCH i
   assert.match(route,/if \(slots && uncertainShare && \(/);
   assert.match(route,/resetPendingIds\.has\(slot\.id\)/);
   assert.match(route,/external_resource_id LIKE 'zoom-share:%'/);
+});
+
+// Different times in one meeting: the series keeps the anchor slot's time and
+// the other slot's occurrences are moved one by one (rolling window of five).
+const baTue = {class_slot_id:"tue",weekday:2,start_date:"2026-12-22",end_date:"2027-02-23",start_time:"16:30",end_time:"18:30"};
+const baWed = {class_slot_id:"wed",weekday:3,start_date:"2026-12-23",end_date:"2027-02-24",start_time:"09:00",end_time:"10:00"};
+const baOwner = {zoom_meeting_id:"8300",zoom_host_id:"host",class_slot_id:"tue"};
+const mixed = (rows, days) => ({id:8300,host_id:"host",join_url:"https://zoom.us/j/8300",type:8,topic:"BA · Math",timezone:"Asia/Kuala_Lumpur",duration:120,
+  recurrence:{type:2,repeat_interval:1,weekly_days:days,end_times:rows.length},
+  occurrences:rows.map(([date,time,duration=120],i)=>({occurrence_id:String(1000+i),start_time:`${date}T${time}:00+08:00`,duration,status:"available"}))});
+const tuesdays = ["2026-12-22","2026-12-29","2027-01-05","2027-01-12","2027-01-19","2027-01-26","2027-02-02","2027-02-09","2027-02-16","2027-02-23"];
+const wednesdays = ["2026-12-23","2026-12-30","2027-01-06","2027-01-13","2027-01-20","2027-01-27","2027-02-03","2027-02-10","2027-02-17","2027-02-24"];
+const mon21 = Date.parse("2026-12-21T12:00:00+08:00");
+
+test("a slot at another time joins the same meeting; the series keeps the anchor time", () => {
+  const plan=planSharedZoomAddition(mixed(tuesdays.map(d=>[d,"16:30"]),"3"),baOwner,[baTue],[baWed],mon21);
+  assert.equal(plan.meetingId,"8300");
+  assert.equal(plan.input.startTime,"2026-12-22T16:30:00");
+  assert.equal(plan.input.duration,120);
+  assert.equal(plan.input.recurrence.weeklyDays,"3,4");
+  assert.deepEqual(plan.overrides,[{slotId:"wed",weekday:3,time:"09:00",duration:60}]);
+  assert.equal(plan.dates.length,20);
+  // Right after the series PATCH every Wednesday is still at the series time.
+  const after=mixed([...tuesdays,...wednesdays].sort().map(d=>[d,"16:30"]),"3,4");
+  assert.doesNotThrow(()=>verifySharedZoomAddition(after,plan,mon21));
+  // Moved Wednesdays are accepted; a Wednesday at any third time is not.
+  after.occurrences.find(o=>o.start_time.startsWith("2026-12-23")).start_time="2026-12-23T09:00:00+08:00";
+  after.occurrences.find(o=>o.start_time.startsWith("2026-12-23")).duration=60;
+  assert.doesNotThrow(()=>verifySharedZoomAddition(after,plan,mon21));
+  after.occurrences.find(o=>o.start_time.startsWith("2026-12-30")).start_time="2026-12-30T12:00:00+08:00";
+  assert.throws(()=>verifySharedZoomAddition(after,plan,mon21),/unverified/);
+});
+
+test("the override plan moves only the next five occurrences and skips ones it does not own", () => {
+  const plan=planSharedZoomAddition(mixed(tuesdays.map(d=>[d,"16:30"]),"3"),baOwner,[baTue],[baWed],mon21);
+  const rows=[...tuesdays.map(d=>[d,"16:30"]),...wednesdays.map(d=>[d,"16:30"])];
+  rows.find(r=>r[0]==="2026-12-30")[1]="09:00"; rows.find(r=>r[0]==="2026-12-30")[2]=60;   // already moved
+  rows.find(r=>r[0]==="2027-01-06")[1]="14:00";                                           // moved by an Extra
+  const meeting=mixed(rows.filter(r=>r[0]!=="2027-01-13").sort(),"3,4");                    // 13/01 deleted on Zoom
+  const step=planOccurrenceOverrides(meeting,plan,mon21);
+  assert.deepEqual(step.window,["2026-12-23","2026-12-30","2027-01-06","2027-01-13","2027-01-20"]);
+  assert.deepEqual(step.aligned,["2026-12-30"]);
+  assert.deepEqual(step.skipped,["2027-01-06","2027-01-13"]);
+  assert.deepEqual(step.tasks.map(t=>[t.date,t.startTime,t.duration]),[
+    ["2026-12-23","2026-12-23T01:00:00.000Z",60],["2027-01-20","2027-01-20T01:00:00.000Z",60]]);
+  assert.ok(step.tasks.every(t=>/^\d+$/.test(t.occurrenceId)));
+});
+
+test("the window rolls forward one occurrence each time a moved lesson ends", () => {
+  const spec={time:"16:30",duration:120,dates:[...tuesdays,...wednesdays].sort(),overrides:[{slotId:"wed",weekday:3,time:"09:00",duration:60}]};
+  assert.deepEqual(overrideWindow(spec,Date.parse("2026-12-23T09:30:00+08:00")),["2026-12-23","2026-12-30","2027-01-06","2027-01-13","2027-01-20"]);
+  assert.deepEqual(overrideWindow(spec,Date.parse("2026-12-23T10:00:00+08:00")),["2026-12-30","2027-01-06","2027-01-13","2027-01-20","2027-01-27"]);
+  assert.deepEqual(overrideWindow({...spec,overrides:[]},mon21),[]);
+});
+
+test("a later addition keeps working when earlier overrides are partly moved", () => {
+  const rows=[...tuesdays.map(d=>[d,"16:30"]),...wednesdays.map((d,i)=>i<5?[d,"09:00",60]:[d,"16:30"])].sort();
+  const thu={class_slot_id:"thu",weekday:4,start_date:"2026-12-24",end_date:"2027-02-25",start_time:"16:30",end_time:"18:30"};
+  const plan=planSharedZoomAddition(mixed(rows,"3,4"),baOwner,[baTue,baWed],[thu],mon21);
+  assert.equal(plan.input.recurrence.weeklyDays,"3,4,5");
+  assert.deepEqual(plan.overrides,[{slotId:"wed",weekday:3,time:"09:00",duration:60}]);
+  assert.equal(plan.input.startTime,"2026-12-22T16:30:00");
+});
+
+test("Edit Class shares a weekday at another time and the worker keeps the window moved", async () => {
+  const [route,sync,worker,overrides]=await Promise.all(["../app/api/app/route.ts","../lib/zoom-class-sync.ts","../worker/index.ts","../lib/zoom-occurrence-overrides.ts"]
+    .map(path=>readFile(new URL(path,import.meta.url),"utf8")));
+  assert.match(route,/members\.every\(member => Number\(member\.weekday\) !== slot\.weekday\);/);
+  assert.match(route,/if \(matches\.length === 1\) sharedAdditions\.set/);
+  // Overrides run after the series is verified and before publishing; the state is saved in the same batch.
+  const verify=sync.indexOf("verifySharedZoomAddition(after,plan,now);"), align=sync.indexOf("alignOccurrenceOverrides(account,token"), publish=sync.indexOf("ZOOM_SHARE_VERIFIED");
+  assert.ok(verify>0 && align>verify && publish>align);
+  assert.match(sync,/overrideKey\(account,meetingId\),actorId,OVERRIDE_ACTION/);
+  assert.match(worker,/maintainZoomOccurrenceOverrides\(db\)/);
+  // The worker reads Zoom only when a window date is not aligned, under the meeting lock, and backs off on failure.
+  assert.match(overrides,/if \(window\.every\(\(date: string\) => state\.aligned\.includes\(date\)\)\) continue;/);
+  assert.match(overrides,/zoom-v3-lock:\$\{state\.account\}:\$\{state\.meetingId\}/);
+  assert.match(overrides,/RETRY_MINUTES/);
 });
