@@ -194,12 +194,21 @@ test("a series whose remaining lesson was deleted on Zoom is not rebuilt", () =>
   const open=rangeSeries(["2026-12-22"]);
   assert.throws(()=>planSharedZoomAddition(open,rangeOwner,[tuesday],[{...wedTo31,end_date:null}],at("14:00")),/unverified/);
 });
-test("a one-time meeting can be converted on its own day before it ends", () => {
-  const oneTime={id:8951,host_id:"host",join_url:"https://zoom.us/j/8951",type:2,topic:"BA · Math",timezone:"Asia/Kuala_Lumpur",duration:120,start_time:"2026-12-22T03:30:00Z"};
+test("an imported one-time meeting joins at any time of its lesson day, in any UTC+8 zone", () => {
+  const oneTime={id:8951,host_id:"host",join_url:"https://zoom.us/j/8951",type:2,topic:"BA · Math",timezone:"Asia/Singapore",duration:120,start_time:"2026-12-22T03:30:00Z"};
   const plan=planSharedZoomAddition(oneTime,rangeOwner,[tuesday],[wedFrom23],at("03:47"));
   assert.equal(plan.input.type,8);
+  assert.equal(plan.input.timezone,"Asia/Kuala_Lumpur");
   assert.deepEqual(plan.dates,["2026-12-22","2026-12-23"]);
-  assert.throws(()=>planSharedZoomAddition(oneTime,rangeOwner,[tuesday],[wedFrom23],at("14:00")),/unverified/);
+  assert.deepEqual(planSharedZoomAddition(oneTime,rangeOwner,[tuesday],[wedFrom23],at("13:09")).dates,["2026-12-22","2026-12-23"]);
+  // After the lesson ended the same meeting is rebuilt from tomorrow.
+  const later=planSharedZoomAddition(oneTime,rangeOwner,[tuesday],[{...wedFrom23,end_date:"2027-01-07"}],at("14:00"));
+  assert.equal(later.input.type,8);
+  assert.equal(later.meetingId,"8951");
+  assert.deepEqual(later.dates,["2026-12-23","2026-12-29","2026-12-30","2027-01-05","2027-01-06"]);
+  // A wrong time or wrong weekday is still refused.
+  assert.throws(()=>planSharedZoomAddition({...oneTime,start_time:"2026-12-22T04:00:00Z"},rangeOwner,[tuesday],[wedFrom23],at("03:47")),/unverified/);
+  assert.throws(()=>planSharedZoomAddition({...oneTime,duration:60},rangeOwner,[tuesday],[wedFrom23],at("03:47")),/unverified/);
 });
 test("Edit Class blocks Weekly Schedule changes only while a shared Zoom PATCH is unconfirmed", async () => {
   const route=await readFile(new URL("../app/api/app/route.ts",import.meta.url),"utf8");
