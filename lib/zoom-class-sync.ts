@@ -763,7 +763,7 @@ async function reconcileZoomClassSlotsOnce(classId: string, actedByAccountId: st
   // One Class, one meeting per account: an account that already has a linked
   // meeting (a legacy class-level one included) never gets a second one.
   const classMeetings = new Map<string, Row>();
-  for (const row of (await db.prepare("SELECT provider_account_key,zoom_meeting_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' ORDER BY created_at,zoom_meeting_id").bind(classId).all<Row>()).results)
+  for (const row of (await db.prepare("SELECT provider_account_key,zoom_meeting_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' ORDER BY (class_slot_id IS NULL),created_at,zoom_meeting_id").bind(classId).all<Row>()).results)
     if (!classMeetings.has(String(row.provider_account_key))) classMeetings.set(String(row.provider_account_key), row);
   // A Class's first Zoom save on an account: its earliest row creates the
   // meeting, the other rows wait and then join it (see reconcileZoomClassSlots).
@@ -859,18 +859,6 @@ async function reconcileZoomClassSlotsOnce(classId: string, actedByAccountId: st
     if (shared) return shared;
     if (String(slot.external_resource_id).startsWith("zoom-share:")) return {ok:false,providerAccountKey:account,classSlotId:slotId,failureReason:"The pending shared Zoom meeting is unavailable. Review the original mapping; no new meeting was created."};
     const current = existing.results.find((row) => String(row.class_slot_id) === slotId);
-    // A row with no meeting of its own on an account where the Class already
-    // has one joins that meeting (the next run reconciles it as a shared row).
-    // It never gets a meeting of its own, and a meeting that Zoom no longer
-    // has is reported, never replaced.
-    const classMeeting = classMeetings.get(account);
-    if (!current && classMeeting && !imported?.slotIds.includes(slotId)) {
-      if (classMeeting.reconciliation_state === "PROVIDER_MISSING") return {ok: false, providerAccountKey: account, classSlotId: slotId, failureReason: "This Class's Zoom meeting no longer exists on Zoom. Review it in Class details; no new meeting was created."};
-      await db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?")
-        .bind(`zoom-share:${String(classMeeting.zoom_meeting_id)}:slot:${slotId}`, slotId, account).run();
-      rejoin = true;
-      return {ok: true, skipped: true, meetingId: String(classMeeting.zoom_meeting_id)};
-    }
     // A saved imported member or numeric provider pointer is never permission
     // to POST a replacement resource when its ownership mapping is missing.
     // Older imports have no receipt: their deterministic mutation identity is
@@ -882,6 +870,14 @@ async function reconcileZoomClassSlotsOnce(classId: string, actedByAccountId: st
       return {ok: false, providerAccountKey: account, classSlotId: slotId, failureReason: "The original meeting mapping is incomplete. Review its account and slot linkage; no replacement meeting was created."};
     }
     if (!current && waiting.has(slotId)) return {ok: true, skipped: true};
+    // One meeting per Class account: a row that reaches sync without a meeting
+    // while the Class already has one is reported, never given its own. Saving
+    // the Class again joins it (Edit Class); a meeting gone from Zoom is never
+    // replaced.
+    const classMeeting = classMeetings.get(account);
+    if (!current && classMeeting) return {ok: false, providerAccountKey: account, classSlotId: slotId, failureReason: classMeeting.reconciliation_state === "PROVIDER_MISSING"
+      ? "This Class's Zoom meeting no longer exists on Zoom. Review it in Class details; no new meeting was created."
+      : "This Weekly Schedule is not joined to the Class's Zoom meeting yet. Save the Class again to join it; no new meeting was created."};
     const topic = `${String(slot.name)} · ${String(slot.subject)}`;
     const nameOnly = Boolean(current && current.provider_account_key === account && current.reconciliation_state === "MATCHED"
       && slot.provider_mapping_status === "ACTIVE" && changedSlotIds !== undefined && !changedSlotIds.includes(slotId)

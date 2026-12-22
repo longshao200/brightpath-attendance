@@ -1344,7 +1344,7 @@ export async function POST(request: Request) {
           && !legacySourceSlots.some((legacy) => legacy.id === slot.id)
           && (resetPendingIds.has(slot.id) || /^(slot:.*)?$/.test(String(previousById.get(slot.id)?.external_resource_id ?? ""))));
         if (joining.length) {
-          const meetings = (await db.prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' ORDER BY created_at,zoom_meeting_id")
+          const meetings = (await db.prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' ORDER BY (class_slot_id IS NULL),created_at,zoom_meeting_id")
             .bind(classId).all<Record<string, unknown>>()).results;
           const meetingOfSlot = (slotId: string) => {
             const reference = String(previousById.get(slotId)?.external_resource_id ?? "");

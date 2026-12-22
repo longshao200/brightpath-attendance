@@ -548,15 +548,19 @@ test("same weekday with overlapping dates is refused at save; no meeting is crea
   assert.equal(posts(h).length,0);
 });
 
-test("a row with no meeting on an account that has one joins it during sync instead of creating one", async t => {
+test("a row that reaches sync without a meeting is reported, never given its own; saving the Class again joins it", async t => {
   const {h, first} = await thursdayClass(t);
   const weekday = date => new Date(date+"T00:00:00Z").getUTCDay(), later = h.deps.addDays(first,2);
   await h.exec("INSERT INTO class_weekly_slots(id,class_id,weekday,start_date,start_time,end_time,assignment_mode,platform_type)VALUES('qa-orphan','qa-fixed',?,?,'15:00','16:00','FIXED','ZOOM')",[weekday(later),later]);
   await h.exec("INSERT INTO class_slot_provider_mappings(id,slot_id,provider,provider_account_key,external_resource_id,status)VALUES('map-orphan','qa-orphan','ZOOM','ZOOM_ACCOUNT_1','slot:qa-orphan','DISABLED')");
   const result = await h.sync.reconcileZoomClassSlots("qa-fixed","qa-admin");
+  assert.equal(result.status,"FAILED");
   assert.equal(posts(h).length,0);
+  const saved = await editClass(h, (await fixtureSlots(h)).map(slot => slot.id === "qa-orphan" ? {...slot,startTime:"15:00",endTime:"16:00"} : slot));
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
   assert.equal((await memberOf(h,"qa-orphan")).external_resource_id,"zoom-series:5151:slot:qa-orphan");
-  assert.ok(result.meetingIds.every(meetingId => meetingId === "5151"),JSON.stringify(result));
+  assert.equal(posts(h).length,0);
 });
 
 test("a meeting deleted on Zoom is reported; no replacement meeting is created", async t => {
