@@ -1449,7 +1449,11 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       if (slots.some((slot) => slot.endDate && slot.endDate < slot.startDate)) throw new Error("A Weekly Schedule End Date cannot be earlier than its Start Date.");
       if (slots.some((slot) => slot.endTime <= slot.startTime)) throw new Error("Every Weekly Slot must end after it starts.");
       const signatures = slots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
-      if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
+      if (slots.some((slot, i) => slots.slice(0, i).some((prior, j) =>
+        signatures[i] === signatures[j] && (slot.platformType !== "ZOOM" || slot.providerAccountKey !== prior.providerAccountKey ||
+          !((prior.endDate && prior.endDate < slot.startDate) || (slot.endDate && slot.endDate < prior.startDate)))))) {
+        throw new Error("Duplicate identical Weekly Slots are not allowed.");
+      }
       await submit({ action: "edit_class", classId: classRow.id, ...Object.fromEntries(new FormData(event.currentTarget)), startDate: slots.map((slot) => slot.startDate).sort()[0], teacherIds, weeklySlots: slots }, setSaveStage);
       close(true);
     } catch (err) { setError(err instanceof ApiError && err.status >= 500 ? `Class save status could not be confirmed (${err.status}). Refresh Class details to check the saved schedule before retrying Save.` : err instanceof Error ? err.message : "Unable to edit Class."); } finally { setBusy(false); setSaveStage(""); }

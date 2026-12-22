@@ -55,11 +55,11 @@ function stringIds(value: unknown) {
   return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
 }
 
-function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
+function weeklySlotInputs(value: unknown, editing = false): WeeklySlotInput[] | null {
   if (value === undefined) return null;
   if (!Array.isArray(value) || value.length === 0) throw new Error("At least one Weekly Slot is required when using the V2 schedule.");
   const seen = new Set<string>();
-  const signatures = new Set<string>();
+  const signatures = new Map<string, { account: string | null; start: string; end: string | null }[]>();
   return value.map((raw, index) => {
     if (!raw || typeof raw !== "object") throw new Error(`Weekly Slot ${index + 1} is invalid.`);
     const source = raw as Record<string, unknown>;
@@ -86,8 +86,13 @@ function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
     const providerAccountKey = platform.platformType === "ZOOM" ? required(source.providerAccountKey, `Weekly Schedule ${index + 1} Zoom Account`) : null;
     if (providerAccountKey && !ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === providerAccountKey)) throw new Error(`Weekly Schedule ${index + 1} has an invalid Zoom Account.`);
     const signature = `${weekday}:${startTime}:${endTime}:${platform.platformType}:${platform.platformOtherName ?? ""}`;
-    if (signatures.has(signature)) throw new Error("Duplicate identical Weekly Slots are not allowed.");
-    signatures.add(signature);
+    const prior = signatures.get(signature) ?? [];
+    if (prior.some(row => !editing || !providerAccountKey || row.account !== providerAccountKey ||
+      !((row.end && row.end < startDate) || (endDate && endDate < row.start)))) {
+      throw new Error("Duplicate identical Weekly Slots are not allowed.");
+    }
+    prior.push({ account: providerAccountKey, start: startDate, end: endDate });
+    signatures.set(signature, prior);
     return { id: slotId, weekday, startDate, endDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, providerAccountKey, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds, assignmentMode, legacyMappingSource: source.legacyMappingSource === true };
   });
 }
@@ -1214,7 +1219,7 @@ export async function POST(request: Request) {
         const classSaveStartedAt = performance.now();
         const classId = required(body.classId, "Class");
         const currentClass = await ensureClassAccess(user, classId);
-        const slots = weeklySlotInputs(body.weeklySlots);
+        const slots = weeklySlotInputs(body.weeklySlots, true);
         const requestedTeam = stringIds(body.teacherIds);
         const assignedTeacherId = user.role === "TEACHER" ? text(currentClass.teacher_id) || requestedTeam[0] || null : body.teacherId === "__unassigned" ? null : text(body.teacherId) || requestedTeam[0] || null;
         const startDate = required(body.startDate, "Start Date");
@@ -1307,22 +1312,33 @@ export async function POST(request: Request) {
           if (eligible.length && unchanged && previousSlots.some(previous => eligible.some(slot =>
             previous.platform_type === "ZOOM" && previous.provider_account_key === slot.providerAccountKey
             && String(previous.start_time).slice(0,5) === slot.startTime.slice(0,5)
-            && String(previous.end_time).slice(0,5) === slot.endTime.slice(0,5)
-            && Number(previous.weekday) !== slot.weekday))) {
+            && String(previous.end_time).slice(0,5) === slot.endTime.slice(0,5)))) {
             const linked = (await db.prepare("SELECT provider_account_key,zoom_meeting_id,class_slot_id,zoom_host_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' AND class_slot_id IS NOT NULL").bind(classId).all<Record<string, unknown>>()).results;
             for (const slot of eligible) {
+              const sameDay = previousSlots.filter(row => !resetPendingIds.has(String(row.id))
+                && row.provider_account_key === slot.providerAccountKey && Number(row.weekday) === slot.weekday
+                && String(row.start_time).slice(0,5) === slot.startTime.slice(0,5)
+                && String(row.end_time).slice(0,5) === slot.endTime.slice(0,5));
               const matches = linked.filter(mapping => {
                 if (mapping.provider_account_key !== slot.providerAccountKey || mapping.reconciliation_state !== "MATCHED"
                   || !mapping.zoom_host_id || !/^\d+$/.test(String(mapping.zoom_meeting_id))) return false;
                 const members = previousSlots.filter(previous => previous.provider_account_key === mapping.provider_account_key
                   && (String(previous.external_resource_id) === String(mapping.zoom_meeting_id)
                     || previous.external_resource_id === `zoom-series:${String(mapping.zoom_meeting_id)}:slot:${String(previous.id)}`));
-                return members.length > 0 && members.some(member => String(member.id) === String(mapping.class_slot_id))
-                  && members.every(member => Number(member.weekday) !== slot.weekday
+                return sameDay.every(row => members.includes(row)) && members.length > 0 && members.some(member => String(member.id) === String(mapping.class_slot_id))
+                  && members.every(member => (Number(member.weekday) !== slot.weekday || slots.some(saved =>
+                    saved.id === String(member.id) && ((saved.endDate && saved.endDate < slot.startDate) || (slot.endDate && slot.endDate < saved.startDate))))
                     && String(member.start_time).slice(0,5) === slot.startTime.slice(0,5)
                     && String(member.end_time).slice(0,5) === slot.endTime.slice(0,5));
               });
               if (matches.length === 1) sharedAdditions.set(slot.id, `zoom-share:${String(matches[0].zoom_meeting_id)}:slot:${slot.id}`);
+            }
+          }
+          for (const slot of eligible) {
+            if (!sharedAdditions.has(slot.id) && slots.some(other => other.id !== slot.id && other.status === "ACTIVE"
+              && other.platformType === "ZOOM" && other.providerAccountKey === slot.providerAccountKey
+              && other.weekday === slot.weekday && other.startTime === slot.startTime && other.endTime === slot.endTime)) {
+              return Response.json({ error: "Unable to identify one shared Zoom meeting. Save the original schedule separately before adding this time." }, { status: 409 });
             }
           }
         }
