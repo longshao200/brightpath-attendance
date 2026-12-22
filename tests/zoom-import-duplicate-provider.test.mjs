@@ -63,8 +63,9 @@ for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4'])test(`${account}: share
   assert.ok(h.meetings.get(`${account}:9191`).start_time.includes('T19:00:00'));
   h.calls.length=0;
   assert.equal((await retry(f)).status,200);
-  const patches=h.calls.filter(c=>c.method==='PATCH');assert.equal(patches.length,1);assert.equal(patches[0].account,account);assert.equal(patches[0].path,'/v2/meetings/9191');
-  assert.equal(patches[0].body.recurrence.weekly_days.split(',').length,2);
+  // Zoom already shows the saved plan, so Retry only verifies: no second PATCH.
+  assert.equal(h.calls.filter(c=>c.method==='PATCH').length,0);assert.ok(h.calls.some(c=>c.method==='GET'&&c.account===account&&c.path==='/v2/meetings/9191'));
+  assert.equal(h.meetings.get(`${account}:9191`).recurrence.weekly_days.split(',').length,2);
   assert.equal((await retry(f)).status,200);assert.equal(posts(h).length,0);assert.deepEqual([...h.meetings.keys()].sort(),f.before);
 });
 
