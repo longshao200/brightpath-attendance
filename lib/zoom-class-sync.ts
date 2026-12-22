@@ -535,6 +535,8 @@ export async function runZoomAccountMigrations(classId: string, actedByAccountId
   return { results, providerRequests };
 }
 
+const LOCK_ATTEMPTS = 12, LOCK_WAIT_MS = 500;
+
 /** One Zoom meeting shared by several Weekly Slots (added in Edit Class, or
  * imported with several weekdays). Every change to its slots runs here: a new
  * weekday, a time, Start or End Date change, a removed slot or a removed
@@ -553,12 +555,24 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
   const key = `zoom-share-plan:${account}:${meetingId}`;
   // Use the same account-qualified lock as occurrence V3 and Extra.
   const lockKey = `zoom-v3-lock:${account}:${meetingId}`, owner = JSON.stringify({owner:crypto.randomUUID()}), unlocked = JSON.stringify({owner:null});
-  const [, claimed] = await db.batch([
-    db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_LIFECYCLE_V3','ZOOM_SERIES',?,?) ON CONFLICT(id) DO NOTHING").bind(lockKey,actorId,meetingId,owner),
-    db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND (metadata=? OR metadata=?)").bind(owner,lockKey,owner,unlocked),
-  ]);
-  if (Number(claimed.meta.changes) !== 1) throw new Error("zoom_shared_addition_busy");
+  // The background worker holds this lock for one short run (at most five
+  // requests and two reads); wait for it rather than failing the save.
+  let claimed = false;
+  for (let attempt = 0; !claimed && attempt < LOCK_ATTEMPTS; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, LOCK_WAIT_MS));
+    const [, claim] = await db.batch([
+      db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_LIFECYCLE_V3','ZOOM_SERIES',?,?) ON CONFLICT(id) DO NOTHING").bind(lockKey,actorId,meetingId,owner),
+      db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND (metadata=? OR metadata=?)").bind(owner,lockKey,owner,unlocked),
+    ]);
+    claimed = Number(claim.meta.changes) === 1;
+  }
+  if (!claimed) throw new Error("zoom_shared_addition_busy");
   try {
+    // Read the saved state under the lock: the worker may have just recorded
+    // days it deleted, which a series PATCH must bring back if they run again.
+    const stateRow = await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action=?").bind(overrideKey(account,meetingId),OVERRIDE_ACTION).first<Row>();
+    try { previous = stateRow ? JSON.parse(String(stateRow.metadata)) as OverrideState : null; } catch { previous = null; }
+    if (previous && !Array.isArray(previous.slots)) previous = null;
     const now = Date.now(), today = new Date(now + 8*3600000).toISOString().slice(0,10);
     const ids = all.map(slot => String(slot.class_slot_id));
     const frame = (rows: Row[]) => JSON.stringify(rows.map(slot => [

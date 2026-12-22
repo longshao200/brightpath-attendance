@@ -336,6 +336,80 @@ test("a move that fails at save is reported; Retry continues without a second se
   assert.equal(meetingDeletes(h).length,0);
 });
 
+// A teacher saves while the background worker is working on the same meeting.
+const workerFor = (h, db = h.db) => compile(strip(overridesSource),{...sharedMeeting,...h.zoom},"return {maintainZoomOccurrenceOverrides};").maintainZoomOccurrenceOverrides.bind(null, db);
+
+test("worker running, teacher saves a new time in the middle: the worker stops and Zoom ends at the new time", async t => {
+  const s = await sharedClass(t), {h} = s, worker = workerFor(h);
+  assert.ok(secondDay(s).length > 6);
+  let saved = null;
+  h.hook(async call => {
+    if (saved || call.method!=="PATCH" || !call.query.includes("occurrence_id")) return;
+    saved = await editClass(h, await fixtureSlots(h, {"qa-wed":{startTime:"15:00",endTime:"16:00"}}));
+  });
+  h.calls.length = 0;
+  await worker();
+  h.hook(null);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal(occurrenceCalls(h,"PATCH").length,1); // stopped before its second move
+  assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
+  await s.runWorker();
+  assert.ok(secondDay(s).every(row => localTime(row.start_time)==="15:00"));
+});
+
+test("save finishes between the worker's first check and its lock: the worker drops its old plan", async t => {
+  const s = await sharedClass(t), {h} = s;
+  let injected = false;
+  const db = {prepare: sql => h.db.prepare(sql), batch: async statements => {
+    if (!injected) {
+      injected = true;
+      const saved = await editClass(h, await fixtureSlots(h, {"qa-wed":{startTime:"15:00",endTime:"16:00"}}));
+      assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
+      h.calls.length = 0;
+    }
+    return h.db.batch(statements);
+  }};
+  await workerFor(h, db)();
+  assert.ok(injected);
+  // Nothing went back to 14:00, and the old plan made no Zoom call at all.
+  assert.equal(h.calls.length,0);
+  assert.ok(secondDay(s).every(row => localTime(row.start_time)!=="14:00"));
+  await s.runWorker();
+  assert.ok(secondDay(s).every(row => localTime(row.start_time)==="15:00"));
+});
+
+test("worker deletes a day while the teacher extends the End Date: the save brings the day back", async t => {
+  const s = await sharedClass(t), {h} = s;
+  await s.runWorker();
+  const all = secondDay(s).map(row => localDate(row.start_time));
+  const short = await editClass(h, await fixtureSlots(h, {"qa-wed":{endDate:s.second}}));
+  assert.equal((await syncClass(h, short.body.changedZoomSlotIds)).status,200);
+  assert.ok(all.length - 1 > 5); // work left for the worker
+  let extended = null;
+  h.hook(async call => {
+    if (extended || call.method!=="DELETE" || !call.query.includes("occurrence_id")) return;
+    extended = await editClass(h, await fixtureSlots(h, {"qa-wed":{endDate:""}}));
+  });
+  await workerFor(h)();
+  h.hook(null);
+  assert.equal(extended.status,200,JSON.stringify(extended.body));
+  h.calls.length = 0;
+  assert.equal((await syncClass(h, extended.body.changedZoomSlotIds)).status,200);
+  assert.equal(seriesPatches(h).length,1); // the deleted day comes back
+  await s.runWorker();
+  assert.deepEqual(secondDay(s).map(row => localDate(row.start_time)),all);
+  assert.ok(secondDay(s).every(row => localTime(row.start_time)==="14:00"));
+});
+
+test("a save waits for the worker's short lock instead of failing", async t => {
+  const s = await sharedClass(t), {h} = s;
+  await h.exec("UPDATE audit_logs SET metadata=? WHERE id='zoom-v3-lock:ZOOM_ACCOUNT_1:5151'",[JSON.stringify({owner:"worker"})]);
+  setTimeout(() => { void h.exec("UPDATE audit_logs SET metadata=? WHERE id='zoom-v3-lock:ZOOM_ACCOUNT_1:5151'",[JSON.stringify({owner:null})]); }, 1200);
+  const saved = await editClass(h, await fixtureSlots(h, {"qa-wed":{startTime:"15:00",endTime:"16:00"}}));
+  const synced = await syncClass(h, saved.body.changedZoomSlotIds);
+  assert.equal(synced.status,200,JSON.stringify(synced.body));
+});
+
 test("source wiring: route marks shared End Date changes, the reconciler never retires a shared meeting, the worker runs", async () => {
   const [route,sync,worker,overrides]=await Promise.all(["../app/api/app/route.ts","../lib/zoom-class-sync.ts","../worker/index.ts","../lib/zoom-occurrence-overrides.ts"]
     .map(path=>readFile(new URL(path,import.meta.url),"utf8")));

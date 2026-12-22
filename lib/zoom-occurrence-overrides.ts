@@ -25,17 +25,29 @@ type WorkStep = { window: string[]; tasks: Array<{ kind: "move" | "delete"; date
  * (move to the slot's time, or delete a date whose slot does not run), then
  * read Zoom back: every task run must now show as done. Returns what Zoom
  * shows afterwards. Caller holds the meeting's lock. */
+/** Thrown when the class changed while the worker held a stale plan. It
+ * carries the dates already deleted, so they are not forgotten. */
+export class StaleOverrideWork extends Error {
+  constructor(readonly deleted: string[]) { super("zoom_occurrence_override_stale"); }
+}
+
 export async function alignOccurrenceOverrides(account: ZoomProviderAccountKey, token: string, meetingId: number, spec: OverrideSpec, now: number, onRequest: () => void,
-  size = SAVE_WINDOW, batch = BATCH) {
+  size = SAVE_WINDOW, batch = BATCH, stillValid?: () => Promise<boolean>) {
   onRequest();
   let meeting = (await getZoomMeeting(account, token, meetingId)).data;
   const step = planOccurrenceWork(meeting, spec, now, size) as WorkStep, todo = step.tasks.slice(0, batch);
+  const deleted: string[] = [];
   for (const task of todo) {
+    // A teacher may save a new schedule at any moment: never act on an old plan.
+    if (stillValid && !await stillValid()) throw new StaleOverrideWork(deleted);
     onRequest();
     if (task.kind === "move") await patchZoomMeetingOccurrence(account, token, meetingId, task.occurrenceId, { startTime: String(task.startTime), duration: Number(task.duration) });
     // A delete whose occurrence is already gone (or whose response was lost) is
     // settled by the read-back below, not by the response.
-    else await deleteZoomMeetingOccurrence(account, token, meetingId, task.occurrenceId).catch(() => undefined);
+    else {
+      await deleteZoomMeetingOccurrence(account, token, meetingId, task.occurrenceId).catch(() => undefined);
+      deleted.push(task.date);
+    }
   }
   let result = step;
   if (todo.length) {
@@ -98,19 +110,34 @@ export async function maintainZoomOccurrenceOverrides(db: ApplicationDatabase, n
       db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND (metadata=? OR metadata=?)").bind(owner, lockKey, owner, unlocked),
     ]);
     if (Number(claimed.meta.changes) !== 1) continue;
-    let next: OverrideState;
+    // Checked again under the lock: a save may have rewritten the state or the
+    // slots between the first check and the claim. Its new plan wins.
+    const unchanged = async () => {
+      const current = await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action=?").bind(String(row.id), OVERRIDE_ACTION).first<Row>();
+      return String(current?.metadata) === raw && await stillCurrent(db, state);
+    };
+    let next: OverrideState | null;
     try {
+      if (!await unchanged()) continue;
       const token = await getZoomAccessToken(state.account);
-      const result = await alignOccurrenceOverrides(state.account, token, Number(state.meetingId), state, now, () => {}, Infinity, BATCH);
+      const result = await alignOccurrenceOverrides(state.account, token, Number(state.meetingId), state, now, () => {}, Infinity, BATCH, unchanged);
       // Zoom's own read is the truth for every remaining date.
       next = { ...state, done: result.done, skipped: result.skipped, deleted: [...new Set([...(state.deleted ?? []), ...result.deleted])].filter(date => date >= new Date(now + 8 * 3600000).toISOString().slice(0, 10)).sort(),
         checkedAt: new Date(now).toISOString(), nextAttemptAt: null };
-    } catch {
-      console.warn("zoom_occurrence_override_pending", { meeting_id: state.meetingId });
-      next = { ...state, nextAttemptAt: new Date(now + RETRY_MINUTES * 60000).toISOString() };
+    } catch (error) {
+      if (error instanceof StaleOverrideWork) {
+        // Stop at once and record only what was deleted, so the next save can
+        // bring those days back; the waiting save then plans from the new slots.
+        console.info("zoom_occurrence_override_superseded", { meeting_id: state.meetingId });
+        next = error.deleted.length ? { ...state, deleted: [...new Set([...(state.deleted ?? []), ...error.deleted])].sort() } : null;
+      } else {
+        console.warn("zoom_occurrence_override_pending", { meeting_id: state.meetingId });
+        next = { ...state, nextAttemptAt: new Date(now + RETRY_MINUTES * 60000).toISOString() };
+      }
     } finally {
       await db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?").bind(unlocked, lockKey, owner).run();
     }
+    if (!next) continue;
     // A save that rewrote the state meanwhile wins.
     await db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND action=? AND metadata=?").bind(JSON.stringify(next), String(row.id), OVERRIDE_ACTION, raw).run();
   }
