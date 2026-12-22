@@ -63,20 +63,25 @@ function fixture(t, {oneOff = false} = {}) {
       recurrence:{type:2}, occurrences:[]};
   const writes = [];
   let now = Date.parse('2026-12-14T16:01Z'); // Already Dec 15 MYT.
-  const controls = { failRead:false, reject:false, lose:false, busy:false };
+  // lag: how many reads right after a PATCH still return the pre-PATCH meeting (Zoom shows a move a moment late).
+  const controls = { failRead:false, reject:false, lose:false, busy:false, lag:0, staleReads:0, stale:null, pauses:0 };
   const deps = {...occurrence, getDb:()=>db, Date:class extends Date {static now(){return now;}}};
   const life = load('zoom-lifecycle-v3.ts', deps,'zoomV3Schedule,lockZoomV3Series:lock,zoomV3SeriesLockKey:lockKey');
   const service = load('zoom-extra-booking-lifecycle.ts', {
     ...deps,...life,currentMalaysiaDate,
     isZoomProviderAccountKey:k=>k==='ZOOM_ACCOUNT_1', validateZoomBookingInput:()=>{}, zoomV3ExtraTimeBusy:()=>controls.busy,
     getZoomAccessToken:async ()=>'token',
+    // No real waiting in tests: a pause between provider reads resolves at once.
+    setTimeout:(resolve)=>{ controls.pauses++; resolve(); },
     getZoomMeeting:async () => {
       if (controls.failRead) throw new Error('offline');
+      if (controls.staleReads > 0) { controls.staleReads--; return {data:structuredClone(controls.stale)}; }
       return {data:structuredClone(provider)};
     },
     patchZoomMeetingOccurrence:async (account,token,id,occurrenceId,target) => {
       writes.push({account,id,occurrenceId,target});
       if (controls.reject) throw new Error('rate limited');
+      if (controls.lag) { controls.stale = structuredClone(provider); controls.staleReads = controls.lag; }
       const item = provider.occurrences.find(r=>r.occurrence_id===occurrenceId);
       Object.assign(item,{start_time:target.startTime,duration:target.duration,occurrence_id:'changed-'+writes.length});
       if (controls.lose) { controls.failRead=true; throw new Error('response lost'); }
@@ -88,7 +93,7 @@ function fixture(t, {oneOff = false} = {}) {
       Object.assign(provider,{start_time:input.startTime,duration:input.duration});
       if (controls.lose) { controls.failRead=true; throw new Error('response lost'); }
     },
-  }, 'approveExtraZoomBooking,resolveExtraZoomSeries,processExtraZoomBooking,processApprovedZoomExtras,recurringExtraIdentity,recurringExtraCommitGuard,verifyRecurringExtraProvider,returnCancelledExtraLoan');
+  }, 'approveExtraZoomBooking,resolveExtraZoomSeries,processExtraZoomBooking,processApprovedZoomExtras,recurringExtraIdentity,recurringExtraCommitGuard,verifyRecurringExtraProvider,returnCancelledExtraLoan,extraLoanNotices');
   const get = (query,...args)=>sql.prepare(query).get(...args);
   const receipt = (id='b') => JSON.parse(get("SELECT metadata FROM audit_logs WHERE id=?", 'zoom-extra-move:'+id)?.metadata ?? 'null');
   const regular = (day, time='09', key=day+'-'+time) => {
@@ -364,4 +369,77 @@ test('overlapping Cancel job and cron return a cancelled loan just once',async t
   assert.equal(h.receipt().loan.status,'RETURNED_EARLY');
   assert.equal(h.writes.length,2);
   assert.equal(JSON.parse(h.get("SELECT metadata FROM audit_logs WHERE id='zoom-v3-lock:ZOOM_ACCOUNT_1:5151'").metadata).owner,null);
+});
+
+test('a cancelled Extra is confirmed back in the same run when Zoom shows the move a moment late',async t=>{
+  const h=fixture(t);h.regular('16');await h.approve();const {lessonId}=await h.process();
+  h.at('15T10:00');h.sql.prepare("UPDATE lesson_instances SET status='CANCELLED' WHERE id=?").run(lessonId);
+  h.controls.lag=2;
+  await h.service.returnCancelledExtraLoan(h.db,lessonId);
+  assert.equal(h.receipt().loan.status,'RETURNED_EARLY');
+  assert.equal(h.writes.length,2);
+  assert.ok(h.controls.pauses>0);
+  assert.equal(h.receipt().loan.warning,undefined);
+});
+
+test('a slow Zoom view is verified on the next minute without waiting for the retry backoff or a second PATCH',async t=>{
+  const h=fixture(t);h.regular('16');await h.approve();const {lessonId}=await h.process();
+  h.at('15T10:00');h.sql.prepare("UPDATE lesson_instances SET status='CANCELLED' WHERE id=?").run(lessonId);
+  h.controls.lag=50;
+  await h.service.returnCancelledExtraLoan(h.db,lessonId);
+  assert.equal(h.receipt().loan.status,'RESTORING');
+  assert.equal(h.receipt().loan.restore.phase,'MUTATING');
+  // Zoom now shows the move. One minute later the cron verifies by GET only.
+  h.controls.staleReads=0;h.controls.lag=0;h.at('15T10:01');await h.tick();
+  assert.equal(h.receipt().loan.status,'RETURNED_EARLY');
+  assert.equal(h.writes.length,2);
+});
+
+test('while Zoom still shows the old time, the backoff still holds back a second return PATCH',async t=>{
+  const h=fixture(t);h.regular('16');await h.approve();const {lessonId}=await h.process();
+  h.at('15T10:00');h.sql.prepare("UPDATE lesson_instances SET status='CANCELLED' WHERE id=?").run(lessonId);
+  h.controls.reject=true;
+  await h.service.returnCancelledExtraLoan(h.db,lessonId);
+  h.controls.reject=false;
+  h.at('15T10:01');await h.tick();
+  assert.equal(h.writes.length,2);
+  assert.equal(h.receipt().loan.status,'RESTORING');
+  h.at('15T10:02');await h.tick();
+  assert.equal(h.writes.length,3);
+  assert.equal(h.receipt().loan.status,'RETURNED_EARLY');
+});
+
+test('an approved Extra is published in the same run when Zoom shows the borrow a moment late',async t=>{
+  const h=fixture(t);h.regular('16');await h.approve();
+  h.controls.lag=2;
+  const result=await h.process();
+  assert.ok(result?.lessonId);
+  assert.equal(h.receipt().loan.status,'ON_LOAN');
+  assert.equal(h.writes.length,1);
+});
+
+test('a second Extra, while the first is still on loan and not cancelled, borrows the next Regular',async t=>{
+  const h=fixture(t);h.regular('16');h.regular('17');h.regular('18');
+  await h.approve('b','15','13:00','14:30');await h.process('b');
+  await h.approve('b2','15','16:00','17:00');await h.process('b2');
+  assert.equal(h.receipt('b').sourceId,'16-09');assert.equal(h.receipt('b').loan.status,'ON_LOAN');
+  assert.equal(h.receipt('b2').sourceId,'17-09');assert.equal(h.receipt('b2').loan.status,'ON_LOAN');
+  assert.deepEqual(h.writes.map(w=>w.occurrenceId),['16-09','17-09']);
+});
+
+test('the Zoom screen lists only loans that need a person, not routine lending or returning',async t=>{
+  const h=fixture(t);h.sql.exec("ALTER TABLE classes ADD COLUMN name; UPDATE classes SET name='Math'");
+  h.regular('16');h.regular('17');
+  await h.approve('b','15','13:00','14:30');await h.process('b');
+  assert.deepEqual(await h.service.extraLoanNotices(h.db),[]);
+  await h.approve('b2','15','16:00','17:00');await h.process('b2');
+  assert.deepEqual(await h.service.extraLoanNotices(h.db),[]);
+  // A first return that Zoom has not confirmed yet stays off the screen; the cron confirms it.
+  h.controls.reject=true;h.at('15T17:30');await h.tick();
+  assert.deepEqual(await h.service.extraLoanNotices(h.db),[]);
+  // A return that had to be sent again is shown, so a person can check Zoom.
+  h.at('15T17:33');await h.tick();
+  const notices=await h.service.extraLoanNotices(h.db);
+  assert.ok(notices.length>=1);
+  assert.ok(notices.every(n=>n.warning));
 });
