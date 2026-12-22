@@ -43,25 +43,18 @@ const classes = [{ id: 'class', name: 'Original class', teacher_id: 'alice', tea
 const target = { id: 'exact', occurrence_id: 'exact', occurrence_key: 'instance:exact', class_id: 'class', class_slot_id: 'slot', teacher_id: 'bob', teacher_name: 'Teacher B', lesson_date: '2026-10-18', start_time: '10:00', end_time: '11:00', type: 'REGULAR', status: 'ACTIVE', occurrence_status: 'ACTIVE', attendance_state: 'UPCOMING', platform_url: 'https://zoom.us/j/123' };
 const siblings = [{ ...target, id: 'sibling', occurrence_id: 'sibling', occurrence_key: 'instance:sibling', class_slot_id: 'slot-b', teacher_id: 'alice', teacher_name: 'Teacher A', start_time: '12:00', end_time: '13:00' }, { ...target, id: 'future', occurrence_id: 'future', occurrence_key: 'instance:future', lesson_date: '2026-10-25' }];
 
-for (const teacherId of ['alice', 'bob']) test(`${teacherId}: cancelled exact occurrence stays in Dashboard and Timetable at its original position`, () => {
+for (const teacherId of ['alice', 'bob']) test(`${teacherId}: cancelled exact occurrence is hidden from Dashboard and Timetable`, () => {
   const rows = applyLessonCancellation({ upcoming: [target, ...siblings], attendanceLessons: [] }, { cancelledOccurrence: target }).upcoming;
   assert.deepEqual(rows.slice(1), siblings);
   const lessons = model.buildTimetableDataset(rows, classes, teacherId, '2026-10-12', '2026-10-18');
-  assert.equal(lessons.length, 2);
-  const lesson = lessons.find(row => row.key === target.occurrence_key);
-  assert.deepEqual([lesson.date, lesson.startTime, lesson.endTime, lesson.teacherName, lesson.status, lesson.type], ['2026-10-18', '10:00', '11:00', 'Teacher B', 'CANCELLED', 'REGULAR']);
-  assert.equal(model.isActionRequiredLesson(lesson, 'NOW', 'FAILED'), false);
+  assert.equal(lessons.length, 1);
+  assert.ok(lessons.every(row => row.key !== target.occurrence_key));
   const board = markup(boardHarness(classes, rows, teacherId).render(), boardSource);
-  assert.match(board, /data-primary-status="CANCELLED"/);
-  assert.match(board, /Teacher B/);
+  assert.doesNotMatch(board, /data-primary-status="CANCELLED"/);
   const html = markup(timetable(classes, rows, teacherId), timetableSource);
   const cards = [...html.matchAll(/<article\b[^>]*data-timetable-lesson[^>]*>[\s\S]*?<\/article>/g)].map(match => match[0]);
-  assert.equal(cards.length, 2);
-  assert.match(cards[0], />CANCELLED<\/span>/);
-  assert.match(cards[0], /Original class/);
-  assert.match(cards[0], /Teacher B/);
-  const before = markup(timetable(classes, [target, ...siblings], teacherId), timetableSource);
-  assert.equal(cards[0].match(/style="([^"]+)"/)[1], before.match(/data-timetable-lesson[^>]*style="([^"]+)"/)[1]);
+  assert.equal(cards.length, 1);
+  assert.doesNotMatch(cards[0], />CANCELLED<\/span>/);
   assert.equal(model.buildTimetableDataset(rows, classes, 'outsider', '2026-10-12', '2026-10-18').length, 0);
 });
 
@@ -70,24 +63,19 @@ for (const [platformType, platformName] of [['ZOOM', 'Zoom'], ['GOOGLE_MEET', 'G
     const occurrence = { ...target, type, platform_type: platformType, platform_other_name: platformName };
     const rows = applyLessonCancellation({ upcoming: [occurrence, ...siblings] }, { cancelledOccurrence: occurrence }).upcoming;
     const [lesson] = model.buildTimetableDataset(rows, classes, 'bob', '2026-10-12', '2026-10-18');
-    assert.equal(lesson.key, occurrence.occurrence_key);
-    assert.equal(lesson.status, 'CANCELLED');
-    assert.equal(lesson.type, type);
-    assert.equal(lesson.platformType, platformType);
-    assert.equal(lesson.platform, platformName);
+    assert.notEqual(lesson.key, occurrence.occurrence_key);
     assert.deepEqual(rows.slice(1), siblings);
     const board = boardHarness(classes, rows);
     let tree = board.render();
     const cards = elements(tree).filter(node => typeof node.type === 'function' && node.type.name === 'LessonCard');
-    assert.equal(cards.length, 4, 'desktop and mobile each retain cancelled and sibling cards');
+    assert.equal(cards.length, 2, 'only the sibling remains on desktop and mobile');
     const more = elements(tree).find(node => node.type === 'button' && text(node) === 'More filters');
     more.props.onClick(); tree = board.render();
     elements(tree).find(node => node.type === 'button' && text(node) === 'Upcoming').props.onClick();
     const filtered = elements(board.render()).filter(node => typeof node.type === 'function' && node.type.name === 'LessonCard');
     assert.ok(filtered.every(node => node.props.lesson.key !== target.occurrence_key));
     const html = markup(timetable(classes, rows), timetableSource);
-    assert.match(html, />CANCELLED<\/span>/);
-    assert.match(html, /Teacher B/);
+    assert.doesNotMatch(html, />CANCELLED<\/span>/);
     const restored = applyLessonCancellation({ upcoming: rows }, { reactivatedOccurrence: occurrence }).upcoming;
     const active = model.buildTimetableDataset(restored, classes, 'bob', '2026-10-12', '2026-10-18').find(row => row.key === occurrence.occurrence_key);
     assert.equal(active.status, 'ACTIVE');
@@ -105,7 +93,7 @@ test('already-open Dashboard detail follows cancel and restore payloads without 
   const cancelled = applyLessonCancellation({ upcoming: [target] }, { cancelledOccurrence: target }).upcoming;
   const detail = board.render({ upcoming: cancelled });
   const status = elements(detail).find(node => node.type === 'dd' && node.props.children === 'CANCELLED');
-  assert.ok(status);
+  assert.equal(status, undefined);
   assert.ok(!elements(detail).some(node => node.props.href || /Attendance|Open Platform/.test(text(node)) && node.type === 'Button'));
   const restored = applyLessonCancellation({ upcoming: cancelled }, { reactivatedOccurrence: { ...target, zoom_join_url: 'https://zoom.us/j/456' } }).upcoming;
   const active = board.render({ upcoming: restored });
@@ -133,7 +121,7 @@ for (const source of ['created', 'imported']) test(`${source}: real cancellation
   assert.equal(attendance.find(row => row.id === row.occurrence_id && row.id === 'synthetic-regular').attendance_state, 'CANCELLED');
   assert.equal(effective.filter(candidate => candidate.class_slot_id === row.class_slot_id && candidate.lesson_date === row.lesson_date && candidate.type === 'REGULAR').length, 1);
   assert.equal(zoomAttendanceState(row, []), 'CANCELLED');
-  for (const teacherId of ['alice', 'bob']) assert.equal(model.buildTimetableDataset(effective, [{ ...classRows[0], teaching_team_ids: ['alice', 'bob'] }], teacherId, '2026-10-12', '2026-10-18').find(row => row.key === 'instance:synthetic-regular').status, 'CANCELLED');
+  for (const teacherId of ['alice', 'bob']) assert.equal(model.buildTimetableDataset(effective, [{ ...classRows[0], teaching_team_ids: ['alice', 'bob'] }], teacherId, '2026-10-12', '2026-10-18').some(row => row.key === 'instance:synthetic-regular'), false);
   const restored = await h.restore('synthetic-regular', h.bob); assert.equal(restored.status, 200, JSON.stringify(restored.body));
   ({ effective, attendance } = project());
   assert.equal(effective.find(row => row.id === 'synthetic-regular').status, 'ACTIVE');

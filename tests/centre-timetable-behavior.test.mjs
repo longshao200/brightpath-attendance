@@ -42,7 +42,7 @@ const occurrences = [
 
 test("centre scope includes multiple teachers, lesson types, and every supported platform", () => {
   const lessons = buildTimetableDataset(occurrences, classes, null, "2026-09-28", "2026-10-04");
-  assert.deepEqual(lessons.map((lesson) => lesson.key), ["meet", "other", "zoom", "cancelled-extra", "teams"]);
+  assert.deepEqual(lessons.map((lesson) => lesson.key), ["meet", "other", "zoom", "teams"]);
   assert.deepEqual(new Set(lessons.map((lesson) => lesson.teacherName)), new Set(["Huang Teacher", "Tina", "Farah", "Amir"]));
   assert.deepEqual(new Set(lessons.map((lesson) => lesson.platformType)), new Set(["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"]));
   assert.deepEqual(new Set(lessons.map((lesson) => lesson.type)), new Set(["REGULAR", "EXTRA", "REPLACEMENT"]));
@@ -50,7 +50,7 @@ test("centre scope includes multiple teachers, lesson types, and every supported
 
 test("teacher scope cannot materialize another teacher's timetable", () => {
   const lessons = buildTimetableDataset(occurrences, classes, "teacher-a", "2026-09-28", "2026-10-04");
-  assert.deepEqual(lessons.map((lesson) => lesson.key), ["zoom", "cancelled-extra"]);
+  assert.deepEqual(lessons.map((lesson) => lesson.key), ["zoom"]);
   const route = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
   assert.match(route, /lessonTeacherFilter = user\.role === "TEACHER"/);
   assert.doesNotMatch(route, /li\.substitute_teacher_id=\?/);
@@ -111,7 +111,22 @@ test("API occurrence projections take platform data from the matching slot", () 
 test("simultaneous centre lessons receive deterministic visible lanes", () => {
   const lessons = buildTimetableDataset(occurrences, classes, null, "2026-09-28", "2026-10-04");
   const positioned = positionTimetableOverlaps(lessons);
-  assert.equal(positioned.length, 5);
-  assert.deepEqual(positioned.map((lesson) => lesson.lane), [0, 1, 2, 3, 4]);
-  assert.ok(positioned.every((lesson) => lesson.laneCount === 5));
+  assert.equal(positioned.length, 4);
+  assert.deepEqual(positioned.map((lesson) => lesson.lane), [0, 1, 2, 3]);
+  assert.ok(positioned.every((lesson) => lesson.laneCount === 4));
+});
+
+test("Main Admin dashboard excludes cancellations from the list and count until restore", () => {
+  const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const source = page.slice(page.indexOf("const visibleDashboardRows ="), page.indexOf("const dashboardSummary ="));
+  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const project = new Function("dashboardOccurrenceMap", "dashboardLessonAccess", "dashboardWeek", "dashboardTeacherId", "data", "malaysiaWeek", js + "\nreturn [dashboardLessons.map(row => row.id), currentWeekLessonCount];");
+  const week = { start: "2026-09-28", end: "2026-10-04" };
+  const rows = new Map([{}, { status: "CANCELLED" }, { occurrence_status: "CANCELLED" }, { attendance_state: "CANCELLED" }]
+    .map((row, id) => [id, { id, lesson_date: week.start, start_time: "10:00", teacher_id: "a", ...row }]));
+  const view = teacher => project(rows, () => ({ inMyLessons: true }), week, teacher, { classes: [] }, () => week);
+  assert.deepEqual(view("all"), [[0], 1]);
+  rows.get(2).occurrence_status = "ACTIVE";
+  assert.deepEqual(view("a"), [[0, 2], 2]);
+  assert.deepEqual(view("b"), [[], 2], "the centre total stays independent of the teacher filter");
 });

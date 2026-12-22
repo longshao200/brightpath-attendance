@@ -3425,7 +3425,10 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     const slot = data!.weeklySlots.find((candidate) => String(candidate.id) === String(row.class_slot_id));
     return classDetailLessonAccess(row, user!, classRow, slot, data!.classTeachers);
   }
-  const dashboardLessons = [...dashboardOccurrenceMap.values()]
+  const visibleDashboardRows = [...dashboardOccurrenceMap.values()].filter((row) =>
+    (row.occurrence_status ?? row.status) !== "CANCELLED" && row.attendance_state !== "CANCELLED"
+  );
+  const dashboardLessons = visibleDashboardRows
     .filter((row) => dashboardLessonAccess(row).inMyLessons)
     .filter((row) => String(row.lesson_date) >= dashboardWeek.start && String(row.lesson_date) <= dashboardWeek.end)
     .filter((row) => dashboardTeacherId === "all" || String(row.teacher_id) === dashboardTeacherId)
@@ -3436,7 +3439,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     .sort((a, b) => `${a.lesson_date} ${a.start_time}`.localeCompare(`${b.lesson_date} ${b.start_time}`));
   const dashboardLessonGroups = Array.from(new Map(dashboardLessons.map((row) => [String(row.lesson_date), dashboardLessons.filter((item) => item.lesson_date === row.lesson_date)])).entries());
   const current = malaysiaWeek(0);
-  const currentWeekLessonCount = [...dashboardOccurrenceMap.values()].filter((row) => dashboardLessonAccess(row).inMyLessons && !["CANCELLED", "REPLACED"].includes(String(row.attendance_state)) && String(row.lesson_date) >= current.start && String(row.lesson_date) <= current.end).length;
+  const currentWeekLessonCount = visibleDashboardRows.filter((row) => dashboardLessonAccess(row).inMyLessons && !["CANCELLED", "REPLACED"].includes(String(row.attendance_state)) && String(row.lesson_date) >= current.start && String(row.lesson_date) <= current.end).length;
   const dashboardSummary = user.role === "MAIN_ADMIN"
     ? [
         { label: "Active Students", value: data.summary.students, icon: Users },
