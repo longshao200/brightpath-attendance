@@ -211,6 +211,13 @@
       "when": 1795987200000,
       "tag": "0033_zoom_account_4",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797984000000,
+      "tag": "0034_class_teacher_display_order",
+      "breakpoints": true
     }
   ]
 }

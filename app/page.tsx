@@ -30,6 +30,7 @@ import { calendarLifecycleNotice } from "@/lib/calendar-lifecycle-feedback.mjs";
 import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh, zoomSyncNotice } from "@/lib/class-save-feedback.mjs";
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
+import { displayTeam, moveTeacher, sameMembers } from "@/lib/class-teacher-order";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download, ClipboardCheck, Copy, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LoaderCircle, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -116,12 +117,39 @@ const PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["MICROSOFT_TEAMS", "Microsoft Teams
 const APP_MUTATION_SIGNAL = "brightpath:authoritative-mutation";
 
 function TeacherPicker({ label, selected, teachers, onChange, lockedTeacherId }: { label: string; selected: string[]; teachers: Record<string, unknown>[]; onChange: (ids: string[]) => void; lockedTeacherId?: string | null }) {
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  function targetAt(x: number, y: number) {
+    return document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-team-member]")?.dataset.teamMember;
+  }
   const existingSelected = selected.filter((id) => teachers.some((teacher) => String(teacher.id) === id));
   const available = teachers.filter((teacher) => teacher.status === "ACTIVE" && !selected.includes(String(teacher.id)));
   return <section className="space-y-2">
     <p className="sr-only">{label}</p>
     <div className="flex flex-wrap items-center gap-2">
-      {existingSelected.map((teacherId) => { const teacher = teachers.find((row) => String(row.id) === teacherId); const name = String(teacher?.english_name ?? "Teacher"); const initials = name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase(); return <span key={teacherId} className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 py-1 pl-1 pr-2 text-sm font-medium"><span className="grid size-7 place-items-center rounded-full bg-sky-100 text-[10px] font-bold text-sky-800">{initials}</span><TeacherColorLabel color={teacherLabelColorFromHex(teacher?.label_color)} size="sm">{name}</TeacherColorLabel>{teacherId !== lockedTeacherId && <button type="button" aria-label={`Remove ${name}`} onClick={() => onChange(existingSelected.filter((id) => id !== teacherId))} className="rounded-full text-slate-400 transition hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"><XCircle className="size-4" /></button>}</span>; })}
+      {existingSelected.map((teacherId) => { const teacher = teachers.find((row) => String(row.id) === teacherId); const name = String(teacher?.english_name ?? "Teacher"); const initials = name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase(); return <span key={teacherId} data-team-member={teacherId}
+        className={`inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 py-1 pl-1 pr-2 text-sm font-medium ${dropTarget === teacherId ? "ring-2 ring-sky-500" : ""}`}>
+        {existingSelected.length > 1 && <button type="button" aria-label={`Move ${name}`}
+          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+          className="grid size-7 touch-none cursor-grab select-none place-items-center rounded-full text-slate-400 hover:text-sky-700 active:cursor-grabbing"
+          onKeyDown={(event) => {
+            const delta = ["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : 0;
+            if (!delta) return;
+            event.preventDefault();
+            onChange(moveTeacher(selected, teacherId, selected.indexOf(teacherId) + delta));
+          }}
+          onPointerDown={(event) => {
+            if (event.isPrimary && event.button === 0) event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) setDropTarget(targetAt(event.clientX, event.clientY) ?? null);
+          }}
+          onLostPointerCapture={() => setDropTarget(null)}
+          onPointerUp={(event) => {
+            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+            setDropTarget(null);
+            const target = targetAt(event.clientX, event.clientY);
+            if (target && target !== teacherId) onChange(moveTeacher(selected, teacherId, selected.indexOf(target)));
+          }}><span aria-hidden="true">⠿</span></button>}<span className="grid size-7 place-items-center rounded-full bg-sky-100 text-[10px] font-bold text-sky-800">{initials}</span><TeacherColorLabel color={teacherLabelColorFromHex(teacher?.label_color)} size="sm">{name}</TeacherColorLabel>{teacherId !== lockedTeacherId && <button type="button" aria-label={`Remove ${name}`} onClick={() => onChange(existingSelected.filter((id) => id !== teacherId))} className="rounded-full text-slate-400 transition hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"><XCircle className="size-4" /></button>}</span>; })}
       {!existingSelected.length && <span className="text-sm text-slate-500">No Teachers selected yet.</span>}
     </div>
     {available.length > 0 && <Select value="" onValueChange={(id) => onChange([...existingSelected, id])}><SelectTrigger className="h-10 w-full rounded-xl border-dashed sm:w-52"><SelectValue placeholder="+ Add Teacher" /></SelectTrigger><SelectContent>{available.map((teacher) => <SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select>}
@@ -555,7 +583,7 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
         const signatures = classSlots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
         if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
         const keepsImportedMeeting = classPrefill && classSlots.some((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === classPrefill.importSource.providerAccountKey);
-        await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], teacherIds: classTeacherIds, weeklySlots: classSlots, ...(keepsImportedMeeting ? { importSource: classPrefill.importSource } : {}) }, setSaveStage);
+        await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], teacherIds: classTeacherIds, saveTeacherOrder: true, weeklySlots: classSlots, ...(keepsImportedMeeting ? { importSource: classPrefill.importSource } : {}) }, setSaveStage);
       } else await submit(values);
       onClose(true);
     } catch (err) {
@@ -1412,7 +1440,8 @@ function TeacherAddDialog({ submit, close, viewTeacher, editTeacher }: { submit:
 
 function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<string, unknown>; data: Data; submit: (payload: Record<string, unknown>, onStage?: (stage: string) => void) => Promise<unknown>; close: (saved?: boolean) => void }) {
   const classId = String(classRow.id);
-  const initialTeam = data.classTeachers.filter((row) => String(row.class_id) === classId).map((row) => String(row.teacher_id));
+  const scheduleEdited = useRef(false);
+  const initialTeam = displayTeam(data.classTeachers, classId).map((row) => String(row.teacher_id));
   const legacyTeacher = String(classRow.teacher_id ?? "");
   const [teacherIds, setTeacherIds] = useState<string[]>(initialTeam.length ? initialTeam : legacyTeacher ? [legacyTeacher] : []);
   const hasWeeklySlots = data.weeklySlots.some((row) => String(row.class_id) === classId);
@@ -1454,7 +1483,18 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
           !((prior.endDate && prior.endDate < slot.startDate) || (slot.endDate && slot.endDate < prior.startDate)))))) {
         throw new Error("Duplicate identical Weekly Slots are not allowed.");
       }
-      await submit({ action: "edit_class", classId: classRow.id, ...Object.fromEntries(new FormData(event.currentTarget)), startDate: slots.map((slot) => slot.startDate).sort()[0], teacherIds, weeklySlots: slots }, setSaveStage);
+      const fields = new FormData(event.currentTarget);
+      const orderOnly = !scheduleEdited.current && sameMembers(initialTeam, teacherIds)
+        && initialTeam.some((id, index) => id !== teacherIds[index])
+        && ["name", "subject", "notes"].every(key => fields.get(key) === String(classRow[key] ?? ""))
+        && calendarSyncEnabled === Boolean(classRow.calendar_sync_enabled)
+        && initialSlots.every((slot, i) => sameMembers(slot.teacherIds, slots[i]?.teacherIds ?? []));
+      if (orderOnly) {
+        await submit({ action: "reorder_class_teachers", classId, teacherIds });
+        close(true);
+        return;
+      }
+      await submit({ action: "edit_class", saveTeacherOrder: true, classId: classRow.id, ...Object.fromEntries(new FormData(event.currentTarget)), startDate: slots.map((slot) => slot.startDate).sort()[0], teacherIds, weeklySlots: slots }, setSaveStage);
       close(true);
     } catch (err) { setError(err instanceof ApiError && err.status >= 500 ? `Class save status could not be confirmed (${err.status}). Refresh Class details to check the saved schedule before retrying Save.` : err instanceof Error ? err.message : "Unable to edit Class."); } finally { setBusy(false); setSaveStage(""); }
   }
@@ -1463,7 +1503,7 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       {busy && <p role="status" className="text-sm text-slate-600 sm:col-span-2">{saveStage || "Saving Class and schedules…"}</p>}
       <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex items-center gap-3"><span className="grid size-8 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">1</span><h3 className="font-semibold text-slate-900">Basic Information</h3></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Class Name *" name="name" required defaultValue={String(classRow.name)} /><Field label="Subject *" name="subject" required defaultValue={String(classRow.subject)} /><label className="text-sm font-medium text-slate-700 sm:col-span-2">Notes (Optional)<Textarea name="notes" defaultValue={String(classRow.notes ?? "")} className="mt-2 min-h-16" /></label></div></section>
       <section className="space-y-4 rounded-2xl border border-slate-200 p-5 sm:col-span-2"><div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">2</span><h3 className="font-semibold text-slate-900">Teachers</h3></div><TeacherPicker label="Teaching Team" selected={teacherIds} teachers={data.teachers} lockedTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} onChange={(ids) => { setTeacherIds(ids); setSlots(slots.map((slot) => ({ ...slot, teacherIds: slot.teacherIds.filter((id) => ids.includes(id)) }))); }} /></section>
-      <WeeklyScheduleEditor slots={slots} setSlots={setSlots} teachers={data.teachers} team={teacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} zoomExpiry={zoomExpiry} />
+      <WeeklyScheduleEditor slots={slots} setSlots={(next) => { scheduleEdited.current = true; setSlots(next); }} teachers={data.teachers} team={teacherIds} preferredTeacherId={data.user.role === "TEACHER" ? data.user.teacherId : null} zoomExpiry={zoomExpiry} />
       <label className="flex items-center gap-3 text-sm font-medium text-slate-700 sm:col-span-2"><input type="hidden" name="calendarSyncEnabled" value={String(calendarSyncEnabled)} /><Checkbox checked={calendarSyncEnabled} onCheckedChange={(value) => setCalendarSyncEnabled(value === true)} /> Sync future lessons to Google Calendar</label>
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700 sm:col-span-2">{error}</p>}
       <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" onClick={() => close(false)}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>
@@ -2337,6 +2377,9 @@ function ReplacedLessonDialog({ classRow, original, replacement, post, close, vi
 }
 
 function ClassDetail({ classRow, teacherDisplay, teacherColor, data, post, refresh, close, schedule, scheduleReplacement, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent, onBulk }: { classRow: Record<string, unknown>; teacherDisplay: ReturnType<typeof buildTeacherDisplay>; teacherColor: TeacherLabelColor; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; refresh: () => Promise<boolean>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void; onBulk?: StudentBulkExecutor }) {
+  const detailTeacher = displayTeam(data.classTeachers, classRow.id)
+    .find(row => row.teacher_id && row.teacher_status !== "DISABLED");
+  const detailColor = detailTeacher ? teacherLabelColorFromHex(data.teachers.find(row => row.id === detailTeacher.teacher_id)?.label_color) : teacherColor;
   const removed = classRow.status === "REMOVED" || classRow.status === "ARCHIVED";
   const [zoomMeetingId, setZoomMeetingId] = useState(String(classRow.zoom_meeting_id ?? ""));
   const initialZoomState = !classRow.zoom_meeting_id ? "FAILED" : classRow.zoom_reconciliation_state === "PROVIDER_MISSING" ? "MISSING" : classRow.zoom_reconciliation_state === "SCHEDULE_MISMATCH" ? "FAILED" : "HEALTHY";
@@ -2524,7 +2567,7 @@ function ClassDetail({ classRow, teacherDisplay, teacherColor, data, post, refre
     <>
       <Dialog open onOpenChange={(value) => !value && close()}>
         <DialogContent data-class-lesson-details="true" className="max-h-[94vh] overflow-y-auto rounded-2xl sm:max-w-6xl">
-          <DialogHeader className="class-teacher-surface min-w-0 rounded-xl border p-4 pr-10 text-left" style={classTeacherStyle(teacherDisplay.team(classRow.id)[0]?.color ?? teacherColor)}>
+          <DialogHeader className="class-teacher-surface min-w-0 rounded-xl border p-4 pr-10 text-left" style={classTeacherStyle(detailColor)}>
             <DialogTitle className="flex flex-wrap items-center gap-2">
               <span className="class-teacher-icon rounded-lg p-2"><BookOpen className="size-5" aria-hidden="true" /></span>
               <span className="min-w-0 flex-1 wrap-anywhere">{String(classRow.name)}</span>
@@ -2532,7 +2575,7 @@ function ClassDetail({ classRow, teacherDisplay, teacherColor, data, post, refre
             </DialogTitle>
             <DialogDescription className="flex flex-wrap items-center gap-2 wrap-anywhere">
               {String(classRow.subject)}
-              <TeacherColorLabel color={teacherDisplay.team(classRow.id)[0]?.color ?? teacherColor}>{teacherDisplay.team(classRow.id)[0]?.name ?? String(classRow.teacher_name ?? "Unassigned")}</TeacherColorLabel>
+              <TeacherColorLabel color={detailColor}>{String(detailTeacher?.teacher_name ?? classRow.teacher_name ?? "Unassigned")}</TeacherColorLabel>
               {String(classRow.location ?? "No location")}
             </DialogDescription>
             <CalendarStatusBadge enabled={Boolean(classRow.calendar_sync_enabled)} status={classRow.calendar_sync_status ?? classRow.calendar_status} connected={Boolean(classRow.teacher_calendar_connected)} />

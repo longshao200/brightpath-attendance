@@ -144,6 +144,7 @@ export const classes = sqliteTable("classes", {
 ]);
 
 export const classTeachers = sqliteTable("class_teachers", {
+  displayOrder: integer("display_order"),
   classId: text("class_id").notNull().references(() => classes.id, { onDelete: "cascade" }),
   teacherId: text("teacher_id").notNull().references(() => teachers.id, { onDelete: "cascade" }),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
