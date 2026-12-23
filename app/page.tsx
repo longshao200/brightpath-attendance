@@ -1103,6 +1103,66 @@ function HistoryDetail({ session, records, close, edit }: { session: Record<stri
   );
 }
 
+function recordingList(value: unknown): Record<string, unknown>[] {
+  try { const parsed = JSON.parse(String(value ?? "[]")); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+}
+
+function malaysiaTime(value: unknown) {
+  const date = new Date(String(value));
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleTimeString("en-GB", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit" });
+}
+
+// Recording column of Attendance History. Zoom lessons fill in by themselves after Finalize;
+// other platforms, or a Zoom lesson with no cloud recording, take a pasted link.
+function RecordingCell({ row, open }: { row: Record<string, unknown>; open: (row: Record<string, unknown>) => void }) {
+  const status = String(row.recording_status ?? "");
+  const links = recordingList(row.recording_links);
+  if ((status === "READY" || status === "MANUAL") && links.length) return <div className="flex items-center gap-1">
+    {links.map((link, index) => <a key={index} href={String(link.url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-sm font-medium text-sky-800 hover:bg-sky-50 hover:underline"><Video className="size-4"/>{links.length > 1 ? `Part ${index + 1}` : "Watch"}</a>)}
+    <Button size="icon" variant="ghost" className="size-7" aria-label="Change recording link" title="Change recording link" onClick={() => open(row)}><Pencil className="size-3.5"/></Button>
+  </div>;
+  if (status === "REVIEW") return <Button size="sm" variant="outline" className="border-amber-300 text-amber-800" onClick={() => open(row)}>Choose recording</Button>;
+  if (status === "PENDING") return <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-slate-500"><LoaderCircle className="size-3.5 animate-spin"/> Waiting for Zoom</span>;
+  return <div className="flex items-center gap-2">
+    <Button size="sm" variant="ghost" onClick={() => open(row)}><Plus/> Add link</Button>
+    {status === "NO_ACCESS" && <span className="text-xs text-amber-700" title="BrightPath could not read this Zoom account's recordings.">Zoom access</span>}
+  </div>;
+}
+
+function RecordingLinkDialog({ session, save, close }: { session: Record<string, unknown>; save: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
+  const status = String(session.recording_status ?? "");
+  const candidates = recordingList(session.recording_candidates);
+  const current = status === "MANUAL" ? String(recordingList(session.recording_links)[0]?.url ?? "") : "";
+  const [url, setUrl] = useState(current);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function run(payload: Record<string, unknown>) {
+    setBusy(true); setError("");
+    try { await save({ sessionId: session.id, ...payload }); close(); }
+    catch (err) { setError(err instanceof Error ? err.message : "Unable to save the recording link."); }
+    finally { setBusy(false); }
+  }
+  return <Dialog open onOpenChange={(value) => !value && close()}><DialogContent className="rounded-2xl sm:max-w-lg">
+    <DialogHeader><DialogTitle>Recording</DialogTitle><DialogDescription>{String(session.class_name)} · {formatMalaysiaDate(session.lesson_date)} · {String(session.start_time)}–{String(session.end_time)}</DialogDescription></DialogHeader>
+    {status === "REVIEW" && candidates.length > 0 && <div className="space-y-2">
+      <p className="text-sm text-slate-600">Zoom has more than one recording near this lesson. Pick the one for this lesson.</p>
+      {candidates.map((candidate) => <button key={String(candidate.uuid)} disabled={busy} onClick={() => void run({ action: "choose_lesson_recording", recordingId: candidate.uuid })} className="flex w-full items-center justify-between rounded-xl border p-3 text-left text-sm hover:border-sky-300 hover:bg-sky-50 disabled:opacity-60">
+        <span className="font-medium">Started {malaysiaTime(candidate.startTime)}</span><span className="text-slate-500">{Number(candidate.durationMinutes) || "—"} min</span>
+      </button>)}
+      <p className="pt-2 text-xs text-slate-500">Or paste the right link below.</p>
+    </div>}
+    <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void run({ action: "save_lesson_recording_link", url }); }}>
+      <label className="block text-sm font-medium text-slate-700">Recording link<Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://" className="mt-2" inputMode="url" autoFocus={status !== "REVIEW"}/></label>
+      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        {current && <Button type="button" variant="ghost" className="mr-auto text-rose-700" disabled={busy} onClick={() => void run({ action: "save_lesson_recording_link", url: "" })}><Trash2/> Remove link</Button>}
+        <Button type="button" variant="outline" disabled={busy} onClick={close}>Cancel</Button>
+        <Button type="submit" disabled={busy || !url.trim()}>{busy ? <LoaderCircle className="animate-spin"/> : null} Save</Button>
+      </div>
+    </form>
+  </DialogContent></Dialog>;
+}
+
 function EditClosedAttendanceDialog({ session, records, save, close }: { session: Record<string, unknown>; records: Record<string, unknown>[]; save: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
   const rows = records.filter((record) => record.session_id === session.id);
   const [statuses, setStatuses] = useState<Record<string, string>>(() => Object.fromEntries(rows.map((row) => [String(row.student_id), attendanceStatus(row.status)])));
@@ -2640,6 +2700,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const [editSession, setEditSession] = useState<Record<string, unknown> | null>(null);
   const [historySession, setHistorySession] = useState<Record<string, unknown> | null>(null);
   const [closedAttendanceEdit, setClosedAttendanceEdit] = useState<Record<string, unknown> | null>(null);
+  const [recordingSession, setRecordingSession] = useState<Record<string, unknown> | null>(null);
   const [editTeacher, setEditTeacher] = useState<Record<string, unknown> | null>(null);
   const [selectedTeacher, setSelectedTeacher] = useState<Record<string, unknown> | null>(null);
   const [teacherActionTarget, setTeacherActionTarget] = useState<{ teacher: Record<string, unknown>; action: "remove" | "restore" } | null>(null);
@@ -3863,7 +3924,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
             <section>
               {historyContextClassId&&<Button className="mb-4" variant="outline" onClick={()=>{const row=findClass(historyContextClassId);setHistoryContextClassId(null);if(row)setSelectedClass(row)}}><ChevronLeft/> Back to Class Detail</Button>}
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Attendance History</h2><p className="mt-1 text-sm text-slate-500">Completed Attendance records. Detailed Attendance Sessions remain available through View.</p></div><AttendanceHistoryControls search={historySearch} classId={historyClassFilter} classes={allClassesForHistory} today={getMalaysiaDefaults().date} week={weekForDate(getMalaysiaDefaults().date)} month={historyMonth} start={historyStartDate} end={historyEndDate} formatRange={formatWeekRange} onSearchChange={setHistorySearch} onClassChange={setHistoryClassFilter} onMonthChange={setHistoryMonth} onRangeChange={(start, end) => { setHistoryStartDate(start); setHistoryEndDate(end); }}/></div>
-              {visibleHistory.length?<div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Lesson Type</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{visibleHistory.map((row)=><TableRow key={String(row.id)}><TableCell>{String(row.lesson_date)}</TableCell><TableCell className="font-medium">{String(row.class_name)}</TableCell><TableCell><StatusPill value={attendanceReportType(row.type)}/></TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setHistorySession(row)}><Eye/> View</Button><Button size="sm" variant="ghost" onClick={()=>setClosedAttendanceEdit(row)}><Pencil/> Edit</Button></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here."/>}
+              {visibleHistory.length?<div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Lesson Type</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Status</TableHead><TableHead>Recording</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{visibleHistory.map((row)=><TableRow key={String(row.id)}><TableCell>{String(row.lesson_date)}</TableCell><TableCell className="font-medium">{String(row.class_name)}</TableCell><TableCell><StatusPill value={attendanceReportType(row.type)}/></TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell><RecordingCell row={row} open={setRecordingSession}/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setHistorySession(row)}><Eye/> View</Button><Button size="sm" variant="ghost" onClick={()=>setClosedAttendanceEdit(row)}><Pencil/> Edit</Button></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here."/>}
             </section>
           )}
           {view === "reports" && <ReportsPanel onRun={()=>setReportResults(true)} onBack={()=>setReportResults(false)} results={reportResults} data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
@@ -3902,6 +3963,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         />
       )}
       {editSession && <EditSessionDialog session={editSession} data={data} post={post} close={() => { setEditSession(null); restoreClassContext(); }} />} {historySession && <HistoryDetail session={historySession} records={data.historyRecords} edit={()=>{setClosedAttendanceEdit(historySession);setHistorySession(null);}} close={() => { setHistorySession(null); restoreClassContext(); }} />}
+      {recordingSession && <RecordingLinkDialog key={String(recordingSession.id)} session={recordingSession} save={post} close={()=>setRecordingSession(null)}/>}
       {closedAttendanceEdit && <EditClosedAttendanceDialog session={closedAttendanceEdit} records={data.historyRecords} save={post} close={()=>{setClosedAttendanceEdit(null);}}/>}
 
       {editTeacher && (

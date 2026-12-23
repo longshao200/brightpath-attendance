@@ -1,7 +1,7 @@
 {
   "version": 1,
   "project_ref": "gglcsbjuctkumorhlqsw",
-  "schema_sha256": "92b1fb8bdcbd68ce0a30732dda91754af00c93df0a1322b0223d7ffbf9f3121c",
+  "schema_sha256": "ece1b6bcd2c0dcae9498b3f3c512d866b9ab1c74d386d4ac9e41ab579da11267",
   "migrations": [
     {
       "tag": "0000_true_the_phantom",
@@ -207,6 +207,11 @@
       "tag": "0040_class_teacher_display_order",
       "kind": "journal",
       "sha256": "7e32148d5b173164bc8134f4a434fcb43462ac66c8400fbad236668b30cf6895"
+    },
+    {
+      "tag": "0041_lesson_recordings",
+      "kind": "journal",
+      "sha256": "ef29bb342e6f611e9bcb416a27ff63bd9487dfc41ce52e85979daf424fa84d2b"
     }
   ],
   "journal": [
@@ -389,6 +394,11 @@
       "idx": 35,
       "tag": "0040_class_teacher_display_order",
       "when": 1797984000000
+    },
+    {
+      "idx": 36,
+      "tag": "0041_lesson_recordings",
+      "when": 1798070400000
     }
   ],
   "corrections": [

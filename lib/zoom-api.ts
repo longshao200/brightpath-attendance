@@ -143,7 +143,7 @@ async function zoomRequest<T>(providerAccountKey: ZoomProviderAccountKey, path: 
   }); } finally {
     // Never log paths, IDs, query strings, links, tokens or provider bodies.
     console.info("brightpath_zoom_http_timing", { providerAccountKey,
-      method: init.method ?? "GET", resource: path.startsWith('/users?') ? 'users' : path.startsWith('/users/') ? 'host_meetings' : 'meeting',
+      method: init.method ?? "GET", resource: path.startsWith('/users?') ? 'users' : path.startsWith('/users/') ? 'host_meetings' : path.includes('/recordings') ? 'recording' : path.startsWith('/past_meetings/') ? 'past_meeting' : 'meeting',
       occurrence: path.includes('occurrence_id='), status, duration_ms: Math.round(performance.now() - started) });
   }
 }
@@ -289,6 +289,27 @@ export async function createZoomMeeting(providerAccountKey: ZoomProviderAccountK
     }),
   });
   return { status: result.status, data: safeMeeting(result.data) };
+}
+
+/** Meeting UUIDs that start with "/" or contain "//" must be encoded twice. */
+export function zoomMeetingPathId(id: string) {
+  return id.startsWith("/") || id.includes("//") ? encodeURIComponent(encodeURIComponent(id)) : encodeURIComponent(id);
+}
+
+/** Read-only: every past instance (actual start) of one meeting ID. */
+export async function listPastMeetingInstances(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: string) {
+  const result = await zoomRequest<{ meetings?: { uuid?: unknown; start_time?: unknown }[] }>(providerAccountKey, `/past_meetings/${zoomMeetingPathId(meetingId)}/instances`, token, { cache: "no-store" });
+  return (result.data?.meetings ?? [])
+    .filter((m): m is { uuid: string; start_time: string } => typeof m.uuid === "string" && typeof m.start_time === "string")
+    .map(m => ({ uuid: m.uuid, startTime: m.start_time }));
+}
+
+/** Read-only: the cloud recording of one meeting instance (UUID), or of the latest instance for a meeting ID. */
+export async function getZoomMeetingRecording(providerAccountKey: ZoomProviderAccountKey, token: string, uuidOrMeetingId: string) {
+  const result = await zoomRequest<{ uuid?: unknown; start_time?: unknown; duration?: unknown; share_url?: unknown }>(providerAccountKey, `/meetings/${zoomMeetingPathId(uuidOrMeetingId)}/recordings`, token, { cache: "no-store" });
+  const data = result.data ?? {};
+  if (typeof data.uuid !== "string" || typeof data.start_time !== "string" || typeof data.share_url !== "string" || !data.share_url.startsWith("https://")) return null;
+  return { uuid: data.uuid, startTime: data.start_time, durationMinutes: typeof data.duration === "number" ? data.duration : 0, shareUrl: data.share_url };
 }
 
 export async function getZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number, options: { showPreviousOccurrences?: boolean } = {}) {
