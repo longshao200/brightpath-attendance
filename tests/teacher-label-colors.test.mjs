@@ -234,9 +234,9 @@ test('Teachers Management, Classes, Timetable and Zoom pages share one teacher_i
   for (const header of ['Teacher', 'Email', 'Phone', 'Classes', 'Status', 'Last Access (MYT)']) assert.ok(teachersView.includes(`<TableHead>${header}</TableHead>`), header);
   const classesView = page.slice(page.indexOf('{view === "classes" && ('), page.indexOf('{view === "attendance" && ('));
   assert.match(classesView, /const team = teacherDisplay\.members\(c\.id\);/);
-  assert.match(classesView, /const lead = team\.find\(\(member\) => !member\.placeholder\) \?\? team\[0\];/, 'first real Teacher, skipping the placeholder account');
+  assert.match(classesView, /const lead = team\[0\];/, 'use saved order including placeholders');
   assert.match(classesView, /const teacherColor = lead\?\.color \?\? teacherColorFor\(c\.teacher_id\);/);
-  assert.match(classesView, /style=\{classToneStyle\(teacherColor\)\}/, 'Class card surface follows the first real Teacher colour');
+  assert.match(classesView, /style=\{classToneStyle\(teacherColor\)\}/, 'Class card surface follows the first Teacher colour');
   assert.match(classesView, /<TeacherAvatar color=\{teacherColor\} name=\{teacherName\} \/>/);
   assert.doesNotMatch(classesView, /team\.map\(/, 'only one Teacher is shown on the card');
   assert.match(classesView, /\{removed && <StatusPill value="ARCHIVED" \/>\}/);
@@ -333,4 +333,25 @@ test('Class cards and Zoom Schedule share the same 78%-white teacher surface for
   assert.match(dark, /background-color:\s*color-mix\(in srgb, var\(--class-tint\) 22%, #ffffff\)/);
   assert.doesNotMatch(css, /class-teacher-surface \{\s*background-color: color-mix\([^\n]*44%/);
   assert.doesNotMatch(css, /zoom-teacher-surface \{\s*background-color: color-mix\([^\n]*54%/);
+});
+
+test('saved team order drives cards and lessons even with a stale owner', () => {
+  const teachers = [{id:'trial', label_placeholder:true, label_color:'#BBDEFB'}, {id:'nc',label_color:'#FFF59D'}];
+  const colors = buildTeacherLabelColorIndex(teachers);
+  for (const first of ['trial','nc']) {
+    const other = first === 'nc' ? 'trial' : 'nc';
+    const display = buildTeacherDisplay({teachers,
+      weeklySlots:[{id:'s',class_id:'c',assignment_mode:'TEAM'}],
+      classTeachers:[other,first].map((teacher_id,i)=>({class_id:'c',teacher_id,display_order:1-i}))
+    }, id=>teacherLabelColor(colors,id));
+    const row = {class_id:'c',class_slot_id:'s',type:'REGULAR',teacher_id:other};
+    assert.equal(display.members('c')[0].id, first);
+    assert.equal(display.lesson(row)[0].id, first);
+    assert.equal(display.lesson(row)[0].color.background, teachers.find(t=>t.id===first).label_color);
+    assert.equal(display.lesson({...row,substitute_teacher_id:other})[0].id, other);
+    for (const type of ['EXTRA','REPLACEMENT']) {
+      assert.equal(display.lesson({...row,type,team_assignment:1})[0].id, first);
+      assert.equal(display.lesson({...row,type,team_assignment:0})[0].id, other);
+    }
+  }
 });

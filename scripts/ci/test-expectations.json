@@ -1338,8 +1338,8 @@
       "todo": 0
     },
     "tests/teacher-label-colors.test.mjs": {
-      "tests": 19,
-      "passed": 19,
+      "tests": 20,
+      "passed": 20,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
