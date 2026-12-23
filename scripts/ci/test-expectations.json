@@ -1898,8 +1898,8 @@
       "todo": 0
     },
     "tests/zoom-extra-loan.test.mjs": {
-      "tests": 28,
-      "passed": 28,
+      "tests": 30,
+      "passed": 30,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

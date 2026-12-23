@@ -58,22 +58,52 @@ async function read<T>(db: ApplicationDatabase, id: string): Promise<T | null> {
   return row ? JSON.parse(String(row.metadata)) as T : null;
 }
 
-export async function resolveExtraZoomSeries(db: ApplicationDatabase, classId: string, selectedSlotId?: string): Promise<Series> {
-  const { results: slots } = await db.prepare("SELECT id,platform_type FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE'").bind(classId).all<Row>();
+async function slotMeeting(db: ApplicationDatabase, classId: string, slotId: string) {
+  const { results } = await db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id
+    FROM class_slot_provider_mappings pm JOIN zoom_class_mappings m ON m.class_id=? AND m.provider_account_key=pm.provider_account_key
+    AND ((m.class_slot_id=pm.slot_id AND m.zoom_meeting_id=pm.external_resource_id)
+      OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||pm.slot_id)
+    WHERE pm.slot_id=? AND pm.provider='ZOOM' AND pm.status='ACTIVE' AND m.disposition='LINKED'`).bind(classId, slotId).all<Row>();
+  return results;
+}
+
+// Owner decision 2026-12-23: a Class has one Zoom meeting, so an Extra no longer asks for a Weekly Slot. With
+// several Zoom slots on that one meeting, the Extra borrows the nearest Regular after it, whichever slot it is on.
+async function nearestLoanSlot(db: ApplicationDatabase, classId: string, slotIds: string[], target?: Row) {
+  const { results } = await db.prepare(`SELECT li.* FROM lesson_instances li WHERE li.class_id=? AND li.type='REGULAR'
+    AND li.class_slot_id IN (${slotIds.map(() => '?').join(',')}) AND ${loanRules} AND li.lesson_date>?
+    ORDER BY li.lesson_date,li.start_time,li.id`).bind(classId, ...slotIds, today()).all<Row>();
+  let after = -Infinity;
+  try { if (target) after = endOf(schedule(target)); } catch { /* the request's own time check reports this */ }
+  const nearest = results.find(row => { try { return Date.parse(schedule(row).startTime) > after; } catch { return false; } });
+  return String(nearest?.class_slot_id ?? slotIds[0]);
+}
+
+export async function resolveExtraZoomSeries(db: ApplicationDatabase, classId: string, selectedSlotId?: string, target?: Row): Promise<Series> {
+  const { results: slots } = await db.prepare("SELECT id,platform_type FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' ORDER BY id").bind(classId).all<Row>();
   const zoomSlots = slots.filter(slot => slot.platform_type === 'ZOOM' && (!selectedSlotId || slot.id === selectedSlotId));
-  if ((slots.length || selectedSlotId) && zoomSlots.length !== 1) {
+  if (selectedSlotId ? zoomSlots.length !== 1 : slots.length > 0 && !zoomSlots.length) {
     return blocked('Select one active Zoom Weekly Slot for the Extra lesson.');
   }
-  const slotId = zoomSlots.length ? String(zoomSlots[0].id) : null;
-  const { results: mappings } = slotId
-    ? await db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id
-        FROM class_slot_provider_mappings pm JOIN zoom_class_mappings m ON m.class_id=? AND m.provider_account_key=pm.provider_account_key
-        AND ((m.class_slot_id=pm.slot_id AND m.zoom_meeting_id=pm.external_resource_id)
-          OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||pm.slot_id)
-        WHERE pm.slot_id=? AND pm.provider='ZOOM' AND pm.status='ACTIVE' AND m.disposition='LINKED'`).bind(classId, slotId).all<Row>()
-    : await db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id FROM zoom_class_mappings m
+  let slotId = zoomSlots.length ? String(zoomSlots[0].id) : null;
+  if (zoomSlots.length > 1) {
+    const all = zoomSlots.map(slot => String(slot.id));
+    const meetings = await Promise.all(all.map(id => slotMeeting(db, classId, id)));
+    // A Zoom slot with no linked meeting has nothing to lend, so it is left out; any two different meetings block.
+    const ids = all.filter((_, index) => meetings[index].length > 0);
+    const linked = meetings.filter(rows => rows.length > 0);
+    const identity = (rows: Row[]) => rows.length === 1 ? JSON.stringify([rows[0].provider_account_key, String(rows[0].zoom_meeting_id ?? ''), String(rows[0].zoom_host_id ?? '')]) : '';
+    if (!linked.length) return blocked('Repair the missing or ambiguous Class Zoom mapping before approving this Extra.');
+    if (!identity(linked[0]) || linked.some(rows => identity(rows) !== identity(linked[0]))) {
+      return blocked('This Class has more than one Zoom meeting. Fix the Class Zoom setup before scheduling an Extra.');
+    }
+    slotId = ids.length === 1 ? ids[0] : await nearestLoanSlot(db, classId, ids, target);
+  }
+  const mappings = slotId
+    ? await slotMeeting(db, classId, slotId)
+    : (await db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id FROM zoom_class_mappings m
         JOIN classes c ON c.id=m.class_id AND c.platform_type='ZOOM'
-        WHERE m.class_id=? AND m.class_slot_id IS NULL AND m.disposition='LINKED'`).bind(classId).all<Row>();
+        WHERE m.class_id=? AND m.class_slot_id IS NULL AND m.disposition='LINKED'`).bind(classId).all<Row>()).results;
   if (mappings.length !== 1) return blocked('Repair the missing or ambiguous Class Zoom mapping before approving this Extra.');
   const { provider_account_key: account, zoom_meeting_id: id, zoom_host_id: host } = mappings[0];
   const meetingId = String(id ?? ''), hostId = String(host ?? '');
@@ -124,10 +154,11 @@ const noReplacement = `NOT EXISTS (SELECT 1 FROM lesson_instances repl WHERE rep
     AND (req.original_lesson_id=li.id OR (req.original_lesson_id IS NULL AND req.class_id=li.class_id AND req.original_occurrence_date=li.lesson_date)))
   AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.id='zoom-restored-provider:'||li.id)`;
 const eligibleSource = `${matchingSlot} AND ${completedSource} AND ${noReplacement}`;
-const loanSource = `${matchingSlot} AND li.status='ACTIVE' AND li.substitute_teacher_id IS NULL
+const loanRules = `li.status='ACTIVE' AND li.substitute_teacher_id IS NULL
   AND (li.platform_type IS NULL OR li.platform_type='ZOOM')
   AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id)
   AND ${noReplacement}`;
+const loanSource = `${matchingSlot} AND ${loanRules}`;
 const sourceParams = (booking: Row, series: Series) => [booking.class_id, series.slotId, series.slotId];
 
 async function meeting(resource: Series) {
