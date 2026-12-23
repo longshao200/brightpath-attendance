@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     994149.874923,
-    992096.4864269997
+    993593.2405159997
   ],
   "timingsMs": {
     "tests/zoom-restore-native-time.test.mjs": 109398.78901,
@@ -291,7 +291,8 @@
     "tests/final-consolidation.test.mjs": 7.991516,
     "tests/zoom-lesson-detail-merge.test.mjs": 7.533367,
     "tests/zoom-extra-cancelled-slot-release.test.mjs": 7251.050444,
-    "tests/class-teacher-order.test.mjs": 195.184438
+    "tests/class-teacher-order.test.mjs": 195.184438,
+    "tests/zoom-schedule-smooth-cancel.test.mjs": 1496.754089
   },
   "shards": [
     [
@@ -583,7 +584,8 @@
       "tests/zoom-schedule-lesson-actions.test.mjs",
       "tests/zoom-schedule-performance-regression.test.mjs",
       "tests/zoom-slot-reconciliation.test.mjs",
-      "tests/class-teacher-order.test.mjs"
+      "tests/class-teacher-order.test.mjs",
+      "tests/zoom-schedule-smooth-cancel.test.mjs"
     ]
   ]
 }

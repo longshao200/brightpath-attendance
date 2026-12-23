@@ -142,7 +142,7 @@ type ProviderMeeting = Awaited<ReturnType<typeof meeting>>;
 const SETTLE_READS = 3;
 const SETTLE_MS = 1500;
 const activeAt = (data: ProviderMeeting, resource: Resource, at: Schedule) => (zoomOccurrenceRows(data, resource) ?? [])
-  .filter(row => typeof row.start_time === 'string' && Date.parse(row.start_time) === Date.parse(at.startTime)
+  .filter((row: Record<string, unknown>) => typeof row.start_time === 'string' && Date.parse(row.start_time) === Date.parse(at.startTime)
     && !['deleted', 'cancelled'].includes(String(row.status).toLowerCase())).length;
 async function settledMeeting(resource: Resource, from: Schedule, to: Schedule) {
   let data = await meeting(resource);
