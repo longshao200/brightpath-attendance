@@ -16,6 +16,7 @@ import { syncLessonToGoogle, deleteOwnedFutureGoogleEvent } from "../lib/google-
 import { deliverZoomNotification, usableNotificationEmail } from "../lib/zoom-notification-delivery";
 import { notifyApprovedZoomBooking } from "../lib/zoom-approval-email";
 import { finalizeDueQrAttendance } from "../lib/attendance-auto-finalize";
+import { runZoomRecordingChecks } from "../lib/lesson-recording-zoom";
 import { processDueReminders, stagingEmailConfiguration } from "../lib/email-notifications";
 import { maintainRegularLessonWindow } from "../lib/regular-lesson-materialization";
 import { currentMalaysiaDate } from "../lib/regular-lesson-dates.mjs";
@@ -192,6 +193,10 @@ const worker = {
       const capture=await captureUpdateRecipients(db,"/api/app",body,env.BRIGHTPATH_DATABASE === "postgres");
       await publishCommittedUpdate(db,env,capture,body,{ok:true},Date.now());
     }).catch(()=>console.error("scheduled_task_failed",{task:"attendance_auto_finalize"})));
+    // Finalized Zoom lessons: look up their cloud recording (read-only) every 5 minutes.
+    // Never part of finalizing attendance, so a Zoom failure cannot block it.
+    if (archiveMinute % 5 === 0 && (env.ZOOM_ACCOUNT_ID || env.ZOOM_ACCOUNT_2_ACCOUNT_ID || env.ZOOM_ACCOUNT_3_ACCOUNT_ID || env.ZOOM_ACCOUNT_4_ACCOUNT_ID))
+      ctx.waitUntil(runZoomRecordingChecks(db).catch(() => console.error("scheduled_task_failed", { task: "lesson_recording_checks" })));
     // A cancelled Zoom Replacement whose original Regular could not be restored yet is retried here (the job runs every
     // 5 minutes) until it is restored or can no longer be restored. Restored lessons refresh the affected views.
     if (archiveMinute % 5 === 0 && (env.ZOOM_ACCOUNT_ID || env.ZOOM_ACCOUNT_2_ACCOUNT_ID || env.ZOOM_ACCOUNT_3_ACCOUNT_ID || env.ZOOM_ACCOUNT_4_ACCOUNT_ID)) ctx.waitUntil(retryBlockedReplacementSources(db, {

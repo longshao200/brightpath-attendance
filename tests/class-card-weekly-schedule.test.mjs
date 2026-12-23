@@ -59,7 +59,7 @@ for (const role of ['MAIN_ADMIN', 'TEACHER']) test(`actual Class card shows one 
   assert.deepEqual(opened, ['c1']);
 });
 
-test('a Class with many Teachers shows only its first real Teacher, skipping the shared placeholder account', () => {
+test('a Class with many Teachers shows only its first Teacher even when it is a placeholder', () => {
   const colors = buildTeacherLabelColorIndex([{ id: 'trial', label_color: '#BBDEFB' }, { id: 'khor', label_color: '#2E1065' }, { id: 'foo', label_color: '#EF5350' }]);
   const colorFor = (id) => teacherLabelColor(colors, id);
   const oneSlot = [{ id: 'wed', class_id: 'm', status: 'ACTIVE', start_date: '2027-01-06', start_time: '20:00', end_time: '21:30', assignment_mode: 'TEAM' }];
@@ -71,9 +71,9 @@ test('a Class with many Teachers shows only its first real Teacher, skipping the
   const render = component(source, { ...primitives(source), teacherDisplay, classToneStyle, classWeeklySchedule, linkedPlatformLabel, data: { ...data, weeklySlots: oneSlot }, user: { role: 'MAIN_ADMIN' }, openClassDetail: () => {}, teacherColorFor: colorFor }, 'ClassCard');
   const tree = render({ id: 'm', name: '23/12 高二商业学试课【许老师】', subject: '商业学', status: 'ACTIVE', teacher_id: 'trial', platform_type: 'ZOOM' });
   const all = text(tree);
-  assert.equal(text(elements(tree).find((node) => node.props?.['data-class-teacher'])), 'KHOR RUI EN');
-  assert.equal(tree.props.style['--class-tint'], '#2E1065', 'colour follows the first real Teacher');
-  for (const hidden of ['FOO VYAN', 'Trial Class试课', 'Teaching Team', 'Lead']) assert.ok(!all.includes(hidden), hidden);
+  assert.equal(text(elements(tree).find((node) => node.props?.['data-class-teacher'])), 'Trial Class试课');
+  assert.equal(tree.props.style['--class-tint'], '#BBDEFB', 'colour follows saved order');
+  for (const hidden of ['FOO VYAN', 'KHOR RUI EN', 'Teaching Team', 'Lead']) assert.ok(!all.includes(hidden), hidden);
   assert.equal(elements(tree).filter((node) => node.type === 'TeacherAvatar').length, 1);
   assert.deepEqual(elements(tree).filter((node) => node.type === 'li').map(text), ['Wednesday20:00–21:30']);
   const solo = render({ id: 'solo', name: 'BA', subject: 'Math', status: 'ACTIVE', teacher_id: 'trial' });

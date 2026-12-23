@@ -272,7 +272,14 @@
       "idx": 38,
       "version": "7",
       "when": 1798243200000,
-      "tag": "0043_removed_attendance",
+      "tag": "0043_lesson_recordings",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798329600000,
+      "tag": "0044_removed_attendance",
       "breakpoints": true
     }
   ]

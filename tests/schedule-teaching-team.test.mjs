@@ -126,9 +126,9 @@ test('PostgreSQL migration adds the flag without backfill and ties it to a missi
   assert.match(sql, /\(team_assignment = 0 AND teacher_id IS NOT NULL\) OR \(team_assignment = 1 AND teacher_id IS NULL\)/);
   assert.doesNotMatch(sql, /\bUPDATE\b/);
   const journal = JSON.parse(await read('drizzle-postgres/meta/_journal.json')).entries;
-  const tags = journal.map(entry => entry.tag);
-  assert.ok(tags.includes('0042_one_off_teaching_team'));
-  assert.equal(tags.indexOf('0042_one_off_teaching_team'), tags.indexOf('0041_zoom_account_logins') + 1);
+  const position = journal.findIndex(entry => entry.tag === '0042_one_off_teaching_team');
+  assert.ok(position > 0);
+  assert.equal(journal[position - 1].tag, '0041_zoom_account_logins');
 });
 
 test('Zoom Slot Request: Teaching Team is stored as the team, authorized against the Class team, and carried into the approved lesson', async () => {

@@ -94,43 +94,36 @@ export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[
     if (placeholders.has(chip.id)) chip.placeholder = true;
     return chip;
   }
-  // The API orders class_teachers by created_at then teacher_id.
-  // Keep only the first active assignment for each Class.
-  for (const member of data.classTeachers) {
+  // Build one ordered roster for Class cards and all lesson views.
+  const ordered = [...data.classTeachers].sort((a, b) =>
+    Number(a.display_order ?? Infinity) - Number(b.display_order ?? Infinity));
+  for (const member of ordered) {
     if (!member.teacher_id || member.teacher_status === "DISABLED") continue;
     const key = String(member.class_id);
-    if (teams.has(key)) continue;
-    teams.set(key, new Map([[String(member.teacher_id), chip(member.teacher_id, member.teacher_name)]]));
+    const roster = teams.get(key) ?? new Map<string, TeacherChip>();
+    const id = String(member.teacher_id);
+    if (!roster.has(id)) roster.set(id, chip(id, member.teacher_name));
+    teams.set(key, roster);
   }
   function team(id: unknown): TeacherChip[] {
-    const first = teams.get(String(id))?.values().next().value as TeacherChip | undefined;
+    const first = teams.get(String(id))?.values().next().value;
     return first ? [first] : [];
   }
   function lesson(row: Row): TeacherChip[] {
     if (row.substitute_teacher_id) return [chip(row.substitute_teacher_id, row.substitute_teacher_name)];
-    if (row.teacher_id) return [chip(row.teacher_id, row.teacher_name)];
     const slot = slots.get(String(row.class_slot_id));
     const oneOffTeam = row.type !== "REGULAR" && Number(row.team_assignment ?? 0) === 1;
     if (oneOffTeam || (row.type === "REGULAR" && slot?.assignment_mode === "TEAM" && slot.class_id === row.class_id)) {
       const members = team(row.class_id);
       if (members.length) return members;
-      return [chip(null, "Teaching Team")];
+      if (!row.teacher_id) return [chip(null, "Teaching Team")];
     }
+    if (row.teacher_id) return [chip(row.teacher_id, row.teacher_name)];
     return [chip(null, row.teacher_name)];
   }
   /** Every active Teacher of the Class, in the same display order Class Detail uses. */
   function members(classId: unknown): TeacherChip[] {
-    const seen = new Set<string>();
-    return data.classTeachers
-      .filter(row => String(row.class_id) === String(classId))
-      .sort((a, b) => Number(a.display_order ?? Infinity) - Number(b.display_order ?? Infinity))
-      .filter(row => {
-        const id = String(row.teacher_id ?? "");
-        if (!row.teacher_id || row.teacher_status === "DISABLED" || seen.has(id)) return false;
-        seen.add(id);
-        return true;
-      })
-      .map(row => chip(row.teacher_id, row.teacher_name));
+    return Array.from(teams.get(String(classId))?.values() ?? []);
   }
   /** Who teaches one weekly slot: its own Teacher, or the whole Class team for a Teaching Team slot. */
   function slot(slotId: unknown): { team: boolean; teachers: TeacherChip[] } {

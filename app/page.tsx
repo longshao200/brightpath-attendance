@@ -1108,7 +1108,7 @@ function HistoryDetail({ session, records, close, edit }: { session: Record<stri
 
 // Attendance History table. Main Admin can select rows to Remove, and see Removed rows to Restore.
 // Teachers see the same table without checkboxes, Remove or the Removed view.
-function AttendanceHistoryTable({ rows, removedRows, isAdmin, onView, onEdit, onRemove, onRestore }: {
+function AttendanceHistoryTable({ rows, removedRows, isAdmin, onView, onEdit, onRemove, onRestore, onRecording }: {
   rows: Record<string, unknown>[];
   removedRows: Record<string, unknown>[];
   isAdmin: boolean;
@@ -1116,6 +1116,7 @@ function AttendanceHistoryTable({ rows, removedRows, isAdmin, onView, onEdit, on
   onEdit: (row: Record<string, unknown>) => void;
   onRemove: (ids: string[]) => Promise<void>;
   onRestore: (ids: string[]) => Promise<void>;
+  onRecording: (row: Record<string, unknown>) => void;
 }) {
   const [showRemoved, setShowRemoved] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -1151,7 +1152,7 @@ function AttendanceHistoryTable({ rows, removedRows, isAdmin, onView, onEdit, on
     </div>}
     {list.length ? <div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow>
       {isAdmin && <TableHead className="w-10"><Checkbox aria-label="Select all shown" checked={allChosen} disabled={!selectable.length || busy} onCheckedChange={(on) => setSelected(current => on === true ? [...new Set([...current, ...selectable.map(row => String(row.id))])] : current.filter(id => !visibleIds.has(id)))}/></TableHead>}
-      <TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Lesson Type</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>{removedView ? "Removed" : "Status"}</TableHead><TableHead className="text-right">Actions</TableHead>
+      <TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Lesson Type</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>{removedView ? "Removed" : "Status"}</TableHead>{!removedView && <TableHead>Recording</TableHead>}<TableHead className="text-right">Actions</TableHead>
     </TableRow></TableHeader><TableBody>{list.map((row) => {
       const id = String(row.id), again = removedView && Number(row.recorded_again) === 1;
       return <TableRow key={id} data-state={chosen.includes(id) ? "selected" : undefined}>
@@ -1159,6 +1160,7 @@ function AttendanceHistoryTable({ rows, removedRows, isAdmin, onView, onEdit, on
         <TableCell>{String(row.lesson_date ?? "—")}</TableCell><TableCell className="font-medium">{String(row.class_name ?? "—")}</TableCell><TableCell><StatusPill value={attendanceReportType(row.type)}/></TableCell>
         <TableCell className="whitespace-nowrap">{String(row.start_time ?? "")}–{String(row.end_time ?? "")}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell>
         <TableCell>{removedView ? <span className="whitespace-nowrap text-sm text-slate-600">{formatMalaysiaDateTime(row.removed_at)}</span> : <StatusPill value="COMPLETED"/>}</TableCell>
+        {!removedView && <TableCell><RecordingCell row={row} open={onRecording}/></TableCell>}
         <TableCell><div className="flex justify-end gap-1">{removedView
           ? (again ? <span className="px-2 text-xs text-slate-500" title="This lesson was recorded again, so this Attendance cannot come back.">Recorded again</span>
             : <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(onRestore, [id])}><RotateCcw/> Restore</Button>)
@@ -1176,6 +1178,66 @@ function AttendanceHistoryTable({ rows, removedRows, isAdmin, onView, onEdit, on
         <Button variant="destructive" disabled={busy} onClick={() => void run(onRemove, confirming.map(row => String(row.id)))}>{busy ? <LoaderCircle className="animate-spin"/> : <Trash2/>} Remove</Button></div>
     </DialogContent></Dialog>}
   </>;
+}
+
+function recordingList(value: unknown): Record<string, unknown>[] {
+  try { const parsed = JSON.parse(String(value ?? "[]")); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+}
+
+function malaysiaTime(value: unknown) {
+  const date = new Date(String(value));
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleTimeString("en-GB", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit" });
+}
+
+// Recording column of Attendance History. Zoom lessons fill in by themselves after Finalize;
+// other platforms, or a Zoom lesson with no cloud recording, take a pasted link.
+function RecordingCell({ row, open }: { row: Record<string, unknown>; open: (row: Record<string, unknown>) => void }) {
+  const status = String(row.recording_status ?? "");
+  const links = recordingList(row.recording_links);
+  if ((status === "READY" || status === "MANUAL") && links.length) return <div className="flex items-center gap-1">
+    {links.map((link, index) => <a key={index} href={String(link.url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-sm font-medium text-sky-800 hover:bg-sky-50 hover:underline"><Video className="size-4"/>{links.length > 1 ? `Part ${index + 1}` : "Watch"}</a>)}
+    <Button size="icon" variant="ghost" className="size-7" aria-label="Change recording link" title="Change recording link" onClick={() => open(row)}><Pencil className="size-3.5"/></Button>
+  </div>;
+  if (status === "REVIEW") return <Button size="sm" variant="outline" className="border-amber-300 text-amber-800" onClick={() => open(row)}>Choose recording</Button>;
+  if (status === "PENDING") return <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-slate-500"><LoaderCircle className="size-3.5 animate-spin"/> Waiting for Zoom</span>;
+  return <div className="flex items-center gap-2">
+    <Button size="sm" variant="ghost" onClick={() => open(row)}><Plus/> Add link</Button>
+    {status === "NO_ACCESS" && <span className="text-xs text-amber-700" title="BrightPath could not read this Zoom account's recordings.">Zoom access</span>}
+  </div>;
+}
+
+function RecordingLinkDialog({ session, save, close }: { session: Record<string, unknown>; save: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
+  const status = String(session.recording_status ?? "");
+  const candidates = recordingList(session.recording_candidates);
+  const current = status === "MANUAL" ? String(recordingList(session.recording_links)[0]?.url ?? "") : "";
+  const [url, setUrl] = useState(current);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function run(payload: Record<string, unknown>) {
+    setBusy(true); setError("");
+    try { await save({ sessionId: session.id, ...payload }); close(); }
+    catch (err) { setError(err instanceof Error ? err.message : "Unable to save the recording link."); }
+    finally { setBusy(false); }
+  }
+  return <Dialog open onOpenChange={(value) => !value && close()}><DialogContent className="rounded-2xl sm:max-w-lg">
+    <DialogHeader><DialogTitle>Recording</DialogTitle><DialogDescription>{String(session.class_name)} · {formatMalaysiaDate(session.lesson_date)} · {String(session.start_time)}–{String(session.end_time)}</DialogDescription></DialogHeader>
+    {status === "REVIEW" && candidates.length > 0 && <div className="space-y-2">
+      <p className="text-sm text-slate-600">Zoom has more than one recording near this lesson. Pick the one for this lesson.</p>
+      {candidates.map((candidate) => <button key={String(candidate.uuid)} disabled={busy} onClick={() => void run({ action: "choose_lesson_recording", recordingId: candidate.uuid })} className="flex w-full items-center justify-between rounded-xl border p-3 text-left text-sm hover:border-sky-300 hover:bg-sky-50 disabled:opacity-60">
+        <span className="font-medium">Started {malaysiaTime(candidate.startTime)}</span><span className="text-slate-500">{Number(candidate.durationMinutes) || "—"} min</span>
+      </button>)}
+      <p className="pt-2 text-xs text-slate-500">Or paste the right link below.</p>
+    </div>}
+    <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void run({ action: "save_lesson_recording_link", url }); }}>
+      <label className="block text-sm font-medium text-slate-700">Recording link<Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://" className="mt-2" inputMode="url" autoFocus={status !== "REVIEW"}/></label>
+      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        {current && <Button type="button" variant="ghost" className="mr-auto text-rose-700" disabled={busy} onClick={() => void run({ action: "save_lesson_recording_link", url: "" })}><Trash2/> Remove link</Button>}
+        <Button type="button" variant="outline" disabled={busy} onClick={close}>Cancel</Button>
+        <Button type="submit" disabled={busy || !url.trim()}>{busy ? <LoaderCircle className="animate-spin"/> : null} Save</Button>
+      </div>
+    </form>
+  </DialogContent></Dialog>;
 }
 
 function EditClosedAttendanceDialog({ session, records, save, close }: { session: Record<string, unknown>; records: Record<string, unknown>[]; save: (payload: Record<string, unknown>) => Promise<unknown>; close: () => void }) {
@@ -2722,6 +2784,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const [editSession, setEditSession] = useState<Record<string, unknown> | null>(null);
   const [historySession, setHistorySession] = useState<Record<string, unknown> | null>(null);
   const [closedAttendanceEdit, setClosedAttendanceEdit] = useState<Record<string, unknown> | null>(null);
+  const [recordingSession, setRecordingSession] = useState<Record<string, unknown> | null>(null);
   const [editTeacher, setEditTeacher] = useState<Record<string, unknown> | null>(null);
   const [selectedTeacher, setSelectedTeacher] = useState<Record<string, unknown> | null>(null);
   const [teacherActionTarget, setTeacherActionTarget] = useState<{ teacher: Record<string, unknown>; action: "remove" | "restore" } | null>(null);
@@ -3708,7 +3771,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
           {view === "timetable" && user.role === "MAIN_ADMIN" && <CentreCalendar teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} lessonTeachers={teacherDisplay.lesson} teacherColor={teacherColorFor} />}
           {view === "timetable" && user.role !== "MAIN_ADMIN" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} lessonTeachers={teacherDisplay.lesson} teacherColor={teacherColorFor} />}
           {view === "zoom" && (user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled) && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createClassFromZoom={reviewZoomClasses} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} onOccurrenceCancelled={applyZoomCancellation} lessonTeachers={teacherDisplay.lesson} teacherColor={teacherColorFor} />}
-          {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
+          {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} lessonSurface={(row) => classToneStyle(teacherDisplay.lesson(row)[0].color)} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -3736,7 +3799,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                       <Button size="icon" variant="outline" aria-label="Next Week" title="Next Week" onClick={()=>setDashboardWeekStart((value)=>addIsoDays(value,7))}><ChevronRight/></Button>
                     </div>
                   </div>
-                  {dashboardLessonGroups.length ? <div className="space-y-5">{dashboardLessonGroups.map(([date,rows])=><div key={date}><h3 className="mb-2 text-sm font-semibold text-slate-600">{formatLessonDate(date)}</h3><div className="space-y-2">{rows.map((row)=>{const { canOperate, canClaim }=dashboardLessonAccess(row);const state=String(row.attendance_state);const status=state==="CLOSED"?"COMPLETED":state==="NOT_RECORDED"?"Attendance Not Recorded":state;const session=row.session as Record<string,unknown>|undefined;const classRow=row.classRow as Record<string,unknown>|undefined;return <article key={String(row.occurrence_key)} className={`rounded-2xl border p-4 shadow-sm ${state==="NOT_RECORDED"?"border-rose-200 bg-white":state==="OPEN"?"border-emerald-200 bg-white":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><button className="text-left font-semibold text-sky-800 hover:underline" onClick={()=>classRow&&openClassDetail(classRow)}>{String(row.class_name)}</button><p className="mt-1 text-sm text-slate-600">{String(row.subject??"No subject")} · {String(row.start_time)}–{String(row.end_time)}</p><div className="mt-2 flex flex-wrap items-center gap-2"><StatusPill value={row.type}/><StatusPill value={status}/>{user.role==="MAIN_ADMIN"&&<span className="text-xs text-slate-500"><TeacherChips members={teacherDisplay.lesson(row)} /></span>}{Boolean(row.location)&&<span className="text-xs text-slate-500">· {String(row.location)}</span>}</div></div><div className="flex shrink-0 flex-wrap gap-2">{!canOperate&&!canClaim?null:state==="NOT_RECORDED"?<Button size="sm" disabled={dashboardBusy===String(row.occurrence_key)} onClick={()=>startDashboardLesson(row,"MANUAL")}><ClipboardCheck/> Manual Attendance</Button>:state==="AVAILABLE"?<Button size="sm" disabled={dashboardBusy===String(row.occurrence_key)} onClick={()=>startDashboardLesson(row)}><QrCode/> Start QR</Button>:state==="OPEN"&&session?<Button size="sm" variant="outline" onClick={()=>{setReturnClassId(null);setActiveSession(session);}}><Eye/> Continue Attendance</Button>:state==="CLOSED"?<Button size="sm" variant="outline" onClick={()=>{setReturnClassId(null);const closed=data.history.find((item)=>item.id===row.session_id||item.id===session?.id);if(closed)setHistorySession(closed);}}><History/> View Attendance</Button>:<Button size="sm" variant="ghost" onClick={()=>classRow&&openClassDetail(classRow)}><BookOpen/> View Class</Button>}</div></div></article>;})}</div></div>)}</div>:<EmptyState icon={CalendarDays} title="No lessons this week" detail="Select another week."/>}
+                  {dashboardLessonGroups.length ? <div className="space-y-5">{dashboardLessonGroups.map(([date,rows])=><div key={date}><h3 className="mb-2 text-sm font-semibold text-slate-600">{formatLessonDate(date)}</h3><div className="space-y-2">{rows.map((row)=>{const { canOperate, canClaim }=dashboardLessonAccess(row);const state=String(row.attendance_state);const status=state==="CLOSED"?"COMPLETED":state==="NOT_RECORDED"?"Attendance Not Recorded":state;const session=row.session as Record<string,unknown>|undefined;const classRow=row.classRow as Record<string,unknown>|undefined;return <article key={String(row.occurrence_key)} style={classToneStyle(teacherDisplay.lesson(row)[0].color)} className={`${state==="UPCOMING" || state==="AVAILABLE" ? "class-tone-card" : ""} rounded-2xl border p-4 shadow-sm ${state==="NOT_RECORDED"?"border-rose-200 bg-white":state==="OPEN"?"border-emerald-200 bg-white":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><button className="text-left font-semibold text-sky-800 hover:underline" onClick={()=>classRow&&openClassDetail(classRow)}>{String(row.class_name)}</button><p className="mt-1 text-sm text-slate-600">{String(row.subject??"No subject")} · {String(row.start_time)}–{String(row.end_time)}</p><div className="mt-2 flex flex-wrap items-center gap-2"><StatusPill value={row.type}/><StatusPill value={status}/>{user.role==="MAIN_ADMIN"&&<span className="text-xs text-slate-500"><TeacherChips members={teacherDisplay.lesson(row)} /></span>}{Boolean(row.location)&&<span className="text-xs text-slate-500">· {String(row.location)}</span>}</div></div><div className="flex shrink-0 flex-wrap gap-2">{!canOperate&&!canClaim?null:state==="NOT_RECORDED"?<Button size="sm" disabled={dashboardBusy===String(row.occurrence_key)} onClick={()=>startDashboardLesson(row,"MANUAL")}><ClipboardCheck/> Manual Attendance</Button>:state==="AVAILABLE"?<Button size="sm" disabled={dashboardBusy===String(row.occurrence_key)} onClick={()=>startDashboardLesson(row)}><QrCode/> Start QR</Button>:state==="OPEN"&&session?<Button size="sm" variant="outline" onClick={()=>{setReturnClassId(null);setActiveSession(session);}}><Eye/> Continue Attendance</Button>:state==="CLOSED"?<Button size="sm" variant="outline" onClick={()=>{setReturnClassId(null);const closed=data.history.find((item)=>item.id===row.session_id||item.id===session?.id);if(closed)setHistorySession(closed);}}><History/> View Attendance</Button>:<Button size="sm" variant="ghost" onClick={()=>classRow&&openClassDetail(classRow)}><BookOpen/> View Class</Button>}</div></div></article>;})}</div></div>)}</div>:<EmptyState icon={CalendarDays} title="No lessons this week" detail="Select another week."/>}
                 </section>
                 <section>
                   <OnlineUsers key={user.id} />
@@ -3872,7 +3935,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                   {data.classes.map((c) => {
                     const removed = c.status === "REMOVED" || c.status === "ARCHIVED";
                     const team = teacherDisplay.members(c.id);
-                    const lead = team.find((member) => !member.placeholder) ?? team[0];
+                    const lead = team[0];
                     const teacherColor = lead?.color ?? teacherColorFor(c.teacher_id);
                     const teacherName = lead?.name ?? String(c.teacher_name ?? "Unassigned");
                     const schedule = classWeeklySchedule(c, data.weeklySlots);
@@ -3950,7 +4013,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
             <section>
               {historyContextClassId&&<Button className="mb-4" variant="outline" onClick={()=>{const row=findClass(historyContextClassId);setHistoryContextClassId(null);if(row)setSelectedClass(row)}}><ChevronLeft/> Back to Class Detail</Button>}
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Attendance History</h2><p className="mt-1 text-sm text-slate-500">Completed Attendance records. Detailed Attendance Sessions remain available through View.</p></div><AttendanceHistoryControls search={historySearch} classId={historyClassFilter} classes={allClassesForHistory} today={getMalaysiaDefaults().date} week={weekForDate(getMalaysiaDefaults().date)} month={historyMonth} start={historyStartDate} end={historyEndDate} formatRange={formatWeekRange} onSearchChange={setHistorySearch} onClassChange={setHistoryClassFilter} onMonthChange={setHistoryMonth} onRangeChange={(start, end) => { setHistoryStartDate(start); setHistoryEndDate(end); }}/></div>
-              <AttendanceHistoryTable rows={visibleHistory} removedRows={visibleRemovedAttendance} isAdmin={user.role === "MAIN_ADMIN"} onView={setHistorySession} onEdit={setClosedAttendanceEdit} onRemove={(ids) => changeAttendance("remove_attendance", ids)} onRestore={(ids) => changeAttendance("restore_attendance", ids)}/>
+              <AttendanceHistoryTable rows={visibleHistory} removedRows={visibleRemovedAttendance} isAdmin={user.role === "MAIN_ADMIN"} onView={setHistorySession} onEdit={setClosedAttendanceEdit} onRemove={(ids) => changeAttendance("remove_attendance", ids)} onRestore={(ids) => changeAttendance("restore_attendance", ids)} onRecording={setRecordingSession}/>
             </section>
           )}
           {view === "reports" && <ReportsPanel onRun={()=>setReportResults(true)} onBack={()=>setReportResults(false)} results={reportResults} data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}
@@ -3989,6 +4052,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         />
       )}
       {editSession && <EditSessionDialog session={editSession} data={data} post={post} close={() => { setEditSession(null); restoreClassContext(); }} />} {historySession && <HistoryDetail session={historySession} records={data.historyRecords} edit={()=>{setClosedAttendanceEdit(historySession);setHistorySession(null);}} close={() => { setHistorySession(null); restoreClassContext(); }} />}
+      {recordingSession && <RecordingLinkDialog key={String(recordingSession.id)} session={recordingSession} save={post} close={()=>setRecordingSession(null)}/>}
       {closedAttendanceEdit && <EditClosedAttendanceDialog session={closedAttendanceEdit} records={data.historyRecords} save={post} close={()=>{setClosedAttendanceEdit(null);}}/>}
 
       {editTeacher && (

@@ -20,7 +20,7 @@ async function database() {
     CREATE TABLE attendance_records(id TEXT PRIMARY KEY, attendance_session_id TEXT NOT NULL REFERENCES attendance_sessions(id), student_id TEXT NOT NULL REFERENCES students(id),
       class_id TEXT NOT NULL REFERENCES classes(id), student_name_snapshot TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING', method TEXT, check_in_time TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
-  raw.exec(await read("drizzle/0037_removed_attendance.sql"));
+  raw.exec(await read("drizzle/0038_removed_attendance.sql"));
   const statement = (sql, values = []) => ({
     sql, values,
     bind: (...next) => statement(sql, next),
@@ -158,7 +158,7 @@ test("server: only Main Admin can remove or restore, and the action is audited p
 });
 
 test("migrations exist for both databases with locked-down PostgreSQL access", async () => {
-  const pg = await read("drizzle-postgres/0043_removed_attendance.sql");
+  const pg = await read("drizzle-postgres/0044_removed_attendance.sql");
   assert.match(pg, /CREATE TABLE IF NOT EXISTS brightpath\.removed_attendance/);
   assert.match(pg, /ENABLE ROW LEVEL SECURITY/);
   assert.match(pg, /REVOKE ALL ON brightpath\.removed_attendance FROM anon, authenticated/);
