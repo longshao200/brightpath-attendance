@@ -8,6 +8,7 @@ import { zoomBookingReviewTarget } from "@/lib/zoom-booking-review.mjs";
 import { reconcileLessonRequest } from "@/lib/lesson-request-reconciliation.mjs";
 import { AccountThemeSession, AppearanceSettings } from "@/components/account-theme";
 import { QrExpirySettings } from "@/components/qr-expiry-settings";
+import { AdminZoomLogins, TeacherZoomLogins } from "@/components/zoom-account-logins";
 import { qrWindow } from "@/lib/lesson-qr-window";
 import { classDetailAttendanceState, useClassDetailAttendanceClock } from "@/lib/class-detail-attendance";
 import { useSessionPresence } from "@/lib/session-presence";
@@ -48,6 +49,7 @@ import { formatMalaysiaDate, formatMalaysiaDateTime } from "@/lib/malaysia-date-
 import { initialLessonCalendarSync } from "@/lib/lesson-calendar-preference.mjs";
 import { AttendanceHistoryControls } from "@/components/attendance-history-controls";
 import { TeacherTimetable } from "@/components/teacher-timetable";
+import { CentreCalendar } from "@/components/centre-calendar";
 import { TeacherWeeklyBoard } from "@/components/teacher-weekly-board";
 import { ClassStudentsDialog } from "@/components/class-students-dialog";
 import { ZoomSchedule, TEAM_TEACHER_CHOICE, type ZoomBookingContext } from "@/components/zoom-schedule";
@@ -3608,9 +3610,12 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                   </div>
                 )}
               </section>}
+              {user.role === "TEACHER" && user.teacherId && <TeacherZoomLogins key={user.teacherId}/>}
+              {user.role === "MAIN_ADMIN" && user.actorRole === "MAIN_ADMIN" && <AdminZoomLogins/>}
             </div>
           )}
-          {view === "timetable" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} lessonTeachers={teacherDisplay.lesson} teacherColor={teacherColorFor} />}
+          {view === "timetable" && user.role === "MAIN_ADMIN" && <CentreCalendar teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} lessonTeachers={teacherDisplay.lesson} teacherColor={teacherColorFor} />}
+          {view === "timetable" && user.role !== "MAIN_ADMIN" && <TeacherTimetable role={user.role} effectiveTeacherId={user.role === "TEACHER" ? user.teacherId : timetableTeacherId || null} setTeacherId={setTimetableTeacherId} teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} lessonTeachers={teacherDisplay.lesson} teacherColor={teacherColorFor} />}
           {view === "zoom" && (user.role === "MAIN_ADMIN" || user.zoomSchedulingEnabled) && <ZoomSchedule currentUser={user} initialContext={zoomContext} clearContext={() => setZoomContext(null)} notify={showNotice} openClassDetail={openZoomClassDetail} createClassFromZoom={reviewZoomClasses} createReplacement={createZoomReplacement} openAttendance={openZoomAttendance} onOccurrenceCancelled={applyZoomCancellation} lessonTeachers={teacherDisplay.lesson} teacherColor={teacherColorFor} />}
           {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (

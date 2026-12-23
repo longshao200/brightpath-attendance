@@ -89,6 +89,23 @@ export function positionTimetableOverlaps(lessons: TimetableLesson[]): Positione
   return [...positionTimetableIntervals(lessons)];
 }
 
+/** Attendance rows win over upcoming rows for the same occurrence key. */
+export function mergeTimetableOccurrences(upcoming: Record<string, unknown>[], attendance: Record<string, unknown>[]) {
+  const rows = new Map<string, Record<string, unknown>>();
+  upcoming.forEach((row) => rows.set(String(row.occurrence_key), row));
+  attendance.forEach((row) => rows.set(String(row.occurrence_key), row));
+  return [...rows.values()];
+}
+
+/** Hour bands for the Centre calendar: 8 AM to 10 PM, widened to fit earlier or later lessons. */
+export function centreCalendarHours(lessons: Pick<TimetableLesson, "startTime" | "endTime">[]) {
+  const starts = lessons.map((lesson) => timeToMinutes(lesson.startTime)).filter(Number.isFinite);
+  const ends = lessons.map((lesson) => timeToMinutes(lesson.endTime)).filter(Number.isFinite);
+  const start = Math.min(8 * 60, ...starts.map((value) => Math.floor(value / 60) * 60));
+  const end = Math.min(24 * 60, Math.max(22 * 60, ...ends.map((value) => Math.ceil(value / 60) * 60)));
+  return Array.from({ length: Math.max(1, (end - start) / 60) }, (_, index) => start + index * 60);
+}
+
 /** Builds the single canonical week dataset consumed by both the grid and its PDF export. */
 export function buildTimetableDataset(
   occurrences: Record<string, unknown>[],

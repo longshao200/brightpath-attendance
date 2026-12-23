@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const timestamps = {
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -428,3 +428,24 @@ export const zoomNotificationDeliveries = sqliteTable("zoom_notification_deliver
  createdAt: text("created_at").notNull(),
  updatedAt: text("updated_at").notNull(),
 });
+
+// Zoom account login details shared with chosen Teachers. Only AES-GCM
+// ciphertext is stored; the key is the ZOOM_CREDENTIAL_ENCRYPTION_KEY secret.
+export const zoomAccountLogins = sqliteTable("zoom_account_logins", {
+  providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_3", "ZOOM_ACCOUNT_4"] }).primaryKey(),
+  loginEmail: text("login_email").notNull(),
+  passwordCiphertext: text("password_ciphertext").notNull(),
+  passwordIv: text("password_iv").notNull(),
+  updatedByAccountId: text("updated_by_account_id"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const zoomAccountLoginViewers = sqliteTable("zoom_account_login_viewers", {
+  providerAccountKey: text("provider_account_key", { enum: ["ZOOM_ACCOUNT_1", "ZOOM_ACCOUNT_3", "ZOOM_ACCOUNT_4"] }).notNull(),
+  teacherId: text("teacher_id").notNull(),
+  createdAt: text("created_at").notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.providerAccountKey, table.teacherId] }),
+  index("zoom_account_login_viewers_teacher_idx").on(table.teacherId),
+]);

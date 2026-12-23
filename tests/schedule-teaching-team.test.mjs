@@ -96,12 +96,12 @@ test('Calendar recipients: a Teaching Team Extra goes to every active team membe
 test('SQLite migration: team assignment requires no Teacher, on lessons and on Zoom requests; existing rows keep their Teacher', async () => {
   const files = (await readdir(new URL('../drizzle/', import.meta.url))).filter(name => name.endsWith('.sql')).sort();
   const sqlite = new DatabaseSync(':memory:');
-  const index = files.indexOf('0035_one_off_teaching_team.sql');
+  const index = files.indexOf('0036_one_off_teaching_team.sql');
   assert.ok(index > 0);
   for (const file of files.slice(0, index)) sqlite.exec(await read(`drizzle/${file}`));
   sqlite.exec('PRAGMA foreign_keys=OFF');
   sqlite.exec("INSERT INTO zoom_booking_requests(id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time) VALUES('old','c','t1','EXTRA','2026-01-01','10:00','11:00')");
-  sqlite.exec(await read('drizzle/0035_one_off_teaching_team.sql'));
+  sqlite.exec(await read('drizzle/0036_one_off_teaching_team.sql'));
   for (const file of files.slice(index + 1)) sqlite.exec(await read(`drizzle/${file}`));
   assert.deepEqual({ ...sqlite.prepare("SELECT teacher_id,team_assignment FROM zoom_booking_requests WHERE id='old'").get() }, { teacher_id: 't1', team_assignment: 0 });
   const insertLesson = (id, teacher, team, type = 'EXTRA') => sqlite.prepare("INSERT INTO lesson_instances(id,class_id,teacher_id,type,lesson_date,start_time,end_time,team_assignment) VALUES(?,'c',?,?,'2026-01-01','10:00','11:00',?)").run(id, teacher, type, team);
@@ -120,13 +120,13 @@ test('SQLite migration: team assignment requires no Teacher, on lessons and on Z
 });
 
 test('PostgreSQL migration adds the flag without backfill and ties it to a missing Teacher', async () => {
-  const sql = await read('drizzle-postgres/0041_one_off_teaching_team.sql');
+  const sql = await read('drizzle-postgres/0042_one_off_teaching_team.sql');
   assert.match(sql, /ALTER TABLE brightpath\.lesson_instances ADD COLUMN team_assignment integer NOT NULL DEFAULT 0/);
   assert.match(sql, /ALTER TABLE brightpath\.zoom_booking_requests ALTER COLUMN teacher_id DROP NOT NULL/);
   assert.match(sql, /\(team_assignment = 0 AND teacher_id IS NOT NULL\) OR \(team_assignment = 1 AND teacher_id IS NULL\)/);
   assert.doesNotMatch(sql, /\bUPDATE\b/);
   const journal = JSON.parse(await read('drizzle-postgres/meta/_journal.json')).entries;
-  assert.equal(journal.at(-1).tag, '0041_one_off_teaching_team');
+  assert.equal(journal.at(-1).tag, '0042_one_off_teaching_team');
 });
 
 test('Zoom Slot Request: Teaching Team is stored as the team, authorized against the Class team, and carried into the approved lesson', async () => {
