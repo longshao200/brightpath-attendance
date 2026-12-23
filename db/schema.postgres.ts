@@ -534,6 +534,25 @@ export const zoomAccountLoginViewers = brightpath.table("zoom_account_login_view
   check("zoom_account_login_viewers_provider_account_key_check", sql`${table.providerAccountKey} in ('ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_3','ZOOM_ACCOUNT_4')`),
 ]);
 
+// A finalized Attendance that Main Admin removed. The whole session and its
+// records are kept here, so the lesson can be recorded again or restored.
+export const removedAttendance = brightpath.table("removed_attendance", {
+ sessionId: text("session_id").primaryKey(),
+ lessonInstanceId: text("lesson_instance_id").notNull(),
+ classId: text("class_id").notNull(),
+ status: text("status").notNull(),
+ presentCount: integer("present_count").notNull().default(0),
+ absentCount: integer("absent_count").notNull().default(0),
+ snapshotJson: text("snapshot_json").notNull(),
+ removedBy: text("removed_by"),
+ removedAt: text("removed_at").notNull(),
+ restoredBy: text("restored_by"),
+ restoredAt: text("restored_at"),
+}, (table) => [
+ index("removed_attendance_status_idx").on(table.status, table.removedAt),
+ index("removed_attendance_lesson_idx").on(table.lessonInstanceId, table.status),
+]);
+
 // One row per finalized lesson: the Zoom cloud recording found for it, or a
 // recording link a teacher pasted for Google Meet, Teams or Other lessons.
 export const lessonRecordings = brightpath.table("lesson_recordings", {

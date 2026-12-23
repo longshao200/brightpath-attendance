@@ -104,6 +104,7 @@ type Data = {
   sessions: Record<string, unknown>[];
   history: Record<string, unknown>[];
   historyRecords: Record<string, unknown>[];
+  removedAttendance?: Record<string, unknown>[];
   classTeachers: Record<string, unknown>[];
   weeklySlots: Record<string, unknown>[];
   slotTeachers: Record<string, unknown>[];
@@ -1103,6 +1104,80 @@ function HistoryDetail({ session, records, close, edit }: { session: Record<stri
       </DialogContent>
     </Dialog>
   );
+}
+
+// Attendance History table. Main Admin can select rows to Remove, and see Removed rows to Restore.
+// Teachers see the same table without checkboxes, Remove or the Removed view.
+function AttendanceHistoryTable({ rows, removedRows, isAdmin, onView, onEdit, onRemove, onRestore, onRecording }: {
+  rows: Record<string, unknown>[];
+  removedRows: Record<string, unknown>[];
+  isAdmin: boolean;
+  onView: (row: Record<string, unknown>) => void;
+  onEdit: (row: Record<string, unknown>) => void;
+  onRemove: (ids: string[]) => Promise<void>;
+  onRestore: (ids: string[]) => Promise<void>;
+  onRecording: (row: Record<string, unknown>) => void;
+}) {
+  const [showRemoved, setShowRemoved] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirming, setConfirming] = useState<Record<string, unknown>[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const removedView = isAdmin && showRemoved;
+  const list = removedView ? removedRows : rows;
+  const selectable = removedView ? list.filter(row => Number(row.recorded_again) !== 1) : list;
+  const visibleIds = new Set(list.map(row => String(row.id)));
+  const chosen = selected.filter(id => visibleIds.has(id));
+  const allChosen = selectable.length > 0 && selectable.every(row => chosen.includes(String(row.id)));
+  const toggle = (id: string, on: boolean) => setSelected(current => on ? [...new Set([...current, id])] : current.filter(item => item !== id));
+  const switchView = (removed: boolean) => { setShowRemoved(removed); setSelected([]); };
+  async function run(action: (ids: string[]) => Promise<void>, ids: string[]) {
+    setBusy(true);
+    try { await action(ids); setSelected(current => current.filter(id => !ids.includes(id))); setConfirming(null); }
+    finally { setBusy(false); }
+  }
+  const lessonLine = (row: Record<string, unknown>) => `${String(row.class_name ?? "Class")} · ${String(row.lesson_date ?? "—")} · ${String(row.start_time ?? "")}–${String(row.end_time ?? "")}`;
+  return <>
+    {isAdmin && <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="flex rounded-xl border border-slate-200 bg-white p-1" role="tablist" aria-label="Attendance History view">
+        <button role="tab" aria-selected={!removedView} onClick={() => switchView(false)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${!removedView ? "bg-[#0e3a5a] text-white" : "text-slate-600"}`}>Finalized</button>
+        <button role="tab" aria-selected={removedView} onClick={() => switchView(true)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${removedView ? "bg-[#0e3a5a] text-white" : "text-slate-600"}`}>Removed ({removedRows.length})</button>
+      </div>
+      {chosen.length > 0 && <div className="flex items-center gap-2 rounded-xl bg-sky-50 px-3 py-1.5" role="toolbar" aria-label="Selected Attendance actions">
+        <span className="text-sm font-semibold text-sky-900">{chosen.length} selected</span>
+        {removedView
+          ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(onRestore, chosen)}>{busy ? <LoaderCircle className="animate-spin"/> : <RotateCcw/>} Restore</Button>
+          : <Button size="sm" variant="destructive" disabled={busy} onClick={() => setConfirming(rows.filter(row => chosen.includes(String(row.id))))}><Trash2/> Remove</Button>}
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => setSelected([])}>Clear</Button>
+      </div>}
+    </div>}
+    {list.length ? <div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow>
+      {isAdmin && <TableHead className="w-10"><Checkbox aria-label="Select all shown" checked={allChosen} disabled={!selectable.length || busy} onCheckedChange={(on) => setSelected(current => on === true ? [...new Set([...current, ...selectable.map(row => String(row.id))])] : current.filter(id => !visibleIds.has(id)))}/></TableHead>}
+      <TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Lesson Type</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>{removedView ? "Removed" : "Status"}</TableHead>{!removedView && <TableHead>Recording</TableHead>}<TableHead className="text-right">Actions</TableHead>
+    </TableRow></TableHeader><TableBody>{list.map((row) => {
+      const id = String(row.id), again = removedView && Number(row.recorded_again) === 1;
+      return <TableRow key={id} data-state={chosen.includes(id) ? "selected" : undefined}>
+        {isAdmin && <TableCell><Checkbox aria-label={`Select ${lessonLine(row)}`} checked={chosen.includes(id)} disabled={again || busy} onCheckedChange={(on) => toggle(id, on === true)}/></TableCell>}
+        <TableCell>{String(row.lesson_date ?? "—")}</TableCell><TableCell className="font-medium">{String(row.class_name ?? "—")}</TableCell><TableCell><StatusPill value={attendanceReportType(row.type)}/></TableCell>
+        <TableCell className="whitespace-nowrap">{String(row.start_time ?? "")}–{String(row.end_time ?? "")}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell>
+        <TableCell>{removedView ? <span className="whitespace-nowrap text-sm text-slate-600">{formatMalaysiaDateTime(row.removed_at)}</span> : <StatusPill value="COMPLETED"/>}</TableCell>
+        {!removedView && <TableCell><RecordingCell row={row} open={onRecording}/></TableCell>}
+        <TableCell><div className="flex justify-end gap-1">{removedView
+          ? (again ? <span className="px-2 text-xs text-slate-500" title="This lesson was recorded again, so this Attendance cannot come back.">Recorded again</span>
+            : <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(onRestore, [id])}><RotateCcw/> Restore</Button>)
+          : <><Button size="sm" variant="ghost" onClick={() => onView(row)}><Eye/> View</Button><Button size="sm" variant="ghost" onClick={() => onEdit(row)}><Pencil/> Edit</Button>
+            {isAdmin && <Button size="icon" variant="ghost" className="text-rose-700" aria-label={`Remove ${lessonLine(row)}`} title="Remove" onClick={() => setConfirming([row])}><Trash2/></Button>}</>}
+        </div></TableCell>
+      </TableRow>;
+    })}</TableBody></Table></div>
+      : removedView ? <EmptyState icon={Trash2} title="Nothing removed" detail="Removed Attendance appears here and can be restored."/>
+      : <EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here."/>}
+    {confirming && <Dialog open onOpenChange={(open) => !open && !busy && setConfirming(null)}><DialogContent className="rounded-2xl sm:max-w-md">
+      <DialogHeader><DialogTitle>Remove {confirming.length === 1 ? "this Attendance" : `${confirming.length} Attendance records`}?</DialogTitle></DialogHeader>
+      <ul className="max-h-64 space-y-1 overflow-y-auto rounded-xl border bg-slate-50 p-3 text-sm text-slate-700">{confirming.map(row => <li key={String(row.id)}>{lessonLine(row)}</li>)}</ul>
+      <div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={() => setConfirming(null)}>Cancel</Button>
+        <Button variant="destructive" disabled={busy} onClick={() => void run(onRemove, confirming.map(row => String(row.id)))}>{busy ? <LoaderCircle className="animate-spin"/> : <Trash2/>} Remove</Button></div>
+    </DialogContent></Dialog>}
+  </>;
 }
 
 function recordingList(value: unknown): Record<string, unknown>[] {
@@ -3287,6 +3362,19 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     if (["enrol_student", "start_session", "set_attendance"].includes(String(payload.action))) console.info("brightpath_mutation_client_stages", { operation: payload.action, attendance_mode: payload.attendanceMode ?? null, server_request_ms: Math.round(serverResponseAt - requestStartedAt), client_processing_ms: Math.round(performance.now() - serverResponseAt), authoritative_refresh_ms: null, refresh_mode: result.claimedOccurrence ? "background_claim_refresh" : "mutation_response", total_ms: Math.round(performance.now() - clientStartedAt) });
     return result as Record<string, unknown>;
   }
+  // Main Admin Remove / Restore of finalized Attendance. post() reloads Dashboard, History, Reports and Class Detail.
+  async function changeAttendance(action: "remove_attendance" | "restore_attendance", ids: string[]) {
+    const removing = action === "remove_attendance";
+    try {
+      const result = await post({ action, sessionIds: ids });
+      const done = Array.isArray(result.done) ? result.done.length : 0;
+      const failed = Array.isArray(result.failed) ? result.failed as Record<string, unknown>[] : [];
+      if (failed.length) showNotice(`${done} ${removing ? "removed" : "restored"}. ${failed.length} not changed: ${String(failed[0].error ?? "")}`, "error");
+      else showNotice(`${done} Attendance ${done === 1 ? "record" : "records"} ${removing ? "removed" : "restored"}.`);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : `Unable to ${removing ? "remove" : "restore"} Attendance.`, "error");
+    }
+  }
   async function openReportLesson(lesson: Record<string, unknown>) {
     const state = String(lesson.attendance_state);
     if (state === "CLOSED") {
@@ -3530,6 +3618,11 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     && (!historyStartDate || String(row.lesson_date) >= historyStartDate)
     && (!historyEndDate || String(row.lesson_date) <= historyEndDate)
     && (!historySearch || `${String(row.class_name)} ${String(row.lesson_note ?? "")}`.toLowerCase().includes(historySearch.toLowerCase())));
+  // Removed Attendance (Main Admin only) follows the same Class, date and search filters.
+  const visibleRemovedAttendance = (data.removedAttendance ?? []).filter((row) => (!historyClassFilter || String(row.class_id) === historyClassFilter)
+    && (!historyStartDate || String(row.lesson_date) >= historyStartDate)
+    && (!historyEndDate || String(row.lesson_date) <= historyEndDate)
+    && (!historySearch || String(row.class_name ?? "").toLowerCase().includes(historySearch.toLowerCase())));
   const allClassesForHistory = [...data.classes, ...data.removedClasses];
   const dashboardWeek = { start: dashboardWeekStart, end: addIsoDays(dashboardWeekStart, 6) };
   const dashboardOccurrenceMap = new Map<string, Record<string, unknown>>();
@@ -3920,7 +4013,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
             <section>
               {historyContextClassId&&<Button className="mb-4" variant="outline" onClick={()=>{const row=findClass(historyContextClassId);setHistoryContextClassId(null);if(row)setSelectedClass(row)}}><ChevronLeft/> Back to Class Detail</Button>}
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Attendance History</h2><p className="mt-1 text-sm text-slate-500">Completed Attendance records. Detailed Attendance Sessions remain available through View.</p></div><AttendanceHistoryControls search={historySearch} classId={historyClassFilter} classes={allClassesForHistory} today={getMalaysiaDefaults().date} week={weekForDate(getMalaysiaDefaults().date)} month={historyMonth} start={historyStartDate} end={historyEndDate} formatRange={formatWeekRange} onSearchChange={setHistorySearch} onClassChange={setHistoryClassFilter} onMonthChange={setHistoryMonth} onRangeChange={(start, end) => { setHistoryStartDate(start); setHistoryEndDate(end); }}/></div>
-              {visibleHistory.length?<div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Lesson Type</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>Status</TableHead><TableHead>Recording</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader><TableBody>{visibleHistory.map((row)=><TableRow key={String(row.id)}><TableCell>{String(row.lesson_date)}</TableCell><TableCell className="font-medium">{String(row.class_name)}</TableCell><TableCell><StatusPill value={attendanceReportType(row.type)}/></TableCell><TableCell className="whitespace-nowrap">{String(row.start_time)}–{String(row.end_time)}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell><TableCell><StatusPill value="COMPLETED"/></TableCell><TableCell><RecordingCell row={row} open={setRecordingSession}/></TableCell><TableCell><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={()=>setHistorySession(row)}><Eye/> View</Button><Button size="sm" variant="ghost" onClick={()=>setClosedAttendanceEdit(row)}><Pencil/> Edit</Button></div></TableCell></TableRow>)}</TableBody></Table></div>:<EmptyState icon={History} title="Attendance history is empty" detail="Completed sessions will appear here."/>}
+              <AttendanceHistoryTable rows={visibleHistory} removedRows={visibleRemovedAttendance} isAdmin={user.role === "MAIN_ADMIN"} onView={setHistorySession} onEdit={setClosedAttendanceEdit} onRemove={(ids) => changeAttendance("remove_attendance", ids)} onRestore={(ids) => changeAttendance("restore_attendance", ids)} onRecording={setRecordingSession}/>
             </section>
           )}
           {view === "reports" && <ReportsPanel onRun={()=>setReportResults(true)} onBack={()=>setReportResults(false)} results={reportResults} data={data} reportError={(message)=>showNotice(message,"error")} openLesson={openReportLesson} openHistory={(filters)=>{clearHistoryFilters();if(filters.classId)setHistoryClassFilter(filters.classId);if(filters.teacherId)setHistoryTeacherFilter(filters.teacherId);if(filters.startDate)setHistoryStartDate(filters.startDate);if(filters.endDate)setHistoryEndDate(filters.endDate);setView("history");}} />}

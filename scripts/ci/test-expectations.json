@@ -97,6 +97,22 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/attendance-removal-workflow.test.mjs": {
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/attendance-removal.test.mjs": {
+      "tests": 8,
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/attendance-window-student-edit.test.mjs": {
       "tests": 3,
       "passed": 3,

@@ -19,7 +19,7 @@ test("Class Detail history is recent, class-scoped, and traceable", () => {
   assert.match(page, /history\.slice\(0,8\)/);
   assert.match(page, /aria-label="View Attendance"/);
   assert.match(page, /setHistoryClassFilter\(String\(selectedClass\.id\)\)/);
-  assert.match(page, /visibleHistory\.map/);
+  assert.match(page, /<AttendanceHistoryTable rows=\{visibleHistory\}/);
 });
 
 test("Current Students preview stays compact and exposes the total", () => {

@@ -25,6 +25,7 @@ import { restoreTeacherAccess, sendTeacherAccessEmail, TeacherEmailError } from 
 import { deleteFutureRegularGoogleEvent, deleteOwnedFutureGoogleEvent, deleteOwnedGoogleEventMapping, syncLessonToGoogle, type SyncResult } from "@/lib/google-calendar-sync";
 import { normalizePlatform } from "@/lib/platform.mjs";
 import { lessonPlatformTypeSql, lessonPlatformOtherNameSql, requestedLessonPlatform } from "@/lib/lesson-platform.mjs";
+import { cleanIds, listRemovedAttendance, removeFinalizedAttendance, restoreRemovedAttendance } from "@/lib/attendance-removal";
 import { chooseRecordingCandidate, saveManualRecordingLink, validateRecordingUrl } from "@/lib/lesson-recordings";
 import { deterministicRegularLessonId } from "@/lib/regular-lesson-dates.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
@@ -817,6 +818,7 @@ export async function GET(request: Request) {
         sessions: sessionRows,
         history: history.results,
         historyRecords: historyRecords.results,
+        removedAttendance: user.role === "MAIN_ADMIN" ? await listRemovedAttendance(db) : [],
       },
       { headers: {
         "Cache-Control": "private, no-store, max-age=0",
@@ -2678,6 +2680,21 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         }
         await operationAudit(db,user,"LESSON_NOTE_SAVED",sessionId,{}).run();
         return Response.json({ ok: true, lessonNote: note });
+      }
+      case "remove_attendance":
+      case "restore_attendance": {
+        // Main Admin only. Teachers keep Edit; they cannot remove or restore.
+        if (user.role !== "MAIN_ADMIN") return Response.json({ error: "Only Main Admin can remove or restore Attendance." }, { status: 403 });
+        const ids = cleanIds(body.sessionIds);
+        if (!ids) return Response.json({ error: "Select up to 100 Attendance records." }, { status: 400 });
+        const removing = body.action === "remove_attendance";
+        const outcomes = removing ? await removeFinalizedAttendance(db, ids, user.id) : await restoreRemovedAttendance(db, ids, user.id);
+        for (const outcome of outcomes.filter(item => item.ok)) {
+          await operationAudit(db, user, removing ? "ATTENDANCE_REMOVED" : "ATTENDANCE_RESTORED", String(outcome.lessonId), { sessionId: outcome.id }).run();
+        }
+        return Response.json({ ok: outcomes.some(item => item.ok), done: outcomes.filter(item => item.ok).map(item => item.id), failed: outcomes.filter(item => !item.ok),
+          ...(outcomes.some(item => item.ok) ? {} : { error: outcomes[0]?.error ?? "Nothing was changed." }) },
+          { status: outcomes.some(item => item.ok) ? 200 : 409 });
       }
       case "edit_closed_attendance": {
         const sessionId = required(body.sessionId, "Session");

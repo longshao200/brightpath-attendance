@@ -12,6 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { isZoomProviderAccountSelectable, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity, zoomProviderAccountLabel } from '../../lib/zoom-provider-accounts.mjs';
 import * as zoomAccountMigration from '../../lib/zoom-account-migration.mjs';
 import {withTeacherLabelColor} from '../../lib/teacher-label-colors.server.ts';
+import * as attendanceRemoval from '../../lib/attendance-removal.ts';
 import * as sharedMeeting from '../../lib/zoom-shared-meeting.mjs';
 const overrideHelperSource=readFileSync(new URL('../../lib/zoom-occurrence-overrides.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 
@@ -31,6 +32,7 @@ export function compile(source, dependencies = {}, result = '') {
   dependencies = { retireAutoArchiveStatement, ...lessonPlatform, ...zoomAccountMigration, isZoomProviderAccountSelectable, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if(/withTeacherLabelColor/.test(source))dependencies={withTeacherLabelColor,...dependencies};
+  if(/removeFinalizedAttendance|restoreRemovedAttendance|listRemovedAttendance/.test(source))dependencies={...attendanceRemoval,...dependencies};
   if (!dependencies.finalizeAttendanceStatements && /finalizeAttendanceStatements|attendanceSessionLocks/.test(source)) {
     const finalizationSource=readFileSync(new URL('../../lib/attendance-finalization.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
     const js=ts.transpileModule(finalizationSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
