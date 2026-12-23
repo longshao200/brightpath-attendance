@@ -75,6 +75,8 @@ import type { TeacherRemovalPreview } from "@/lib/teacher-permanent-removal";
 import { applyAttendanceFinalization, attendanceMethodLabel } from "@/lib/attendance-occurrence.mjs";
 import type { ZoomClassPrefill } from "@/components/zoom-import";
 import { queueZoomClassReview } from "@/lib/zoom-import-prefill.mjs";
+import { ClassTeacherAvatarFilter } from "@/components/class-teacher-avatar-filter";
+import { classTeacherFilterOptions, filterClassesByTeacher } from "@/lib/class-teacher-filter";
 import { teacherLabelColorFromHex, buildTeacherDisplay, buildTeacherLabelColorIndex, teacherLabelColor, classToneStyle, type TeacherLabelColor } from "@/lib/teacher-label-colors";
 import { DraftTeachers, TeacherAvatar, TeacherChips, TeacherColorLabel } from "@/components/teacher-color-label";
 
@@ -2817,6 +2819,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const [deleteTeacherTarget, setDeleteTeacherTarget] = useState<Record<string, unknown> | null>(null);
   const [teacherFilter, setTeacherFilter] = useState<"active" | "inactive">("active");
   const [archivedClassesOpen, setArchivedClassesOpen] = useState(false);
+  const [classTeacherFilter, setClassTeacherFilter] = useState("all");
   const [selectedClass, setSelectedClass] = useState<Record<string, unknown> | null>(null);
   const [returnClassId, setReturnClassId] = useState<string | null>(null);
   const [historyContextClassId, setHistoryContextClassId] = useState<string | null>(null);
@@ -3705,6 +3708,11 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const teacherLabelIndex = buildTeacherLabelColorIndex(data.teachers);
   const teacherColorFor = (teacherId: unknown) => teacherLabelColor(teacherLabelIndex, teacherId);
   const teacherDisplay = buildTeacherDisplay(data, teacherColorFor);
+  // Main Admin and Teacher both get the avatar row; a Teacher only receives the roster of their own Classes from the server.
+  const classTeacherOptions = classTeacherFilterOptions(data.classes, teacherDisplay.members);
+  // A Teacher who left every Class since it was picked falls back to all Classes.
+  const activeClassTeacherFilter = classTeacherOptions.some((option) => option.id === classTeacherFilter) ? classTeacherFilter : "all";
+  const shownClasses = activeClassTeacherFilter === "all" ? data.classes : filterClassesByTeacher(data.classes, activeClassTeacherFilter, teacherDisplay.members);
   return (
     <div className="min-h-screen bg-background">
       <AccountThemeSession accountId={user.id} />
@@ -3943,9 +3951,10 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                 </div>
               </div>
 
-              {data.classes.length ? (
+              {classTeacherOptions.length > 0 && <ClassTeacherAvatarFilter options={classTeacherOptions} total={data.classes.length} selected={activeClassTeacherFilter} onSelect={setClassTeacherFilter} />}
+              {shownClasses.length ? (
                 <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-                  {data.classes.map((c) => {
+                  {shownClasses.map((c) => {
                     const removed = c.status === "REMOVED" || c.status === "ARCHIVED";
                     const team = teacherDisplay.members(c.id);
                     const lead = team[0];
