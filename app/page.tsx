@@ -3709,7 +3709,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const teacherColorFor = (teacherId: unknown) => teacherLabelColor(teacherLabelIndex, teacherId);
   const teacherDisplay = buildTeacherDisplay(data, teacherColorFor);
   // Main Admin and Teacher both get the avatar row; a Teacher only receives the roster of their own Classes from the server.
-  const classTeacherOptions = classTeacherFilterOptions(data.classes, teacherDisplay.members);
+  const classTeacherOptions = classTeacherFilterOptions(data.classes, teacherDisplay.members, user.role === "TEACHER" ? user.teacherId : null);
   // A Teacher who left every Class since it was picked falls back to all Classes.
   const activeClassTeacherFilter = classTeacherOptions.some((option) => option.id === classTeacherFilter) ? classTeacherFilter : "all";
   const shownClasses = activeClassTeacherFilter === "all" ? data.classes : filterClassesByTeacher(data.classes, activeClassTeacherFilter, teacherDisplay.members);

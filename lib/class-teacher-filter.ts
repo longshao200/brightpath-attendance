@@ -9,22 +9,36 @@ type Row = Record<string, unknown>;
 
 export type ClassTeacherOption = { id: string; name: string; color: TeacherLabelColor; count: number };
 
-/** Real Teachers on at least one listed Class, A to Z, with how many Classes each has. Placeholder labels such as Trial Class are left out. */
-export function classTeacherFilterOptions(classes: Row[], members: (classId: unknown) => Chip[]): ClassTeacherOption[] {
+/**
+ * Who a Class is listed under. A Class led by a placeholder label such as Trial Class
+ * is listed only under that label, so a meeting with every Teacher on it does not add
+ * one to each of them. Any other Class is listed under each real Teacher on it.
+ */
+export function classFilterTeachers(classId: unknown, members: (classId: unknown) => Chip[]): Chip[] {
+  const team = members(classId).filter((teacher) => teacher.id);
+  if (team[0]?.placeholder) return [team[0]];
+  return team.filter((teacher) => !teacher.placeholder);
+}
+
+/**
+ * Avatars for the row, with how many Classes each has. Sorted A to Z; with selfId
+ * (a Teacher's own page) that Teacher comes first.
+ */
+export function classTeacherFilterOptions(classes: Row[], members: (classId: unknown) => Chip[], selfId?: string | null): ClassTeacherOption[] {
   const options = new Map<string, ClassTeacherOption>();
   for (const classRow of classes) {
-    for (const teacher of members(classRow.id)) {
-      if (!teacher.id || teacher.placeholder) continue;
+    for (const teacher of classFilterTeachers(classRow.id, members)) {
       const option = options.get(teacher.id) ?? { id: teacher.id, name: teacher.name, color: teacher.color, count: 0 };
       option.count += 1;
       options.set(teacher.id, option);
     }
   }
-  return [...options.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const self = selfId ? String(selfId) : "";
+  return [...options.values()].sort((a, b) => Number(b.id === self) - Number(a.id === self) || a.name.localeCompare(b.name));
 }
 
-/** Classes that have this Teacher in their Teachers list. An empty id keeps every Class. */
+/** Classes listed under this avatar. An empty id keeps every Class. */
 export function filterClassesByTeacher<T extends Row>(classes: T[], teacherId: string, members: (classId: unknown) => Chip[]): T[] {
   if (!teacherId) return classes;
-  return classes.filter((classRow) => members(classRow.id).some((teacher) => teacher.id === teacherId));
+  return classes.filter((classRow) => classFilterTeachers(classRow.id, members).some((teacher) => teacher.id === teacherId));
 }

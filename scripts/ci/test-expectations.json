@@ -370,8 +370,8 @@
       "todo": 0
     },
     "tests/class-teacher-filter.test.mjs": {
-      "tests": 4,
-      "passed": 4,
+      "tests": 5,
+      "passed": 5,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
