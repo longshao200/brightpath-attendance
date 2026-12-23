@@ -141,4 +141,9 @@ test("routes check permissions on the server and never cache responses", () => {
   const page = read("app/page.tsx");
   assert.match(page, /user\.role === "TEACHER" && user\.teacherId && <TeacherZoomLogins key=\{user\.teacherId\}\/>/);
   assert.match(page, /user\.role === "MAIN_ADMIN" && user\.actorRole === "MAIN_ADMIN" && <AdminZoomLogins\/>/);
+  const ui = read("components/zoom-account-logins.tsx");
+  assert.doesNotMatch(ui, /col-span-2/, "the Main Admin card is the same size as the other Settings cards");
+  assert.match(ui, /function TeacherAccessDialog/, "Teacher access is one table, not a button grid per account");
+  assert.match(ui, /disabled=\{!account\.hasPassword \|\| busy\}/, "only accounts that are set up can be given to Teachers");
+  assert.match(ui, /loginEmail: account\.loginEmail, password: "", teacherIds: ticks\[account\.key\]/, "saving access keeps the stored password");
 });
