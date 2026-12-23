@@ -464,7 +464,12 @@ async function handlePost(request: Request) {
       try {
         const account = String(resource.provider_account_key) as ZoomProviderAccountKey;
         const token = await getZoomAccessToken(account);
-        const meeting = (await getZoomMeeting(account, token, Number(resource.zoom_meeting_id))).data;
+        // Class Detail asks for the passcode with the link; it is read live from Zoom and never stored.
+        const includePasscode = type === "CLASS" && body.includePasscode === true;
+        const provider = includePasscode
+          ? await getZoomMeeting(account, token, Number(resource.zoom_meeting_id), { includePasscode })
+          : await getZoomMeeting(account, token, Number(resource.zoom_meeting_id));
+        const meeting = provider.data;
         const meetingId = String(resource.zoom_meeting_id);
         const hostId = zoomAccountRequiresHostIdentity(account) && type === "REPLACEMENT" && !resource.zoom_restore_state
           ? await savedZoomReplacementHost(resource.id, account, meetingId)
@@ -473,7 +478,7 @@ async function handlePost(request: Request) {
           return Response.json({ meetingUrl: null, status: "UNAVAILABLE" });
         }
         const meetingUrl = zoomMeetingJoinUrl(meeting.join_url);
-        return Response.json({ meetingUrl, status: meetingUrl ? "AVAILABLE" : "UNAVAILABLE" }, { headers: { "Cache-Control": "private, no-store" } });
+        return Response.json({ meetingUrl, status: meetingUrl ? "AVAILABLE" : "UNAVAILABLE", ...(includePasscode && meetingUrl ? { passcode: "passcode" in provider ? provider.passcode : null } : {}) }, { headers: { "Cache-Control": "private, no-store" } });
       } catch (error) {
         if (error instanceof ZoomApiError && (error.status === 404 || error.zoomCode === 3001)) return Response.json({ meetingUrl: null, status: "UNAVAILABLE" });
         return Response.json({ error: "Zoom could not verify a meeting link.", status: "FAILED" }, { status: 502 });

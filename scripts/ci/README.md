@@ -37,6 +37,7 @@ The manifest covers all 280 files, including lesson Platform overrides, Student 
 `tests/centre-calendar.test.mjs` (added by hand to the lighter shard 1 from a measured local Linux Node 22 run: 7/7, no skips, 723.06244 ms, for the Main Admin Centre calendar; no rebalance or other count/skip changes).
 `tests/lesson-recordings.test.mjs` (added by hand to the lighter shard 1 from a measured local Linux Node 22 run: 11/11, no skips, 203.467053 ms, for Attendance History recording links; no rebalance or other count/skip changes).
 `tests/attendance-removal.test.mjs` and `tests/attendance-removal-workflow.test.mjs` (added by hand to the lighter shard 1 from measured local Linux Node 22 runs: 8/8 and 4/4, no skips, 107.466112 ms and 6,264.995051 ms, for Main Admin Remove and Restore of finalized Attendance; no rebalance or other count/skip changes).
+`tests/weekly-slot-meet-code.test.mjs` (added by hand to the lighter shard 0 from a measured local Linux Node 22 run: 6/6, no skips, 12,428.090054 ms, for the Weekly Slot Google Meet code and the Class Detail Zoom passcode; no rebalance or other count/skip changes).
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
 

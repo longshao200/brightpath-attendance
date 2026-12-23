@@ -312,10 +312,13 @@ export async function getZoomMeetingRecording(providerAccountKey: ZoomProviderAc
   return { uuid: data.uuid, startTime: data.start_time, durationMinutes: typeof data.duration === "number" ? data.duration : 0, shareUrl: data.share_url };
 }
 
-export async function getZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number, options: { showPreviousOccurrences?: boolean } = {}) {
+export async function getZoomMeeting(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number, options: { showPreviousOccurrences?: boolean; includePasscode?: boolean } = {}) {
   // Read-only. Previous occurrences are requested only for recurrence-expiry inspection.
   const query = options.showPreviousOccurrences ? "?show_previous_occurrences=true" : "";
-  const result = await zoomRequest<ZoomMeeting>(providerAccountKey, `/meetings/${meetingId}${query}`, token, { cache: "no-store" });
+  const result = await zoomRequest<ZoomMeeting & { password?: unknown }>(providerAccountKey, `/meetings/${meetingId}${query}`, token, { cache: "no-store" });
+  // The passcode stays out of the meeting object, so it is never saved or logged
+  // with it. It is returned only to a caller that asks for it explicitly.
+  if (options.includePasscode) return { status: result.status, data: safeMeeting(result.data), passcode: typeof result.data?.password === "string" && result.data.password ? result.data.password : null };
   return { status: result.status, data: safeMeeting(result.data) };
 }
 
