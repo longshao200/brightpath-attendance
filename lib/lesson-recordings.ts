@@ -25,8 +25,9 @@ export type MeetingRecording = { uuid: string; startTime: string; durationMinute
 export type ZoomMeetingRef = { account: string; meetingId: string };
 export type Window = { startMs: number; endMs: number };
 
-/** Minutes after the scheduled end of the lesson when Zoom is checked again. */
-export const RECORDING_CHECK_OFFSETS_MIN = [15, 30, 60, 180, 360, 1440] as const;
+/** Minutes after the scheduled end of the lesson when Zoom is checked again.
+ * After the last check (3 hours) the lesson asks for a pasted link instead. */
+export const RECORDING_CHECK_OFFSETS_MIN = [15, 30, 60, 120, 180] as const;
 /** A Zoom meeting may start this many minutes before the lesson and still belong to it. */
 export const RECORDING_EARLY_START_MIN = 15;
 /** Finalized Zoom lessons older than this many days are not looked up automatically. */
