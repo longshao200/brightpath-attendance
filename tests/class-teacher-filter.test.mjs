@@ -25,8 +25,8 @@ const { members } = buildTeacherDisplay(data, () => ({}));
 
 test('options list real Teachers A to Z with Class counts; placeholder and disabled Teachers are left out', () => {
   assert.deepEqual(classTeacherFilterOptions(classes, members), [
-    { id: 't-doug', name: 'DOUGLAS BU JUN FA', count: 1 },
-    { id: 't-yap', name: 'YAP FANG YU', count: 2 },
+    { id: 't-doug', name: 'DOUGLAS BU JUN FA', color: {}, count: 1 },
+    { id: 't-yap', name: 'YAP FANG YU', color: {}, count: 2 },
   ]);
 });
 
@@ -39,9 +39,12 @@ test('empty Teacher keeps every Class in its original order', () => {
   assert.deepEqual(filterClassesByTeacher(classes, '', members), classes);
 });
 
-test('Classes page shows the Teacher select to Main Admin only and renders the filtered list', () => {
+test('Classes page shows the Teacher avatar row to Main Admin only and renders the filtered list', () => {
   const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /user\.role === "MAIN_ADMIN" \? classTeacherFilterOptions\(data\.classes, teacherDisplay\.members\) : \[\]/);
-  assert.match(page, /user\.role === "MAIN_ADMIN" && classTeacherOptions\.length > 0 && <Select value=\{activeClassTeacherFilter\}/);
+  assert.match(page, /user\.role === "MAIN_ADMIN" && classTeacherOptions\.length > 0 && <ClassTeacherAvatarFilter options=\{classTeacherOptions\} total=\{data\.classes\.length\} selected=\{activeClassTeacherFilter\} onSelect=\{setClassTeacherFilter\} \/>/);
+  const row = readFileSync(new URL('../components/class-teacher-avatar-filter.tsx', import.meta.url), 'utf8');
+  assert.match(row, /aria-pressed=\{on\} onClick=\{\(\) => onSelect\(on \? "all" : option\.id\)\}/, 'tapping the selected Teacher again shows every Class');
+  assert.match(row, /<TeacherAvatar color=\{option\.color\}/, 'uses the shared avatar so pale colors keep readable text');
   assert.match(page, /\{shownClasses\.map\(\(c\) => \{/);
 });
