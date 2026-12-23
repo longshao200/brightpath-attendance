@@ -35,7 +35,7 @@ test("committed Create Class retries are recognized before Weekly Slot collision
 test("archived parents cannot leak lesson or booking descendants into active projections", () => {
   assert.match(api, /WHERE c\.status='ACTIVE' AND li\.lesson_date>=\?/);
   assert.match(zoom, /WHERE c\.status='ACTIVE'.*z\.lesson_date>=\?/s);
-  assert.match(page, /StatusPill value=\{removed\?"ARCHIVED":"ACTIVE"\}/);
+  assert.match(page, /\{removed && <StatusPill value="ARCHIVED" \/>\}/, "Classes card marks an archived Class; an active Class needs no badge");
 });
 
 test("an early accepted lesson expands the timetable without changing normal defaults", () => {

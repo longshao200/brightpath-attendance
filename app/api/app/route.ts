@@ -704,13 +704,13 @@ export async function GET(request: Request) {
       loadActiveClassRoster(db, user),
       db
         .prepare(
-          `SELECT li.id, li.class_id, li.class_slot_id, li.teacher_id, li.substitute_teacher_id, li.substitute_reason, li.type, li.status, li.lesson_date, li.start_time, li.end_time, li.original_occurrence_date, li.replaces_lesson_id, li.reason, li.calendar_sync_enabled,
+          `SELECT li.id, li.class_id, li.class_slot_id, li.teacher_id, li.substitute_teacher_id, li.substitute_reason, li.type, li.status, li.lesson_date, li.start_time, li.end_time, li.original_occurrence_date, li.replaces_lesson_id, li.reason, li.calendar_sync_enabled, li.team_assignment,
         (SELECT z.status FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS zoom_booking_status,
         (SELECT z.provider_status FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS zoom_provider_status,
         (SELECT z.provider_meeting_id FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_meeting_id,
         (SELECT z.provider_account_key FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS provider_account_key,
         (SELECT z.id FROM zoom_booking_requests z WHERE z.approved_lesson_id=li.id AND z.status='BOOKED' LIMIT 1) AS booking_id,
-        c.name AS class_name, c.subject, ${lessonPlatformTypeSql()} AS platform_type, ${lessonPlatformOtherNameSql()} AS platform_other_name, li.platform_type AS lesson_platform_type, CASE WHEN li.type='REPLACEMENT' AND EXISTS(SELECT 1 FROM audit_logs soft WHERE soft.id='zoom-soft-replace:'||li.id AND soft.action='ZOOM_SOFT_REPLACE') THEN 1 ELSE 0 END AS zoom_soft_replacement, CASE WHEN li.type='EXTRA' AND li.status='CANCELLED' AND EXISTS(SELECT 1 FROM zoom_booking_requests rz WHERE rz.approved_lesson_id=li.id AND rz.lesson_type='EXTRA' AND rz.provider_meeting_kind='RECURRING' AND rz.status='BOOKED') THEN 1 ELSE 0 END AS zoom_soft_cancelled, CASE WHEN li.type='EXTRA' AND EXISTS(SELECT 1 FROM zoom_booking_requests rz WHERE rz.approved_lesson_id=li.id AND rz.lesson_type='EXTRA' AND rz.provider_meeting_kind='RECURRING' AND rz.status='BOOKED') THEN 1 ELSE 0 END AS zoom_extra_recurring, t.english_name AS teacher_name, st.english_name AS substitute_teacher_name
+        c.name AS class_name, c.subject, ${lessonPlatformTypeSql()} AS platform_type, ${lessonPlatformOtherNameSql()} AS platform_other_name, li.platform_type AS lesson_platform_type, CASE WHEN li.type='REPLACEMENT' AND EXISTS(SELECT 1 FROM audit_logs soft WHERE soft.id='zoom-soft-replace:'||li.id AND soft.action='ZOOM_SOFT_REPLACE') THEN 1 ELSE 0 END AS zoom_soft_replacement, CASE WHEN li.type='EXTRA' AND li.status='CANCELLED' AND EXISTS(SELECT 1 FROM zoom_booking_requests rz WHERE rz.approved_lesson_id=li.id AND rz.lesson_type='EXTRA' AND rz.provider_meeting_kind='RECURRING' AND rz.status='BOOKED') THEN 1 ELSE 0 END AS zoom_soft_cancelled, CASE WHEN li.type='EXTRA' AND EXISTS(SELECT 1 FROM zoom_booking_requests rz WHERE rz.approved_lesson_id=li.id AND rz.lesson_type='EXTRA' AND rz.provider_meeting_kind='RECURRING' AND rz.status='BOOKED') THEN 1 ELSE 0 END AS zoom_extra_recurring, CASE WHEN li.team_assignment=1 THEN 'Teaching Team' ELSE t.english_name END AS teacher_name, st.english_name AS substitute_teacher_name
         FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id LEFT JOIN teachers st ON st.id=li.substitute_teacher_id
         LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=li.class_id
         WHERE c.status='ACTIVE' AND li.lesson_date>=?${lessonTeacherFilter}
@@ -1691,10 +1691,12 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
       case "schedule_lesson": {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassAccess(user, classId);
-        const teacherId = required(body.teacherId, "Teacher");
+        // Teaching Team: the whole saved team is responsible, so no single scheduled Teacher is stored.
+        const teamAssignment = body.teamAssignment === true ? 1 : 0;
+        const teacherId = teamAssignment ? null : required(body.teacherId, "Teacher");
         const selectedTeacher = await db.prepare(`SELECT t.id FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id
-          WHERE ct.class_id=? AND ct.teacher_id=? AND t.status='ACTIVE' LIMIT 1`).bind(classId, teacherId).first();
-        if (!selectedTeacher) return Response.json({ error: "Select an active saved Teaching Team member.", code: "LESSON_TEACHER_NOT_IN_TEAM" }, { status: 400 });
+          WHERE ct.class_id=? AND (ct.teacher_id=? OR ?=1) AND t.status='ACTIVE' LIMIT 1`).bind(classId, teacherId, teamAssignment).first();
+        if (!selectedTeacher) return Response.json({ error: teamAssignment ? "This Class has no active saved Teaching Team member." : "Select an active saved Teaching Team member.", code: "LESSON_TEACHER_NOT_IN_TEAM" }, { status: 400 });
         // Lesson-level Platform (Replacement / Extra only). Absent = legacy client: inherit Class / Weekly Slot.
         let lessonPlatform: { platformType: string; platformOtherName: string | null } | null;
         try { lessonPlatform = requestedLessonPlatform(body); } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Select a valid Platform.", code: "INVALID_LESSON_PLATFORM" }, { status: 400 }); }
@@ -1718,12 +1720,12 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         if (type === "EXTRA") {
           const lessonId = id();
           const calendarSyncEnabled = lessonCalendarSyncRequested(body.calendarSyncEnabled);
-          const inserted = await db.batch([db.prepare("UPDATE classes SET id=id WHERE id=? AND status='ACTIVE'").bind(classId),db.prepare(`INSERT INTO lesson_instances (id,class_id,teacher_id,type,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type,platform_other_name)
-            SELECT ?,?,?,'EXTRA',?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM lesson_instances WHERE class_id=? AND type='EXTRA' AND lesson_date=? AND start_time=? AND end_time=? AND status!='CANCELLED')
-            AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND ct.teacher_id=? AND t.status='ACTIVE')`)
-            .bind(lessonId,classId,teacherId,lessonDate,startTime,endTime,reason,calendarSyncEnabled ? 1 : 0,lessonPlatform?.platformType ?? null,lessonPlatform?.platformOtherName ?? null,classId,lessonDate,startTime,endTime,classId,teacherId),
+          const inserted = await db.batch([db.prepare("UPDATE classes SET id=id WHERE id=? AND status='ACTIVE'").bind(classId),db.prepare(`INSERT INTO lesson_instances (id,class_id,teacher_id,team_assignment,type,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type,platform_other_name)
+            SELECT ?,?,?,?,'EXTRA',?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM lesson_instances WHERE class_id=? AND type='EXTRA' AND lesson_date=? AND start_time=? AND end_time=? AND status!='CANCELLED')
+            AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND (ct.teacher_id=? OR ?=1) AND t.status='ACTIVE')`)
+            .bind(lessonId,classId,teacherId,teamAssignment,lessonDate,startTime,endTime,reason,calendarSyncEnabled ? 1 : 0,lessonPlatform?.platformType ?? null,lessonPlatform?.platformOtherName ?? null,classId,lessonDate,startTime,endTime,classId,teacherId,teamAssignment),
             db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_SCHEDULED','LESSON_INSTANCE',?,? WHERE EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)")
-              .bind(id(),user.id,lessonId,JSON.stringify({scheduledTeacherId:teacherId,operatorTeacherId:user.teacherId ?? null}),lessonId)]);
+              .bind(id(),user.id,lessonId,JSON.stringify({scheduledTeacherId:teacherId,teamAssignment:teamAssignment===1,operatorTeacherId:user.teacherId ?? null}),lessonId)]);
           if(Number(inserted[1].meta.changes)!==1)return Response.json({error:"An exact duplicate Lesson already exists.",code:"EXACT_DUPLICATE_LESSON"},{status:409});
           // Keep the external write alive after the durable lesson response is sent.
           // An unregistered promise may be cancelled by the Workers runtime, leaving
@@ -1761,7 +1763,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           // Zoom Regular -> non-Zoom Replacement: original Zoom meeting, Meeting ID and account
           // mapping stay unchanged in Zoom. Only the exact original occurrence becomes REPLACED.
           try {
-            await createZoomSoftReplacement({ originalLessonId: originalId, classId, replacementId, teacherId, lessonDate, startTime, endTime,
+            await createZoomSoftReplacement({ originalLessonId: originalId, classId, replacementId, teacherId, teamAssignment, lessonDate, startTime, endTime,
               platformType: lessonPlatform.platformType, platformOtherName: lessonPlatform.platformOtherName, calendarSyncEnabled, actorId: user.id, operatorTeacherId: user.teacherId ?? null });
           } catch (error) {
             const code = error instanceof Error && "code" in error ? String((error as { code: unknown }).code) : "";
@@ -1776,14 +1778,14 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         const statements = [db.prepare("UPDATE classes SET id=id WHERE id=? AND status='ACTIVE'").bind(classId)];
         if (original) statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED', reason=COALESCE(?, reason), updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACTIVE','CANCELLED') AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))").bind(reason, originalId));
         else statements.push(db.prepare("INSERT INTO lesson_instances (id, class_id, teacher_id, type, status, lesson_date, start_time, end_time, reason) VALUES (?, ?, ?, 'REGULAR', 'REPLACED', ?, ?, ?, ?)").bind(originalId, classId, classRow.teacher_id, originalDate, classRow.start_time, classRow.end_time, reason));
-        const replacementInsert = db.prepare(`INSERT INTO lesson_instances(id,class_id,teacher_id,class_slot_id,type,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,platform_type,platform_other_name)
-          SELECT ?,?,?,?,'REPLACEMENT',?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM lesson_instances source WHERE source.id=? AND source.status='REPLACED'
+        const replacementInsert = db.prepare(`INSERT INTO lesson_instances(id,class_id,teacher_id,team_assignment,class_slot_id,type,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,platform_type,platform_other_name)
+          SELECT ?,?,?,?,?,'REPLACEMENT',?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM lesson_instances source WHERE source.id=? AND source.status='REPLACED'
             AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=source.id AND ats.status IN ('OPEN','CLOSED')))
           AND NOT EXISTS(SELECT 1 FROM lesson_instances WHERE replaces_lesson_id=? AND type='REPLACEMENT' AND status!='CANCELLED')
-          AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND ct.teacher_id=? AND t.status='ACTIVE')`)
-          .bind(replacementId,classId,teacherId,original?.class_slot_id ?? null,lessonDate,startTime,endTime,originalDate,originalId,reason,calendarSyncEnabled ? 1 : 0,lessonPlatform?.platformType ?? null,lessonPlatform?.platformOtherName ?? null,originalId,originalId,classId,teacherId);
+          AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND (ct.teacher_id=? OR ?=1) AND t.status='ACTIVE')`)
+          .bind(replacementId,classId,teacherId,teamAssignment,original?.class_slot_id ?? null,lessonDate,startTime,endTime,originalDate,originalId,reason,calendarSyncEnabled ? 1 : 0,lessonPlatform?.platformType ?? null,lessonPlatform?.platformOtherName ?? null,originalId,originalId,classId,teacherId,teamAssignment);
         statements.push(replacementInsert);
-        statements.push(db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_SCHEDULED','LESSON_INSTANCE',?,? WHERE EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)").bind(id(),user.id,replacementId,JSON.stringify({scheduledTeacherId:teacherId,originalLessonId:originalId,operatorTeacherId:user.teacherId ?? null}),replacementId));
+        statements.push(db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_SCHEDULED','LESSON_INSTANCE',?,? WHERE EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)").bind(id(),user.id,replacementId,JSON.stringify({scheduledTeacherId:teacherId,teamAssignment:teamAssignment===1,originalLessonId:originalId,operatorTeacherId:user.teacherId ?? null}),replacementId));
         const scheduled=await db.batch(statements);
         if(Number(scheduled[statements.indexOf(replacementInsert)].meta.changes)!==1)return Response.json({error:"The original lesson or Teaching Team changed. Refresh before retrying."},{status:409});
         waitUntil(deleteOwnedFutureGoogleEvent(originalId, String(originalDate)).then((cleanup) => cleanup.status === "FAILED"

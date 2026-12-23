@@ -119,7 +119,7 @@ export function database() {
     CREATE TABLE class_teachers(class_id TEXT, teacher_id TEXT);
     CREATE TABLE class_weekly_slots(id TEXT PRIMARY KEY, class_id TEXT, weekday INTEGER, start_date TEXT, start_time TEXT, end_time TEXT, assignment_mode TEXT DEFAULT 'LEGACY', status TEXT DEFAULT 'ACTIVE', created_at TEXT);
     CREATE TABLE class_slot_teachers(slot_id TEXT, teacher_id TEXT, created_at TEXT);
-    CREATE TABLE lesson_instances(id TEXT PRIMARY KEY,platform_type TEXT,platform_other_name TEXT, class_id TEXT, class_slot_id TEXT, teacher_id TEXT, substitute_teacher_id TEXT, type TEXT, status TEXT DEFAULT 'ACTIVE', lesson_date TEXT, start_time TEXT, end_time TEXT, reason TEXT, updated_at TEXT);
+    CREATE TABLE lesson_instances(id TEXT PRIMARY KEY,platform_type TEXT,platform_other_name TEXT,team_assignment INTEGER NOT NULL DEFAULT 0, class_id TEXT, class_slot_id TEXT, teacher_id TEXT, substitute_teacher_id TEXT, type TEXT, status TEXT DEFAULT 'ACTIVE', lesson_date TEXT, start_time TEXT, end_time TEXT, reason TEXT, updated_at TEXT);
     CREATE TABLE attendance_sessions(id TEXT, lesson_instance_id TEXT, status TEXT);
     INSERT INTO teachers(id,english_name) VALUES ('alice','Alice'),('bob','Bob'),('outsider','Outsider');
     INSERT INTO classes VALUES ('class','Class','alice','ACTIVE',4,'2026-10-01','20:00','21:00','OTHER');

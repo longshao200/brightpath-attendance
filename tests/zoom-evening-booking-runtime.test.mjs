@@ -34,7 +34,7 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
     ALTER TABLE accounts ADD COLUMN session_version INTEGER DEFAULT 0;
     ALTER TABLE audit_logs ADD COLUMN created_at TEXT DEFAULT '';
     DROP TABLE zoom_booking_requests; DROP TABLE zoom_class_mappings;
-    CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,original_platform_type TEXT,class_id TEXT,teacher_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,
+    CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,original_platform_type TEXT,team_assignment INTEGER NOT NULL DEFAULT 0,class_id TEXT,teacher_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,
       original_occurrence_date TEXT,original_lesson_id TEXT,notes TEXT,status TEXT,provider_status TEXT,provider_account_key TEXT,provider_meeting_id TEXT,provider_meeting_kind TEXT,approved_lesson_id TEXT,
       reviewed_by_account_id TEXT,reviewed_at TEXT,updated_at TEXT);
     CREATE TABLE zoom_class_mappings(class_id TEXT,class_slot_id TEXT,provider_account_key TEXT,zoom_meeting_id TEXT,zoom_host_id TEXT,disposition TEXT,reconciliation_state TEXT);
@@ -111,7 +111,7 @@ function uiBooking(h, items) {
     // FocusScope behavior is exercised by the real Chromium dialog regression.
     releaseModalOrigin() {}, drawerOrigin:{current:null},
     clearZoomReplacementSource, clearContext() {}, activeItems: items, initialContext: null, activeRescheduleDraft: null, normalizeZoomRescheduleDraft: () => null,
-    form, bookableClasses: [{ id: 'qa-class', teacher_id: 'alice' }], setActiveRescheduleDraft() {}, setSelected() {},
+    form, TEAM_TEACHER_CHOICE: '__team', bookableClasses: [{ id: 'qa-class', teacher_id: 'alice' }], setActiveRescheduleDraft() {}, setSelected() {},
     setForm: update => Object.assign(form, update(form)), setDrawer: value => { drawer = value; },
   };
   const open = compile(uiSource.slice(uiSource.indexOf('  function openSlot('), uiSource.indexOf('  function inspect(')), common, 'return openSlot;');

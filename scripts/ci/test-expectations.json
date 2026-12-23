@@ -193,6 +193,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/centre-calendar.test.mjs": {
+      "tests": 7,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/centre-timetable-behavior.test.mjs": {
       "tests": 8,
       "passed": 8,
@@ -548,6 +556,14 @@
     "tests/lesson-platform-override.test.mjs": {
       "tests": 36,
       "passed": 36,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/lesson-recordings.test.mjs": {
+      "tests": 11,
+      "passed": 11,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1850,8 +1866,8 @@
       "todo": 0
     },
     "tests/zoom-extra-loan.test.mjs": {
-      "tests": 27,
-      "passed": 27,
+      "tests": 28,
+      "passed": 28,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2300,6 +2316,22 @@
     "tests/zoom-schedule-smooth-cancel.test.mjs": {
       "tests": 13,
       "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-account-logins.test.mjs": {
+      "tests": 7,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/schedule-teaching-team.test.mjs": {
+      "tests": 9,
+      "passed": 9,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

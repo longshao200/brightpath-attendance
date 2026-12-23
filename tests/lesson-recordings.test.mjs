@@ -17,7 +17,7 @@ function database() {
     CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY, approved_lesson_id TEXT, status TEXT, provider_account_key TEXT, provider_meeting_id TEXT);
     CREATE TABLE class_slot_provider_mappings(slot_id TEXT, provider TEXT, status TEXT, provider_account_key TEXT, external_resource_id TEXT);
     CREATE TABLE zoom_class_mappings(class_id TEXT, class_slot_id TEXT, provider_account_key TEXT, zoom_meeting_id TEXT, disposition TEXT);`);
-  raw.exec(readFileSync(new URL("../drizzle/0035_lesson_recordings.sql", import.meta.url), "utf8"));
+  raw.exec(readFileSync(new URL("../drizzle/0037_lesson_recordings.sql", import.meta.url), "utf8"));
   const statement = (sql, values = []) => ({
     bind: (...next) => statement(sql, next),
     first: async () => raw.prepare(sql).get(...values) ?? null,
@@ -204,7 +204,7 @@ test("a Weekly Slot lesson uses that slot's own Zoom meeting, not another slot's
 });
 
 test("migrations exist for both databases with locked-down Postgres access", () => {
-  const pg = readFileSync(new URL("../drizzle-postgres/0041_lesson_recordings.sql", import.meta.url), "utf8");
+  const pg = readFileSync(new URL("../drizzle-postgres/0043_lesson_recordings.sql", import.meta.url), "utf8");
   assert.match(pg, /CREATE TABLE IF NOT EXISTS brightpath\.lesson_recordings/);
   assert.match(pg, /ENABLE ROW LEVEL SECURITY/);
   assert.match(pg, /REVOKE ALL ON brightpath\.lesson_recordings FROM anon, authenticated/);

@@ -25,9 +25,9 @@ const bookingDate=(value:unknown)=>value instanceof Date?value.toISOString().sli
  * approved booking; CANCELLED/REPLACED lessons remain ineligible. */
 export async function notifyApprovedZoomBooking(db: ApplicationDatabase, runtime: Record<string,unknown>, bookingId:string, confirmedJoinUrl:unknown=null) {
   try {
-    const row=await db.prepare(`SELECT z.id,z.class_id,z.teacher_id,z.lesson_date,z.start_time,z.end_time,z.lesson_type,z.provider_status,z.provider_meeting_id,c.name AS class_name,bt.english_name AS booked_teacher_name
+    const row=await db.prepare(`SELECT z.id,z.class_id,z.teacher_id,z.lesson_date,z.start_time,z.end_time,z.lesson_type,z.provider_status,z.provider_meeting_id,c.name AS class_name,CASE WHEN z.team_assignment=1 THEN 'Teaching Team' ELSE bt.english_name END AS booked_teacher_name
       FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id
-      JOIN lesson_instances li ON li.id=z.approved_lesson_id AND li.class_id=z.class_id AND li.teacher_id=z.teacher_id AND li.status IN ('ACTIVE','COMPLETED')
+      JOIN lesson_instances li ON li.id=z.approved_lesson_id AND li.class_id=z.class_id AND COALESCE(li.teacher_id,'')=COALESCE(z.teacher_id,'') AND li.status IN ('ACTIVE','COMPLETED')
       LEFT JOIN teachers bt ON bt.id=z.teacher_id
       WHERE z.id=? AND z.status='BOOKED' AND z.reviewed_by_account_id IS NOT NULL
         AND ((z.provider_status='BOOKED' AND z.provider_meeting_id IS NOT NULL) OR (z.lesson_type='EXTRA' AND z.provider_meeting_kind='RECURRING'))
@@ -59,7 +59,7 @@ export async function notifyApprovedZoomBooking(db: ApplicationDatabase, runtime
  * its own delivery key ('/rejected') under the 'approved' event; one send per Teacher, never replayed. */
 export async function notifyRejectedZoomBooking(db: ApplicationDatabase, runtime: Record<string,unknown>, bookingId:string) {
   try {
-    const row=await db.prepare(`SELECT z.id,z.class_id,z.teacher_id,z.lesson_date,z.start_time,z.end_time,z.lesson_type,c.name AS class_name,bt.english_name AS booked_teacher_name
+    const row=await db.prepare(`SELECT z.id,z.class_id,z.teacher_id,z.lesson_date,z.start_time,z.end_time,z.lesson_type,c.name AS class_name,CASE WHEN z.team_assignment=1 THEN 'Teaching Team' ELSE bt.english_name END AS booked_teacher_name
       FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id
       LEFT JOIN teachers bt ON bt.id=z.teacher_id
       WHERE z.id=? AND z.status='REJECTED' AND z.reviewed_by_account_id IS NOT NULL
@@ -100,7 +100,7 @@ async function sendCancellationNotice(db: ApplicationDatabase, runtime: Record<s
 export async function notifyCancelledZoomLesson(db: ApplicationDatabase, runtime: Record<string,unknown>, lessonId: string) {
   try {
     const row=await db.prepare(`SELECT li.id,li.class_id,li.teacher_id,li.type AS lesson_type,li.lesson_date,li.start_time,li.end_time,li.reason,CAST(li.updated_at AS TEXT) AS updated_at,
-        c.name AS class_name,t.english_name AS booked_teacher_name,${lessonPlatformTypeSql()} AS platform_type
+        c.name AS class_name,CASE WHEN li.team_assignment=1 THEN 'Teaching Team' ELSE t.english_name END AS booked_teacher_name,${lessonPlatformTypeSql()} AS platform_type
       FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id AND ws.class_id=c.id
       LEFT JOIN teachers t ON t.id=li.teacher_id
       WHERE li.id=? AND li.status='CANCELLED' LIMIT 1`).bind(lessonId).first<Record<string,unknown>>();
@@ -112,7 +112,7 @@ export async function notifyCancelledZoomLesson(db: ApplicationDatabase, runtime
 /** A pending Zoom request that was withdrawn before approval. Same recipients as a cancelled Zoom lesson. */
 export async function notifyCancelledZoomBooking(db: ApplicationDatabase, runtime: Record<string,unknown>, bookingId: string) {
   try {
-    const row=await db.prepare(`SELECT z.id,z.class_id,z.teacher_id,z.lesson_type,z.lesson_date,z.start_time,z.end_time,CAST(z.updated_at AS TEXT) AS updated_at,c.name AS class_name,bt.english_name AS booked_teacher_name
+    const row=await db.prepare(`SELECT z.id,z.class_id,z.teacher_id,z.lesson_type,z.lesson_date,z.start_time,z.end_time,CAST(z.updated_at AS TEXT) AS updated_at,c.name AS class_name,CASE WHEN z.team_assignment=1 THEN 'Teaching Team' ELSE bt.english_name END AS booked_teacher_name
       FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id LEFT JOIN teachers bt ON bt.id=z.teacher_id
       WHERE z.id=? AND z.status='CANCELLED' AND z.approved_lesson_id IS NULL LIMIT 1`).bind(bookingId).first<Record<string,unknown>>();
     if(!row)return;

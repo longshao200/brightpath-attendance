@@ -38,44 +38,45 @@ const page = readFileSync('app/page.tsx', 'utf8'), begin = page.indexOf('data.cl
 const source = 'function ClassCard(c: Record<string,unknown>) ' + page.slice(begin + 'data.classes.map((c) => '.length, page.indexOf('\n                  })}', begin) + 20);
 const data = { weeklySlots: slots, slotProviderMappings: [], legacyZoomMappings: [] };
 
-for (const role of ['MAIN_ADMIN', 'TEACHER']) test(`actual Class card shows Weekly Schedule lines for ${role} and keeps Teacher/Students/Platform`, () => {
+for (const role of ['MAIN_ADMIN', 'TEACHER']) test(`actual Class card shows one Teacher and the Weekly Schedule lines for ${role}`, () => {
   const opened = [];
   const colors = buildTeacherLabelColorIndex([{ id: 't-cheok', label_color: '#F9FFDB' }]);
   const render = component(source, { ...primitives(source), teacherDisplay: { members: () => [], slot: () => ({ team: false, teachers: [] }) }, classToneStyle, classWeeklySchedule, linkedPlatformLabel, data, user: { role }, openClassDetail: (c) => opened.push(c.id), teacherColorFor: (id) => teacherLabelColor(colors, id) }, 'ClassCard');
   const tree = render({ id: 'c1', name: 'History 1', subject: '历史', status: 'ACTIVE', teacher_id: 't-cheok', teacher_name: 'CHEOK SIM LIU', student_count: 0, platform_type: 'GOOGLE_MEET', start_time: '21:00', end_time: '22:00' });
   const all = text(tree);
-  assert.match(all, /Weekly Schedule/);
-  assert.doesNotMatch(all, /\bTime\b/);
-  const lines = elements(tree).filter((node) => node.type === 'li').map(text);
-  assert.deepEqual(lines, ['Sunday21:00–22:00', 'Tuesday21:00–22:00']);
-  for (const label of ['Teacher', 'CHEOK SIM LIU', 'Students', 'Platform', 'Google Meet']) assert.ok(all.includes(label), label);
-  const teacherLabel = elements(tree).find((node) => node.type === 'TeacherColorLabel');
-  assert.equal(text(teacherLabel), 'CHEOK SIM LIU');
-  assert.equal(teacherLabel.props.color.background, '#F9FFDB');
-  assert.equal(tree.props.style["--class-tint"], "#F9FFDB");
-  assert.equal(render({ id: "c1", teacher_id: null }).props.style["--class-tint"], "#F1F5F9");
+  assert.deepEqual(elements(tree).filter((node) => node.type === 'li').map(text), ['Sunday21:00–22:00', 'Tuesday21:00–22:00']);
+  for (const label of ['CHEOK SIM LIU', 'History 1', '历史', '0 students', 'Google Meet']) assert.ok(all.includes(label), label);
+  for (const removed of ['Teaching Team', 'Lead', 'ACTIVE', 'Students', 'Platform']) assert.ok(!all.includes(removed), `${removed} label is gone`);
+  assert.equal(text(elements(tree).find((node) => node.props?.['data-class-teacher'])), 'CHEOK SIM LIU');
+  const avatar = elements(tree).find((node) => node.type === 'TeacherAvatar');
+  assert.equal(avatar.props.color.background, '#F9FFDB');
+  assert.equal(avatar.props.name, 'CHEOK SIM LIU');
+  assert.equal(tree.props.style['--class-tint'], '#F9FFDB');
+  assert.match(tree.props.className, /class-calm-card/);
+  assert.match(tree.props.className, /flex h-full[^"]*flex-col/, 'cards in one row stretch to the same height');
+  assert.equal(render({ id: 'c1', teacher_id: null }).props.style['--class-tint'], '#F1F5F9');
   elements(tree).find((node) => node.type === 'Button' && text(node).includes('Open Class Detail')).props.onClick();
   assert.deepEqual(opened, ['c1']);
 });
 
-test('multi-Teacher Class card lists every Teacher, marks the Lead and labels each weekly slot (B1)', () => {
-  const colors = buildTeacherLabelColorIndex([{ id: 'yap', label_color: '#51624A' }, { id: 'foo', label_color: '#EF5350' }]);
+test('a Class with many Teachers shows only its first real Teacher, skipping the shared placeholder account', () => {
+  const colors = buildTeacherLabelColorIndex([{ id: 'trial', label_color: '#BBDEFB' }, { id: 'khor', label_color: '#2E1065' }, { id: 'foo', label_color: '#EF5350' }]);
   const colorFor = (id) => teacherLabelColor(colors, id);
-  const twoSlots = [
-    { id: 'mon', class_id: 'm', status: 'ACTIVE', start_date: '2027-01-04', start_time: '20:00', end_time: '21:30', assignment_mode: 'FIXED' },
-    { id: 'sat', class_id: 'm', status: 'ACTIVE', start_date: '2027-01-09', start_time: '12:00', end_time: '14:00', assignment_mode: 'TEAM' },
-  ];
+  const oneSlot = [{ id: 'wed', class_id: 'm', status: 'ACTIVE', start_date: '2027-01-06', start_time: '20:00', end_time: '21:30', assignment_mode: 'TEAM' }];
   const teacherDisplay = buildTeacherDisplay({
-    teachers: [{ id: 'yap', english_name: 'YAP FANG YU' }, { id: 'foo', english_name: 'FOO VYAN' }],
-    classTeachers: [{ class_id: 'm', teacher_id: 'yap', display_order: 0 }, { class_id: 'm', teacher_id: 'foo', display_order: 1 }],
-    weeklySlots: twoSlots, slotTeachers: [{ slot_id: 'mon', teacher_id: 'yap' }],
+    teachers: [{ id: 'trial', english_name: 'Trial Class试课', label_placeholder: true }, { id: 'khor', english_name: 'KHOR RUI EN' }, { id: 'foo', english_name: 'FOO VYAN' }],
+    classTeachers: [{ class_id: 'm', teacher_id: 'trial', display_order: 0 }, { class_id: 'm', teacher_id: 'khor', display_order: 1 }, { class_id: 'm', teacher_id: 'foo', display_order: 2 }, { class_id: 'solo', teacher_id: 'trial', display_order: 0 }],
+    weeklySlots: oneSlot,
   }, colorFor);
-  const render = component(source, { ...primitives(source), teacherDisplay, classToneStyle, classWeeklySchedule, linkedPlatformLabel, data: { ...data, weeklySlots: twoSlots }, user: { role: 'MAIN_ADMIN' }, openClassDetail: () => {}, teacherColorFor: colorFor }, 'ClassCard');
-  const tree = render({ id: 'm', name: 'J2 Math', subject: '数学', status: 'ACTIVE', teacher_id: 'foo', platform_type: 'ZOOM' });
-  const labels = elements(tree).filter((node) => node.type === 'TeacherColorLabel').map((node) => [text(node), node.props.color.background]);
-  assert.deepEqual(labels, [['YAP FANG YU', '#51624A'], ['FOO VYAN', '#EF5350']]);
-  assert.match(text(tree), /YAP FANG YULead/);
-  assert.equal(tree.props.style['--class-tint'], '#51624A', 'surface follows the Lead Teacher, not classes.teacher_id');
-  assert.match(tree.props.style['--tone-head'], /^hsl\(/);
-  assert.deepEqual(elements(tree).filter((node) => node.type === 'li').map(text), ['Monday20:00–21:30YAP FANG YU', 'Saturday12:00–14:00Teaching Team']);
+  const render = component(source, { ...primitives(source), teacherDisplay, classToneStyle, classWeeklySchedule, linkedPlatformLabel, data: { ...data, weeklySlots: oneSlot }, user: { role: 'MAIN_ADMIN' }, openClassDetail: () => {}, teacherColorFor: colorFor }, 'ClassCard');
+  const tree = render({ id: 'm', name: '23/12 高二商业学试课【许老师】', subject: '商业学', status: 'ACTIVE', teacher_id: 'trial', platform_type: 'ZOOM' });
+  const all = text(tree);
+  assert.equal(text(elements(tree).find((node) => node.props?.['data-class-teacher'])), 'KHOR RUI EN');
+  assert.equal(tree.props.style['--class-tint'], '#2E1065', 'colour follows the first real Teacher');
+  for (const hidden of ['FOO VYAN', 'Trial Class试课', 'Teaching Team', 'Lead']) assert.ok(!all.includes(hidden), hidden);
+  assert.equal(elements(tree).filter((node) => node.type === 'TeacherAvatar').length, 1);
+  assert.deepEqual(elements(tree).filter((node) => node.type === 'li').map(text), ['Wednesday20:00–21:30']);
+  const solo = render({ id: 'solo', name: 'BA', subject: 'Math', status: 'ACTIVE', teacher_id: 'trial' });
+  assert.equal(text(elements(solo).find((node) => node.props?.['data-class-teacher'])), 'Trial Class试课', 'placeholder is used when it is the only Teacher');
+  assert.equal(solo.props.style['--class-tint'], '#BBDEFB');
 });

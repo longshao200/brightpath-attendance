@@ -119,7 +119,7 @@ test('ordinary Replacement dialog preserves valid independent choices and exact 
   const state=hooks(),payloads=[];let closed=0,resolve;
   const pending=new Promise(r=>{resolve=r;});
   const fields={lessonDate:'2026-10-24',startTime:'23:30',endTime:'00:30',reason:'Chosen reason',calendarSyncEnabled:'false'};
-  const View=component(source,{...primitives(source),...state,getMalaysiaDefaults:()=>({date:'2026-10-21'}),initialLessonCalendarSync:()=>true,ApiError:class extends Error{},FormData:class{*[Symbol.iterator](){yield*Object.entries(fields);}}},'ScheduleLessonDialog');
+  const View=component(source,{...primitives(source),...state,getMalaysiaDefaults:()=>({date:'2026-10-21'}),initialLessonCalendarSync:()=>true,TEAM_TEACHER_CHOICE:'__team',ApiError:class extends Error{},FormData:class{*[Symbol.iterator](){yield*Object.entries(fields);}}},'ScheduleLessonDialog');
   const data={teachers:[{id:'teacher',status:'ACTIVE',calendar_connected:true}],classTeachers:[{class_id:'class',teacher_id:'teacher'}],upcoming:[{id:'source-a',class_id:'class',type:'REGULAR',status:'ACTIVE',lesson_date:'2026-10-21',start_time:'10:00',end_time:'11:00'},{id:'source-b',class_id:'class',type:'REGULAR',status:'ACTIVE',lesson_date:'2026-10-22',start_time:'12:00',end_time:'13:00'}]};
   const draw=()=>{state.reset();return View({classRow:{id:'class',start_time:'09:00',end_time:'10:00',platform_type:'GOOGLE_MEET'},data,submit:async p=>{payloads.push(p);await pending;},close:()=>{closed++;}});};
   let tree=draw();

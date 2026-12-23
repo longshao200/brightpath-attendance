@@ -98,8 +98,8 @@ export async function approveExtraZoomBooking(db: ApplicationDatabase, booking: 
       SELECT ?,?,'ZOOM_EXTRA_APPROVED','ZOOM_BOOKING',id,? FROM zoom_booking_requests WHERE id=? AND ${activeApproval}
       AND approved_lesson_id IS NULL AND provider_account_key=? AND reviewed_by_account_id=? ON CONFLICT(id) DO NOTHING`)
       .bind(approvalKey(booking.id), actorId, JSON.stringify({ series, classId: booking.class_id, teacherId: booking.teacher_id, target: schedule(booking), lessonId, futureLoan: true }), booking.id, series.account, actorId),
-    db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type)
-      SELECT ?,class_id,?,teacher_id,'EXTRA','ACTIVE',lesson_date,start_time,end_time,notes,calendar_sync_enabled,'ZOOM' FROM zoom_booking_requests
+    db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,team_assignment,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type)
+      SELECT ?,class_id,?,teacher_id,team_assignment,'EXTRA','ACTIVE',lesson_date,start_time,end_time,notes,calendar_sync_enabled,'ZOOM' FROM zoom_booking_requests
       WHERE id=? AND ${activeApproval} AND approved_lesson_id IS NULL AND provider_account_key=? AND reviewed_by_account_id=?
       AND EXISTS(SELECT 1 FROM audit_logs WHERE id=?) AND NOT EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)`)
       .bind(lessonId, series.slotId, booking.id, series.account, actorId, approvalKey(booking.id), lessonId),
@@ -238,7 +238,7 @@ async function stillEligible(db: ApplicationDatabase, booking: Row, state: Recei
     WHERE id=? AND ${activeApproval}
     AND EXISTS(SELECT 1 FROM classes c WHERE c.id=b.class_id AND c.status='ACTIVE')
     AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id AND t.status='ACTIVE'
-      WHERE ct.class_id=b.class_id AND ct.teacher_id=b.teacher_id)`).bind(booking.id).first<Row>();
+      WHERE ct.class_id=b.class_id AND (ct.teacher_id=b.teacher_id OR b.team_assignment=1))`).bind(booking.id).first<Row>();
   if (state.loan && (!source || state.loan.teacher !== source.teacher_id
     || await pointerSnapshot(db, state.sourceId) !== state.loan.pointer
     || !await approvedLoanLesson(db, state, booking))) return false;
@@ -399,8 +399,8 @@ async function publish(db: ApplicationDatabase, booking: Row, state: Receipt) {
       AND EXISTS(SELECT 1 FROM lesson_instances li WHERE li.id=? AND ${state.loan ? loanSource : eligibleSource}) THEN action ELSE NULL END WHERE id=?`)
       .bind(booking.id, state.sourceId, ...sourceParams(booking, resource), state.key),
     // Approval already created this lesson. Only a legacy approval without a lesson row inserts it here.
-    db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type)
-      SELECT ?,class_id,?,teacher_id,'EXTRA','ACTIVE',lesson_date,start_time,end_time,notes,calendar_sync_enabled,'ZOOM' FROM zoom_booking_requests
+    db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,team_assignment,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type)
+      SELECT ?,class_id,?,teacher_id,team_assignment,'EXTRA','ACTIVE',lesson_date,start_time,end_time,notes,calendar_sync_enabled,'ZOOM' FROM zoom_booking_requests
       WHERE id=? AND NOT EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)`)
       .bind(state.lessonId, resource.slotId, booking.id, state.lessonId),
     db.prepare("UPDATE zoom_booking_requests SET provider_meeting_id=?,provider_status='BOOKED',approved_lesson_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
@@ -558,11 +558,11 @@ export function recurringExtraCommitGuard(extra: RecurringExtra, db?: Applicatio
     sql: `EXISTS(SELECT 1 FROM audit_logs lk WHERE lk.id=? AND lk.metadata=?)
       AND EXISTS(SELECT 1 FROM audit_logs rc WHERE rc.id=? AND rc.metadata=?)
       AND EXISTS(SELECT 1 FROM zoom_booking_requests zb WHERE zb.id=? AND zb.approved_lesson_id=? AND zb.lesson_type='EXTRA' AND zb.provider_meeting_kind='RECURRING'
-        AND zb.status='BOOKED' AND zb.provider_status='BOOKED' AND zb.provider_account_key=? AND CAST(zb.provider_meeting_id AS TEXT)=? AND zb.class_id=? AND zb.teacher_id=?)`,
+        AND zb.status='BOOKED' AND zb.provider_status='BOOKED' AND zb.provider_account_key=? AND CAST(zb.provider_meeting_id AS TEXT)=? AND zb.class_id=? AND COALESCE(zb.teacher_id,'')=?)`,
     values: [
       zoomV3SeriesLockKey(state.resource), JSON.stringify({ owner: `zoom-extra-soft:${String(booking.approved_lesson_id)}` }),
       state.key, JSON.stringify(state),
-      booking.id, booking.approved_lesson_id, state.resource.account, state.resource.meetingId, booking.class_id, booking.teacher_id,
+      booking.id, booking.approved_lesson_id, state.resource.account, state.resource.meetingId, booking.class_id, booking.teacher_id ?? '',
     ],
   };
 }
@@ -628,10 +628,10 @@ export async function processApprovedZoomExtras(
 }
 
 async function approvedLoanLesson(db: ApplicationDatabase, state: Receipt, booking: Row) {
-  const extra = await db.prepare(`SELECT * FROM lesson_instances WHERE id=? AND class_id=? AND teacher_id=?
+  const extra = await db.prepare(`SELECT * FROM lesson_instances WHERE id=? AND class_id=? AND COALESCE(teacher_id,'')=?
     AND type='EXTRA' AND status='ACTIVE' AND platform_type='ZOOM'
     AND NOT EXISTS(SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=?)`)
-    .bind(state.lessonId, booking.class_id, booking.teacher_id, state.lessonId).first<Row>();
+    .bind(state.lessonId, booking.class_id, booking.teacher_id ?? '', state.lessonId).first<Row>();
   return extra && booking.approved_lesson_id === extra.id && extra.class_slot_id === state.resource.slotId
     && same(schedule(extra), state.after);
 }

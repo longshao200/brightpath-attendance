@@ -236,6 +236,8 @@ export async function permanentlyRemoveTeacher(db: ApplicationDatabase, teacherI
   for(const [table,column] of [["auth_sessions","account_id"],["password_reset_tokens","account_id"],["google_calendar_oauth_states","teacher_id"],["teacher_calendar_connections","teacher_id"],["teacher_access_email_attempts","teacher_id"],["activation_tokens","teacher_id"]]) {
     if(schema.columns.has(table))writes.push(statement(db,`DELETE FROM ${quote(table)} WHERE ${quote(column)} ${column==='account_id'?`IN (${accounts})`:'=$teacher'}${table==='google_calendar_oauth_states'?` OR account_id IN (${accounts})`:''}`,context));
   }
+  // Zoom login viewer rows have no foreign key; clear them so access cannot outlive the Teacher.
+  if(schema.columns.has("zoom_account_login_viewers"))writes.push(statement(db,"DELETE FROM zoom_account_login_viewers WHERE teacher_id=$teacher",context));
   if(schema.columns.has("email_deliveries"))writes.push(statement(db,"DELETE FROM email_deliveries WHERE LOWER(recipient_email)=LOWER($email)",context));
   for(const [table,column] of [["students","created_by_account_id"],["zoom_class_mappings","acted_by_account_id"],["zoom_booking_requests","reviewed_by_account_id"],["recovery_snapshots","deleted_by_account_id"],["recovery_snapshots","restored_by_account_id"],["system_restore_jobs","requested_by_account_id"],["system_recovery_audit","main_admin_account_id"]]){
     if(schema.columns.get(table)?.has(column))writes.push(statement(db,`UPDATE ${quote(table)} SET ${quote(column)}=NULL WHERE ${quote(column)} IN (${accounts})`,context));

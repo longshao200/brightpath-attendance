@@ -80,16 +80,19 @@ export function teacherLabelColor(index: ReadonlyMap<string, string>, teacherId:
 }
 
 type Row = Record<string, unknown>;
-export type TeacherChip = { id: string; name: string; color: TeacherLabelColor };
+export type TeacherChip = { id: string; name: string; color: TeacherLabelColor; placeholder?: boolean };
 export type LessonTeachers = (row: Row) => TeacherChip[];
 
 /** Use only relationships already visible to the signed-in user. */
 export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[]; weeklySlots: Row[]; slotTeachers?: Row[] }, colorFor: (id: unknown) => TeacherLabelColor) {
   const names = new Map(data.teachers.map(t => [String(t.id), t.english_name]));
+  const placeholders = new Set(data.teachers.filter(t => t.label_placeholder === true).map(t => String(t.id)));
   const teams = new Map<string, Map<string, TeacherChip>>();
   const slots = new Map(data.weeklySlots.map(s => [String(s.id), s]));
   function chip(id: unknown, name: unknown): TeacherChip {
-    return { id: String(id ?? ""), name: String(names.get(String(id)) ?? name ?? "Unassigned"), color: colorFor(id) };
+    const chip: TeacherChip = { id: String(id ?? ""), name: String(names.get(String(id)) ?? name ?? "Unassigned"), color: colorFor(id) };
+    if (placeholders.has(chip.id)) chip.placeholder = true;
+    return chip;
   }
   // The API orders class_teachers by created_at then teacher_id.
   // Keep only the first active assignment for each Class.
@@ -107,7 +110,8 @@ export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[
     if (row.substitute_teacher_id) return [chip(row.substitute_teacher_id, row.substitute_teacher_name)];
     if (row.teacher_id) return [chip(row.teacher_id, row.teacher_name)];
     const slot = slots.get(String(row.class_slot_id));
-    if (row.type === "REGULAR" && slot?.assignment_mode === "TEAM" && slot.class_id === row.class_id) {
+    const oneOffTeam = row.type !== "REGULAR" && Number(row.team_assignment ?? 0) === 1;
+    if (oneOffTeam || (row.type === "REGULAR" && slot?.assignment_mode === "TEAM" && slot.class_id === row.class_id)) {
       const members = team(row.class_id);
       if (members.length) return members;
       return [chip(null, "Teaching Team")];
@@ -164,7 +168,7 @@ function hue(hex: string) {
 }
 
 const NEUTRAL_TONES = {
-  "--tone-head": "#EEF2F6", "--tone-body": "#F8FAFC", "--tone-line": "#D9E0E8",
+  "--tone-head": "#EEF2F6", "--tone-body": "#F8FAFC", "--tone-line": "#D9E0E8", "--tone-edge": "#E2E8F0", "--tone-edge-dark": "#263244",
   "--tone-head-dark": "#1B2533", "--tone-body-dark": "#151E2A", "--tone-line-dark": "#2B394C",
 };
 
@@ -183,7 +187,7 @@ export function classToneStyle(color: TeacherLabelColor): import("react").CSSPro
     ...base,
     "--tone-head": `hsl(${h} ${head}% 85%)`,
     "--tone-body": `hsl(${h} ${body}% 95%)`,
-    "--tone-line": `hsl(${h} ${body}% 73%)`,
+    "--tone-line": `hsl(${h} ${body}% 73%)`, "--tone-edge": `hsl(${h} ${Math.min(body, 42)}% 86%)`, "--tone-edge-dark": `hsl(${h} ${Math.round(body * 0.4)}% 26%)`,
     "--tone-head-dark": `hsl(${h} ${Math.round(head * 0.5)}% 22%)`,
     "--tone-body-dark": `hsl(${h} ${Math.round(body * 0.4)}% 15%)`,
     "--tone-line-dark": `hsl(${h} ${Math.round(body * 0.5)}% 32%)`,

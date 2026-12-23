@@ -37,7 +37,9 @@ test('server-only config normalizes every default account key', () => {
   assert.ok(Object.isFrozen(TEACHER_LABEL_COLORS));
   assert.equal(teacherLabelHexForUsername('not-approved'), null);
   assert.equal(teacherLabelHexForUsername(null), null);
-  assert.deepEqual(withTeacherLabelColor({ id: 't-9', english_name: 'Yap' }, accountFor('#51624A')), { id: 't-9', english_name: 'Yap', label_color: '#51624A' });
+  assert.deepEqual(withTeacherLabelColor({ id: 't-9', english_name: 'Yap' }, accountFor('#51624A')), { id: 't-9', english_name: 'Yap', label_color: '#51624A', label_placeholder: false });
+  assert.equal(withTeacherLabelColor({ id: 't-trial' }, ' TrialClass ').label_placeholder, true, 'only the shared Trial Class account is a placeholder');
+  assert.deepEqual(Object.keys(withTeacherLabelColor({ id: 't-trial' }, 'trialclass')).sort(), ['id', 'label_color', 'label_placeholder'], 'username never added to the row');
   assert.equal(withTeacherLabelColor({ id: 'x' }, null).label_color, null);
 });
 
@@ -98,7 +100,7 @@ test('every approved color keeps readable text and a visible border', () => {
   const prior = process.env.BRIGHTPATH_TEACHER_COLORS;
   try {
     process.env.BRIGHTPATH_TEACHER_COLORS = '{"demo":"#9e9e9e","invalid":"url()"}';
-    assert.deepEqual(withTeacherLabelColor({id:'a'}, ' Demo '), {id:'a', label_color:'#9E9E9E'});
+    assert.deepEqual(withTeacherLabelColor({id:'a'}, ' Demo '), {id:'a', label_color:'#9E9E9E', label_placeholder:false});
     assert.equal(teacherLabelHexForUsername('invalid'), null);
     process.env.BRIGHTPATH_TEACHER_COLORS = '{';
     assert.equal(teacherLabelHexForUsername('demo'), null);
@@ -232,16 +234,13 @@ test('Teachers Management, Classes, Timetable and Zoom pages share one teacher_i
   for (const header of ['Teacher', 'Email', 'Phone', 'Classes', 'Status', 'Last Access (MYT)']) assert.ok(teachersView.includes(`<TableHead>${header}</TableHead>`), header);
   const classesView = page.slice(page.indexOf('{view === "classes" && ('), page.indexOf('{view === "attendance" && ('));
   assert.match(classesView, /const team = teacherDisplay\.members\(c\.id\);/);
-  assert.match(classesView, /const primary = team\[0\];/);
-  assert.match(classesView, /const teacherColor = primary\?\.color \?\? teacherColorFor\(c\.teacher_id\);/);
-  assert.match(classesView, /style=\{classToneStyle\(teacherColor\)\}/, 'Class card surface follows the Lead Teacher colour');
-  assert.match(classesView, /<dt className="font-bold text-black">Teacher/);
-  assert.match(classesView, /<dt className="font-bold text-black">Students/);
-  assert.match(classesView, /<dt className="font-bold text-black">Weekly Schedule/);
-  assert.match(classesView, /<dt className="font-bold text-black">Platform/);
+  assert.match(classesView, /const lead = team\.find\(\(member\) => !member\.placeholder\) \?\? team\[0\];/, 'first real Teacher, skipping the placeholder account');
+  assert.match(classesView, /const teacherColor = lead\?\.color \?\? teacherColorFor\(c\.teacher_id\);/);
+  assert.match(classesView, /style=\{classToneStyle\(teacherColor\)\}/, 'Class card surface follows the first real Teacher colour');
+  assert.match(classesView, /<TeacherAvatar color=\{teacherColor\} name=\{teacherName\} \/>/);
+  assert.doesNotMatch(classesView, /team\.map\(/, 'only one Teacher is shown on the card');
+  assert.match(classesView, /\{removed && <StatusPill value="ARCHIVED" \/>\}/);
   assert.match(page, /teacherColor=\{teacherColorFor\(selectedClass\.teacher_id\)\}/);
-  assert.match(classesView, /team\.map\(\(member, index\) => [^\n]*<TeacherColorLabel color=\{member\.color\}>\{member\.name\}<\/TeacherColorLabel>/, 'every assigned Teacher is displayed, Lead first');
-  assert.match(classesView, /<StatusPill value=\{removed\?"ARCHIVED":"ACTIVE"\} \/>/);
   assert.match(page, /<TeacherTimetable role=\{user\.role\}[^\n]*teacherColor=\{teacherColorFor\} \/>\}/);
   assert.match(page, /<ZoomSchedule currentUser=\{user\} initialContext=\{zoomContext\}[^\n]*teacherColor=\{teacherColorFor\} \/>\}/);
   assert.doesNotMatch(page, /teacherColorFor\([^)]*(english_name|chinese_name|teacher_name)/);
