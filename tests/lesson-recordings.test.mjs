@@ -59,11 +59,11 @@ test("lesson window is Malaysia time and handles lessons that cross midnight", (
   assert.equal(lessonWindow("21/12/2026", "10:00", "11:00"), null);
 });
 
-test("checks run at 15m, 30m, 1h, 3h, 6h and 24h after the lesson, then stop", () => {
+test("checks run at 15m, 30m, 1h, 2h and 3h after the lesson, then stop", () => {
   const w = lessonWindow("2026-12-21", "10:00", "11:00");
-  const offsets = [0, 1, 2, 3, 4, 5].map(n => (Date.parse(nextRecordingCheckAt(w, n, 0)) - w.endMs) / 60000);
-  assert.deepEqual(offsets, [15, 30, 60, 180, 360, 1440]);
-  assert.equal(nextRecordingCheckAt(w, 6, 0), null);
+  const offsets = [0, 1, 2, 3, 4].map(n => (Date.parse(nextRecordingCheckAt(w, n, 0)) - w.endMs) / 60000);
+  assert.deepEqual(offsets, [15, 30, 60, 120, 180]);
+  assert.equal(nextRecordingCheckAt(w, 5, 0), null);
   // A late first check is never scheduled in the past.
   const now = w.endMs + 120 * 60000;
   assert.equal(nextRecordingCheckAt(w, 0, now), new Date(now).toISOString());
@@ -123,11 +123,11 @@ test("no recording yet waits for the next check, and gives up after the last one
   await enqueueFinalizedZoomLessons(db, now);
   const zoom = fakeZoom([], { instances: [] });
   zoom.deps.resolveMeeting = lesson => findLessonZoomMeeting(db, lesson);
-  for (let n = 0; n < 6; n++) {
+  for (let n = 0; n < 5; n++) {
     await processDueLessonRecordings(db, zoom.deps, now);
     const row = raw.prepare("SELECT status,next_check_at,attempts FROM lesson_recordings").get();
     assert.equal(row.attempts, n + 1);
-    if (n < 5) { assert.equal(row.status, "PENDING"); now = Date.parse(row.next_check_at); }
+    if (n < 4) { assert.equal(row.status, "PENDING"); now = Date.parse(row.next_check_at); }
     else { assert.equal(row.status, "NOT_FOUND"); assert.equal(row.next_check_at, null); }
   }
 });
@@ -148,6 +148,27 @@ test("a pasted link always wins over a later Zoom check", async () => {
   // Removing the pasted link leaves the lesson as "no recording"; the row is never deleted.
   await saveManualRecordingLink(db, { lessonId: "L1", sessionId: "S1", url: null, userId: "u", nowMs: now });
   assert.equal(raw.prepare("SELECT status FROM lesson_recordings").get().status, "NOT_FOUND");
+});
+
+test("a link pasted while still waiting for Zoom stops the checks", async () => {
+  const { raw, db } = database();
+  seedZoomLesson(raw);
+  const now = at("2026-12-21", "11:20");
+  await enqueueFinalizedZoomLessons(db, now);
+  assert.equal(raw.prepare("SELECT status FROM lesson_recordings").get().status, "PENDING");
+  await saveManualRecordingLink(db, { lessonId: "L1", sessionId: "S1", url: "https://drive.google.com/y", userId: "u", nowMs: now });
+  const zoom = fakeZoom([recording("u1", "2026-12-21", "10:00")]);
+  zoom.deps.resolveMeeting = lesson => findLessonZoomMeeting(db, lesson);
+  for (const hours of [1, 2, 3]) assert.deepEqual(await processDueLessonRecordings(db, zoom.deps, now + hours * 3600000), []);
+  assert.equal(zoom.calls.length, 0);
+  assert.equal(raw.prepare("SELECT status FROM lesson_recordings").get().status, "MANUAL");
+});
+
+test("History asks for a link once Zoom stops checking, and allows one while waiting", async () => {
+  const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const cell = page.slice(page.indexOf("function RecordingCell"), page.indexOf("function RecordingLinkDialog"));
+  assert.match(cell, /status === "PENDING"[\s\S]*?Waiting for Zoom[\s\S]*?Add link/);
+  assert.match(cell, /status === "NOT_FOUND"[\s\S]*?Please attach link/);
 });
 
 test("another lesson on the same meeting at a nearby time sends both recordings to review", async () => {

@@ -1203,7 +1203,13 @@ function RecordingCell({ row, open }: { row: Record<string, unknown>; open: (row
     <Button size="icon" variant="ghost" className="size-7" aria-label="Change recording link" title="Change recording link" onClick={() => open(row)}><Pencil className="size-3.5"/></Button>
   </div>;
   if (status === "REVIEW") return <Button size="sm" variant="outline" className="border-amber-300 text-amber-800" onClick={() => open(row)}>Choose recording</Button>;
-  if (status === "PENDING") return <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-slate-500"><LoaderCircle className="size-3.5 animate-spin"/> Waiting for Zoom</span>;
+  // While Zoom is still being checked, the teacher can already paste a link; a pasted link stops the checks.
+  if (status === "PENDING") return <div className="flex items-center gap-2 whitespace-nowrap">
+    <span className="inline-flex items-center gap-1 text-xs text-slate-500"><LoaderCircle className="size-3.5 animate-spin"/> Waiting for Zoom</span>
+    <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => open(row)}><Plus className="size-3.5"/> Add link</Button>
+  </div>;
+  // Zoom was checked until 3 hours after the lesson and nothing was found.
+  if (status === "NOT_FOUND") return <Button size="sm" variant="outline" className="border-amber-300 text-amber-800" title="No Zoom recording was found for this lesson." onClick={() => open(row)}><Plus/> Please attach link</Button>;
   return <div className="flex items-center gap-2">
     <Button size="sm" variant="ghost" onClick={() => open(row)}><Plus/> Add link</Button>
     {status === "NO_ACCESS" && <span className="text-xs text-amber-700" title="BrightPath could not read this Zoom account's recordings.">Zoom access</span>}
