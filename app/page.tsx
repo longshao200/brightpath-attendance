@@ -3942,7 +3942,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                 </div>
               </div>
 
-              {classTeacherOptions.length > 1 && <ClassTeacherAvatarFilter options={classTeacherOptions} total={data.classes.length} selected={activeClassTeacherFilter} onSelect={setClassTeacherFilter} />}
+              {classTeacherOptions.length > 0 && <ClassTeacherAvatarFilter options={classTeacherOptions} total={data.classes.length} selected={activeClassTeacherFilter} onSelect={setClassTeacherFilter} />}
               {shownClasses.length ? (
                 <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
                   {shownClasses.map((c) => {
