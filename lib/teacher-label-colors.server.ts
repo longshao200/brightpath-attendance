@@ -21,6 +21,11 @@ export const TEACHER_LABEL_COLORS: Readonly<Record<string, string>> = Object.fre
   trialclass: "#BBDEFB",
 });
 
+// Shared placeholder accounts (for example the Trial Class account) are listed on
+// Classes cards but never chosen as the Teacher whose colour identifies the Class.
+// Only the boolean label_placeholder reaches the client, never the username.
+const PLACEHOLDER_TEACHER_USERNAMES: ReadonlySet<string> = new Set(["trialclass"]);
+
 // Read the Worker secret at request time. Never send the directory to the client.
 // The approved table takes precedence for listed usernames. The Worker secret may
 // provide colors only for additional usernames not yet in the approved table.
@@ -44,7 +49,8 @@ export function teacherLabelHexForUsername(username: unknown): string | null {
   return (key && Object.prototype.hasOwnProperty.call(TEACHER_LABEL_COLORS, key) ? TEACHER_LABEL_COLORS[key] : null) ?? configuredColor(key);
 }
 
-/** Adds label_color to a teacher row from its account username. */
-export function withTeacherLabelColor<T extends Record<string, unknown>>(row: T, username: unknown): T & { label_color: string | null } {
-  return { ...row, label_color: teacherLabelHexForUsername(username) };
+/** Adds label_color and label_placeholder to a teacher row from its account username. */
+export function withTeacherLabelColor<T extends Record<string, unknown>>(row: T, username: unknown): T & { label_color: string | null; label_placeholder: boolean } {
+  const key = typeof username === "string" ? username.trim().toLowerCase() : "";
+  return { ...row, label_color: teacherLabelHexForUsername(username), label_placeholder: PLACEHOLDER_TEACHER_USERNAMES.has(key) };
 }

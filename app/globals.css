@@ -436,3 +436,9 @@ html.dark .class-tone-head {
   color: var(--foreground);
 }
 html.dark :is(.class-tone-card, .class-tone-head) .text-black { color: var(--foreground); }
+
+/* Classes page card (calm layout): light teacher tint, soft edge, no heavy header. */
+.class-calm-card { background-color: var(--tone-body); border-color: var(--tone-edge); color: #1e2833; }
+html.dark .class-calm-card { background-color: var(--tone-body-dark); border-color: var(--tone-edge-dark); color: var(--foreground); }
+.class-calm-card .class-calm-rule { border-color: var(--tone-edge); }
+html.dark .class-calm-card .class-calm-rule { border-color: var(--tone-edge-dark); }
