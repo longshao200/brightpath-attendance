@@ -1,4 +1,4 @@
-// Main Admin Classes page: the row of Teacher avatars above the Class cards.
+// Classes / My Classes page: the row of Teacher avatars above the Class cards.
 // Display only. It reads the Class Teachers roster the page already has and
 // changes no data, so permissions stay on the server as before.
 

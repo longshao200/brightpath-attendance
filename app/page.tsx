@@ -3699,7 +3699,8 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const teacherLabelIndex = buildTeacherLabelColorIndex(data.teachers);
   const teacherColorFor = (teacherId: unknown) => teacherLabelColor(teacherLabelIndex, teacherId);
   const teacherDisplay = buildTeacherDisplay(data, teacherColorFor);
-  const classTeacherOptions = user.role === "MAIN_ADMIN" ? classTeacherFilterOptions(data.classes, teacherDisplay.members) : [];
+  // Main Admin and Teacher both get the avatar row; a Teacher only receives the roster of their own Classes from the server.
+  const classTeacherOptions = classTeacherFilterOptions(data.classes, teacherDisplay.members);
   // A Teacher who left every Class since it was picked falls back to all Classes.
   const activeClassTeacherFilter = classTeacherOptions.some((option) => option.id === classTeacherFilter) ? classTeacherFilter : "all";
   const shownClasses = activeClassTeacherFilter === "all" ? data.classes : filterClassesByTeacher(data.classes, activeClassTeacherFilter, teacherDisplay.members);
@@ -3941,7 +3942,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                 </div>
               </div>
 
-              {user.role === "MAIN_ADMIN" && classTeacherOptions.length > 0 && <ClassTeacherAvatarFilter options={classTeacherOptions} total={data.classes.length} selected={activeClassTeacherFilter} onSelect={setClassTeacherFilter} />}
+              {classTeacherOptions.length > 1 && <ClassTeacherAvatarFilter options={classTeacherOptions} total={data.classes.length} selected={activeClassTeacherFilter} onSelect={setClassTeacherFilter} />}
               {shownClasses.length ? (
                 <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
                   {shownClasses.map((c) => {

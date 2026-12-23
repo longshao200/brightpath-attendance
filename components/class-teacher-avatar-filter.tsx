@@ -3,7 +3,7 @@
 import { TeacherAvatar } from "@/components/teacher-color-label";
 import type { ClassTeacherOption } from "@/lib/class-teacher-filter";
 
-/** Main Admin only: tap a Teacher to show just their Classes; tap again or tap All to show every Class. */
+/** Main Admin and Teacher: tap a Teacher to show just their Classes; tap again or tap All to show every Class. */
 export function ClassTeacherAvatarFilter({ options, total, selected, onSelect }: { options: ClassTeacherOption[]; total: number; selected: string; onSelect: (teacherId: string) => void }) {
   const dim = (on: boolean) => (selected === "all" || on ? "opacity-100" : "opacity-45 hover:opacity-80");
   return <div data-class-teacher-filter="true" role="group" aria-label="Filter Classes by Teacher" className="-mx-1 mb-5 flex gap-3 overflow-x-auto px-1 pb-2 pt-2">
