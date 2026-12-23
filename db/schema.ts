@@ -164,6 +164,8 @@ export const classWeeklySlots = sqliteTable("class_weekly_slots", {
   assignmentMode: text("assignment_mode", { enum: ["LEGACY", "FIXED", "TEAM"] }).notNull().default("LEGACY"),
   platformType: text("platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }).notNull().default("OTHER"),
   platformOtherName: text("platform_other_name"),
+  // Google Meet code (abc-defg-hij) for a GOOGLE_MEET slot; null when none is saved.
+  meetCode: text("meet_code"),
   status: text("status", { enum: ["ACTIVE", "DISABLED"] }).notNull().default("ACTIVE"),
   ...timestamps,
 }, (table) => [index("class_weekly_slots_class_status_idx").on(table.classId, table.status)]);

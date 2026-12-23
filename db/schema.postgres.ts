@@ -208,6 +208,8 @@ export const classWeeklySlots = brightpath.table("class_weekly_slots", {
   assignmentMode: text("assignment_mode").notNull().default("LEGACY"),
   platformType: text("platform_type").notNull().default("OTHER"),
   platformOtherName: text("platform_other_name"),
+  // Google Meet code (abc-defg-hij) for a GOOGLE_MEET slot; null when none is saved.
+  meetCode: text("meet_code"),
   status: text("status").notNull().default("ACTIVE"),
   ...timestamps,
 }, (table) => [
@@ -216,6 +218,7 @@ export const classWeeklySlots = brightpath.table("class_weekly_slots", {
   check("class_weekly_slots_weekday_check", sql`${table.weekday} between 0 and 6`),
   check("class_weekly_slots_status_check", sql`${table.status} in ('ACTIVE', 'DISABLED')`),
   check("class_weekly_slots_platform_check", sql`${table.platformType} in ('ZOOM', 'GOOGLE_MEET', 'MICROSOFT_TEAMS', 'OTHER')`),
+  check("class_weekly_slots_meet_code_check", sql`${table.meetCode} is null or ${table.meetCode} ~ '^[a-z]{3}-[a-z]{4}-[a-z]{3}$'`),
 ]);
 
 export const classSlotTeachers = brightpath.table("class_slot_teachers", {

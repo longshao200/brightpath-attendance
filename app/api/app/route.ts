@@ -24,6 +24,7 @@ import { previewTeacherRemoval, permanentlyRemoveTeacher, TeacherRemovalError } 
 import { restoreTeacherAccess, sendTeacherAccessEmail, TeacherEmailError } from "@/lib/teacher-access-email";
 import { deleteFutureRegularGoogleEvent, deleteOwnedFutureGoogleEvent, deleteOwnedGoogleEventMapping, syncLessonToGoogle, type SyncResult } from "@/lib/google-calendar-sync";
 import { normalizePlatform } from "@/lib/platform.mjs";
+import { normalizeGoogleMeetCode } from "@/lib/google-meet.mjs";
 import { lessonPlatformTypeSql, lessonPlatformOtherNameSql, requestedLessonPlatform } from "@/lib/lesson-platform.mjs";
 import { cleanIds, listRemovedAttendance, removeFinalizedAttendance, restoreRemovedAttendance } from "@/lib/attendance-removal";
 import { chooseRecordingCandidate, saveManualRecordingLink, validateRecordingUrl } from "@/lib/lesson-recordings";
@@ -54,7 +55,7 @@ function id() {
   return crypto.randomUUID();
 }
 
-type WeeklySlotInput = { id: string; weekday: number; startDate: string; endDate: string | null; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; providerAccountKey: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
+type WeeklySlotInput = { id: string; weekday: number; startDate: string; endDate: string | null; startTime: string; endTime: string; platformType: string; platformOtherName: string | null; meetCode: string | null; providerAccountKey: string | null; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
 
 function stringIds(value: unknown) {
   return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
@@ -82,6 +83,12 @@ function weeklySlotInputs(value: unknown, editing = false): WeeklySlotInput[] | 
     const endTime = required(source.endTime, `Weekly Slot ${index + 1} End Time`).slice(0, 5);
     if (endTime <= startTime) throw new Error(`Weekly Slot ${index + 1} must end after it starts.`);
     const platform = normalizePlatform(source.platformType, source.platformOtherName);
+    // Only a Google Meet slot keeps a Meet code; any other Platform clears it.
+    let meetCode: string | null = null;
+    if (platform.platformType === "GOOGLE_MEET") {
+      try { meetCode = normalizeGoogleMeetCode(source.meetCode); }
+      catch (error) { throw new Error(`Weekly Schedule ${index + 1}: ${error instanceof Error ? error.message : "Enter a valid Google Meet code or link."}`); }
+    }
     const teacherIds = stringIds(source.teacherIds);
     if (Array.isArray(source.teacherIds) && source.teacherIds.map(text).filter(Boolean).length !== teacherIds.length) throw new Error(`Weekly Schedule ${index + 1} contains a duplicate Teacher.`);
     if (teacherIds.length > 1) throw new Error(`Weekly Schedule ${index + 1} supports one Teacher.`);
@@ -99,7 +106,7 @@ function weeklySlotInputs(value: unknown, editing = false): WeeklySlotInput[] | 
     }
     prior.push({ account: providerAccountKey, start: startDate, end: endDate });
     signatures.set(signature, prior);
-    return { id: slotId, weekday, startDate, endDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, providerAccountKey, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds, assignmentMode, legacyMappingSource: source.legacyMappingSource === true };
+    return { id: slotId, weekday, startDate, endDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, meetCode, providerAccountKey, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds, assignmentMode, legacyMappingSource: source.legacyMappingSource === true };
   });
 }
 
@@ -116,10 +123,10 @@ function v2RelationshipStatements(db: ReturnType<typeof getDb>, classId: string,
         AND EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.id=lesson_instances.class_slot_id AND ws.assignment_mode!='TEAM')
         AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`)
       .bind(classId,slot.id,malaysiaNow().date));
-    statements.push(db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,end_date,start_time,end_time,assignment_mode,platform_type,platform_other_name,status)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weekday=excluded.weekday,start_date=excluded.start_date,end_date=excluded.end_date,start_time=excluded.start_time,end_time=excluded.end_time,assignment_mode=excluded.assignment_mode,
-      platform_type=excluded.platform_type,platform_other_name=excluded.platform_other_name,status=excluded.status,updated_at=CURRENT_TIMESTAMP
-      WHERE class_weekly_slots.class_id=excluded.class_id`).bind(slot.id,classId,slot.weekday,slot.startDate,slot.endDate,slot.startTime,slot.endTime,slot.assignmentMode,slot.platformType,slot.platformOtherName,slot.status));
+    statements.push(db.prepare(`INSERT INTO class_weekly_slots (id,class_id,weekday,start_date,end_date,start_time,end_time,assignment_mode,platform_type,platform_other_name,meet_code,status)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET weekday=excluded.weekday,start_date=excluded.start_date,end_date=excluded.end_date,start_time=excluded.start_time,end_time=excluded.end_time,assignment_mode=excluded.assignment_mode,
+      platform_type=excluded.platform_type,platform_other_name=excluded.platform_other_name,meet_code=excluded.meet_code,status=excluded.status,updated_at=CURRENT_TIMESTAMP
+      WHERE class_weekly_slots.class_id=excluded.class_id`).bind(slot.id,classId,slot.weekday,slot.startDate,slot.endDate,slot.startTime,slot.endTime,slot.assignmentMode,slot.platformType,slot.platformOtherName,slot.meetCode,slot.status));
     statements.push(db.prepare("DELETE FROM class_slot_teachers WHERE slot_id=?").bind(slot.id));
     for (const teacherId of slot.teacherIds) statements.push(db.prepare(`INSERT INTO class_slot_teachers (slot_id,teacher_id)
       SELECT ?,? WHERE EXISTS (SELECT 1 FROM class_teachers WHERE class_id=? AND teacher_id=?)

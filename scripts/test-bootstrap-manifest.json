@@ -1,7 +1,7 @@
 {
   "version": 1,
   "project_ref": "gglcsbjuctkumorhlqsw",
-  "schema_sha256": "e7403e9e6a2c0287a2ef94284951e83dc61bad907836400ed6bd7acc1a247cd0",
+  "schema_sha256": "f26cf2bd0b44fa05128bff8d53d15b57e18b20075b6b7081e8a3f5002c01cca0",
   "migrations": [
     {
       "tag": "0000_true_the_phantom",
@@ -227,6 +227,11 @@
       "tag": "0044_removed_attendance",
       "kind": "journal",
       "sha256": "3bb299caeee7248004d8f5f9f145b558ae82c6026a2204f064a434570ab299e6"
+    },
+    {
+      "tag": "0045_weekly_slot_meet_code",
+      "kind": "journal",
+      "sha256": "6f6fe13be281ca4e65c34c98688b809ecd7945ae2d4bd990bba910a794637324"
     }
   ],
   "journal": [
@@ -429,6 +434,11 @@
       "idx": 39,
       "tag": "0044_removed_attendance",
       "when": 1798329600000
+    },
+    {
+      "idx": 40,
+      "tag": "0045_weekly_slot_meet_code",
+      "when": 1798416000000
     }
   ],
   "corrections": [
