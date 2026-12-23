@@ -449,3 +449,22 @@ export const zoomAccountLoginViewers = sqliteTable("zoom_account_login_viewers",
   primaryKey({ columns: [table.providerAccountKey, table.teacherId] }),
   index("zoom_account_login_viewers_teacher_idx").on(table.teacherId),
 ]);
+
+// A finalized Attendance that Main Admin removed. The whole session and its
+// records are kept here, so the lesson can be recorded again or restored.
+export const removedAttendance = sqliteTable("removed_attendance", {
+ sessionId: text("session_id").primaryKey(),
+ lessonInstanceId: text("lesson_instance_id").notNull(),
+ classId: text("class_id").notNull(),
+ status: text("status").notNull(),
+ presentCount: integer("present_count").notNull().default(0),
+ absentCount: integer("absent_count").notNull().default(0),
+ snapshotJson: text("snapshot_json").notNull(),
+ removedBy: text("removed_by"),
+ removedAt: text("removed_at").notNull(),
+ restoredBy: text("restored_by"),
+ restoredAt: text("restored_at"),
+}, (table) => [
+ index("removed_attendance_status_idx").on(table.status, table.removedAt),
+ index("removed_attendance_lesson_idx").on(table.lessonInstanceId, table.status),
+]);

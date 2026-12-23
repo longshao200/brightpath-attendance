@@ -267,6 +267,13 @@
       "when": 1798156800000,
       "tag": "0042_one_off_teaching_team",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798243200000,
+      "tag": "0043_removed_attendance",
+      "breakpoints": true
     }
   ]
 }
