@@ -7,6 +7,7 @@ import {
   integer,
   jsonb,
   pgSchema,
+  primaryKey,
   text,
   time,
   timestamp,
@@ -506,3 +507,25 @@ export const zoomNotificationDeliveries = brightpath.table("zoom_notification_de
  createdAt: text("created_at").notNull(),
  updatedAt: text("updated_at").notNull(),
 });
+
+// Zoom account login details shared with chosen Teachers. Only AES-GCM
+// ciphertext is stored; the key is the ZOOM_CREDENTIAL_ENCRYPTION_KEY secret.
+export const zoomAccountLogins = brightpath.table("zoom_account_logins", {
+  providerAccountKey: text("provider_account_key").primaryKey(),
+  loginEmail: text("login_email").notNull(),
+  passwordCiphertext: text("password_ciphertext").notNull(),
+  passwordIv: text("password_iv").notNull(),
+  updatedByAccountId: text("updated_by_account_id"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [check("zoom_account_logins_provider_account_key_check", sql`${table.providerAccountKey} in ('ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_3','ZOOM_ACCOUNT_4')`)]);
+
+export const zoomAccountLoginViewers = brightpath.table("zoom_account_login_viewers", {
+  providerAccountKey: text("provider_account_key").notNull(),
+  teacherId: text("teacher_id").notNull(),
+  createdAt: text("created_at").notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.providerAccountKey, table.teacherId] }),
+  index("zoom_account_login_viewers_teacher_idx").on(table.teacherId),
+  check("zoom_account_login_viewers_provider_account_key_check", sql`${table.providerAccountKey} in ('ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_3','ZOOM_ACCOUNT_4')`),
+]);
