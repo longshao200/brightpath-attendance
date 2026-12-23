@@ -181,17 +181,19 @@ async function restoreClass(snapshot: Snapshot, retained = false) {
   let skippedLessons = 0;
   const reconciliationLessonIds: string[] = [];
   for (const lesson of (snapshot.futureLessons as Record<string, unknown>[] | undefined) ?? []) {
-    const keptLesson = retained ? await db.prepare("SELECT id,teacher_id,status,calendar_sync_enabled FROM lesson_instances WHERE id=? AND class_id=?").bind(lesson.id, entity.id).first<Record<string, unknown>>() : null;
+    const keptLesson = retained ? await db.prepare("SELECT id,teacher_id,team_assignment,status,calendar_sync_enabled FROM lesson_instances WHERE id=? AND class_id=?").bind(lesson.id, entity.id).first<Record<string, unknown>>() : null;
     if (keptLesson) {
-      if (entity.calendar_sync_enabled && keptLesson.calendar_sync_enabled && keptLesson.teacher_id && keptLesson.status === "ACTIVE") reconciliationLessonIds.push(String(keptLesson.id));
+      if (entity.calendar_sync_enabled && keptLesson.calendar_sync_enabled && (keptLesson.teacher_id || Number(keptLesson.team_assignment ?? 0) === 1) && keptLesson.status === "ACTIVE") reconciliationLessonIds.push(String(keptLesson.id));
       continue;
     }
     const conflict = await db.prepare("SELECT id FROM lesson_instances WHERE id=? OR (class_id=? AND COALESCE(class_slot_id,'')=? AND type=? AND lesson_date=? AND status='ACTIVE') LIMIT 1").bind(lesson.id, entity.id, lesson.class_slot_id ?? "", lesson.type, lesson.lesson_date).first();
     if (conflict) { skippedLessons += 1; continue; }
-    const lessonTeacherId = lesson.teacher_id && await db.prepare("SELECT id FROM teachers WHERE id=? LIMIT 1").bind(lesson.teacher_id).first() ? lesson.teacher_id : lesson.class_slot_id ? null : teacherId;
-    await db.prepare(`INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,substitute_teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,platform_type,platform_other_name,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(lesson.id, entity.id, lesson.class_slot_id ?? null, lessonTeacherId, lesson.substitute_teacher_id ?? null, lesson.type, lesson.status, lesson.lesson_date, lesson.start_time, lesson.end_time, lesson.original_occurrence_date ?? null, lesson.replaces_lesson_id ?? null, lesson.reason ?? null, lesson.calendar_sync_enabled ? 1 : 0, lesson.platform_type ?? null, lesson.platform_other_name ?? null, lesson.created_at, lesson.updated_at).run();
-    if (entity.calendar_sync_enabled && lesson.calendar_sync_enabled && lessonTeacherId && lesson.status === "ACTIVE") reconciliationLessonIds.push(String(lesson.id));
+    // A Teaching Team Extra / Replacement keeps its team assignment and stays without a single Teacher.
+    const lessonTeam = lesson.type !== "REGULAR" && Number(lesson.team_assignment ?? 0) === 1 ? 1 : 0;
+    const lessonTeacherId = lessonTeam ? null : lesson.teacher_id && await db.prepare("SELECT id FROM teachers WHERE id=? LIMIT 1").bind(lesson.teacher_id).first() ? lesson.teacher_id : lesson.class_slot_id ? null : teacherId;
+    await db.prepare(`INSERT INTO lesson_instances (id,class_id,class_slot_id,teacher_id,substitute_teacher_id,team_assignment,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,platform_type,platform_other_name,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(lesson.id, entity.id, lesson.class_slot_id ?? null, lessonTeacherId, lesson.substitute_teacher_id ?? null, lessonTeam, lesson.type, lesson.status, lesson.lesson_date, lesson.start_time, lesson.end_time, lesson.original_occurrence_date ?? null, lesson.replaces_lesson_id ?? null, lesson.reason ?? null, lesson.calendar_sync_enabled ? 1 : 0, lesson.platform_type ?? null, lesson.platform_other_name ?? null, lesson.created_at, lesson.updated_at).run();
+    if (entity.calendar_sync_enabled && lesson.calendar_sync_enabled && (lessonTeacherId || lessonTeam) && lesson.status === "ACTIVE") reconciliationLessonIds.push(String(lesson.id));
   }
   if (skippedLessons) warnings.push(`${skippedLessons} future lesson${skippedLessons === 1 ? " was" : "s were"} skipped because an active occurrence conflicts.`);
   if (retained) {

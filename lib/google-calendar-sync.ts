@@ -99,7 +99,7 @@ export async function syncLessonToGoogle(lessonInstanceId: string, context: { op
     const cleanup = await deleteOwnedFutureGoogleEvent(String(lesson.replaces_lesson_id), String(lesson.original_occurrence_date));
     if(cleanup.status === "FAILED") return {status:"FAILED",errorCode:cleanup.errorCode};
   }
-  const team = lesson.type === "REGULAR" && lesson.assignment_mode === "TEAM";
+  const team = (lesson.type === "REGULAR" && lesson.assignment_mode === "TEAM") || (lesson.type !== "REGULAR" && Number(lesson.team_assignment ?? 0) === 1);
   const targets = team
     ? (await db.prepare(`SELECT t.id AS teacher_id FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id
         WHERE ct.class_id=? AND t.status='ACTIVE' ORDER BY t.id`).bind(lesson.class_id).all<Record<string, unknown>>()).results

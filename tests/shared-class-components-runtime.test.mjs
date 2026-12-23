@@ -13,13 +13,13 @@ const lesson={class_id:'class',occurrence_id:'exact',occurrence_key:'instance:ex
 function schedule(who){
  const source=page.slice(page.indexOf('function ScheduleLessonDialog'),page.indexOf('function ManageEnrolmentDialog'));const state=hooks(),saved=[];
  class Form {constructor(){this.rows=[['lessonDate','2026-10-12'],['startTime','10:00'],['endTime','11:00'],['calendarSyncEnabled','true']];}[Symbol.iterator](){return this.rows[Symbol.iterator]();}}
- const render=component(source,{...primitives(source),...state,getMalaysiaDefaults:()=>({date:'2026-10-09'}),initialLessonCalendarSync,FormData:Form,ApiError:class extends Error{}},'ScheduleLessonDialog');
+ const render=component(source,{...primitives(source),...state,getMalaysiaDefaults:()=>({date:'2026-10-09'}),initialLessonCalendarSync,TEAM_TEACHER_CHOICE:'__team',FormData:Form,ApiError:class extends Error{}},'ScheduleLessonDialog');
  const props={classRow:klass,data:{user:who,teachers,classTeachers:members,upcoming:[lesson]},submit:async payload=>saved.push(payload),close(){}};
  return{render(){state.reset();return render(props);},saved};
 }
 for(const role of ['MAIN_ADMIN','TEACHER']) test(`actual Add Schedule ${role}: empty required Teacher, only ACTIVE saved team, explicit B persisted`,async()=>{
  const h=schedule({role,teacherId:'alice'});let tree=h.render();const label=elements(tree).find(node=>node.type==='label'&&text(node).startsWith('Select Teacher'));
- const select=elements(label).find(node=>node.type==='Select');assert.equal(select.props.value,'');const options=elements(label).filter(node=>node.type==='SelectItem');assert.deepEqual(options.map(row=>row.props.value),['alice','bob']);
+ const select=elements(label).find(node=>node.type==='Select');assert.equal(select.props.value,'');const options=elements(label).filter(node=>node.type==='SelectItem');assert.deepEqual(options.map(row=>row.props.value),['__team','alice','bob']);
  let form=elements(tree).find(node=>node.type==='form');await form.props.onSubmit({preventDefault(){},currentTarget:{}});assert.equal(h.saved.length,0);assert.match(text(h.render()),/Select Teacher for this lesson/);
  select.props.onValueChange('bob');tree=h.render();const original=elements(tree).find(node=>node.type==='Select' && elements(node).some(child=>child.props?.placeholder==='Select the lesson being replaced'));original.props.onValueChange('exact');
  tree=h.render();form=elements(tree).find(node=>node.type==='form');await form.props.onSubmit({preventDefault(){},currentTarget:{}});assert.equal(h.saved.length,1);assert.equal(h.saved[0].teacherId,'bob');assert.equal(h.saved[0].originalOccurrenceId,'exact');assert.equal(h.saved[0].originalOccurrenceDate,'2026-10-11');
@@ -61,7 +61,7 @@ test('actual Zoom Schedule drawer: Teacher selection starts empty and uses saved
  const props={currentUser:{id:'alice',role:'TEACHER',teacherId:'alice',zoomSchedulingEnabled:true},initialContext:null,clearContext(){},notify(){}};
  state.reset();render(props);state.values[3]={teacherId:'alice',canApprove:false,classes:[{id:'class',name:'Class',teacher_id:'alice',can_request_booking:1}],items:[],teachers,classTeachers:members.slice(0,2).map(member=>({...member,teacher_name:teachers.find(row=>row.id===member.teacher_id).english_name}))};state.values[6]=true;
  function draw(){state.reset();return render(props);}let tree=draw();const classSelect=elements(tree).find(node=>node.type==='Select'&&elements(node).some(child=>child.props?.placeholder==='Select Class'));classSelect.props.onValueChange('class');tree=draw();
- const teacherSelect=elements(tree).find(node=>node.type==='Select'&&elements(node).some(child=>child.props?.placeholder==='Select Teaching Team member'));assert.equal(teacherSelect.props.value,'');assert.deepEqual(elements(teacherSelect).filter(node=>node.type==='SelectItem').map(node=>node.props.value),['alice','bob']);teacherSelect.props.onValueChange('bob');tree=draw();assert.equal(elements(tree).find(node=>node.type==='Select'&&elements(node).some(child=>child.props?.placeholder==='Select Teaching Team member')).props.value,'bob');assert.doesNotMatch(text(tree),/Substitute|Reschedule|Assigned teacher only/);
+ const teacherSelect=elements(tree).find(node=>node.type==='Select'&&elements(node).some(child=>child.props?.placeholder==='Select Teacher or Teaching Team'));assert.equal(teacherSelect.props.value,'');assert.deepEqual(elements(teacherSelect).filter(node=>node.type==='SelectItem').map(node=>node.props.value),['__team','alice','bob']);teacherSelect.props.onValueChange('bob');tree=draw();assert.equal(elements(tree).find(node=>node.type==='Select'&&elements(node).some(child=>child.props?.placeholder==='Select Teacher or Teaching Team')).props.value,'bob');assert.doesNotMatch(text(tree),/Substitute|Reschedule|Assigned teacher only/);
 });
 
 test('actual Zoom legacy draft requires read-only provider receipt verification and retains evidence on failure',async()=>{

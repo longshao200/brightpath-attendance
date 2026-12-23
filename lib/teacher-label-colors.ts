@@ -110,7 +110,8 @@ export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[
     if (row.substitute_teacher_id) return [chip(row.substitute_teacher_id, row.substitute_teacher_name)];
     if (row.teacher_id) return [chip(row.teacher_id, row.teacher_name)];
     const slot = slots.get(String(row.class_slot_id));
-    if (row.type === "REGULAR" && slot?.assignment_mode === "TEAM" && slot.class_id === row.class_id) {
+    const oneOffTeam = row.type !== "REGULAR" && Number(row.team_assignment ?? 0) === 1;
+    if (oneOffTeam || (row.type === "REGULAR" && slot?.assignment_mode === "TEAM" && slot.class_id === row.class_id)) {
       const members = team(row.class_id);
       if (members.length) return members;
       return [chip(null, "Teaching Team")];

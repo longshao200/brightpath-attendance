@@ -90,8 +90,8 @@ export async function notifyPendingZoomBooking(db: ApplicationDatabase, runtime:
     const issue = emailConfigurationIssue(runtime);
     if (issue) { console.error("brightpath_zoom_booking_email",{requestId:bookingId,outcome:"NOT_CONFIGURED",reason:issue}); return; }
     const configuration = stagingEmailConfiguration(runtime);
-    const row = await db.prepare(`SELECT c.name AS class_name,t.english_name AS teacher_name,(SELECT rt.english_name FROM audit_logs src JOIN accounts ra ON ra.id=src.account_id JOIN teachers rt ON rt.id=ra.teacher_id WHERE src.entity_id=z.id AND src.entity_type='ZOOM_BOOKING' AND src.action='ZOOM_BOOKING_SOURCE' AND ra.role='TEACHER' ORDER BY src.id LIMIT 1) AS requester_name,z.lesson_type,z.lesson_date,z.start_time,z.end_time,z.provider_account_key,z.created_at
-      FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id JOIN teachers t ON t.id=z.teacher_id
+    const row = await db.prepare(`SELECT c.name AS class_name,CASE WHEN z.team_assignment=1 THEN 'Teaching Team' ELSE t.english_name END AS teacher_name,(SELECT rt.english_name FROM audit_logs src JOIN accounts ra ON ra.id=src.account_id JOIN teachers rt ON rt.id=ra.teacher_id WHERE src.entity_id=z.id AND src.entity_type='ZOOM_BOOKING' AND src.action='ZOOM_BOOKING_SOURCE' AND ra.role='TEACHER' ORDER BY src.id LIMIT 1) AS requester_name,z.lesson_type,z.lesson_date,z.start_time,z.end_time,z.provider_account_key,z.created_at
+      FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id LEFT JOIN teachers t ON t.id=z.teacher_id
       WHERE z.id=? AND z.status='PENDING' AND EXISTS (SELECT 1 FROM audit_logs source JOIN accounts requester ON requester.id=source.account_id WHERE source.entity_id=z.id AND source.entity_type='ZOOM_BOOKING' AND source.action='ZOOM_BOOKING_SOURCE' AND requester.role='TEACHER')`).bind(bookingId).first<Record<string, unknown>>();
     if (!row) return;
     const recipients = await db.prepare("SELECT id,recovery_email FROM accounts WHERE role='MAIN_ADMIN' AND status='ACTIVE' ORDER BY id").all<Record<string,unknown>>();

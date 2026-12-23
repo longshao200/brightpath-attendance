@@ -41,7 +41,7 @@ test("Extra and Replacement drawer selectors do not depend on an unsafe role rea
   assert.match(component, /<SelectItem value="EXTRA">Extra Lesson<\/SelectItem>/);
   assert.match(component, /<SelectItem value="REPLACEMENT">Replacement<\/SelectItem>/);
   assert.match(component, /bookableClasses\.map/);
-  assert.match(component, /Select Teaching Team member/);
+  assert.match(component, /Select Teacher or Teaching Team/);
   assert.match(component, /replacementSourceLessons\.map/);
   assert.match(component, /Zoom Account<Select/);
 });
