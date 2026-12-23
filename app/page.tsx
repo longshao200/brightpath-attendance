@@ -3788,8 +3788,10 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
-                      <h3 className="mt-4 line-clamp-2 min-h-[3.25rem] wrap-anywhere text-lg font-semibold leading-[1.45]" title={String(c.name)}>{String(c.name)}</h3>
-                      <p className="truncate text-sm text-slate-500 dark:text-slate-400">{String(c.subject)}</p>
+                      <div className="mt-4 min-h-[4.75rem]">
+                        <h3 className="line-clamp-2 wrap-anywhere text-lg font-semibold leading-[1.45]" title={String(c.name)}>{String(c.name)}</h3>
+                        <p className="truncate text-sm text-slate-500 dark:text-slate-400">{String(c.subject)}</p>
+                      </div>
                       <div className="mt-4 flex-1">
                         {schedule.length ? <ul className="space-y-1" aria-label={`Weekly Schedule for ${String(c.name)}`}>{schedule.map((slot) => <li key={slot.id} className="flex items-baseline justify-between gap-3 text-[15px]"><span>{slot.day || "Weekly"}</span><span className="tabular-nums font-semibold">{slot.time}</span></li>)}</ul> : <p className="text-[15px] text-slate-500 dark:text-slate-400">Not scheduled</p>}
                       </div>
