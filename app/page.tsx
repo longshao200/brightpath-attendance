@@ -75,6 +75,7 @@ import type { TeacherRemovalPreview } from "@/lib/teacher-permanent-removal";
 import { applyAttendanceFinalization, attendanceMethodLabel } from "@/lib/attendance-occurrence.mjs";
 import type { ZoomClassPrefill } from "@/components/zoom-import";
 import { queueZoomClassReview } from "@/lib/zoom-import-prefill.mjs";
+import { classTeacherFilterOptions, filterClassesByTeacher } from "@/lib/class-teacher-filter";
 import { teacherLabelColorFromHex, buildTeacherDisplay, buildTeacherLabelColorIndex, teacherLabelColor, classToneStyle, type TeacherLabelColor } from "@/lib/teacher-label-colors";
 import { DraftTeachers, TeacherAvatar, TeacherChips, TeacherColorLabel } from "@/components/teacher-color-label";
 
@@ -2808,6 +2809,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const [deleteTeacherTarget, setDeleteTeacherTarget] = useState<Record<string, unknown> | null>(null);
   const [teacherFilter, setTeacherFilter] = useState<"active" | "inactive">("active");
   const [archivedClassesOpen, setArchivedClassesOpen] = useState(false);
+  const [classTeacherFilter, setClassTeacherFilter] = useState("all");
   const [selectedClass, setSelectedClass] = useState<Record<string, unknown> | null>(null);
   const [returnClassId, setReturnClassId] = useState<string | null>(null);
   const [historyContextClassId, setHistoryContextClassId] = useState<string | null>(null);
@@ -3696,6 +3698,10 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const teacherLabelIndex = buildTeacherLabelColorIndex(data.teachers);
   const teacherColorFor = (teacherId: unknown) => teacherLabelColor(teacherLabelIndex, teacherId);
   const teacherDisplay = buildTeacherDisplay(data, teacherColorFor);
+  const classTeacherOptions = user.role === "MAIN_ADMIN" ? classTeacherFilterOptions(data.classes, teacherDisplay.members) : [];
+  // A Teacher who left every Class since it was picked falls back to all Classes.
+  const activeClassTeacherFilter = classTeacherOptions.some((option) => option.id === classTeacherFilter) ? classTeacherFilter : "all";
+  const shownClasses = activeClassTeacherFilter === "all" ? data.classes : filterClassesByTeacher(data.classes, activeClassTeacherFilter, teacherDisplay.members);
   return (
     <div className="min-h-screen bg-background">
       <AccountThemeSession accountId={user.id} />
@@ -3929,14 +3935,15 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <div><h2 className="text-xl font-semibold">{user.role === "TEACHER" ? "My Classes" : "Classes"}</h2><p className="mt-1 text-sm text-slate-500">Active Classes</p></div>
                 <div className="flex flex-wrap gap-2">
+                  {user.role === "MAIN_ADMIN" && classTeacherOptions.length > 0 && <Select value={activeClassTeacherFilter} onValueChange={setClassTeacherFilter}><SelectTrigger data-class-teacher-filter="true" aria-label="Filter Classes by Teacher" className="h-10 w-full rounded-xl sm:w-56"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All Teachers ({data.classes.length})</SelectItem>{classTeacherOptions.map((option) => <SelectItem key={option.id} value={option.id}>{option.name} ({option.count})</SelectItem>)}</SelectContent></Select>}
                   {user.role === "MAIN_ADMIN" && <Button variant="outline" onClick={() => setDialog("enrol")}><Users /> Enrol Student</Button>}
                   <Button onClick={() => setDialog("class")}><BookPlus /> Add Class</Button>
                 </div>
               </div>
 
-              {data.classes.length ? (
+              {shownClasses.length ? (
                 <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-                  {data.classes.map((c) => {
+                  {shownClasses.map((c) => {
                     const removed = c.status === "REMOVED" || c.status === "ARCHIVED";
                     const team = teacherDisplay.members(c.id);
                     const lead = team[0];

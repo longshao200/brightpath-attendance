@@ -27,8 +27,8 @@ test('legacy account is used only for a uniquely linked legacy Class; disabled m
 import {readFileSync} from 'node:fs';
 import {component,primitives,text,elements} from './support/component-runtime.mjs';
 test('actual My Classes cards render the linked accounts and preserve Open Class Detail',()=>{
- const page=readFileSync('app/page.tsx','utf8'),begin=page.indexOf('data.classes.map((c) => {');
- const source='function ClassCard(c: Record<string,unknown>) '+page.slice(begin+'data.classes.map((c) => '.length,page.indexOf('\n                  })}',begin)+20);
+ const page=readFileSync('app/page.tsx','utf8'),begin=page.indexOf('shownClasses.map((c) => {');
+ const source='function ClassCard(c: Record<string,unknown>) '+page.slice(begin+'shownClasses.map((c) => '.length,page.indexOf('\n                  })}',begin)+20);
  const opened=[];
  const render=component(source,{...primitives(source), teacherDisplay: { members: () => [], slot: () => ({ team: false, teachers: [] }) },classToneStyle,linkedPlatformLabel,classWeeklySchedule,data,user:{role:'TEACHER'},teacherColorFor:()=>TEACHER_LABEL_FALLBACK,openClassDetail:c=>opened.push(c.id)},'ClassCard');
  const tree=render({id:'c',name:'Math',status:'ACTIVE',platform_type:'ZOOM'});
