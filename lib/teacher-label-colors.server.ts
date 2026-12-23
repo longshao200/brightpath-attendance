@@ -21,8 +21,7 @@ export const TEACHER_LABEL_COLORS: Readonly<Record<string, string>> = Object.fre
   trialclass: "#BBDEFB",
 });
 
-// Shared placeholder accounts (for example the Trial Class account) are listed on
-// Classes cards but never chosen as the Teacher whose colour identifies the Class.
+// Placeholder metadata does not affect display order or colour.
 // Only the boolean label_placeholder reaches the client, never the username.
 const PLACEHOLDER_TEACHER_USERNAMES: ReadonlySet<string> = new Set(["trialclass"]);
 
