@@ -3781,7 +3781,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                   {data.classes.map((c) => {
                     const removed = c.status === "REMOVED" || c.status === "ARCHIVED";
                     const team = teacherDisplay.members(c.id);
-                    const lead = team.find((member) => !member.placeholder) ?? team[0];
+                    const lead = team[0];
                     const teacherColor = lead?.color ?? teacherColorFor(c.teacher_id);
                     const teacherName = lead?.name ?? String(c.teacher_name ?? "Unassigned");
                     const schedule = classWeeklySchedule(c, data.weeklySlots);
