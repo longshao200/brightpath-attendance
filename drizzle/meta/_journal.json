@@ -232,6 +232,13 @@
       "when": 1798156800000,
       "tag": "0036_one_off_teaching_team",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798243200000,
+      "tag": "0037_lesson_recordings",
+      "breakpoints": true
     }
   ]
 }

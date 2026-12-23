@@ -25,6 +25,7 @@ import { restoreTeacherAccess, sendTeacherAccessEmail, TeacherEmailError } from 
 import { deleteFutureRegularGoogleEvent, deleteOwnedFutureGoogleEvent, deleteOwnedGoogleEventMapping, syncLessonToGoogle, type SyncResult } from "@/lib/google-calendar-sync";
 import { normalizePlatform } from "@/lib/platform.mjs";
 import { lessonPlatformTypeSql, lessonPlatformOtherNameSql, requestedLessonPlatform } from "@/lib/lesson-platform.mjs";
+import { chooseRecordingCandidate, saveManualRecordingLink, validateRecordingUrl } from "@/lib/lesson-recordings";
 import { deterministicRegularLessonId } from "@/lib/regular-lesson-dates.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
@@ -667,6 +668,7 @@ export async function GET(request: Request) {
       db
         .prepare(
           `SELECT s.id, s.lesson_instance_id, s.class_id, s.teacher_id, s.status, s.closed_at, s.lesson_note, li.id AS occurrence_id, li.status AS lesson_status, li.type, li.lesson_date, li.start_time, li.end_time, c.name AS class_name, t.english_name AS teacher_name,
+        MAX(COALESCE(li.platform_type,hws.platform_type,c.platform_type)) AS platform_type, MAX(lr.status) AS recording_status, MAX(lr.links_json) AS recording_links, MAX(lr.candidates_json) AS recording_candidates,
         SUM(CASE WHEN ar.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) AS present_count,
         SUM(CASE WHEN ar.status IN ('ABSENT','LEAVE') THEN 1 ELSE 0 END) AS absent_count,
         SUM(CASE WHEN ar.status='LEAVE' THEN 1 ELSE 0 END) AS leave_count,
@@ -674,6 +676,8 @@ export async function GET(request: Request) {
         COUNT(ar.id) AS total_count
         FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id
         LEFT JOIN teachers t ON t.id=s.teacher_id LEFT JOIN attendance_records ar ON ar.attendance_session_id=s.id
+        LEFT JOIN class_weekly_slots hws ON hws.id=li.class_slot_id AND hws.class_id=li.class_id
+        LEFT JOIN lesson_recordings lr ON lr.lesson_instance_id=li.id
         WHERE s.status='CLOSED'${sessionTeacherFilter}
         GROUP BY s.id, li.id, li.type, li.lesson_date, li.start_time, li.end_time, c.name, t.english_name
         ORDER BY s.closed_at DESC`,
@@ -2693,6 +2697,28 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         statements.push(...closedAttendanceProjection(db, sessionId));
         const results = await db.batch(statements);
         return Response.json({ ok: true, session: results.at(-2)?.results[0], records: results.at(-1)?.results });
+      }
+      case "save_lesson_recording_link":
+      case "choose_lesson_recording": {
+        // Teachers of the Class and Main Admin, the same people who can edit this finalized Attendance.
+        const sessionId = required(body.sessionId, "Session");
+        const session = await db.prepare(`SELECT s.id, s.class_id, s.lesson_instance_id FROM attendance_sessions s
+          WHERE s.id=? AND s.status='CLOSED' LIMIT 1`).bind(sessionId).first<Record<string, unknown>>();
+        if (!session) return Response.json({ error: "Finalized Attendance was not found." }, { status: 404 });
+        await ensureClassLifecycleAccess(user, String(session.class_id));
+        const lessonId = String(session.lesson_instance_id);
+        if (body.action === "choose_lesson_recording") {
+          const chosen = await chooseRecordingCandidate(db, { lessonId, uuid: text(body.recordingId), userId: user.id, nowMs: Date.now() });
+          if (!chosen) return Response.json({ error: "This recording is no longer waiting for a choice. Refresh and try again." }, { status: 409 });
+          await operationAudit(db, user, "LESSON_RECORDING_CHOSEN", lessonId, { sessionId }).run();
+          return Response.json({ ok: true });
+        }
+        const raw = text(body.url);
+        const checked = raw ? validateRecordingUrl(raw) : null;
+        if (checked && !checked.ok) return Response.json({ error: checked.error }, { status: 400 });
+        await saveManualRecordingLink(db, { lessonId, sessionId, url: checked?.ok ? checked.url : null, userId: user.id, nowMs: Date.now() });
+        await operationAudit(db, user, checked ? "LESSON_RECORDING_LINK_SAVED" : "LESSON_RECORDING_LINK_REMOVED", lessonId, { sessionId }).run();
+        return Response.json({ ok: true });
       }
       case "close_session": {
         const sessionId = required(body.sessionId, "Session");

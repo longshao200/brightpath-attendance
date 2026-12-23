@@ -449,3 +449,27 @@ export const zoomAccountLoginViewers = sqliteTable("zoom_account_login_viewers",
   primaryKey({ columns: [table.providerAccountKey, table.teacherId] }),
   index("zoom_account_login_viewers_teacher_idx").on(table.teacherId),
 ]);
+
+// One row per finalized lesson: the Zoom cloud recording found for it, or a
+// recording link a teacher pasted for Google Meet, Teams or Other lessons.
+export const lessonRecordings = sqliteTable("lesson_recordings", {
+ lessonInstanceId: text("lesson_instance_id").primaryKey(),
+ attendanceSessionId: text("attendance_session_id").notNull(),
+ status: text("status").notNull(),
+ providerAccountKey: text("provider_account_key"),
+ zoomMeetingId: text("zoom_meeting_id"),
+ windowStart: text("window_start"),
+ windowEnd: text("window_end"),
+ linksJson: text("links_json").notNull().default("[]"),
+ candidatesJson: text("candidates_json").notNull().default("[]"),
+ attempts: integer("attempts").notNull().default(0),
+ nextCheckAt: text("next_check_at"),
+ lastCheckedAt: text("last_checked_at"),
+ lastError: text("last_error"),
+ updatedBy: text("updated_by"),
+ createdAt: text("created_at").notNull(),
+ updatedAt: text("updated_at").notNull(),
+}, (table) => [
+ index("lesson_recordings_due_idx").on(table.status, table.nextCheckAt),
+ index("lesson_recordings_meeting_idx").on(table.providerAccountKey, table.zoomMeetingId),
+]);
