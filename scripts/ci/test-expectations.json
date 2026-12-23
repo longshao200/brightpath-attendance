@@ -369,6 +369,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/class-teacher-filter.test.mjs": {
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/class-team-calendar-runtime.test.mjs": {
       "tests": 17,
       "passed": 17,
