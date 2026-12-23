@@ -75,8 +75,9 @@ function weeklySlotInputs(value: unknown, editing = false): WeeklySlotInput[] | 
     const endDate = text(source.endDate) || null;
     if (endDate) { try { weekdayFromCalendarDate(endDate); } catch { throw new Error(`Weekly Schedule ${index + 1} End Date must be a valid date.`); } }
     if (endDate && endDate < startDate) throw new Error(`Weekly Schedule ${index + 1} End Date cannot be earlier than its Start Date.`);
-    const startTime = required(source.startTime, `Weekly Slot ${index + 1} Start Time`);
-    const endTime = required(source.endTime, `Weekly Slot ${index + 1} End Time`);
+    // One time format (HH:MM): a stored "20:30:00" and a typed "20:30" are the same time.
+    const startTime = required(source.startTime, `Weekly Slot ${index + 1} Start Time`).slice(0, 5);
+    const endTime = required(source.endTime, `Weekly Slot ${index + 1} End Time`).slice(0, 5);
     if (endTime <= startTime) throw new Error(`Weekly Slot ${index + 1} must end after it starts.`);
     const platform = normalizePlatform(source.platformType, source.platformOtherName);
     const teacherIds = stringIds(source.teacherIds);
@@ -1315,46 +1316,25 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           return Response.json({ error: "A Zoom update for the shared meeting is still being confirmed. Retry Zoom setup first, then change Weekly Schedules." }, { status: 409 });
         }
         const resetPendingIds = new Set(slots && !uncertainShare ? pendingShares.map(previous => String(previous.id)).filter(slotId => slots.some(slot => slot.id === slotId && slot.status === "ACTIVE")) : []);
+        // One Class, one Zoom meeting per account. Every Zoom row that has no
+        // meeting of its own yet (added, deleted and added again, switched to
+        // Zoom, or a pending share planned again) joins the Class's existing
+        // meeting on its account, whatever else this save changes. Only a Class
+        // with no meeting on that account creates one, on its first Zoom save.
         const sharedAdditions = new Map<string, string>();
-        if (slots && (newSlotIds.size || resetPendingIds.size)) {
-          const eligible = slots.filter(slot => (newSlotIds.has(slot.id) || resetPendingIds.has(slot.id)) && slot.status === "ACTIVE" && slot.platformType === "ZOOM");
-          const unchanged = previousSlots.filter(previous => !resetPendingIds.has(String(previous.id))).every(previous => {
-            const submitted = slots.find(slot => slot.id === String(previous.id));
-            return submitted?.status === "ACTIVE" && !changedZoomSlotIds.includes(submitted.id)
-              && submitted.platformType === previous.platform_type;
-          });
-          // A new slot joins the class's one Zoom meeting even at another time
-          // (Zoom keeps one series time and the slot's occurrences are moved one
-          // by one) and even on a weekday the meeting already has, when the dates
-          // do not overlap (a teacher handoff). Overlapping dates on one weekday,
-          // or a class with several meetings, still get their own meeting.
-          if (eligible.length && unchanged && previousSlots.some(previous => eligible.some(slot =>
-            previous.platform_type === "ZOOM" && previous.provider_account_key === slot.providerAccountKey))) {
-            const linked = (await db.prepare("SELECT provider_account_key,zoom_meeting_id,class_slot_id,zoom_host_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' AND class_slot_id IS NOT NULL").bind(classId).all<Record<string, unknown>>()).results;
-            for (const slot of eligible) {
-              const sameDay = previousSlots.filter(row => !resetPendingIds.has(String(row.id))
-                && row.provider_account_key === slot.providerAccountKey && Number(row.weekday) === slot.weekday
-                && String(row.start_time).slice(0,5) === slot.startTime.slice(0,5)
-                && String(row.end_time).slice(0,5) === slot.endTime.slice(0,5));
-              const matches = linked.filter(mapping => {
-                if (mapping.provider_account_key !== slot.providerAccountKey || mapping.reconciliation_state !== "MATCHED"
-                  || !mapping.zoom_host_id || !/^\d+$/.test(String(mapping.zoom_meeting_id))) return false;
-                const members = previousSlots.filter(previous => previous.provider_account_key === mapping.provider_account_key
-                  && (String(previous.external_resource_id) === String(mapping.zoom_meeting_id)
-                    || previous.external_resource_id === `zoom-series:${String(mapping.zoom_meeting_id)}:slot:${String(previous.id)}`));
-                return sameDay.every(row => members.includes(row)) && members.length > 0 && members.some(member => String(member.id) === String(mapping.class_slot_id))
-                  && members.every(member => Number(member.weekday) !== slot.weekday || slots.some(saved =>
-                    saved.id === String(member.id) && ((saved.endDate && saved.endDate < slot.startDate) || (slot.endDate && slot.endDate < saved.startDate))));
-              });
-              if (matches.length === 1) sharedAdditions.set(slot.id, `zoom-share:${String(matches[0].zoom_meeting_id)}:slot:${slot.id}`);
-            }
-          }
-          for (const slot of eligible) {
-            if (!sharedAdditions.has(slot.id) && slots.some(other => other.id !== slot.id && other.status === "ACTIVE"
-              && other.platformType === "ZOOM" && other.providerAccountKey === slot.providerAccountKey
-              && other.weekday === slot.weekday && other.startTime === slot.startTime && other.endTime === slot.endTime)) {
-              return Response.json({ error: "Unable to identify one shared Zoom meeting. Save the original schedule separately before adding this time." }, { status: 409 });
-            }
+        const joining = (slots ?? []).filter((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM"
+          && !legacySourceSlots.some((legacy) => legacy.id === slot.id)
+          && (resetPendingIds.has(slot.id) || /^(slot:.*)?$/.test(String(previousById.get(slot.id)?.external_resource_id ?? ""))));
+        if (joining.length) {
+          const meetings = (await db.prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,reconciliation_state FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED' ORDER BY (class_slot_id IS NULL),created_at,zoom_meeting_id")
+            .bind(classId).all<Record<string, unknown>>()).results;
+          for (const slot of joining) {
+            // The Class's original (oldest) meeting on this account.
+            const meeting = meetings.find((row) => row.provider_account_key === slot.providerAccountKey);
+            if (!meeting) continue;
+            if (meeting.reconciliation_state === "PROVIDER_MISSING" || !meeting.zoom_host_id || !/^\d+$/.test(String(meeting.zoom_meeting_id))) return Response.json({ error: "This Class's Zoom meeting could not be found on Zoom. Review it in Class details; no new meeting was created." }, { status: 409 });
+            const meetingId = String(meeting.zoom_meeting_id);
+            sharedAdditions.set(slot.id, `zoom-share:${meetingId}:slot:${slot.id}`);
           }
         }
         // Zoom cross-account moves are recorded as durable migration requests in
@@ -1378,8 +1358,8 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           "UPDATE class_slot_provider_mappings SET external_resource_id=?,status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND external_resource_id LIKE 'zoom-share:%'")
           .bind(`slot:${slotId}`, slotId));
         for (const [slotId, reference] of sharedAdditions) relationshipWrites.push(db.prepare(
-          "UPDATE class_slot_provider_mappings SET external_resource_id=?,status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND external_resource_id=?")
-          .bind(reference, slotId, `slot:${slotId}`));
+          "UPDATE class_slot_provider_mappings SET external_resource_id=?,status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM'")
+          .bind(reference, slotId));
         for (const receipt of migrationPlan.inserts ?? []) relationshipWrites.push(db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,?,'CLASS',?,?) ON CONFLICT(id) DO NOTHING")
           .bind(receipt.id, user.id, ZOOM_ACCOUNT_MIGRATION_ACTION, classId, JSON.stringify(receipt.state)));
         for (const receipt of migrationPlan.updates ?? []) relationshipWrites.push(db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND action=? AND metadata=?")

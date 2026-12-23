@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import * as geometry from '../lib/timetable-geometry.mjs';
 import {
-  TEACHER_LABEL_FALLBACK, buildTeacherDisplay, classTeacherStyle, buildTeacherLabelColorIndex, teacherLabelColor, teacherLabelColorFromHex,
+  TEACHER_LABEL_FALLBACK, buildTeacherDisplay, classTeacherStyle, classToneStyle, buildTeacherLabelColorIndex, teacherLabelColor, teacherLabelColorFromHex,
 } from '../lib/teacher-label-colors.ts';
 import { TEACHER_LABEL_COLORS, teacherLabelHexForUsername, withTeacherLabelColor } from '../lib/teacher-label-colors.server.ts';
 
@@ -231,16 +231,16 @@ test('Teachers Management, Classes, Timetable and Zoom pages share one teacher_i
   assert.match(teachersView, /<StatusPill value=\{t\.status\} \/>/, 'ACTIVE/PENDING badges unchanged');
   for (const header of ['Teacher', 'Email', 'Phone', 'Classes', 'Status', 'Last Access (MYT)']) assert.ok(teachersView.includes(`<TableHead>${header}</TableHead>`), header);
   const classesView = page.slice(page.indexOf('{view === "classes" && ('), page.indexOf('{view === "attendance" && ('));
-  assert.match(classesView, /const members = teacherDisplay\.team\(c\.id\);/);
-  assert.match(classesView, /const primary = members\[0\];/);
+  assert.match(classesView, /const team = teacherDisplay\.members\(c\.id\);/);
+  assert.match(classesView, /const primary = team\[0\];/);
   assert.match(classesView, /const teacherColor = primary\?\.color \?\? teacherColorFor\(c\.teacher_id\);/);
-  assert.match(classesView, /style=\{classTeacherStyle\(teacherColor\)\}/, 'Class card uses one solid Teacher colour');
+  assert.match(classesView, /style=\{classToneStyle\(teacherColor\)\}/, 'Class card surface follows the Lead Teacher colour');
   assert.match(classesView, /<dt className="font-bold text-black">Teacher/);
   assert.match(classesView, /<dt className="font-bold text-black">Students/);
   assert.match(classesView, /<dt className="font-bold text-black">Weekly Schedule/);
   assert.match(classesView, /<dt className="font-bold text-black">Platform/);
   assert.match(page, /teacherColor=\{teacherColorFor\(selectedClass\.teacher_id\)\}/);
-  assert.match(classesView, /<TeacherColorLabel color=\{teacherColor\}>\{primary\?\.name \?\? String\(c\.teacher_name \?\? "Unassigned"\)\}<\/TeacherColorLabel>/, 'only the first assigned Teacher is displayed');
+  assert.match(classesView, /team\.map\(\(member, index\) => [^\n]*<TeacherColorLabel color=\{member\.color\}>\{member\.name\}<\/TeacherColorLabel>/, 'every assigned Teacher is displayed, Lead first');
   assert.match(classesView, /<StatusPill value=\{removed\?"ARCHIVED":"ACTIVE"\} \/>/);
   assert.match(page, /<TeacherTimetable role=\{user\.role\}[^\n]*teacherColor=\{teacherColorFor\} \/>\}/);
   assert.match(page, /<ZoomSchedule currentUser=\{user\} initialContext=\{zoomContext\}[^\n]*teacherColor=\{teacherColorFor\} \/>\}/);
@@ -277,6 +277,53 @@ for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'
   for (const row of teacher) { assert.equal('username' in row, false, 'Teacher session never receives usernames'); assert.equal('label_username' in row, false); }
 });
 
+
+test('Classes cards and Class Detail use the two-tone surface; other screens keep the 22% surface', () => {
+  const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+  const tone = css.slice(css.indexOf('.class-tone-card {'));
+  assert.match(tone, /\.class-tone-card \{\s*background-color: var\(--tone-body\);\s*border-color: var\(--tone-line\);/);
+  assert.match(tone, /\.class-tone-head \{\s*background-color: var\(--tone-head\);/);
+  assert.match(tone, /html\.dark \.class-tone-card \{\s*background-color: var\(--tone-body-dark\);/);
+  assert.match(tone, /html\.dark \.class-tone-head \{\s*background-color: var\(--tone-head-dark\);/);
+  const page = read('app/page.tsx');
+  assert.equal((page.match(/class-teacher-surface/g) ?? []).length, 0, 'Classes and Class Detail no longer use the shared 22% surface');
+  assert.match(page, /<DialogHeader className="class-tone-head [^"]*" style=\{classToneStyle\(detailColor\)\}>/);
+  assert.match(page, /style=\{classToneStyle\(primary\.color\)\} className=\{`\$\{state==="UPCOMING" \|\| state==="AVAILABLE" \? "class-tone-card" : ""\}/);
+  assert.match(read('components/zoom-schedule.tsx'), /classTeacherStyle\(rowTeacherColor, members\)/, 'Zoom Schedule unchanged');
+});
+
+test('classToneStyle keeps only the hue, so every approved colour gets the same lightness', () => {
+  for (const hex of Object.values(APPROVED)) {
+    const style = classToneStyle(teacherLabelColorFromHex(hex));
+    assert.match(style['--tone-head'], /^hsl\(\d+ (3\d|[4-6]\d|70)% 85%\)$/, hex);
+    assert.match(style['--tone-body'], /^hsl\(\d+ (3\d|[4-5]\d|60)% 95%\)$/, hex);
+    assert.match(style['--tone-head-dark'], /% 22%\)$/, hex);
+    assert.equal(style['--class-tint'], hex, 'icon keeps the exact approved HEX');
+  }
+  assert.equal(classToneStyle(teacherLabelColorFromHex('#2E1065'))['--tone-head'], 'hsl(261 70% 85%)', 'very dark purple becomes a clean lavender, not grey');
+  assert.equal(classToneStyle(teacherLabelColorFromHex('#51624A'))['--tone-body'], 'hsl(103 30% 95%)');
+  const neutral = classToneStyle(TEACHER_LABEL_FALLBACK);
+  assert.equal(neutral['--tone-head'], '#EEF2F6');
+  assert.equal(neutral['--class-tint'], TEACHER_LABEL_FALLBACK.background);
+});
+
+test('buildTeacherDisplay lists every active Class Teacher in display order and resolves each weekly slot', () => {
+  const colors = buildTeacherLabelColorIndex([{ id: 'a', label_color: '#51624A' }, { id: 'b', label_color: '#EF5350' }, { id: 'c', label_color: '#FF8A4C' }]);
+  const display = buildTeacherDisplay({
+    teachers: [{ id: 'a', english_name: 'A' }, { id: 'b', english_name: 'B' }, { id: 'c', english_name: 'C' }],
+    classTeachers: [
+      { class_id: 'k', teacher_id: 'a', display_order: 1 }, { class_id: 'k', teacher_id: 'b', display_order: 0 },
+      { class_id: 'k', teacher_id: 'c', teacher_status: 'DISABLED' }, { class_id: 'other', teacher_id: 'c' }, { class_id: 'k', teacher_id: 'b', display_order: 2 },
+    ],
+    weeklySlots: [{ id: 's1', class_id: 'k', assignment_mode: 'FIXED' }, { id: 's2', class_id: 'k', assignment_mode: 'TEAM' }],
+    slotTeachers: [{ slot_id: 's1', teacher_id: 'a' }, { slot_id: 's9', teacher_id: 'b' }],
+  }, id => teacherLabelColor(colors, id));
+  assert.deepEqual(display.members('k').map(m => [m.id, m.name, m.color.background]), [['b', 'B', '#EF5350'], ['a', 'A', '#51624A']], 'display order, no duplicates, no disabled Teacher');
+  assert.deepEqual(display.slot('s1'), { team: false, teachers: [display.members('k')[1]] });
+  assert.deepEqual(display.slot('s2').team, true);
+  assert.deepEqual(display.slot('s2').teachers.map(m => m.id), ['b', 'a']);
+  assert.deepEqual(display.slot('missing'), { team: false, teachers: [] });
+});
 
 test('Class cards and Zoom Schedule share the same 78%-white teacher surface formula in light and dark mode', () => {
   const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
