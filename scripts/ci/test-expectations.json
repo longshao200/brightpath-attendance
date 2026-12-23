@@ -2304,6 +2304,14 @@
       "skipped": 0,
       "cancelled": 0,
       "todo": 0
+    },
+    "tests/zoom-account-logins.test.mjs": {
+      "tests": 7,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
     }
   },
   "skips": [
