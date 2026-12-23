@@ -48,14 +48,14 @@ export function ZoomMeetingCopy({ classId, classSlotId, meetingId, canCopyUrl }:
     catch (error) { setFeedback({ message: error instanceof Error ? error.message : "Unable to copy.", failed: true }); }
     finally { setBusy(false); }
   }
+  // Once the passcode is shown, the ID reads and copies as "86478719129(590717)".
+  const meetingText = passcode ? `${meetingId}(${passcode})` : meetingId;
   return <span className="inline-flex flex-wrap items-center gap-2">
-    <span>Meeting ID <span className="select-all font-medium tabular-nums">{meetingId}</span></span>
-    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} aria-label={`Copy Meeting ID ${meetingId}`} onClick={() => void copy(Promise.resolve(meetingId), "Meeting ID copied.")}><Copy /> Copy</Button>
+    <span>Meeting ID <span className="select-all font-medium tabular-nums">{meetingText}</span></span>
+    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} aria-label={`Copy Meeting ID ${meetingText}`} onClick={() => void copy(Promise.resolve(meetingText), passcode ? "Meeting ID and passcode copied." : "Meeting ID copied.")}><Copy /> Copy</Button>
     {canCopyUrl && <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => void copy(verifiedJoinUrl(classId, classSlotId), "Zoom URL copied.")}><Link2 /> {busy ? "Copying…" : "Copy Zoom URL"}</Button>}
     {canCopyUrl && passcode === null && <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => void showPasscode()}><KeyRound /> Show Passcode</Button>}
-    {canCopyUrl && passcode !== null && (passcode
-      ? <span className="inline-flex items-center gap-2">Passcode <span className="select-all font-medium">{passcode}</span><Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} aria-label="Copy Passcode" onClick={() => void copy(Promise.resolve(passcode), "Passcode copied.")}><Copy /> Copy</Button></span>
-      : <span>No passcode</span>)}
+    {canCopyUrl && passcode === "" && <span>No passcode</span>}
     {feedback && <span role={feedback.failed ? "alert" : "status"} className={feedback.failed ? "text-rose-700" : "text-sky-800"}>{feedback.message}</span>}
   </span>;
 }
