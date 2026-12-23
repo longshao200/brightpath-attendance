@@ -5,6 +5,8 @@ import { performance } from "node:perf_hooks";
 
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+// The cancellation Attendance guard is shared with the worker's original-Regular recovery retry.
+const attendanceGuard = await readFile(new URL("../lib/zoom-replacement-source-recovery.ts", import.meta.url), "utf8");
 const finalization = await readFile(new URL("../lib/attendance-finalization.ts", import.meta.url), "utf8");
 const materialization = await readFile(new URL("../lib/regular-lesson-materialization.ts", import.meta.url), "utf8");
 
@@ -53,7 +55,7 @@ test("OPEN and Live Attendance count all Present while preserving QR source", ()
   assert.match(page, /`Present \$\{presentCount\}\/\$\{roster\.length\}`/);
   assert.match(page, /filter\(\(row\) => row\.method === "QR"/);
   assert.match(api, /status IN \('PRESENT','LATE'\)\) AS present_count/);
-  assert.match(api, /ar\.method='QR' AND ar\.check_in_time IS NOT NULL/);
+  assert.match(attendanceGuard, /ar\.method='QR' AND ar\.check_in_time IS NOT NULL/);
 });
 
 test("manual, QR, mixed, enrolment refresh, and reopen retain their distinct measures", () => {

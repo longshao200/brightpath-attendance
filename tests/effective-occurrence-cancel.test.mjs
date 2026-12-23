@@ -4,6 +4,8 @@ import test from "node:test";
 
 const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
 const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+// The Attendance protection check is shared with the worker's original-Regular recovery retry.
+const attendanceGuard = await readFile(new URL("../lib/zoom-replacement-source-recovery.ts", import.meta.url), "utf8");
 const schema = await readFile(new URL("../db/schema.ts", import.meta.url), "utf8");
 
 test("one effective occurrence model feeds upcoming lessons and Attendance states", () => {
@@ -32,9 +34,9 @@ test("single occurrence cancellation is authorized and Attendance-safe", () => {
   assert.match(api, /case "cancel_lesson"/);
   assert.match(api, /await ensureClassAccess\(user, classId\)/);
   assert.match(api, /lessonCancellationConflict/);
-  assert.match(api, /meaningful Attendance/);
-  assert.match(api, /qrCheckins/);
-  assert.match(api, /manualRecords/);
+  assert.match(attendanceGuard, /meaningful Attendance/);
+  assert.match(attendanceGuard, /qrCheckins/);
+  assert.match(attendanceGuard, /manualRecords/);
   assert.match(api, /status='CANCELLED'/);
   assert.match(page, /Cancel Lesson\?/);
   const cancelDialog = page.match(/function CancelLessonDialog[\s\S]*?function ReplacedLessonDialog/)?.[0] ?? "";

@@ -136,6 +136,23 @@ async function meeting(resource: Series) {
 }
 type ProviderMeeting = Awaited<ReturnType<typeof meeting>>;
 
+// Zoom can show an occurrence PATCH a moment after it answers. Right after our own PATCH, read again a few
+// times until the move is fully visible (one active occurrence at the new time, none left at the old time).
+// Reads only: this never authorizes another write. Whatever the last read shows is verified as before.
+const SETTLE_READS = 3;
+const SETTLE_MS = 1500;
+const activeAt = (data: ProviderMeeting, resource: Resource, at: Schedule) => (zoomOccurrenceRows(data, resource) ?? [])
+  .filter((row: Record<string, unknown>) => typeof row.start_time === 'string' && Date.parse(row.start_time) === Date.parse(at.startTime)
+    && !['deleted', 'cancelled'].includes(String(row.status).toLowerCase())).length;
+async function settledMeeting(resource: Resource, from: Schedule, to: Schedule) {
+  let data = await meeting(resource);
+  for (let read = 0; read < SETTLE_READS && !(activeAt(data, resource, to) === 1 && activeAt(data, resource, from) === 0); read++) {
+    await new Promise<void>(resolve => setTimeout(resolve, SETTLE_MS));
+    data = await meeting(resource);
+  }
+  return data;
+}
+
 const utc = (value: string) => new Date(Date.parse(value)).toISOString().replace(/\.\d{3}Z$/, 'Z');
 // A recurring meeting moves one occurrence by ID. A one-off meeting moves the meeting itself, and only its time:
 // topic, timezone, settings and the join link stay as they are. Never PATCH a recurring meeting without its occurrence ID.
@@ -305,7 +322,7 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
   try {
     const prepared = state;
     const future = prepared.loan;
-    let firstGet = true;
+    let firstGet = true, moved = false;
     let loanToken: string | undefined;
     if (future && prepared.phase === 'PREPARED' && (!canBorrow(prepared.before, prepared.after)
       || !await stillEligible(db, booking, prepared))) {
@@ -314,7 +331,7 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
     }
     const verified: Receipt = await runZoomOccurrenceV3(state, {
       get: async (resource: Resource) => {
-        const data = await meeting(resource);
+        const data = moved ? await settledMeeting(resource, prepared.before, prepared.after) : await meeting(resource);
         if (future && firstGet && prepared.phase === 'PREPARED') assertDestinationFree(data, prepared.after);
         firstGet = false;
         return data;
@@ -339,6 +356,7 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
           }
           return;
         }
+        moved = true;
         await moveLesson(resource, token, target);
       },
     });
@@ -714,7 +732,9 @@ async function processReturn(db: ApplicationDatabase, initial: Receipt, actor: s
     const extra = await db.prepare("SELECT status FROM lesson_instances WHERE id=?").bind(initial.lessonId).first<Row>();
     if (extra?.status !== 'CANCELLED') return;
   }
-  if (now < Math.min(initial.loan!.retryAt ?? 0, deadline)) return;
+  // The backoff only spaces out another PATCH. Checking by GET whether Zoom now shows the last one is always allowed.
+  const backingOff = now < Math.min(initial.loan!.retryAt ?? 0, deadline);
+  if (backingOff && initial.loan!.restore?.phase !== 'MUTATING') return;
   await lockZoomV3Series(initial, actor, db);
   let state = initial;
   try {
@@ -749,6 +769,7 @@ async function processReturn(db: ApplicationDatabase, initial: Receipt, actor: s
     if (move.phase === 'MUTATING') {
       const data = await meeting(move.resource);
       if (unchangedZoomReturn(data, move)) {
+        if (backingOff) return;
         if (Date.now() >= deadline) return await flagReview(db, state, 'Regular start reached before return.');
         // The backoff elapsed. Archive the exact unchanged attempt before arming another PATCH.
         const retry: ReturnMove = { kind: move.kind, phase: 'PREPARED', resource: move.resource, before: move.before, after: move.after };
@@ -762,10 +783,10 @@ async function processReturn(db: ApplicationDatabase, initial: Receipt, actor: s
         move = retry;
       }
     }
-    let beforePatch = move.phase === 'PREPARED';
+    let beforePatch = move.phase === 'PREPARED', moved = false;
     await runZoomOccurrenceV3(move, {
       get: async (resource: Resource) => {
-        const data = await meeting(resource);
+        const data = moved ? await settledMeeting(resource, move.before, move.after) : await meeting(resource);
         if (beforePatch) {
           if (!same({topic:data.topic,timezone:data.timezone,recurrence:data.recurrence}, state.parent)) {
             return blocked('Zoom parent changed while the occurrence was on loan.');
@@ -790,7 +811,7 @@ async function processReturn(db: ApplicationDatabase, initial: Receipt, actor: s
       },
       mutate: async (resource: Resource, target: Schedule) => {
         const token = await getZoomAccessToken(resource.account);
-        if (Date.now() < deadline) await moveLesson(resource, token, target);
+        if (Date.now() < deadline) { moved = true; await moveLesson(resource, token, target); }
       },
     });
     await publishReturn(db, state, actor);
@@ -835,7 +856,10 @@ export async function extraLoanNotices(db: ApplicationDatabase) {
   const rows = await db.prepare(`SELECT a.metadata,c.name FROM audit_logs a
     JOIN zoom_booking_requests b ON a.id='zoom-extra-move:'||b.id JOIN classes c ON c.id=b.class_id
     WHERE b.lesson_type='EXTRA' AND a.action IN ('ZOOM_EXTRA_LOAN','ZOOM_EXTRA_REVIEW') ORDER BY a.action DESC,b.lesson_date,b.start_time`).all<Row>();
-  return rows.results.map(row => {
+  // Routine lending and a return that Zoom has not confirmed yet are handled automatically and stay off the
+  // screen. Only a loan that needs a person is listed: one under review, or a return that had to be sent again.
+  const needsPerson = (loan: Loan) => loan.status === 'NEEDS_REVIEW' || (Boolean(loan.warning) && (loan.attempt ?? 1) >= 2);
+  return rows.results.filter(row => needsPerson((JSON.parse(String(row.metadata)) as Receipt).loan!)).map(row => {
     const state: Receipt = JSON.parse(String(row.metadata));
     const loan = state.loan!;
     const message = loan.status === 'NEEDS_REVIEW' ? 'Check the original Zoom meeting before class. ' + loan.warning

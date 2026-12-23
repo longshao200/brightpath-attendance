@@ -5,6 +5,8 @@ import test from "node:test";
 const app = fs.readFileSync("app/page.tsx", "utf8");
 const api = fs.readFileSync("app/api/app/route.ts", "utf8");
 const zoomApi = fs.readFileSync("app/api/zoom-schedule/route.ts", "utf8");
+// The cancellation Attendance guard is shared with the worker's original-Regular recovery retry.
+const attendanceGuard = fs.readFileSync("lib/zoom-replacement-source-recovery.ts", "utf8");
 const zoom = fs.readFileSync("components/zoom-schedule.tsx", "utf8");
 const ensure = api.slice(api.indexOf('case "ensure_regular_occurrence"'), api.indexOf('case "cancel_lesson"'));
 const cancel = api.slice(api.indexOf('case "cancel_lesson"'), api.indexOf('case "restore_lesson"'));
@@ -62,7 +64,7 @@ test("attendance and terminal states gate cancellation truthfully", () => {
   assert.match(zoom, /Book a new lesson manually in Zoom Schedule/);
   assert.match(zoom, /!selectedAttendanceOpen && !selectedCompleted && !selectedEnded/);
   assert.match(cancel, /LESSON_ALREADY_ENDED/);
-  assert.match(api, /Attendance is already open for this Lesson/);
+  assert.match(attendanceGuard, /Attendance is already open for this Lesson/);
 });
 
 test("ongoing cancellation uses Malaysia timing and an explicit warning", () => {

@@ -97,7 +97,7 @@ export function fixture(context) {
   let count = 0;
   const deps = { ...classFeedback,zoomMeetingJoinUrl, getDb: () => db, db, required, text: v => String(v ?? '').trim(), id: () => `qa-generated-${++count}`, Response, normalizePlatform };
   Object.assign(deps,compile(restoredSource,deps,'return {cancelRestoredZoomProvider,archiveRestoredZoomClassOccurrences,restoreArchivedZoomClassOverrides,restoredZoomLessonProjection};'));
-  Object.assign(deps, compile(between(route, 'async function ensureClassAccess(', 'async function lessonCancellationConflict('), deps,
+  Object.assign(deps, compile(between(route, 'async function ensureClassAccess(', 'function malaysiaNow('), deps,
     'return {ensureClassAccess,ensureClassLifecycleAccess,ensureLessonAttendanceAccess,loadActiveClassRoster,studentMembershipStatement,sessionRosterStatement,projectSessionRoster,attendanceCorrectionAudit,closedAttendanceProjection,classDeletionMemberships};'));
   const recovery = compile(recoverySource.replace(/^import .*;\n/gm, '').replace(/^export /gm, ''), deps, 'return { createClassRecoverySnapshot, restoreSnapshot, markDeleteFailed };');
   Object.assign(deps, recovery, {

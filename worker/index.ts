@@ -9,6 +9,7 @@ import { captureUpdateRecipients, publishCommittedUpdate, updateScopes, type Upd
 export { TeacherUpdates } from "../lib/teacher-updates-object";
 import { PostgresD1Database } from "../lib/postgres-d1-adapter";
 import { processApprovedZoomExtras } from "../lib/zoom-extra-booking-lifecycle";
+import { lessonCancellationConflict, retryBlockedReplacementSources } from "../lib/zoom-replacement-source-recovery";
 import { maintainZoomOccurrenceOverrides } from "../lib/zoom-occurrence-overrides";
 import { archiveExpiredClasses, processAutoArchiveEffects } from "../lib/class-auto-archive";
 import { syncLessonToGoogle, deleteOwnedFutureGoogleEvent } from "../lib/google-calendar-sync";
@@ -189,6 +190,19 @@ const worker = {
       const capture=await captureUpdateRecipients(db,"/api/app",body,env.BRIGHTPATH_DATABASE === "postgres");
       await publishCommittedUpdate(db,env,capture,body,{ok:true},Date.now());
     }).catch(()=>console.error("scheduled_task_failed",{task:"attendance_auto_finalize"})));
+    // A cancelled Zoom Replacement whose original Regular could not be restored yet is retried here (the job runs every
+    // 5 minutes) until it is restored or can no longer be restored. Restored lessons refresh the affected views.
+    if (archiveMinute % 5 === 0 && (env.ZOOM_ACCOUNT_ID || env.ZOOM_ACCOUNT_2_ACCOUNT_ID || env.ZOOM_ACCOUNT_3_ACCOUNT_ID || env.ZOOM_ACCOUNT_4_ACCOUNT_ID)) ctx.waitUntil(retryBlockedReplacementSources(db, {
+      attendanceConflict: lessonCancellationConflict,
+      onRestored: (lessonId) => ctx.waitUntil(syncLessonToGoogle(lessonId, { operation: "restore_lesson" }).catch(() => undefined)),
+      defer: (work) => ctx.waitUntil(work),
+    }).then(async results => {
+      for (const result of results.filter(row => row.status === "RESTORED")) {
+        const body = { action: "restore_lesson", classId: result.classId };
+        await captureUpdateRecipients(db, "/api/app", body, env.BRIGHTPATH_DATABASE === "postgres")
+          .then(capture => publishCommittedUpdate(db, env, capture, body, { ok: true }, Date.now())).catch(() => undefined);
+      }
+    }).catch(() => console.error("scheduled_task_failed", { task: "replacement_source_auto_retry" })));
     if (env.ZOOM_ACCOUNT_ID || env.ZOOM_ACCOUNT_2_ACCOUNT_ID || env.ZOOM_ACCOUNT_3_ACCOUNT_ID || env.ZOOM_ACCOUNT_4_ACCOUNT_ID) ctx.waitUntil(processApprovedZoomExtras(db, async result => {
       const body = { action: "approve", bookingId: result.bookingId, classId: result.classId };
       await Promise.allSettled([

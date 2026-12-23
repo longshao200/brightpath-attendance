@@ -1850,8 +1850,8 @@
       "todo": 0
     },
     "tests/zoom-extra-loan.test.mjs": {
-      "tests": 21,
-      "passed": 21,
+      "tests": 27,
+      "passed": 27,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2292,6 +2292,14 @@
     "tests/class-teacher-order.test.mjs": {
       "tests": 2,
       "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-schedule-smooth-cancel.test.mjs": {
+      "tests": 13,
+      "passed": 13,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
