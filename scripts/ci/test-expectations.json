@@ -2282,8 +2282,8 @@
       "todo": 0
     },
     "tests/zoom-scheduling-board.test.mjs": {
-      "tests": 16,
-      "passed": 16,
+      "tests": 17,
+      "passed": 17,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

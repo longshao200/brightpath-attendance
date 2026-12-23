@@ -74,6 +74,8 @@ test('Class Detail shows Show Passcode beside Copy Zoom URL and a Google Meet li
   const [copy, page, meet] = await Promise.all(['components/zoom-meeting-copy.tsx', 'app/page.tsx', 'components/google-meet-copy.tsx'].map(read));
   assert.match(copy, /includePasscode: true/);
   assert.match(copy, /canCopyUrl && passcode === null && <Button[^>]*>.*Show Passcode/);
+  assert.match(copy, /const meetingText = passcode \? `\$\{meetingId\}\(\$\{passcode\}\)` : meetingId;/);
+  assert.match(copy, /copy\(Promise\.resolve\(meetingText\)/);
   assert.match(page, /slot\.platform_type === "GOOGLE_MEET" && slot\.status === "ACTIVE"/);
   assert.match(page, /<GoogleMeetCopy meetCode=/);
   assert.match(page, /Google Meet code or link/);

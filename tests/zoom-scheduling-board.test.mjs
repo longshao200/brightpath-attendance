@@ -214,6 +214,15 @@ test("Class Detail opens the Schedule Lesson form; Zoom is routed from it to the
   assert.match(page, /zoomSchedulingEnabled/);
 });
 
+test("Every page change scrolls to the top, so Request Zoom Slot never opens on a blank, scrolled-down Zoom Schedule", async () => {
+  const page = await read("app/page.tsx");
+  // The handoff switches pages from code, not from the sidebar, so the reset must follow `view` itself.
+  const effect = page.match(/useLayoutEffect\(\(\) => \{\n    if \(shownView\.current === view\) return;\n    shownView\.current = view;\n    window\.scrollTo\(\{ top: 0, behavior: "instant" \}\);\n  \}, \[view\]\);/);
+  assert.ok(effect, "view changes reset the window scroll before paint");
+  const handoff = page.slice(page.indexOf("requestZoomSlot={(handoff) => {"));
+  assert.match(handoff.slice(0, 900), /setView\("zoom"\);/);
+});
+
 test("Create Class, Attendance, Reports and Calendar integrations remain independent", async () => {
   const [page, appRoute, zoomRoute] = await Promise.all([read("app/page.tsx"), read("app/api/app/route.ts"), read("app/api/zoom-schedule/route.ts")]);
   const createClass = page.slice(page.indexOf('<input type="hidden" name="action" value="add_class"'), page.indexOf('{kind === "enrol"'));

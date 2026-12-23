@@ -32,7 +32,7 @@ import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 
 import { displayTeam, moveTeacher, sameMembers } from "@/lib/class-teacher-order";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CalendarX, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Download, ClipboardCheck, Copy, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LoaderCircle, Maximize2, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, TriangleAlert, UserMinus, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -2776,6 +2776,15 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const [sharedSessionsUnavailable, setSharedSessionsUnavailable] = useState(false);
   const [view, setView] = useState<View>(reportPage ? "reports" : "dashboard");
   const [reportResults, setReportResults] = useState(reportPage === "results");
+  // Every page change starts at the top, including jumps made from code (e.g.
+  // Schedule Lesson -> Request Zoom Slot). Otherwise the window keeps the old
+  // page's scroll position and the new page can show as an empty area.
+  const shownView = useRef(view);
+  useLayoutEffect(() => {
+    if (shownView.current === view) return;
+    shownView.current = view;
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [view]);
   useEffect(()=>{const restore=()=>{setReportResults(window.location.pathname==='/reports/results');if(window.location.pathname.startsWith('/reports'))setView('reports');};window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);},[]);
   useEffect(() => {
     if (user?.role !== "MAIN_ADMIN" || !zoomBookingReviewTarget(window.location.search)) return;
