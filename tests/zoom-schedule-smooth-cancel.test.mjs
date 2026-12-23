@@ -127,8 +127,8 @@ const emailSchema=`CREATE TABLE classes(id TEXT PRIMARY KEY,name TEXT,teacher_id
   CREATE TABLE class_teachers(class_id TEXT,teacher_id TEXT);
   CREATE TABLE teachers(id TEXT PRIMARY KEY,english_name TEXT,email TEXT,status TEXT);
   CREATE TABLE accounts(id TEXT PRIMARY KEY,role TEXT,status TEXT,teacher_id TEXT,recovery_email TEXT);
-  CREATE TABLE lesson_instances(id TEXT PRIMARY KEY,class_id TEXT,class_slot_id TEXT,teacher_id TEXT,type TEXT,status TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,reason TEXT,platform_type TEXT,updated_at TEXT);
-  CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,class_id TEXT,teacher_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,status TEXT,approved_lesson_id TEXT,updated_at TEXT);
+  CREATE TABLE lesson_instances(id TEXT PRIMARY KEY,class_id TEXT,class_slot_id TEXT,teacher_id TEXT,type TEXT,status TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,reason TEXT,platform_type TEXT,updated_at TEXT,team_assignment INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,class_id TEXT,teacher_id TEXT,lesson_type TEXT,lesson_date TEXT,start_time TEXT,end_time TEXT,status TEXT,approved_lesson_id TEXT,updated_at TEXT,team_assignment INTEGER NOT NULL DEFAULT 0);
   INSERT INTO classes VALUES('zc','Zoom Maths','t1','ZOOM'),('rc','Room Maths','t1','CLASSROOM');
   INSERT INTO class_teachers VALUES('zc','t2');
   INSERT INTO teachers VALUES('t1','Alice','alice@example.test','ACTIVE'),('t2','Bob','bob@example.test','ACTIVE');
@@ -144,7 +144,7 @@ function emailFixture(t){
 
 test('E1 a cancelled Zoom lesson emails the Class Teachers and the Main Admins, keyed to this cancellation',async t=>{
   const {db,sent,notifyCancelledZoomLesson}=emailFixture(t);
-  db.sqlite.exec("INSERT INTO lesson_instances VALUES('l1','zc',NULL,'t1','REGULAR','CANCELLED','2026-12-30','09:00:00','10:00:00','Cancelled by Teacher',NULL,'2026-12-22 10:00:00')");
+  db.sqlite.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,platform_type,updated_at) VALUES('l1','zc',NULL,'t1','REGULAR','CANCELLED','2026-12-30','09:00:00','10:00:00','Cancelled by Teacher',NULL,'2026-12-22 10:00:00')");
   await notifyCancelledZoomLesson(db,{},'l1');
   assert.deepEqual(sent.map(s=>s.recipient).sort(),['admin@example.test','alice@example.test','bob@example.test'],'an admin without an email is skipped');
   assert.ok(sent.every(s=>s.event==='approved'&&s.requestId==='l1'&&s.variant==='cancelled-20261222100000'));
@@ -156,7 +156,7 @@ test('E1 a cancelled Zoom lesson emails the Class Teachers and the Main Admins, 
 
 test('E1 no email for a lesson that is not cancelled or not on Zoom',async t=>{
   const {db,sent,notifyCancelledZoomLesson}=emailFixture(t);
-  db.sqlite.exec(`INSERT INTO lesson_instances VALUES('active','zc',NULL,'t1','REGULAR','ACTIVE','2026-12-30','09:00','10:00',NULL,NULL,'x'),
+  db.sqlite.exec(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,reason,platform_type,updated_at) VALUES('active','zc',NULL,'t1','REGULAR','ACTIVE','2026-12-30','09:00','10:00',NULL,NULL,'x'),
     ('room','rc',NULL,'t1','REGULAR','CANCELLED','2026-12-30','09:00','10:00',NULL,NULL,'x'),
     ('meet','zc',NULL,'t1','EXTRA','CANCELLED','2026-12-30','09:00','10:00',NULL,'GOOGLE_MEET','x')`);
   for(const id of ['active','room','meet','missing'])await notifyCancelledZoomLesson(db,{},id);
@@ -165,7 +165,7 @@ test('E1 no email for a lesson that is not cancelled or not on Zoom',async t=>{
 
 test('E1 a withdrawn pending Zoom request emails both sides; an approved booking does not use this notice',async t=>{
   const {db,sent,notifyCancelledZoomBooking}=emailFixture(t);
-  db.sqlite.exec(`INSERT INTO zoom_booking_requests VALUES('p1','zc','t2','REPLACEMENT','2026-12-31','20:00','21:00','CANCELLED',NULL,'2026-12-22 11:00:00'),
+  db.sqlite.exec(`INSERT INTO zoom_booking_requests(id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,status,approved_lesson_id,updated_at) VALUES('p1','zc','t2','REPLACEMENT','2026-12-31','20:00','21:00','CANCELLED',NULL,'2026-12-22 11:00:00'),
     ('done','zc','t2','EXTRA','2026-12-31','20:00','21:00','CANCELLED','lesson-x','2026-12-22 11:00:00'),
     ('open','zc','t2','EXTRA','2026-12-31','20:00','21:00','PENDING',NULL,'2026-12-22 11:00:00')`);
   for(const id of ['p1','done','open'])await notifyCancelledZoomBooking(db,{},id);

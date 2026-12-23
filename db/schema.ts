@@ -222,6 +222,8 @@ export const lessonInstances = sqliteTable("lesson_instances", {
   // NULL inherits the Weekly Slot / Class Platform; only one-off Replacement / Extra lessons store an override.
   platformType: text("platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }),
   platformOtherName: text("platform_other_name"),
+  // 1 = whole saved Teaching Team is responsible for this one-off Extra / Replacement (teacher_id stays NULL).
+  teamAssignment: integer("team_assignment").notNull().default(0),
   ...timestamps,
 }, (table) => [
   index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),
@@ -251,12 +253,14 @@ export const zoomClassMappings = sqliteTable("zoom_class_mappings", {
 export const zoomBookingRequests = sqliteTable("zoom_booking_requests", {
   id: text("id").primaryKey(),
   classId: text("class_id").notNull().references(() => classes.id),
-  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  // NULL only when team_assignment=1 (the whole saved Teaching Team is responsible).
+  teacherId: text("teacher_id").references(() => teachers.id),
   lessonType: text("lesson_type", { enum: ["REPLACEMENT", "EXTRA"] }).notNull(),
   lessonDate: text("lesson_date").notNull(),
   startTime: text("start_time").notNull(),
   endTime: text("end_time").notNull(),
   originalPlatformType: text("original_platform_type", { enum: ["ZOOM", "GOOGLE_MEET", "MICROSOFT_TEAMS", "OTHER"] }),
+  teamAssignment: integer("team_assignment").notNull().default(0),
   originalOccurrenceDate: text("original_occurrence_date"),
   originalLessonId: text("original_lesson_id"),
   notes: text("notes"),

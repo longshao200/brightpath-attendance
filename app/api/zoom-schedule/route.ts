@@ -71,8 +71,8 @@ async function scheduleRows(start: string, end: string, user: User, calendarMeta
       LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND m.class_slot_id=ws.id AND m.disposition='LINKED'
       WHERE c.status='ACTIVE' AND (ws.id IS NOT NULL OR (c.platform_type='ZOOM' AND NOT EXISTS (SELECT 1 FROM class_weekly_slots any_ws WHERE any_ws.class_id=c.id AND any_ws.status='ACTIVE')))
       ORDER BY c.name,weekly_day,start_time`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Row>(),
-    db.prepare(`SELECT li.id,li.id AS occurrence_id,li.class_id,li.class_slot_id,li.teacher_id,li.substitute_teacher_id,li.substitute_reason,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.replaces_lesson_id,li.reason,li.calendar_sync_enabled,li.updated_at,li.created_at,
-      c.name AS class_name,c.subject,t.english_name AS regular_teacher_name,t.english_name AS teacher_name,st.english_name AS substitute_teacher_name,
+    db.prepare(`SELECT li.id,li.id AS occurrence_id,li.class_id,li.class_slot_id,li.teacher_id,li.substitute_teacher_id,li.substitute_reason,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.replaces_lesson_id,li.reason,li.calendar_sync_enabled,li.team_assignment,li.updated_at,li.created_at,
+      c.name AS class_name,c.subject,t.english_name AS regular_teacher_name,CASE WHEN li.team_assignment=1 THEN 'Teaching Team' ELSE t.english_name END AS teacher_name,st.english_name AS substitute_teacher_name,
       ats.id AS attendance_session_id,ats.status AS attendance_status,
       CASE WHEN li.type='REGULAR' THEN COALESCE(pm.provider_account_key,m.provider_account_key) ELSE booking.provider_account_key END AS provider_account_key,
       CASE WHEN li.type='REGULAR' THEN m.zoom_meeting_id ELSE booking.provider_meeting_id END AS zoom_meeting_id,
@@ -84,7 +84,7 @@ async function scheduleRows(start: string, end: string, user: User, calendarMeta
       LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=li.class_slot_id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
       LEFT JOIN zoom_booking_requests booking ON booking.approved_lesson_id=li.id AND booking.status='BOOKED'
       WHERE c.status='ACTIVE' AND COALESCE(li.platform_type,(SELECT platform_type FROM class_weekly_slots WHERE id=li.class_slot_id AND class_id=c.id),c.platform_type)='ZOOM' AND ((li.lesson_date>=? AND li.lesson_date<=?) ${v3 ? "OR (li.original_occurrence_date>=? AND li.original_occurrence_date<=? AND li.type='REGULAR')" : ''}) ORDER BY li.lesson_date,li.start_time`).bind(...(v3?[start,end,start,end]:[start,end])).all<Row>(),
-    db.prepare(`SELECT z.*,c.name AS class_name,c.subject,t.english_name AS teacher_name
+    db.prepare(`SELECT z.*,c.name AS class_name,c.subject,CASE WHEN z.team_assignment=1 THEN 'Teaching Team' ELSE t.english_name END AS teacher_name
       FROM zoom_booking_requests z JOIN classes c ON c.id=z.class_id LEFT JOIN teachers t ON t.id=z.teacher_id
       WHERE c.status='ACTIVE' AND z.lesson_date>=? AND z.lesson_date<=? AND z.status IN ('PENDING','BOOKED') ORDER BY z.lesson_date,z.start_time`).bind(start, end).all<Row>(),
     calendarMetadata ? db.prepare("SELECT id,english_name,EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=teachers.id) AS calendar_connected,COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=teachers.id),0) AS calendar_sync_default_enabled FROM teachers WHERE status='ACTIVE' ORDER BY english_name").all<Row>() : Promise.resolve({results:[]}),
@@ -222,10 +222,12 @@ async function eligibleOriginalLessons(lessonIds: string[], classId = "", ignore
     `).bind(...lessonIds,classId,classId,malaysiaToday(),ignoredBookingId).all<Row>();
 }
 
-async function selectedBookingTeacherAuthorized(classId: string, teacherId: string) {
-  if (!teacherId) return false;
+async function selectedBookingTeacherAuthorized(classId: string, teacherId: string | null, teamAssignment: unknown = 0) {
+  const team = Number(teamAssignment ?? 0) === 1 ? 1 : 0;
+  if (!team && !teacherId) return false;
+  // Teaching Team needs at least one active saved team member; a fixed Teacher must be one of them.
   return !!await getDb().prepare(`SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id
-    WHERE ct.class_id=? AND ct.teacher_id=? AND t.status='ACTIVE' LIMIT 1`).bind(classId,teacherId).first();
+    WHERE ct.class_id=? AND (ct.teacher_id=? OR ?=1) AND t.status='ACTIVE' LIMIT 1`).bind(classId,team ? null : teacherId,team).first();
 }
 
 async function bookingTeacherAuthorized(classId: string, teacherId: string) {
@@ -319,7 +321,7 @@ async function finishExtraBooking(booking: Row, user: User, submittedSlotId?: st
 
 async function finishReplacementBooking(booking: Row,user: User,status=200) {
   try{
-    const result=await bookZoomReplacement(booking,user.id,()=>approvalOriginalLesson(booking),()=>selectedBookingTeacherAuthorized(String(booking.class_id),String(booking.teacher_id)));
+    const result=await bookZoomReplacement(booking,user.id,()=>approvalOriginalLesson(booking),()=>selectedBookingTeacherAuthorized(String(booking.class_id),booking.teacher_id==null?null:String(booking.teacher_id),booking.team_assignment));
     if(!result.retried)waitUntil(withoutDatabaseTimings(async()=>{
       const started=performance.now();
       try{await syncLessonToGoogle(String(result.lessonId),{operation:'zoom_booking_approved'});}
@@ -485,8 +487,10 @@ async function handlePost(request: Request) {
       if (type === "EXTRA" && [body.originalLessonId, body.originalProviderAccountKey, body.originalMeetingId].some((value) => clean(value))) return Response.json({ error: "An Extra booking must not retain a Replacement source." }, { status: 400 });
       const classRow = await db.prepare(`SELECT c.* FROM classes c WHERE c.id=? AND c.status='ACTIVE' LIMIT 1`).bind(classId).first<Row>();
       if (!classRow || (user.role === "TEACHER" && !(await bookingTeacherAuthorized(classId, user.teacherId ?? "")))) return Response.json({ error: "Zoom Class not found or access denied." }, { status: 403 });
-      const teacherId = clean(body.teacherId);
-      if (!await selectedBookingTeacherAuthorized(classId, teacherId)) return Response.json({ error: "Select an active saved Teaching Team member for this lesson." }, { status: 403 });
+      // Teaching Team: the whole saved team is responsible, so no single Teacher is stored on the request.
+      const teamAssignment = body.teamAssignment === true ? 1 : 0;
+      const teacherId = teamAssignment ? null : clean(body.teacherId);
+      if (!await selectedBookingTeacherAuthorized(classId, teacherId, teamAssignment)) return Response.json({ error: teamAssignment ? "This Class has no active saved Teaching Team member." : "Select an active saved Teaching Team member for this lesson." }, { status: 403 });
       const extraSeries = type === "EXTRA" ? await resolveExtraZoomSeries(db, classId, clean(body.classSlotId) || undefined) : null;
       const providerAccountKey = extraSeries?.account ?? requestedAccount(body.providerAccountKey);
       await verifyBookingCalendarCapabilities(db);
@@ -498,13 +502,13 @@ async function handlePost(request: Request) {
       if (rescheduledFromBookingId || rescheduledFromOccurrenceId) return Response.json({error:"Legacy recovery evidence is retained. Confirm cancellation, then add a new booking manually.",code:"MANUAL_REBOOKING_REQUIRED"},{status:409});
       const submittedNotes = clean(body.notes);
       const bookingNotes = submittedNotes; // Internal source IDs belong in the audit receipt, not lesson labels.
-      const retriedRequest = await db.prepare("SELECT id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_lesson_id,status,provider_status,provider_account_key,provider_meeting_id,approved_lesson_id FROM zoom_booking_requests WHERE id=? LIMIT 1").bind(bookingId).first<Row>();
+      const retriedRequest = await db.prepare("SELECT id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_lesson_id,status,provider_status,provider_account_key,provider_meeting_id,approved_lesson_id,team_assignment FROM zoom_booking_requests WHERE id=? LIMIT 1").bind(bookingId).first<Row>();
       if (retriedRequest) {
         if (type === "REPLACEMENT") {
           const receipt = await db.prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_BOOKING_SOURCE' AND entity_id=? ORDER BY created_at DESC LIMIT 1").bind(bookingId).first<Row>();
           if (!receipt || JSON.parse(String(receipt.metadata)).originalLessonId !== clean(body.originalLessonId)) return Response.json({ error: "This booking mutation ID belongs to a different or unverifiable source occurrence." }, { status: 409 });
         }
-        const sameMutation = String(retriedRequest.class_id) === classId && String(retriedRequest.teacher_id) === String(teacherId)
+        const sameMutation = String(retriedRequest.class_id) === classId && String(retriedRequest.teacher_id ?? "") === String(teacherId ?? "") && Number(retriedRequest.team_assignment ?? 0) === teamAssignment
           && String(retriedRequest.lesson_type) === type && String(retriedRequest.provider_account_key) === providerAccountKey && String(retriedRequest.lesson_date) === lessonDate
           && String(retriedRequest.start_time).slice(0, 5) === startTime.slice(0, 5) && String(retriedRequest.end_time).slice(0, 5) === endTime.slice(0, 5)
           && (!retriedRequest.original_lesson_id || String(retriedRequest.original_lesson_id) === clean(body.originalLessonId));
@@ -553,11 +557,11 @@ async function handlePost(request: Request) {
       const conflicts = accountConflicts([...schedule.items,...schedule.providerReservations], { date: lessonDate, start: startTime, end: endTime }, providerAccountKey);
       if (conflicts.length) return Response.json({ error: `${ZOOM_PROVIDER_ACCOUNTS.find((account) => account.key === providerAccountKey)?.label ?? "The selected Zoom account"} is unavailable at this time.`, code: "ZOOM_ACCOUNT_BUSY", providerAccountKey }, { status: 409 });
       if (user.role === "MAIN_ADMIN" && type === "EXTRA") {
-        const [inserted] = await db.batch([db.prepare(`INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,notes,status,provider_status,provider_account_key,calendar_sync_enabled)
-          VALUES (?,?,?,'EXTRA',?,?,?,?,'PENDING','DISABLED',?,?) ON CONFLICT(id) DO NOTHING`)
-          .bind(bookingId,classId,teacherId,lessonDate,startTime,endTime,bookingNotes||null,providerAccountKey,calendarSyncEnabled),
+        const [inserted] = await db.batch([db.prepare(`INSERT INTO zoom_booking_requests (id,class_id,teacher_id,team_assignment,lesson_type,lesson_date,start_time,end_time,notes,status,provider_status,provider_account_key,calendar_sync_enabled)
+          VALUES (?,?,?,?,'EXTRA',?,?,?,?,'PENDING','DISABLED',?,?) ON CONFLICT(id) DO NOTHING`)
+          .bind(bookingId,classId,teacherId,teamAssignment,lessonDate,startTime,endTime,bookingNotes||null,providerAccountKey,calendarSyncEnabled),
           bookingSourceAudit(bookingId, user, { classSlotId: extraSeries?.slotId ?? null }, true)]);
-        const pending = await db.prepare("SELECT * FROM zoom_booking_requests WHERE id=? AND class_id=? AND teacher_id=? AND lesson_type='EXTRA'").bind(bookingId, classId, teacherId).first<Row>();
+        const pending = await db.prepare("SELECT * FROM zoom_booking_requests WHERE id=? AND class_id=? AND COALESCE(teacher_id,'')=? AND team_assignment=? AND lesson_type='EXTRA'").bind(bookingId, classId, teacherId ?? "", teamAssignment).first<Row>();
         if (!pending || inserted.meta.changes !== 1) return Response.json({ error: "This booking ID is already used by another request. Retry the same booking." }, { status: 409 });
         return finishExtraBooking(pending, user, extraSeries?.slotId ?? undefined, 201);
       }
@@ -565,8 +569,8 @@ async function handlePost(request: Request) {
         const existing = await db.prepare("SELECT id,status,provider_status,provider_account_key,provider_meeting_id,approved_lesson_id FROM zoom_booking_requests WHERE id=? LIMIT 1").bind(bookingId).first<Row>();
         if (existing?.status === "BOOKED") return Response.json({ ok: true, id: bookingId, status: "BOOKED", lessonId: existing.approved_lesson_id, providerStatus: existing.provider_status, providerMeetingId: existing.provider_meeting_id });
         if (existing?.provider_status === "CREATING") return Response.json({ error: "Zoom meeting creation is already in progress." }, { status: 409 });
-        if (!existing) await db.batch([db.prepare("INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,original_lesson_id,notes,status,provider_status,provider_account_key,reviewed_by_account_id,calendar_sync_enabled,original_platform_type) VALUES (?,?,?,?,?,?,?,?,?,?,'PENDING','CREATING',?,?,?,?)")
-          .bind(bookingId,classId,teacherId,type,lessonDate,startTime,endTime,originalDate||null,originalLessonId,bookingNotes||null,providerAccountKey,user.id,calendarSyncEnabled,originalPlatformType),
+        if (!existing) await db.batch([db.prepare("INSERT INTO zoom_booking_requests (id,class_id,teacher_id,team_assignment,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,original_lesson_id,notes,status,provider_status,provider_account_key,reviewed_by_account_id,calendar_sync_enabled,original_platform_type) VALUES (?,?,?,?,?,?,?,?,?,?,?,'PENDING','CREATING',?,?,?,?)")
+          .bind(bookingId,classId,teacherId,teamAssignment,type,lessonDate,startTime,endTime,originalDate||null,originalLessonId,bookingNotes||null,providerAccountKey,user.id,calendarSyncEnabled,originalPlatformType),
           bookingSourceAudit(bookingId, user, { originalLessonId: clean(body.originalLessonId), classSlotId: originalSlotId, originalProviderAccountKey, originalMeetingId, originalPlatformType, rescheduledFromBookingId, rescheduledFromOccurrenceId })]);
         else {
           const claimed = await db.prepare("UPDATE zoom_booking_requests SET provider_status='CREATING',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND provider_account_key=? AND provider_status IN ('DISABLED','FAILED','PROVIDER_MISSING')").bind(bookingId,providerAccountKey).run();
@@ -578,8 +582,8 @@ async function handlePost(request: Request) {
       }
       let newPending = false;
       try {
-        const [saved] = await db.batch([db.prepare(`INSERT INTO zoom_booking_requests (id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,original_lesson_id,notes,status,provider_status,provider_account_key,calendar_sync_enabled,original_platform_type)
-          VALUES (?,?,?,?,?,?,?,?,?,?,'PENDING','DISABLED',?,?,?) ON CONFLICT(id) DO NOTHING`).bind(bookingId,classId,teacherId,type,lessonDate,startTime,endTime,originalDate || null,originalLessonId,bookingNotes || null,providerAccountKey,calendarSyncEnabled,originalPlatformType),
+        const [saved] = await db.batch([db.prepare(`INSERT INTO zoom_booking_requests (id,class_id,teacher_id,team_assignment,lesson_type,lesson_date,start_time,end_time,original_occurrence_date,original_lesson_id,notes,status,provider_status,provider_account_key,calendar_sync_enabled,original_platform_type)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,'PENDING','DISABLED',?,?,?) ON CONFLICT(id) DO NOTHING`).bind(bookingId,classId,teacherId,teamAssignment,type,lessonDate,startTime,endTime,originalDate || null,originalLessonId,bookingNotes || null,providerAccountKey,calendarSyncEnabled,originalPlatformType),
           bookingSourceAudit(bookingId, user, { originalLessonId: clean(body.originalLessonId), classSlotId: originalSlotId, originalProviderAccountKey, originalMeetingId, originalPlatformType, rescheduledFromBookingId, rescheduledFromOccurrenceId }, type === "EXTRA")]);
         newPending = saved.meta.changes === 1;
       } catch (error) {
@@ -651,7 +655,7 @@ async function handlePost(request: Request) {
         return response;
       };
       const [teacherAllowed]=await Promise.all([
-        selectedBookingTeacherAuthorized(String(booking.class_id),String(booking.teacher_id)),
+        selectedBookingTeacherAuthorized(String(booking.class_id),booking.teacher_id==null?null:String(booking.teacher_id),booking.team_assignment),
         verifyBookingCalendarCapabilities(db),
       ]);
       if(!teacherAllowed)return Response.json({error:"The requesting Teacher is no longer authorized for this Class."},{status:403});

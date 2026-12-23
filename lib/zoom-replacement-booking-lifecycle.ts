@@ -208,13 +208,14 @@ async function bookZoomReplacementLegacy(booking: Row,actorId: string,getOrigina
     statements.push(db.prepare(`UPDATE ${frame.table} SET ${columns[0]}=${columns[0]} WHERE ${where}`).bind(...values));
     statements.push(db.prepare(`UPDATE audit_logs SET action=CASE WHEN EXISTS(SELECT 1 FROM ${frame.table} WHERE ${where}) THEN action ELSE NULL END WHERE id=?`).bind(...values,key));
   }
-  statements.push(db.prepare("UPDATE teachers SET id=id WHERE id=? AND status='ACTIVE'").bind(booking.teacher_id),db.prepare("UPDATE class_teachers SET class_id=class_id WHERE class_id=? AND teacher_id=?").bind(booking.class_id,booking.teacher_id));
+  const team=Number(booking.team_assignment??0)===1?1:0;
+  statements.push(db.prepare("UPDATE teachers SET id=id WHERE id=? AND status='ACTIVE'").bind(booking.teacher_id??null),db.prepare("UPDATE class_teachers SET class_id=class_id WHERE class_id=? AND (teacher_id=? OR ?=1)").bind(booking.class_id,booking.teacher_id??null,team));
   const ready=JSON.stringify(state),published=JSON.stringify({...state,phase:'PUBLISHED'});
-  statements.push(db.prepare("UPDATE audit_logs SET action=CASE WHEN metadata=? AND EXISTS(SELECT 1 FROM zoom_booking_requests b WHERE b.id=? AND b.status='PENDING' AND b.provider_account_key=? AND b.provider_meeting_id=? AND b.teacher_id=?) AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND ct.teacher_id=? AND t.status='ACTIVE') AND NOT EXISTS(SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=? AND status IN ('OPEN','CLOSED')) THEN action ELSE NULL END WHERE id=?").bind(ready,booking.id,state.account,state.meetingId,booking.teacher_id,booking.class_id,booking.teacher_id,original.id,key));
+  statements.push(db.prepare("UPDATE audit_logs SET action=CASE WHEN metadata=? AND EXISTS(SELECT 1 FROM zoom_booking_requests b WHERE b.id=? AND b.status='PENDING' AND b.provider_account_key=? AND b.provider_meeting_id=? AND COALESCE(b.teacher_id,'')=?) AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND (ct.teacher_id=? OR ?=1) AND t.status='ACTIVE') AND NOT EXISTS(SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=? AND status IN ('OPEN','CLOSED')) THEN action ELSE NULL END WHERE id=?").bind(ready,booking.id,state.account,state.meetingId,booking.teacher_id??'',booking.class_id,booking.teacher_id??null,team,original.id,key));
   if(resource.kind==='ONE_OFF')statements.push(db.prepare("UPDATE audit_logs SET action=CASE WHEN EXISTS(SELECT 1 FROM audit_logs r WHERE r.id=? AND r.metadata=?) THEN action ELSE NULL END WHERE id=?").bind(`zoom-restored-provider:${String(original.id)}`,JSON.stringify({...resource.restore,phase:'CANCELLED'}),key));
   statements.push(
     db.prepare("UPDATE lesson_instances SET status='REPLACED',reason='Replacement scheduled',updated_at=CURRENT_TIMESTAMP WHERE id=? AND class_id=? AND status='ACTIVE'").bind(original.id,booking.class_id),
-    db.prepare("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled) VALUES (?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,?)").bind(state.lessonId,booking.class_id,original.class_slot_id??null,booking.teacher_id,booking.lesson_date,booking.start_time,booking.end_time,original.lesson_date,original.id,booking.notes??null,booking.calendar_sync_enabled??0),
+    db.prepare("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,team_assignment,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled) VALUES (?,?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,?)").bind(state.lessonId,booking.class_id,original.class_slot_id??null,booking.teacher_id??null,Number(booking.team_assignment??0)===1?1:0,booking.lesson_date,booking.start_time,booking.end_time,original.lesson_date,original.id,booking.notes??null,booking.calendar_sync_enabled??0),
     db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',provider_status='BOOKED',approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(state.lessonId,actorId,booking.id),
     db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?").bind(published,key,ready));
   try{await db.batch(statements);}catch(error){
@@ -261,6 +262,7 @@ async function bookNonZoomSourceReplacement(booking: Row, actorId: string, getOr
   await db.prepare("UPDATE zoom_booking_requests SET provider_meeting_id=?,provider_status='CREATING',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND provider_account_key=? AND (provider_meeting_id IS NULL OR provider_meeting_id=?)").bind(created.zoomMeetingId,booking.id,state.account,created.zoomMeetingId).run();
   if(!await guard())throw new Error('The source changed; the created Zoom meeting is retained for recovery.');
   const original=state.original, next={...state,phase:'PUBLISHED',meetingId:created.zoomMeetingId};
+  const team=Number(booking.team_assignment??0)===1?1:0;
   const sourceGuard=`id=? AND class_id=? AND type='REGULAR' AND status='ACTIVE' AND COALESCE(class_slot_id,'')=? AND lesson_date=? AND start_time=? AND end_time=?
     AND COALESCE(teacher_id,'')=?
     AND EXISTS(SELECT 1 FROM classes c WHERE c.id=lesson_instances.class_id AND c.status='ACTIVE')
@@ -279,11 +281,11 @@ async function bookNonZoomSourceReplacement(booking: Row, actorId: string, getOr
     db.prepare(`UPDATE lesson_instances SET id=id WHERE ${sourceGuard}`).bind(...sourceValues),
     db.prepare(`UPDATE audit_logs SET action=CASE WHEN EXISTS(SELECT 1 FROM lesson_instances WHERE ${sourceGuard}) THEN action ELSE NULL END WHERE id=?`).bind(...sourceValues,key),
     db.prepare(`UPDATE lesson_instances SET status='REPLACED',reason='Replacement scheduled',updated_at=CURRENT_TIMESTAMP WHERE ${sourceGuard}`).bind(...sourceValues),
-    db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,platform_type)
-      SELECT ?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,?,'ZOOM' WHERE EXISTS(SELECT 1 FROM lesson_instances WHERE id=? AND status='REPLACED')
-      AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND ct.teacher_id=? AND t.status='ACTIVE')
+    db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,team_assignment,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,platform_type)
+      SELECT ?,?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,?,'ZOOM' WHERE EXISTS(SELECT 1 FROM lesson_instances WHERE id=? AND status='REPLACED')
+      AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND (ct.teacher_id=? OR ?=1) AND t.status='ACTIVE')
       AND NOT EXISTS(SELECT 1 FROM lesson_instances r WHERE r.replaces_lesson_id=? AND r.type='REPLACEMENT' AND r.status!='CANCELLED')`)
-      .bind(state.lessonId,booking.class_id,original.class_slot_id??null,booking.teacher_id,booking.lesson_date,booking.start_time,booking.end_time,original.lesson_date,original.id,booking.notes??null,booking.calendar_sync_enabled??0,original.id,booking.class_id,booking.teacher_id,original.id),
+      .bind(state.lessonId,booking.class_id,original.class_slot_id??null,booking.teacher_id??null,team,booking.lesson_date,booking.start_time,booking.end_time,original.lesson_date,original.id,booking.notes??null,booking.calendar_sync_enabled??0,original.id,booking.class_id,booking.teacher_id??null,team,original.id),
     db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',provider_status='BOOKED',approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND provider_meeting_id=? AND provider_account_key=? AND EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)")
       .bind(state.lessonId,actorId,booking.id,created.zoomMeetingId,state.account,state.lessonId),
     db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?").bind(JSON.stringify(next),key,JSON.stringify(state)),

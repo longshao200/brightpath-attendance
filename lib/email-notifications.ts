@@ -103,7 +103,7 @@ export async function processDueReminders(db: ApplicationDatabase, configuration
   // Substitute routing is intentionally unchanged.
   const result = await db.prepare(`WITH dates AS (SELECT generate_series((?::timestamptz AT TIME ZONE 'Asia/Kuala_Lumpur')::date - 1, (?::timestamptz AT TIME ZONE 'Asia/Kuala_Lumpur')::date + 1, interval '1 day')::date AS lesson_date),
   explicit AS (SELECT 'instance:' || li.id AS occurrence_key, c.name AS class_name, li.lesson_date::text, li.start_time::text, li.end_time::text, li.type AS lesson_type, c.teacher_id, c.id AS class_id,
-    (li.type='REGULAR' AND EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.id=li.class_slot_id AND ws.class_id=c.id AND ws.assignment_mode='TEAM')) AS team_slot
+    ((li.type='REGULAR' AND EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.id=li.class_slot_id AND ws.class_id=c.id AND ws.assignment_mode='TEAM')) OR (li.type<>'REGULAR' AND li.team_assignment=1)) AS team_slot
     FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE c.status='ACTIVE' AND li.status NOT IN ('CANCELLED','REPLACED')),
   regular AS (SELECT 'regular:' || c.id || ':' || d.lesson_date::text AS occurrence_key, c.name AS class_name, d.lesson_date::text, c.start_time::text, c.end_time::text, 'REGULAR' AS lesson_type, c.teacher_id, c.id AS class_id,
     EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.class_id=c.id AND ws.status='ACTIVE' AND ws.assignment_mode='TEAM' AND ws.weekday=extract(dow from d.lesson_date) AND ws.start_time=c.start_time AND ws.end_time=c.end_time AND COALESCE(ws.start_date,c.start_date)<=d.lesson_date AND (ws.end_date IS NULL OR ws.end_date>=d.lesson_date)) AS team_slot

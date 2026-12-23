@@ -61,8 +61,11 @@ async function framesFor(lesson: Row, actorId: string, booking?: Row, original?:
   add('zoom_class_mappings',"SELECT * FROM zoom_class_mappings WHERE class_id=? AND disposition='LINKED'",[lesson.class_id],false,true);
   if(booking){
     add('zoom_booking_requests','SELECT * FROM zoom_booking_requests WHERE id=?',[booking.id]);
-    add('teachers',"SELECT * FROM teachers WHERE id=? AND status='ACTIVE'",[booking.teacher_id]);
-    add('class_teachers','SELECT * FROM class_teachers WHERE class_id=? AND teacher_id=?',[booking.class_id,booking.teacher_id]);
+    // Teaching Team requests store no Teacher: freeze the Class team instead (at least one row required).
+    if(booking.teacher_id!=null){
+      add('teachers',"SELECT * FROM teachers WHERE id=? AND status='ACTIVE'",[booking.teacher_id]);
+      add('class_teachers','SELECT * FROM class_teachers WHERE class_id=? AND teacher_id=?',[booking.class_id,booking.teacher_id]);
+    }else add('class_teachers',"SELECT ct.* FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id AND t.status='ACTIVE' WHERE ct.class_id=? ORDER BY ct.teacher_id",[booking.class_id],true,true);
     add('audit_logs',"SELECT * FROM audit_logs WHERE action='ZOOM_BOOKING_SOURCE' AND entity_id=? ORDER BY created_at DESC LIMIT 1",[booking.id]);
   }
   for(const target of [lesson,original].filter(Boolean) as Row[]){
@@ -254,7 +257,7 @@ async function publish(state: Receipt,actorId: string,authorized: ()=>Promise<bo
   if(state.kind==='REPLACE'){
     const booking=state.booking!;
     statements.push(db.prepare("UPDATE lesson_instances SET status='REPLACED',reason='Replacement scheduled',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(state.lesson.id));
-    statements.push(db.prepare("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled) VALUES (?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,?)").bind(state.lessonId,booking.class_id,state.lesson.class_slot_id??null,booking.teacher_id,booking.lesson_date,booking.start_time,booking.end_time,state.lesson.lesson_date,state.lesson.id,booking.notes??null,booking.calendar_sync_enabled??0));
+    statements.push(db.prepare("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,team_assignment,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled) VALUES (?,?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,?,?)").bind(state.lessonId,booking.class_id,state.lesson.class_slot_id??null,booking.teacher_id??null,Number(booking.team_assignment??0)===1?1:0,booking.lesson_date,booking.start_time,booking.end_time,state.lesson.lesson_date,state.lesson.id,booking.notes??null,booking.calendar_sync_enabled??0));
     statements.push(db.prepare("UPDATE zoom_booking_requests SET status='BOOKED',provider_status='BOOKED',provider_account_key=?,provider_meeting_id=?,provider_meeting_kind=?,approved_lesson_id=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(resource.account,resource.meetingId,resource.meetingType===2?'ONE_OFF':'RECURRING',state.lessonId,actorId,booking.id));
     statements.push(pointerStatement(state.lessonId,{...pointer,source:state.lesson},actorId));
     statements.push(pointerStatement(state.lesson.id,{...pointer,schedule:state.before,source:undefined},actorId));
@@ -586,7 +589,7 @@ function softReplacementFrames(db: ReturnType<typeof getDb>, frames: Frame[], re
 
 /** Create one non-Zoom Replacement for an exact Zoom Regular. Zero provider mutations. */
 export async function createZoomSoftReplacement(input: {
-  originalLessonId: string; classId: string; replacementId: string; teacherId: string; lessonDate: string; startTime: string; endTime: string;
+  originalLessonId: string; classId: string; replacementId: string; teacherId: string | null; teamAssignment?: number; lessonDate: string; startTime: string; endTime: string;
   platformType: string; platformOtherName: string | null; calendarSyncEnabled: boolean; actorId: string; operatorTeacherId: string | null;
 }) {
   if(input.platformType==='ZOOM')return blocked('A Zoom Replacement must use the Zoom Slot Request workflow.');
@@ -606,14 +609,15 @@ export async function createZoomSoftReplacement(input: {
     schedule,platformType:input.platformType,platformOtherName:input.platformOtherName};
   return withSeriesLock(resource,softReplaceKey(input.replacementId),input.actorId,async()=>{
     const mapping=mappingPredicate(resource,original);
-    const replacementInsert=db.prepare(`INSERT INTO lesson_instances(id,class_id,teacher_id,class_slot_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,platform_type,platform_other_name)
-      SELECT ?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,NULL,?,?,? WHERE EXISTS(SELECT 1 FROM lesson_instances source WHERE source.id=? AND source.status='REPLACED'
+    const team=input.teamAssignment===1?1:0;
+    const replacementInsert=db.prepare(`INSERT INTO lesson_instances(id,class_id,teacher_id,team_assignment,class_slot_id,type,status,lesson_date,start_time,end_time,original_occurrence_date,replaces_lesson_id,reason,calendar_sync_enabled,platform_type,platform_other_name)
+      SELECT ?,?,?,?,?,'REPLACEMENT','ACTIVE',?,?,?,?,?,NULL,?,?,? WHERE EXISTS(SELECT 1 FROM lesson_instances source WHERE source.id=? AND source.status='REPLACED'
         AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=source.id AND ats.status IN ('OPEN','CLOSED')))
       AND NOT EXISTS(SELECT 1 FROM lesson_instances WHERE replaces_lesson_id=? AND type='REPLACEMENT' AND status!='CANCELLED')
       AND NOT EXISTS(SELECT 1 FROM zoom_booking_requests b WHERE b.class_id=? AND b.lesson_type='REPLACEMENT' AND b.status IN ('PENDING','BOOKED') AND b.original_lesson_id=?)
-      AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND ct.teacher_id=? AND t.status='ACTIVE')`)
-      .bind(input.replacementId,input.classId,input.teacherId,original.class_slot_id??null,input.lessonDate,input.startTime,input.endTime,String(original.lesson_date).slice(0,10),original.id,input.calendarSyncEnabled?1:0,input.platformType,input.platformOtherName,
-        original.id,original.id,input.classId,original.id,input.classId,input.teacherId);
+      AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=? AND (ct.teacher_id=? OR ?=1) AND t.status='ACTIVE')`)
+      .bind(input.replacementId,input.classId,team?null:input.teacherId,team,original.class_slot_id??null,input.lessonDate,input.startTime,input.endTime,String(original.lesson_date).slice(0,10),original.id,input.calendarSyncEnabled?1:0,input.platformType,input.platformOtherName,
+        original.id,original.id,input.classId,original.id,input.classId,team?null:input.teacherId,team);
     const statements=[
       ...softReplacementFrames(db,frozen,resource),
       db.prepare("UPDATE classes SET id=id WHERE id=? AND status='ACTIVE'").bind(input.classId),
@@ -625,7 +629,7 @@ export async function createZoomSoftReplacement(input: {
       db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'ZOOM_SOFT_REPLACE','LESSON_INSTANCE',?,? WHERE EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)")
         .bind(softReplaceKey(input.replacementId),input.actorId,original.id,JSON.stringify(receipt),input.replacementId),
       db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_SCHEDULED','LESSON_INSTANCE',?,? WHERE EXISTS(SELECT 1 FROM lesson_instances WHERE id=?)")
-        .bind(crypto.randomUUID(),input.actorId,input.replacementId,JSON.stringify({scheduledTeacherId:input.teacherId,originalLessonId:original.id,operatorTeacherId:input.operatorTeacherId,platformType:input.platformType,originalPlatform:'ZOOM',zoomProviderMutation:'NONE'}),input.replacementId),
+        .bind(crypto.randomUUID(),input.actorId,input.replacementId,JSON.stringify({scheduledTeacherId:team?null:input.teacherId,teamAssignment:team===1,originalLessonId:original.id,operatorTeacherId:input.operatorTeacherId,platformType:input.platformType,originalPlatform:'ZOOM',zoomProviderMutation:'NONE'}),input.replacementId),
     ];
     statements.push(db.prepare(`UPDATE audit_logs SET action=NULL WHERE id=? AND NOT EXISTS(SELECT 1 FROM lesson_instances WHERE id=? AND replaces_lesson_id=? AND status='ACTIVE')`).bind(lockKey(resource),input.replacementId,original.id));
     const written=await db.batch(statements);

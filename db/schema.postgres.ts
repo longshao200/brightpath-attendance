@@ -271,6 +271,8 @@ export const lessonInstances = brightpath.table("lesson_instances", {
   // NULL inherits the Weekly Slot / Class Platform; only one-off Replacement / Extra lessons store an override.
   platformType: text("platform_type"),
   platformOtherName: text("platform_other_name"),
+  // 1 = whole saved Teaching Team is responsible for this one-off Extra / Replacement (teacher_id stays NULL).
+  teamAssignment: integer("team_assignment").notNull().default(0),
   ...timestamps,
 }, (table) => [
   index("lesson_instances_class_date_idx").on(table.classId, table.lessonDate),
@@ -306,7 +308,8 @@ export const zoomClassMappings = brightpath.table("zoom_class_mappings", {
 export const zoomBookingRequests = brightpath.table("zoom_booking_requests", {
   id: text("id").primaryKey(),
   classId: text("class_id").notNull().references(() => classes.id),
-  teacherId: text("teacher_id").notNull().references(() => teachers.id),
+  // NULL only when team_assignment=1 (the whole saved Teaching Team is responsible).
+  teacherId: text("teacher_id").references(() => teachers.id),
   lessonType: text("lesson_type").notNull(),
   lessonDate: date("lesson_date", { mode: "string" }).notNull(),
   startTime: time("start_time", { withTimezone: false }).notNull(),
@@ -321,6 +324,7 @@ export const zoomBookingRequests = brightpath.table("zoom_booking_requests", {
   providerMeetingId: text("provider_meeting_id"),
   providerMeetingKind: text("provider_meeting_kind").notNull().default("ONE_OFF"),
   originalPlatformType: text("original_platform_type"),
+  teamAssignment: integer("team_assignment").notNull().default(0),
   approvedLessonId: text("approved_lesson_id").references(() => lessonInstances.id),
   reviewedByAccountId: text("reviewed_by_account_id").references(() => accounts.id),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "string" }),

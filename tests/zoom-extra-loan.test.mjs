@@ -26,10 +26,10 @@ function fixture(t, {oneOff = false} = {}) {
     CREATE TABLE audit_logs(id TEXT PRIMARY KEY,account_id,action TEXT NOT NULL,entity_type,entity_id,metadata);
     CREATE TABLE attendance_sessions(lesson_instance_id,class_id,status);
     CREATE TABLE lesson_instances(id TEXT PRIMARY KEY,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,
-      reason,calendar_sync_enabled,platform_type,substitute_teacher_id,replaces_lesson_id,qr_revision DEFAULT 7);
+      reason,calendar_sync_enabled,platform_type,substitute_teacher_id,replaces_lesson_id,qr_revision DEFAULT 7,team_assignment DEFAULT 0);
     CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,class_id,teacher_id,lesson_type,status,lesson_date,start_time,end_time,
       notes,calendar_sync_enabled,provider_meeting_kind,provider_account_key,provider_meeting_id,reviewed_by_account_id,
-      reviewed_at,updated_at,provider_status,approved_lesson_id,original_lesson_id,original_occurrence_date);
+      reviewed_at,updated_at,provider_status,approved_lesson_id,original_lesson_id,original_occurrence_date,team_assignment DEFAULT 0);
     INSERT INTO classes VALUES('c','ZOOM','ACTIVE');
     INSERT INTO teachers VALUES('t','ACTIVE');
     INSERT INTO class_teachers VALUES('c','t');
@@ -442,4 +442,17 @@ test('the Zoom screen lists only loans that need a person, not routine lending o
   const notices=await h.service.extraLoanNotices(h.db);
   assert.ok(notices.length>=1);
   assert.ok(notices.every(n=>n.warning));
+});
+
+test('a Teaching Team Extra request is approved into a Teaching Team Extra with no single Teacher',async t=>{
+  const h=fixture(t);
+  h.regular('16');
+  h.sql.prepare(`INSERT INTO zoom_booking_requests(id,class_id,teacher_id,team_assignment,lesson_type,status,lesson_date,start_time,end_time,provider_status)
+    VALUES('team','c',NULL,1,'EXTRA','PENDING','2026-12-15','13:00','14:30','DISABLED')`).run();
+  await h.service.approveExtraZoomBooking(h.db,h.get("SELECT * FROM zoom_booking_requests WHERE id='team'"),'admin',await h.service.resolveExtraZoomSeries(h.db,'c','s'));
+  const result=await h.process('team');
+  assert.ok(result.lessonId);
+  const lesson=h.get('SELECT teacher_id,team_assignment,type,status FROM lesson_instances WHERE id=?',result.lessonId);
+  assert.deepEqual({...lesson},{teacher_id:null,team_assignment:1,type:'EXTRA',status:'ACTIVE'});
+  assert.equal(h.receipt('team').loan.status,'ON_LOAN');
 });

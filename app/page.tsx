@@ -52,7 +52,7 @@ import { TeacherTimetable } from "@/components/teacher-timetable";
 import { CentreCalendar } from "@/components/centre-calendar";
 import { TeacherWeeklyBoard } from "@/components/teacher-weekly-board";
 import { ClassStudentsDialog } from "@/components/class-students-dialog";
-import { ZoomSchedule, type ZoomBookingContext } from "@/components/zoom-schedule";
+import { ZoomSchedule, TEAM_TEACHER_CHOICE, type ZoomBookingContext } from "@/components/zoom-schedule";
 import { ZoomMigrationCenter } from "@/components/zoom-migration-center";
 import { ZoomMeetingCopy } from "@/components/zoom-meeting-copy";
 import { UI_FEATURE_FLAGS } from "@/lib/ui-feature-flags";
@@ -1875,16 +1875,23 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
   const [error, setError] = useState("");
   const [similarLesson, setSimilarLesson] = useState<Record<string, unknown> | null>(null);
   const [pendingPayload, setPendingPayload] = useState<Record<string, unknown> | null>(null);
-  const [teacherId, setTeacherId] = useState("");
+  // null follows the default: Teaching Team when the replaced Regular belongs to a Teaching Team slot, otherwise no choice yet.
+  const [teacherChoice, setTeacherChoice] = useState<string | null>(null);
   const eligibleTeachers = data.teachers.filter((teacher) => teacher.status === "ACTIVE" && data.classTeachers.some((member) => member.class_id === classRow.id && member.teacher_id === teacher.id));
-  const selectedTeacher = eligibleTeachers.find((teacher) => teacher.id === teacherId);
-  const teacherCalendarConnected = Boolean(selectedTeacher?.calendar_connected);
-
-  const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(false);
   const originalLessons = data.upcoming
     .filter((row) => row.class_id === classRow.id && row.type === "REGULAR" && String(row.occurrence_status ?? row.status) === "ACTIVE")
     .filter((row) => Boolean(row.occurrence_id ?? row.id));
   const selectedOriginal = originalLessons.find((row) => String(row.occurrence_id ?? row.id) === originalOccurrenceId);
+  const replacedLesson = type === "REPLACEMENT" ? selectedOriginal ?? (replacementOnly ? originalLesson : undefined) : undefined;
+  const originalIsTeam = Boolean(replacedLesson?.class_slot_id) && data.weeklySlots.some((slot) => slot.id === replacedLesson?.class_slot_id && slot.assignment_mode === "TEAM");
+  const teacherId = teacherChoice ?? (originalIsTeam && eligibleTeachers.length ? TEAM_TEACHER_CHOICE : "");
+  const teamSelected = teacherId === TEAM_TEACHER_CHOICE;
+  // Teaching Team: Calendar goes to every team member, so it can be on when any member is connected.
+  const calendarTeachers = teamSelected ? eligibleTeachers : eligibleTeachers.filter((teacher) => teacher.id === teacherId);
+  const teacherCalendarConnected = calendarTeachers.some((teacher) => Boolean(teacher.calendar_connected));
+  const [calendarChoice, setCalendarChoice] = useState<boolean | null>(null);
+  const calendarSyncEnabled = calendarChoice ?? (teacherCalendarConnected && calendarTeachers.some((teacher) => initialLessonCalendarSync(Boolean(teacher.calendar_connected), teacher.calendar_sync_default_enabled)));
+  const setCalendarSyncEnabled = (value: boolean) => setCalendarChoice(value);
   // Confirmed default rule: Replacement = exact original Regular's effective Platform;
   // Extra = Class / Weekly Slot effective Platform. The choice affects only this lesson.
   const defaultPlatform = defaultScheduleLessonPlatform({ type, originalLesson: type === "REPLACEMENT" ? selectedOriginal ?? (replacementOnly ? originalLesson : null) : null, classRow, weeklySlots: data.weeklySlots });
@@ -1932,7 +1939,7 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
     setPendingPayload(null);
     await submitLesson({
       action: "schedule_lesson",
-      teacherId,
+      ...(teamSelected ? { teamAssignment: true } : { teacherId }),
       classId: classRow.id,
       type,
       originalOccurrenceId: type === "REPLACEMENT" ? originalOccurrenceId : undefined,
@@ -1949,7 +1956,7 @@ function ScheduleLessonDialog({ classRow, data, submit, close, originalLesson, r
           <DialogTitle>{replacementOnly ? "Create Replacement Lesson" : "Schedule Lesson"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
-          <label className="text-sm font-medium text-slate-700 sm:col-span-2">Select Teacher *<Select value={teacherId} onValueChange={(value) => {setTeacherId(value);setError("");const teacher=eligibleTeachers.find((row)=>row.id===value);setCalendarSyncEnabled(initialLessonCalendarSync(Boolean(teacher?.calendar_connected), teacher?.calendar_sync_default_enabled));}}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select Teaching Team member" /></SelectTrigger><SelectContent>{eligibleTeachers.map((teacher)=><SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
+          <label className="text-sm font-medium text-slate-700 sm:col-span-2">Select Teacher *<Select value={teacherId} onValueChange={(value) => {setTeacherChoice(value);setError("");setCalendarChoice(null);}}><SelectTrigger className="mt-2 h-11 w-full rounded-xl"><SelectValue placeholder="Select Teacher or Teaching Team" /></SelectTrigger><SelectContent>{eligibleTeachers.length > 0 && <SelectItem value={TEAM_TEACHER_CHOICE}>Teaching Team</SelectItem>}{eligibleTeachers.map((teacher)=><SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
           {!replacementOnly && <label className="text-sm font-medium text-slate-700">
             Lesson Type
             <Select value={type} onValueChange={setType}>

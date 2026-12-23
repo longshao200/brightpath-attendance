@@ -2,7 +2,7 @@
   "sourceSha": "e10d617721ff4ca16cdc4e4d77ce2b8bcfcff8bc",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    994149.874923,
+    995949.166618,
     994397.6482499997
   ],
   "timingsMs": {
@@ -294,7 +294,8 @@
     "tests/class-teacher-order.test.mjs": 195.184438,
     "tests/zoom-schedule-smooth-cancel.test.mjs": 1496.754089,
     "tests/centre-calendar.test.mjs": 723.06244,
-    "tests/zoom-account-logins.test.mjs": 81.345294
+    "tests/zoom-account-logins.test.mjs": 81.345294,
+    "tests/schedule-teaching-team.test.mjs": 1799.291695
   },
   "shards": [
     [
@@ -440,7 +441,8 @@
       "tests/zoom-soft-restore-qr.test.mjs",
       "tests/zoom-two-account-identity.test.mjs",
       "tests/zoom-two-account-phase2-phase3.test.mjs",
-      "tests/zoom-ux-cleanup.test.mjs"
+      "tests/zoom-ux-cleanup.test.mjs",
+      "tests/schedule-teaching-team.test.mjs"
     ],
     [
       "tests/account-theme-runtime.test.mjs",
