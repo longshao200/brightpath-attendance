@@ -8,6 +8,7 @@ import { zoomBookingReviewTarget } from "@/lib/zoom-booking-review.mjs";
 import { reconcileLessonRequest } from "@/lib/lesson-request-reconciliation.mjs";
 import { AccountThemeSession, AppearanceSettings } from "@/components/account-theme";
 import { QrExpirySettings } from "@/components/qr-expiry-settings";
+import { AdminZoomLogins, TeacherZoomLogins } from "@/components/zoom-account-logins";
 import { qrWindow } from "@/lib/lesson-qr-window";
 import { classDetailAttendanceState, useClassDetailAttendanceClock } from "@/lib/class-detail-attendance";
 import { useSessionPresence } from "@/lib/session-presence";
@@ -3602,6 +3603,8 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                   </div>
                 )}
               </section>}
+              {user.role === "TEACHER" && user.teacherId && <TeacherZoomLogins key={user.teacherId}/>}
+              {user.role === "MAIN_ADMIN" && user.actorRole === "MAIN_ADMIN" && <AdminZoomLogins/>}
             </div>
           )}
           {view === "timetable" && user.role === "MAIN_ADMIN" && <CentreCalendar teachers={data.teachers} classes={data.classes} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openLesson={(lesson) => { const attendanceLesson = data.attendanceLessons.find((row) => String(row.occurrence_key) === lesson.key); if (attendanceLesson) void openReportLesson(attendanceLesson); else { const classRow = findClass(lesson.classId); if (classRow) openClassDetail(classRow); } }} lessonTeachers={teacherDisplay.lesson} teacherColor={teacherColorFor} />}

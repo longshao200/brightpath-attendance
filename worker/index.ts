@@ -48,6 +48,8 @@ interface Env extends UpdatesEnvironment {
   ZOOM_ACCOUNT_4_ACCOUNT_ID?: string;
   ZOOM_ACCOUNT_4_CLIENT_ID?: string;
   ZOOM_ACCOUNT_4_CLIENT_SECRET?: string;
+  // Base64 of 32 random bytes. Encrypts Zoom login passwords shared with Teachers.
+  ZOOM_CREDENTIAL_ENCRYPTION_KEY?: string;
   IMAGES: {
     input(stream: ReadableStream): {
       transform(options: Record<string, unknown>): {
