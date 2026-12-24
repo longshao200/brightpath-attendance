@@ -74,7 +74,7 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
       const meeting = { id: 6202, host_id:'licensed-fixture-host', topic:input.topic, agenda:input.agenda,join_url:'https://zoom.us/j/6202', start_time: `${date}T10:00:00Z`, duration: 60, timezone: 'Asia/Kuala_Lumpur', type: 2 };
       meetings.set(meeting.id, meeting); return Response.json(meeting, { status: 201 });
     }
-    if(path==='/v2/meetings/9202'){if(init.method==='PATCH'){if(failure)return Response.json({code:300,message:'mock PATCH rejection'},{status:400});const id=new URL(url).searchParams.get('occurrence_id');assert.ok(id);const row=meetings.get(9202).occurrences.find(row=>row.occurrence_id===id);assert.ok(row);Object.assign(row,JSON.parse(init.body));return new Response(null,{status:204});}if(init.method==='DELETE'){const id=new URL(url).searchParams.get('occurrence_id');assert.ok(id,'must delete only an occurrence');meetings.get(9202).occurrences=meetings.get(9202).occurrences.filter(row=>row.occurrence_id!==id);return new Response(null,{status:204});}return Response.json(meetings.get(9202));}
+    if(path==='/v2/meetings/9202'){if(init.method==='PATCH'){if(failure)return Response.json({code:300,message:'mock PATCH rejection'},{status:400});const id=new URL(url).searchParams.get('occurrence_id');assert.ok(id);const row=meetings.get(9202).occurrences.find(row=>row.occurrence_id===id);assert.ok(row);const input=JSON.parse(init.body);/* Like real Zoom: start_time is wall-clock time in the meeting's timezone. */Object.assign(row,input,{start_time:String(input.start_time).replace(/\.\d+/,'').replace(/([Zz]|[+-]\d\d:\d\d)$/,'')+'+08:00'});delete row.timezone;return new Response(null,{status:204});}if(init.method==='DELETE'){const id=new URL(url).searchParams.get('occurrence_id');assert.ok(id,'must delete only an occurrence');meetings.get(9202).occurrences=meetings.get(9202).occurrences.filter(row=>row.occurrence_id!==id);return new Response(null,{status:204});}return Response.json(meetings.get(9202));}
     if(path==='/v2/users/licensed-fixture-host/meetings'&&init.method!=='POST')return Response.json({meetings:[...meetings.values()]});
     if (path === '/v2/meetings/6202') return Response.json(meetings.get(6202));
     throw new Error(`Unexpected mocked provider request: ${path}`);
@@ -132,7 +132,7 @@ for (const account of ['ZOOM_ACCOUNT_1', 'ZOOM_ACCOUNT_2']) test(`6–7 pm UI �
   assert.equal(ui.form.teacherId,''); ui.form.teacherId='alice';
   await ui.submit(); assert.equal(ui.drawer(), false); assert.deepEqual(ui.notifications, [['Zoom lesson scheduled.']]);
   const payload = movedPayload(h); assert.equal(payload.duration, 60); assert.equal('recurrence' in payload, false);
-  assert.equal(new Date(payload.start_time).toISOString(), `${date}T10:00:00.000Z`);
+  assert.equal(payload.start_time, `${date}T18:00:00`); assert.equal(payload.timezone, 'Asia/Kuala_Lumpur');
   assert.equal(new URLSearchParams(h.calls[0].body).get('account_id'), account === 'ZOOM_ACCOUNT_1' ? 'account-1' : 'account-2');
   const saved = h.sqlite.prepare('SELECT * FROM zoom_booking_requests').get(); assert.equal(saved.status, 'BOOKED'); assert.equal(saved.provider_account_key, account); assert.equal(saved.provider_meeting_id, '9202');
   const lesson = h.sqlite.prepare("SELECT * FROM lesson_instances WHERE type='EXTRA'").get(); assert.equal(lesson.start_time, '18:00'); assert.equal(lesson.end_time, '19:00'); assert.equal(lesson.calendar_sync_enabled, 0);
@@ -154,7 +154,7 @@ test('Teacher 6–7 pm request reserves the account; approval rechecks seconds-f
   const response = await h.submit(); assert.equal(response.status, 201); const request = await response.json(); assert.equal(request.status, 'PENDING'); assert.equal(h.calls.length, 0);
   assert.equal((await h.submit({ startTime: '18:30', endTime: '19:30' })).status, 409);
   h.user(h.admin); assert.equal((await h.post({ action: 'approve', bookingId: request.id, providerAccountKey: h.account })).status, 200);
-  assert.equal(new Date(movedPayload(h).start_time).toISOString(), `${date}T10:00:00.000Z`);
+  assert.equal(movedPayload(h).start_time, `${date}T18:00:00`); assert.equal(movedPayload(h).timezone, 'Asia/Kuala_Lumpur');
 });
 test('6–7 pm Replacement uses the same strict boundary check and preserves the exact original relationship', async t => {
   const h = harness(t);
@@ -195,7 +195,7 @@ test('approval allows 6–7 pm with seconds-formatted request times next to a mi
   h.sqlite.prepare('UPDATE zoom_booking_requests SET start_time=?,end_time=? WHERE id=?').run('18:00:00', '19:00:00', booking.id);
   h.user(h.admin);
   assert.equal((await h.post({ action: 'approve', bookingId: booking.id, providerAccountKey: h.account })).status, 200);
-  assert.equal(new Date(movedPayload(h).start_time).toISOString(), `${date}T10:00:00.000Z`); assert.equal(movedPayload(h).duration, 60);
+  assert.equal(movedPayload(h).start_time, `${date}T18:00:00`); assert.equal(movedPayload(h).timezone, 'Asia/Kuala_Lumpur'); assert.equal(movedPayload(h).duration, 60);
 });
 
 test('missing booking Calendar column fails visibly before mock Zoom provider I/O; retry after local schema repair retains Calendar preference',async t=>{

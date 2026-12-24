@@ -354,6 +354,14 @@ export function zoomLifecycleV3Enabled(runtime: { ZOOM_LIFECYCLE_V3?: string } =
 export async function patchZoomMeetingOccurrence(providerAccountKey: ZoomProviderAccountKey, token: string, meetingId: number, occurrenceId: string, input: {startTime: string; duration: number}) {
   if (!Number.isSafeInteger(meetingId) || meetingId <= 0 || !occurrenceId.trim() || !/[Zz]|[+-]\d\d:\d\d$/.test(input.startTime) || !Number.isFinite(Date.parse(input.startTime)) || !Number.isInteger(input.duration) || input.duration <= 0) throw new Error("zoom_occurrence_patch_invalid");
   return zoomRequest<void>(providerAccountKey, `/meetings/${meetingId}?occurrence_id=${encodeURIComponent(occurrenceId)}`, token, {
-    method: "PATCH", body: JSON.stringify({start_time: input.startTime, duration: input.duration}),
+    method: "PATCH", body: JSON.stringify({start_time: malaysiaWallClock(input.startTime), timezone: "Asia/Kuala_Lumpur", duration: input.duration}),
   });
+}
+
+// Zoom read a UTC occurrence time ("...T07:00:00.000Z") as Malaysia wall-clock
+// time and moved the lesson to 07:00 local. Send the local time with its
+// timezone, the form the series create and update already use. Malaysia keeps
+// UTC+8 all year.
+function malaysiaWallClock(instant: string) {
+  return new Date(Date.parse(instant) + 8 * 3600000).toISOString().slice(0, 19);
 }
