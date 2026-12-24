@@ -18,6 +18,7 @@ import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertS
 
 
 import { attendanceStatus } from "@/lib/attendance-status.mjs";
+import { weeklySlotDuplicateError } from "@/lib/weekly-slot-duplicates.mjs";
 import { applyZoomExpiryEndDates, expiryForSlot, zoomExpiryNotice } from "@/lib/zoom-expiry-end-date.mjs";
 import { attendanceReportType, effectiveAttendanceLesson, effectiveAttendance } from "@/lib/monthly-attendance.mjs";
 import { classRestoreFailureMessage } from "@/lib/class-lifecycle-feedback.mjs";
@@ -587,8 +588,8 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
       if (kind === "class") {
         if (classSlots.some((slot) => slot.endTime <= slot.startTime)) throw new Error("Every Weekly Slot must end after it starts.");
         if (classSlots.some((slot) => slot.endDate && slot.endDate < slot.startDate)) throw new Error("A Weekly Schedule End Date cannot be earlier than its Start Date.");
-        const signatures = classSlots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
-        if (new Set(signatures).size !== signatures.length) throw new Error("Duplicate identical Weekly Slots are not allowed.");
+        const duplicate = weeklySlotDuplicateError(classSlots);
+        if (duplicate) throw new Error(duplicate);
         const keepsImportedMeeting = classPrefill && classSlots.some((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === classPrefill.importSource.providerAccountKey);
         await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], saveTeacherOrder: true, teacherIds: classTeacherIds, weeklySlots: classSlots, ...(keepsImportedMeeting ? { importSource: classPrefill.importSource } : {}) }, setSaveStage);
       } else await submit(values);
@@ -1624,12 +1625,8 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       if (!slots.length) throw new Error("Add at least one Weekly Slot.");
       if (slots.some((slot) => slot.endDate && slot.endDate < slot.startDate)) throw new Error("A Weekly Schedule End Date cannot be earlier than its Start Date.");
       if (slots.some((slot) => slot.endTime <= slot.startTime)) throw new Error("Every Weekly Slot must end after it starts.");
-      const signatures = slots.map((slot) => `${slot.weekday}:${slot.startTime}:${slot.endTime}:${slot.platformType}`);
-      if (slots.some((slot, i) => slots.slice(0, i).some((prior, j) =>
-        signatures[i] === signatures[j] && (slot.platformType !== "ZOOM" || slot.providerAccountKey !== prior.providerAccountKey ||
-          !((prior.endDate && prior.endDate < slot.startDate) || (slot.endDate && slot.endDate < prior.startDate)))))) {
-        throw new Error("Duplicate identical Weekly Slots are not allowed.");
-      }
+      const duplicate = weeklySlotDuplicateError(slots);
+      if (duplicate) throw new Error(duplicate);
       const fields = new FormData(event.currentTarget);
       const orderOnly = !scheduleEdited.current && sameMembers(initialTeam, teacherIds)
         && initialTeam.some((id, index) => id !== teacherIds[index])

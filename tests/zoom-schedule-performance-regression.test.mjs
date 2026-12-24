@@ -31,6 +31,9 @@ for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_
  draft.teacherIds=['qa-ngck'];draft.weeklySlots.forEach(s=>s.teacherIds=['qa-ngck']);
  const imported=await h.call('ngck','app',{action:'add_class',...draft,subject:'Math',startDate:day,calendarSyncEnabled:false});
  assert.equal(imported.status,201,JSON.stringify(imported.body));
+ // Since QA 2026-12-24 Import schedules the meeting from its rows. This case is
+ // about approval with no exact occurrence on Zoom, so Zoom holds none again.
+ h.meetings.get(`${account}:${meetingId}`).occurrences=[];
  const identity=await h.identity(),bookingId=crypto.randomUUID();
  const slot=(await h.exec("SELECT id FROM class_weekly_slots WHERE class_id=?",[imported.body.id])).results[0].id;
  const submitted=await h.call('ngck','zoom-schedule',{action:'submit',bookingId,classId:imported.body.id,teacherId:'qa-ngck',classSlotId:slot,type:'EXTRA',lessonDate:day,startTime:'20:00',endTime:'21:00',providerAccountKey:account,calendarSyncEnabled:false});assert.equal(submitted.status,201,JSON.stringify(submitted.body));

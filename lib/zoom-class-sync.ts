@@ -116,15 +116,17 @@ export async function prepareZoomClassImport(source: Row, slots: Row[]) {
   const meeting = (await getZoomMeeting(account, token, Number(meetingId))).data;
   if (String(meeting.id) !== meetingId || source.hostId !== host.id || meeting.host_id !== host.id) throw new Error("The imported Zoom meeting identity changed. Refresh Import from Zoom before retrying.");
   const preview = normalizeZoomMeeting(meeting, "", account);
-  const candidates = slots.filter(slot => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === account);
-  const imported = candidates.filter(slot => preview.supported && preview.weeklyDays.includes(Number(slot.weekday))
+  // Import works like Add Class: every active Zoom row on the imported account
+  // joins this exact meeting, whatever its weekday, time or dates. After the
+  // save the meeting is scheduled from those rows (same meeting ID, no new
+  // meeting). Rows on another Zoom account keep their own meetings.
+  const imported = slots.filter(slot => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === account);
+  const oneTimeFits = imported.length === 1 && imported.every(slot => Number(slot.weekday) === Number(preview.weeklyDays[0])
     && preview.startTime === slot.startTime && preview.endTime === slot.endTime
-    && (preview.oneTime
-      // A one-time meeting imports only as one slot bounded to its exact date.
-      ? String(slot.startDate) === String(preview.startDate) && String(slot.endDate ?? "") === String(preview.startDate)
-      : String(slot.startDate) >= String(preview.startDate)));
-  if (!imported.length || imported.length !== candidates.length || (preview.oneTime && imported.length !== 1)) throw new Error("The imported Zoom schedules no longer match the selected meeting. Refresh Import from Zoom and review its schedules.");
-  return { account, meetingId, meeting, slots: imported };
+    // A one-time meeting imports only as one slot bounded to its exact date.
+    && String(slot.startDate) === String(preview.startDate) && String(slot.endDate ?? "") === String(preview.startDate));
+  if (!preview.supported || !imported.length || (preview.oneTime && !oneTimeFits)) throw new Error("The imported Zoom schedules no longer match the selected meeting. Refresh Import from Zoom and review its schedules.");
+  return { account, meetingId, meeting, slots: imported, oneTime: Boolean(preview.oneTime) };
 }
 
 const SCHEDULE_NOT_CONFIRMED = "zoom_schedule_not_confirmed:";
@@ -698,7 +700,8 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
     // slot does not run. A failure keeps the extension receipt, so Retry
     // verifies the series and continues from what is not done yet.
     // A verified series PATCH leaves no occurrence outside the plan: no strays.
-    const spec: OverrideSpec = {time:String(plan.time),duration:Number(plan.duration),dates:plan.dates as string[],slots:plan.slots as OverrideSpec["slots"],strays:(patched ? [] : plan.strays ?? []) as string[]};
+    const spec: OverrideSpec = {time:String(plan.time),duration:Number(plan.duration),dates:plan.dates as string[],slots:plan.slots as OverrideSpec["slots"],strays:(patched ? [] : plan.strays ?? []) as string[],
+      ...(!patched && plan.moved && Object.keys(plan.moved).length ? {moved: plan.moved as OverrideSpec["moved"]} : {})};
     const result = await alignOccurrenceOverrides(account,token,Number(meetingId),spec,now,onRequest);
     // A series PATCH regenerates the occurrences: only this run's deletions count.
     const kept = patched ? [] : (previous?.deleted ?? []).filter(date => date >= today && spec.dates.includes(date));

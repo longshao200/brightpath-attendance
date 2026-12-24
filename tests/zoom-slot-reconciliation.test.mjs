@@ -8,6 +8,8 @@ import { zoomRepairFixture } from "./support/zoom-repair-runtime.mjs";
 import { compile } from "./support/route-runtime.mjs";
 import { strip } from "./support/cross-account-runtime.mjs";
 import * as sharedMeeting from "../lib/zoom-shared-meeting.mjs";
+import { weeklySlotDuplicateError } from "../lib/weekly-slot-duplicates.mjs";
+import { constructZoomClassPrefill } from "../lib/zoom-import-prefill.mjs";
 
 const healthy = { provider_account_key: "ZOOM_ACCOUNT_1", reconciliation_state: "MATCHED" };
 
@@ -802,4 +804,147 @@ test("one row: a year of lessons starts with fifty; at night the same meeting mo
   assert.equal(posts(h).length,0);
   assert.equal(h.calls.filter(call => call.method==="PATCH" && call.path===`/v2/meetings/${meeting.id}` && !call.query).length,1);
   assert.ok(JSON.parse(String((await h.exec("SELECT metadata FROM audit_logs WHERE id=?",[row.id])).results[0].metadata)).through > h.today);
+});
+
+// QA 2026-12-24 H1: a date's time on Zoom came from another row (an earlier
+// lesson the same day). Removing that row, or ending it earlier, must move the
+// date back to its own slot's time and length, read back from Zoom.
+async function earlyLessonClass(t) {
+  const s = await oneRowClass(t), {h, parent, first} = s;
+  const early = {id:"qa-early",startDate:h.deps.addDays(first,7),endDate:h.deps.addDays(first,14),startTime:"07:15",endTime:"08:45",platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_1",assignmentMode:"FIXED",teacherIds:["qa-junwei"],status:"ACTIVE"};
+  const saved = await editClass(h, [...s.slots, early]);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
+  const worker = compile(strip(overridesSource),{...sharedMeeting,...h.zoom},"return {maintainZoomOccurrenceOverrides};");
+  const runWorker = async () => { for (let i = 0; i < 6; i++) await worker.maintainZoomOccurrenceOverrides(h.db); };
+  await runWorker();
+  const at = date => parent.occurrences.filter(row => row.status !== "deleted" && localDate(row.start_time) === date).map(row => [localTime(row.start_time), Number(row.duration)]);
+  const days = [h.deps.addDays(first,7), h.deps.addDays(first,14)];
+  for (const date of days) assert.deepEqual(at(date),[["07:15",90]],"the earlier lesson owns the day on Zoom");
+  assert.deepEqual(at(first),[["09:00",60]]);
+  return {...s, early, runWorker, at, days};
+}
+
+test("H1: removing the earlier lesson's row moves those days back to the regular time and length", async t => {
+  const s = await earlyLessonClass(t), {h} = s;
+  h.calls.length = 0;
+  const saved = await editClass(h, s.slots);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
+  await s.runWorker();
+  for (const date of s.days) assert.deepEqual(s.at(date),[["09:00",60]]);
+  assert.equal(posts(h).length,0);
+  assert.equal(meetingDeletes(h).length,0);
+  assert.equal(occurrenceCalls(h,"PATCH").length,2,"only the two affected days are moved");
+});
+
+test("H1: ending the earlier lesson sooner moves only the day it no longer runs", async t => {
+  const s = await earlyLessonClass(t), {h} = s;
+  h.calls.length = 0;
+  const saved = await editClass(h, [...s.slots, {...s.early, endDate: s.days[0]}]);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
+  await s.runWorker();
+  assert.deepEqual(s.at(s.days[0]),[["07:15",90]]);
+  assert.deepEqual(s.at(s.days[1]),[["09:00",60]]);
+  assert.equal(posts(h).length,0);
+  assert.equal(occurrenceCalls(h,"PATCH").length,1);
+});
+
+test("H1: a day someone else moved on Zoom is not taken back", () => {
+  const spec = {time:"14:00",duration:120,dates:["2027-01-11"],slots:[{slotId:"a",weekday:1,time:"14:00",duration:120,startDate:"2027-01-04",endDate:null}],
+    moved:{"2027-01-11":[["07:15",90]]}};
+  const meeting = {type:8,occurrences:[{occurrence_id:"x",start_time:"2027-01-11T02:00:00Z",duration:30,status:"available"}]}; // 10:00 MYT: an Extra loan or a manual change
+  const work = planOccurrenceWork(meeting, spec, Date.parse("2027-01-01T00:00:00Z"));
+  assert.deepEqual(work.tasks,[]);
+  assert.deepEqual(work.skipped,["2027-01-11"]);
+  const ours = planOccurrenceWork({type:8,occurrences:[{occurrence_id:"x",start_time:"2027-01-10T23:15:00Z",duration:90,status:"available"}]}, spec, Date.parse("2027-01-01T00:00:00Z"));
+  assert.equal(ours.tasks[0].kind,"move");
+  assert.equal(ours.tasks[0].duration,120);
+});
+
+// QA 2026-12-24 H2: one duplicate rule for Add Class, Import and Edit Class.
+// Same weekday, time and platform is a duplicate only when a date has both rows.
+test("H2: duplicate rule, examples A to D from the design", () => {
+  const row = (startDate, endDate, account = "ZOOM_ACCOUNT_1") => ({weekday:1,startTime:"14:00",endTime:"16:00",platformType:"ZOOM",providerAccountKey:account,startDate,endDate});
+  assert.equal(weeklySlotDuplicateError([row("2027-01-04","2027-03-29"),row("2027-04-05","2027-06-28")]),null,"A: same account, terms apart");
+  assert.equal(weeklySlotDuplicateError([row("2027-04-05","2027-06-28"),row("2027-01-04","2027-03-29")]),null,"A in the other order");
+  assert.equal(weeklySlotDuplicateError([row("2027-01-04","2027-03-29"),row("2027-04-05","2027-06-28","ZOOM_ACCOUNT_2")]),null,"B: another account");
+  assert.match(weeklySlotDuplicateError([row("2027-01-04","2027-03-29"),row("2027-03-29","2027-06-28")]),
+    /Duplicate identical Weekly Slots are not allowed: Weekly Schedule 1 and Weekly Schedule 2 both teach on 2027-03-29/,"C: the last day of one is the first of the other");
+  assert.match(weeklySlotDuplicateError([row("2027-01-04","2027-03-29"),row("2027-03-29","2027-06-28","ZOOM_ACCOUNT_2")]),/both teach on 2027-03-29/,"C on another account");
+  assert.match(weeklySlotDuplicateError([row("2027-01-04",null),row("2027-04-05",null)]),
+    /Weekly Schedule 1 has no End Date and overlaps Weekly Schedule 2 from 2027-04-05\. Set an End Date for Weekly Schedule 1\./,"D: the system does not choose the End Date");
+  assert.match(weeklySlotDuplicateError([row("2027-04-05",null),row("2027-01-04",null)]),/Weekly Schedule 2 has no End Date and overlaps Weekly Schedule 1 from 2027-04-05/);
+  assert.equal(weeklySlotDuplicateError([row("2027-01-04",null),{...row("2027-01-04",null),startTime:"15:00",endTime:"17:00"}]),null,"another time is no duplicate");
+  // Other platforms keep the earlier rule: the same weekday and time is a duplicate.
+  const room = (startDate, endDate) => ({...row(startDate,endDate),platformType:"OTHER",platformOtherName:"Room"});
+  assert.match(weeklySlotDuplicateError([room("2027-01-04","2027-03-29"),room("2027-04-05","2027-06-28")]),/^Duplicate identical Weekly Slots are not allowed\.$/);
+});
+
+const termRow = (id, startDate, endDate, account = "ZOOM_ACCOUNT_1") => ({id,startDate,endDate,startTime:"14:00",endTime:"16:00",platformType:"ZOOM",providerAccountKey:account,assignmentMode:"FIXED",teacherIds:["qa-junwei"],status:"ACTIVE"});
+const addTermClass = (h, name, weeklySlots) => h.call("qa-admin","app",{action:"add_class",name,subject:"Math",teacherIds:["qa-junwei"],startDate:weeklySlots[0].startDate,startTime:"14:00",endTime:"16:00",calendarSyncEnabled:false,weeklySlots});
+
+test("H2: Add Class saves two terms at the same time on one account as one meeting", async t => {
+  const h = await zoomRepairFixture(t), start = h.deps.addDays(h.today,1);
+  const created = await addTermClass(h,"QA Terms",[termRow("qa-term-1",start,h.deps.addDays(start,7*11)),termRow("qa-term-2",h.deps.addDays(start,7*13),h.deps.addDays(start,7*24))]);
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  assert.equal(posts(h).length,1,"one meeting for both terms");
+  const meeting = [...h.meetings.values()].find(row => row.topic === "QA Terms · Math");
+  const mapped = (await h.exec("SELECT DISTINCT external_resource_id FROM class_slot_provider_mappings WHERE slot_id IN ('qa-term-1','qa-term-2')")).results.map(row => String(row.external_resource_id));
+  assert.ok(mapped.every(ref => ref === String(meeting.id) || ref.startsWith(`zoom-series:${meeting.id}:`)),JSON.stringify(mapped));
+});
+
+test("H2: Add Class gives each Zoom account its own meeting when the terms change account", async t => {
+  const h = await zoomRepairFixture(t), start = h.deps.addDays(h.today,1);
+  const created = await addTermClass(h,"QA Two Accounts",[termRow("qa-acc-1",start,h.deps.addDays(start,7*11)),termRow("qa-acc-2",h.deps.addDays(start,7*13),h.deps.addDays(start,7*24),"ZOOM_ACCOUNT_2")]);
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  assert.deepEqual(posts(h).map(call => call.account).sort(),["ZOOM_ACCOUNT_1","ZOOM_ACCOUNT_2"]);
+});
+
+test("H2: Add Class still refuses two rows that teach on the same day, and writes nothing", async t => {
+  const h = await zoomRepairFixture(t), start = h.deps.addDays(h.today,1), seam = h.deps.addDays(start,7*11);
+  for (const rows of [[termRow("qa-c-1",start,seam),termRow("qa-c-2",seam,h.deps.addDays(start,7*24))],[termRow("qa-d-1",start,""),termRow("qa-d-2",h.deps.addDays(start,7*13),"")]]) {
+    const refused = await addTermClass(h,"QA Clash",rows);
+    assert.equal(refused.status,400,JSON.stringify(refused.body));
+    assert.match(refused.body.error,/Duplicate identical Weekly Slots are not allowed: Weekly Schedule 1/);
+  }
+  assert.equal((await h.exec("SELECT id FROM classes WHERE name='QA Clash'")).results.length,0);
+  assert.equal(h.calls.filter(call => call.method !== "GET").length,0);
+});
+
+test("H2: Edit Class accepts the second term on another Zoom account", async t => {
+  const {h, first, slots} = await oneRowClass(t);
+  const fixed = slots.find(slot => slot.id === "qa-fixed-slot");
+  const saved = await editClass(h, [...slots.map(slot => slot.id === "qa-fixed-slot" ? {...slot,endDate:h.deps.addDays(first,7*11)} : slot),
+    {...fixed,id:"qa-next-term",startDate:h.deps.addDays(first,7*13),endDate:"",providerAccountKey:"ZOOM_ACCOUNT_2"}]);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+});
+
+// QA 2026-12-24 I1: Import works like Add Class on the same meeting.
+test("Import: rows may change and be added; the same meeting is scheduled from them, never a new one", async t => {
+  const h = await zoomRepairFixture(t), account = "ZOOM_ACCOUNT_1", meetingId = "9393";
+  const start = h.deps.addDays(h.today,1), weekday = date => new Date(date+"T00:00:00Z").getUTCDay();
+  h.meetings.set(`${account}:${meetingId}`,{...structuredClone(h.meetings.get("ZOOM_ACCOUNT_1:5151")),id:Number(meetingId),topic:"Old Zoom name",
+    start_time:`${start}T14:00:00+08:00`,duration:120,recurrence:{type:2,repeat_interval:1,weekly_days:String(weekday(start)+1),end_times:50},
+    occurrences:Array.from({length:50},(_,i)=>({occurrence_id:"imp-"+i,start_time:h.deps.addDays(start,7*i)+"T14:00:00+08:00",duration:120,status:"available"}))});
+  const draft = constructZoomClassPrefill({providerAccountKey:account,meetingId,hostId:"qa-host",topic:"Old Zoom name",detectedSubject:"Math",
+    weeklySchedules:[{weekday:weekday(start),startDate:start,startTime:"14:00",endTime:"16:00"}]},() => crypto.randomUUID());
+  const next = h.deps.addDays(start,1), endDate = h.deps.addDays(start,7*9);
+  draft.name = "QA Imported"; draft.teacherIds = ["qa-junwei"];
+  draft.weeklySlots = [{...draft.weeklySlots[0],endDate,teacherIds:["qa-junwei"]},
+    {...draft.weeklySlots[0],id:crypto.randomUUID(),weekday:weekday(next),startDate:next,endDate,startTime:"14:30",endTime:"17:30",teacherIds:["qa-junwei"]}];
+  h.calls.length = 0;
+  const saved = await h.call("qa-admin","app",{action:"add_class",...draft,startDate:start,calendarSyncEnabled:false});
+  assert.equal(saved.status,201,JSON.stringify(saved.body));
+  assert.equal(posts(h).length,0,"Import never creates a meeting");
+  assert.equal(posts(h).length,0,"Import never creates a meeting");
+  assert.equal(h.calls.filter(call => call.method === "DELETE" && !call.query).length,0);
+  const meeting = h.meetings.get(`${account}:${meetingId}`);
+  assert.equal(meeting.topic,"QA Imported · Math");
+  assert.deepEqual(String(meeting.recurrence.weekly_days).split(",").map(Number).sort(),[weekday(start)+1,weekday(next)+1].sort());
+  const live = meeting.occurrences.filter(row => row.status !== "deleted").map(row => localDate(row.start_time)).sort();
+  assert.ok(live.at(-1) <= endDate,`Zoom stops at the End Date, got ${live.at(-1)}`);
+  const ids = (await h.exec("SELECT DISTINCT external_resource_id FROM class_slot_provider_mappings pm JOIN class_weekly_slots ws ON ws.id=pm.slot_id WHERE ws.class_id=?",[saved.body.id])).results.map(row => String(row.external_resource_id));
+  assert.ok(ids.length === 2 && ids.every(ref => ref === meetingId || ref.startsWith(`zoom-series:${meetingId}:`)),JSON.stringify(ids));
 });

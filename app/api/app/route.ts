@@ -3,6 +3,7 @@ import { retireAutoArchiveStatement } from "@/lib/class-auto-archive";
 import { createZoomSoftReplacement, removeZoomSoftReplacement, zoomSoftReplacementFor } from '@/lib/zoom-lifecycle-v3';
 import { activateLessonQr, deactivateLessonQr, resetLessonQr } from "@/lib/qr-reset";
 import { zoomImportOwnershipSelect, zoomImportDisposition } from "@/lib/zoom-import.mjs";
+import { weeklySlotDuplicateError } from "@/lib/weekly-slot-duplicates.mjs";
 import { finalizeAttendanceStatements } from "@/lib/attendance-finalization";
 import { issueLessonQr, qrWindow } from "@/lib/lesson-qr";
 import { zoomV3LessonAction, zoomRegularSoftAction } from '@/lib/zoom-lifecycle-v3';
@@ -31,7 +32,7 @@ import { chooseRecordingCandidate, saveManualRecordingLink, validateRecordingUrl
 import { deterministicRegularLessonId } from "@/lib/regular-lesson-dates.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
-import { prepareZoomClassImport, syncZoomClassMeetingNames, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
+import { prepareZoomClassImport, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 import { cancelUnpublishedExtra, recurringExtraIdentity, verifyRecurringExtraProvider, withRecurringExtraLock, recurringExtraTimeBusy, recurringExtraCommitGuard, returnCancelledExtraLoan } from "@/lib/zoom-extra-booking-lifecycle";
@@ -61,12 +62,11 @@ function stringIds(value: unknown) {
   return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
 }
 
-function weeklySlotInputs(value: unknown, editing = false): WeeklySlotInput[] | null {
+function weeklySlotInputs(value: unknown): WeeklySlotInput[] | null {
   if (value === undefined) return null;
   if (!Array.isArray(value) || value.length === 0) throw new Error("At least one Weekly Slot is required when using the V2 schedule.");
   const seen = new Set<string>();
-  const signatures = new Map<string, { account: string | null; start: string; end: string | null }[]>();
-  return value.map((raw, index) => {
+  const slots = value.map((raw, index): WeeklySlotInput => {
     if (!raw || typeof raw !== "object") throw new Error(`Weekly Slot ${index + 1} is invalid.`);
     const source = raw as Record<string, unknown>;
     const slotId = text(source.id) || id();
@@ -98,16 +98,12 @@ function weeklySlotInputs(value: unknown, editing = false): WeeklySlotInput[] | 
     if (assignmentMode === "TEAM" && teacherIds.length) throw new Error(`Weekly Schedule ${index + 1} cannot combine Teaching Team with a fixed Teacher.`);
     const providerAccountKey = platform.platformType === "ZOOM" ? required(source.providerAccountKey, `Weekly Schedule ${index + 1} Zoom Account`) : null;
     if (providerAccountKey && !ZOOM_PROVIDER_ACCOUNTS.some((account) => account.key === providerAccountKey)) throw new Error(`Weekly Schedule ${index + 1} has an invalid Zoom Account.`);
-    const signature = `${weekday}:${startTime}:${endTime}:${platform.platformType}:${platform.platformOtherName ?? ""}`;
-    const prior = signatures.get(signature) ?? [];
-    if (prior.some(row => !editing || !providerAccountKey || row.account !== providerAccountKey ||
-      !((row.end && row.end < startDate) || (endDate && endDate < row.start)))) {
-      throw new Error("Duplicate identical Weekly Slots are not allowed.");
-    }
-    prior.push({ account: providerAccountKey, start: startDate, end: endDate });
-    signatures.set(signature, prior);
     return { id: slotId, weekday, startDate, endDate, startTime, endTime, platformType: platform.platformType, platformOtherName: platform.platformOtherName, meetCode, providerAccountKey, status: source.status === "DISABLED" ? "DISABLED" : "ACTIVE", teacherIds, assignmentMode, legacyMappingSource: source.legacyMappingSource === true };
   });
+  // Add Class, Import and Edit Class share one duplicate rule (see the module).
+  const duplicate = weeklySlotDuplicateError(slots);
+  if (duplicate) throw new Error(duplicate);
+  return slots;
 }
 
 function v2RelationshipStatements(db: ReturnType<typeof getDb>, classId: string, teacherIds: string[], slots: WeeklySlotInput[], replace: boolean) {
@@ -1128,8 +1124,10 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
               .bind(classId, importedProviderAccountKey, importedMeetingId).first<Record<string, unknown>>();
             if (!linkedSource || (zoomAccountRequiresHostIdentity(importedProviderAccountKey) && (!text(importSource?.hostId) || text(importSource?.hostId) !== linkedSource.zoom_host_id))) return Response.json({ error: "This Class mutation ID belongs to a different imported Zoom meeting.", code: "ZOOM_IMPORT_SOURCE_CHANGED" }, { status: 409 });
             if (zoomImportDisposition(linkedSource) !== "LINKED") return Response.json({ error: "This Zoom meeting mapping needs review before importing. No ownership was changed.", code: "ZOOM_IMPORT_MAPPING_REVIEW_REQUIRED" }, { status: 409 });
-            const nameSync = await syncZoomClassMeetingNames(classId, user.id);
-            return Response.json({ ok: true, classSaved: true, id: classId, classId, class: { ...existing, zoom_meeting_id: importedMeetingId }, retried: true, zoomSync: nameSync.status });
+            // A sync that failed at the first save left its mapping unhealthy, so
+            // this redoes it; a finished one calls Zoom no more.
+            const importSync = await reconcileZoomClassSlots(classId, user.id);
+            return Response.json({ ok: true, classSaved: true, id: classId, classId, class: { ...existing, zoom_meeting_id: importedMeetingId }, retried: true, zoomSync: importSync.status });
           }
           const slotSync = await reconcileZoomClassSlots(classId, user.id);
           const zoomSync = slotSync.status !== "SKIPPED" ? slotSync : await safeReconcileZoomClassMeeting(classId, user.id);
@@ -1193,10 +1191,12 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           FROM teachers t WHERE t.id=? LIMIT 1`).bind(assignedTeacherId).first<Record<string, unknown>>() : null;
         const hasV2ZoomSlots = Boolean(slots?.some((slot) => slot.platformType === "ZOOM"));
         const providerStartedAt = performance.now();
-        const zoomSync = importingExistingZoomMeeting
-          ? await syncZoomClassMeetingNames(classId, user.id)
-          : hasV2ZoomSlots
-          ? await reconcileZoomClassSlots(classId, user.id)
+        // A weekly Import schedules the same meeting from the saved rows, as Add
+        // Class does. Its mapping is saved as MATCHED, so the imported rows are
+        // named as changed; otherwise only the meeting name would be synced.
+        // A one-time meeting keeps its exact date and is only renamed.
+        const zoomSync = hasV2ZoomSlots
+          ? await reconcileZoomClassSlots(classId, user.id, importPlan && !importPlan.oneTime ? importPlan.slots.map((slot) => String(slot.id)) : undefined)
           : platform.platformType === "ZOOM"
             ? await safeReconcileZoomClassMeeting(classId, user.id)
             : { status: "SKIPPED" as const };
@@ -1233,7 +1233,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         const classSaveStartedAt = performance.now();
         const classId = required(body.classId, "Class");
         const currentClass = await ensureClassAccess(user, classId);
-        const slots = weeklySlotInputs(body.weeklySlots, true);
+        const slots = weeklySlotInputs(body.weeklySlots);
         const requestedTeam = stringIds(body.teacherIds);
         const retainedTeacher = body.saveTeacherOrder === true && requestedTeam.includes(text(currentClass.teacher_id))
           ? text(currentClass.teacher_id) : null;

@@ -39,8 +39,10 @@ test("create and retry preserve ordinary Zoom reconciliation without duplicating
   const add = appRoute.slice(appRoute.indexOf('case "add_class"'), appRoute.indexOf('case "edit_class"'));
   assert.ok(add.indexOf("await db.batch([insertClass, ...relationshipWrites, ...importWrites])") < add.lastIndexOf("await reconcileZoomClassSlots"));
   const retry = add.slice(add.indexOf("if (retried)"), add.indexOf("for (const slot of slots"));
-  assert.match(retry, /if \(importingExistingZoomMeeting\)[\s\S]*await syncZoomClassMeetingNames[\s\S]*zoomSync: nameSync.status/);
-  assert.doesNotMatch(retry.slice(0, retry.indexOf("const slotSync")), /reconcileZoomClassSlots|safeReconcileZoomClassMeeting/);
+  // QA 2026-12-24: an imported meeting is scheduled from the saved rows like
+  // Add Class (same meeting ID); it never falls back to the legacy path.
+  assert.match(retry, /if \(importingExistingZoomMeeting\)[\s\S]*await reconcileZoomClassSlots\(classId, user\.id\)[\s\S]*zoomSync: importSync.status/);
+  assert.doesNotMatch(retry.slice(0, retry.indexOf("const slotSync")), /safeReconcileZoomClassMeeting|createZoomMeeting/);
   assert.match(add, /hasV2ZoomSlots[\s\S]*await reconcileZoomClassSlots/);
 });
 
