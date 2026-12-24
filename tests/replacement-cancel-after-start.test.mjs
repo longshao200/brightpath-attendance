@@ -154,3 +154,42 @@ test('Teachers outside the class team cannot cancel or reschedule the Replacemen
  assert.ok([403,404].includes((await s.reschedule({date:h.deps.addDays(today(),4),start:'17:30',end:'19:30'},'qa-outsider')).status));
  assert.equal((await row(h,s.R)).status,'ACTIVE');assert.equal(writes(h).length,before);
 });
+
+// Approved rule (2026-12-24): a Replacement may replace a Regular that already started or ended, because that
+// Regular was not taught. Zoom still moves the exact original occurrence; only the new time must be in the future.
+for(const [when,start,end] of [['in progress','00:00','23:59'],['ended earlier today','00:00','00:01']])
+ for(const postgres of [false,true])test(`Zoom Replacement for a Regular ${when} is approved and moves its exact occurrence (${postgres?'Postgres':'SQLite'})`,async t=>{
+  const h=await zoomRepairFixture(t,postgres,true),meeting=h.meetings.get('ZOOM_ACCOUNT_1:5151');
+  await h.exec("UPDATE lesson_instances SET lesson_date=?,start_time=?,end_time=? WHERE id='qa-zoom-source'",[today(),start,end]);
+  const occurrence=meeting.occurrences.find(r=>r.occurrence_id==='ZOOM_ACCOUNT_1-occ');
+  Object.assign(occurrence,{start_time:`${today()}T${start}:00+08:00`,duration:minutes(end)-minutes(start)});
+  const target=h.deps.addDays(today(),2),before=writes(h).length;
+  const body={action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type:'REPLACEMENT',lessonDate:target,startTime:'14:00',endTime:'15:00',originalLessonId:'qa-zoom-source',classSlotId:'qa-fixed-slot',originalProviderAccountKey:'ZOOM_ACCOUNT_1',originalMeetingId:'5151',originalOccurrenceDate:today(),providerAccountKey:'ZOOM_ACCOUNT_1',notes:'Regular not taught'};
+  const booked=await h.call('qa-admin','zoom-schedule',body);assert.equal(booked.status,201,JSON.stringify(booked));
+  assert.equal((await row(h,'qa-zoom-source')).status,'REPLACED');
+  const replacement=await row(h,booked.body.lessonId);
+  assert.equal(replacement.replaces_lesson_id,'qa-zoom-source');assert.equal(day(replacement.lesson_date),target);
+  assert.deepEqual(writes(h).slice(before).map(c=>[c.method,c.account,c.path,c.query]),[['PATCH','ZOOM_ACCOUNT_1','/v2/meetings/5151','?occurrence_id=ZOOM_ACCOUNT_1-occ']]);
+  assert.equal(Date.parse(occurrence.start_time),Date.parse(`${target}T14:00:00+08:00`));assert.equal(h.meetings.size,2,'no new meeting');
+ });
+
+test('a Replacement whose new time already passed is still refused',async t=>{
+ const h=await zoomRepairFixture(t,false,true),before=writes(h).length;
+ const yesterday=h.deps.addDays(today(),-1);
+ const body={action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type:'REPLACEMENT',lessonDate:yesterday,startTime:'14:00',endTime:'15:00',originalLessonId:'qa-zoom-source',classSlotId:'qa-fixed-slot',originalProviderAccountKey:'ZOOM_ACCOUNT_1',originalMeetingId:'5151',originalOccurrenceDate:h.date,providerAccountKey:'ZOOM_ACCOUNT_1',notes:'Past target'};
+ const result=await h.call('qa-admin','zoom-schedule',body);assert.notEqual(result.status,201,JSON.stringify(result));
+ assert.equal((await row(h,'qa-zoom-source')).status,'ACTIVE');assert.equal(writes(h).length,before,'no Zoom write');
+});
+
+test('non-Zoom Replacement for a Zoom Regular that ended earlier today is created without touching Zoom',async t=>{
+ const h=await zoomRepairFixture(t,false,true),meeting=h.meetings.get('ZOOM_ACCOUNT_1:5151');
+ await h.exec("UPDATE lesson_instances SET lesson_date=?,start_time='00:00',end_time='00:01' WHERE id='qa-zoom-source'",[today()]);
+ Object.assign(meeting.occurrences.find(r=>r.occurrence_id==='ZOOM_ACCOUNT_1-occ'),{start_time:`${today()}T00:00:00+08:00`,duration:1});
+ const before=writes(h).length,target=h.deps.addDays(today(),2);
+ const created=await h.call('qa-admin','app',{action:'schedule_lesson',classId:'qa-fixed',teacherId:'qa-ngck',type:'REPLACEMENT',originalOccurrenceId:'qa-zoom-source',originalOccurrenceDate:today(),lessonDate:target,startTime:'14:00',endTime:'15:00',platformType:'GOOGLE_MEET',calendarSyncEnabled:false,allowSimilar:true});
+ assert.equal(created.status,201,JSON.stringify(created));assert.equal(created.body.zoomProviderMutation,'NONE');
+ assert.equal((await row(h,'qa-zoom-source')).status,'REPLACED');
+ const replacement=(await all(h,"SELECT * FROM lesson_instances WHERE replaces_lesson_id='qa-zoom-source' AND type='REPLACEMENT'"))[0];
+ assert.equal(replacement.platform_type,'GOOGLE_MEET');assert.equal(day(replacement.lesson_date),target);
+ assert.equal(writes(h).length,before,'no Zoom write');
+});

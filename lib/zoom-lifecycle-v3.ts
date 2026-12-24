@@ -341,11 +341,12 @@ export async function executeZoomLifecycleV3(options: {kind: string; operationId
     // Replacement Cancel is allowed after the Replacement's own start (Attendance and lifecycle guards still apply).
     // If its original Regular has already passed, the Regular cannot be restored: the Replacement is cancelled in
     // BrightPath only and the Zoom occurrence is left unchanged (keepSource). Reschedule may move a started
-    // Replacement, but only to a future time. Every other kind keeps the historical/started guard.
+    // Replacement, but only to a future time. A Replacement may replace a Regular that already started or ended
+    // (the Regular was not taught); its new time must still be in the future. Every other kind keeps the guard.
     const keepSource=kind==='CANCEL_REPLACEMENT'&&Date.parse(after.startTime)<=Date.now();
     if(['SOFT_CANCEL','SOFT_RESTORE'].includes(kind)?Date.parse(before.startTime)+before.duration*60000<=Date.now()
       :kind==='CANCEL_REPLACEMENT'?false
-      :Date.parse(after.startTime)<=Date.now()||(!reschedule&&Date.parse(before.startTime)<=Date.now()))return blocked('Historical or started lessons cannot be changed.');
+      :Date.parse(after.startTime)<=Date.now()||(!reschedule&&kind!=='REPLACE'&&Date.parse(before.startTime)<=Date.now()))return blocked('Historical or started lessons cannot be changed.');
     if(reschedule&&await targetTimeBusy(lesson,target,pointer.resource))return blocked('The new time is already booked on this Zoom account.');
     const frames=await framesFor(lesson,actorId,options.booking,options.original,kind==='RESTORE'?undefined:pointer.resource);
     const initial: Receipt={key,generation:crypto.randomUUID(),phase:'PREPARED',kind,payload,lesson,original:options.original,booking:options.booking,lessonId:kind==='REPLACE'?crypto.randomUUID():String(lesson.id),source:pointer.source,resource:pointer.resource,before,after,frames,...(keepSource?{keepSource:true}:{})};
@@ -599,8 +600,6 @@ export async function createZoomSoftReplacement(input: {
     WHERE li.id=? AND li.class_id=? AND li.type='REGULAR' AND COALESCE(ws.platform_type,c.platform_type)='ZOOM' AND (li.class_slot_id IS NULL OR ws.status='ACTIVE')`).bind(input.originalLessonId,input.classId).first<Row>();
   if(!original)return blocked('The exact original Zoom Regular lesson is unavailable.');
   if(original.status!=='ACTIVE')return blocked('The exact original Regular lesson is no longer ACTIVE.');
-  const before=zoomV3Schedule(original);
-  if(Date.parse(before.startTime)+before.duration*60000<=Date.now())return blocked('The original Regular lesson has ended.');
   if(await pendingReplacementForSource(original))return blocked('A Zoom Replacement request already reserves this Regular lesson.');
   const frozen=await framesFor(original,input.actorId);
   const {resource,schedule}=await verifyZoomRegularOccurrence(original);

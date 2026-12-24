@@ -1755,7 +1755,6 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           : await db.prepare("SELECT id FROM lesson_instances WHERE class_id=? AND type='REPLACEMENT' AND original_occurrence_date=? AND replaces_lesson_id IS NULL AND status!='CANCELLED' LIMIT 1").bind(classId, originalDate).first();
         if (existingReplacement) return Response.json({ error: "This Regular lesson already has a Replacement." }, { status: 409 });
         const original = selectedOriginal;
-        if(original && malaysiaLessonTiming(String(original.lesson_date),String(original.start_time),String(original.end_time)).ended) return Response.json({error:"The original Regular lesson has ended."},{status:409});
         if(original?.platform_type === "ZOOM" && !lessonPlatform) return Response.json({error:"Use Zoom Schedule for this exact Replacement.",code:"ZOOM_BOOKING_REQUIRED"},{status:409});
         if (!original && classRow.platform_type === "ZOOM") return Response.json({ error: "Select the exact Regular lesson occurrence being replaced." }, { status: 400 });
         if (original?.status === "COMPLETED") return Response.json({ error: "Completed historical Attendance cannot be replaced." }, { status: 409 });

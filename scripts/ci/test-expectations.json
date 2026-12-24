@@ -930,8 +930,8 @@
       "todo": 0
     },
     "tests/replacement-cancel-after-start.test.mjs": {
-      "tests": 13,
-      "passed": 13,
+      "tests": 19,
+      "passed": 19,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
