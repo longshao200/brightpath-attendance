@@ -118,7 +118,7 @@ function uiBooking(h, items) {
   open(date, 18 * 60, h.account);
   const selectedAccountKey = occupancy.zoomAccountAvailability(items, interval).states.find(state => state.key === h.account && !state.busy)?.key ?? '';
   const submit = compile(uiSource.slice(uiSource.indexOf('  async function submit('), uiSource.indexOf('  async function review(')), {
-    ...common, rescheduleDraft:null,recoveryVerified:true, missingExtraSlot:false, extraSlotId:'qa-slot', selectedAccountKey, mutationInFlight: { current: false }, setBusy() {}, zoomRescheduleSubmissionFields,
+    ...common, rescheduleDraft:null,recoveryVerified:true, selectedAccountKey, mutationInFlight: { current: false }, setBusy() {}, zoomRescheduleSubmissionFields,
     request: async (url, init) => { assert.equal(url, '/api/zoom-schedule'); const response = await h.post(JSON.parse(init.body)); const body = await response.json(); if (!response.ok) throw new Error(body.error); return body; },
     signalMutation() {}, clearContext() {}, canApprove: true, notify: (...args) => notifications.push(args), load: async () => {},
   }, 'return submit;');
@@ -130,7 +130,7 @@ for (const account of ['ZOOM_ACCOUNT_1', 'ZOOM_ACCOUNT_2']) test(`6â€“7 pm UI â†
   assert.equal(occupancy.zoomAccountAvailability(items, interval).states.find(row => row.key === account).busy, false);
   const ui = uiBooking(h, items); assert.equal(ui.drawer(), true); assert.equal(ui.form.startTime, '18:00'); assert.equal(ui.form.endTime, '19:00');
   assert.equal(ui.form.teacherId,''); ui.form.teacherId='alice';
-  await ui.submit(); assert.equal(ui.drawer(), false); assert.deepEqual(ui.notifications, [['Zoom lesson scheduled.']]);
+  await ui.submit(); assert.equal(ui.drawer(), false, JSON.stringify(ui.notifications)); assert.deepEqual(ui.notifications, [['Zoom lesson scheduled.']]);
   const payload = movedPayload(h); assert.equal(payload.duration, 60); assert.equal('recurrence' in payload, false);
   assert.equal(payload.start_time, `${date}T18:00:00`); assert.equal(payload.timezone, 'Asia/Kuala_Lumpur');
   assert.equal(new URLSearchParams(h.calls[0].body).get('account_id'), account === 'ZOOM_ACCOUNT_1' ? 'account-1' : 'account-2');

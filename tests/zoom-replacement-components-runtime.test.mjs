@@ -91,9 +91,9 @@ test('actual form cancellation and switching to Extra clear Replacement source; 
   elements(tree).find(node=>node.type==='Button'&&text(node)==='Cancel').props.onClick();tree=runtime.draw();assert.equal(elements(tree).find(node=>node.type==='Sheet').props.open,false);assert.equal(runtime.context(),null);
   elements(tree).find(node=>node.type==='button'&&node.props['aria-label']?.startsWith('Book ')&&node.props['aria-label'].includes(`on ${h.date} at ${formatters.displayTime('16:00')}`)).props.onClick();tree=runtime.draw();
   assert.equal(runtime.select(tree,'Lesson type').props.value,'EXTRA');assert.equal(runtime.select(tree,'Replacement for'),undefined);assert.equal(runtime.select(tree,'Select Teacher').props.value,'');
-  runtime.select(tree,'Zoom Weekly Slot').props.onValueChange('qa-fixed-slot');tree=runtime.draw();
+  assert.equal(runtime.select(tree,'Zoom Weekly Slot'),undefined,'an Extra never asks for a Weekly Slot');
   runtime.select(tree,'Select Teacher').props.onValueChange('qa-ngck');tree=runtime.draw();await elements(tree).find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
-  const payload=runtime.requests.find(row=>row.body?.action==='submit').body;assert.equal(payload.originalLessonId,'');assert.equal(payload.classSlotId,'qa-fixed-slot');assert.equal(payload.originalProviderAccountKey,'');assert.equal(payload.originalMeetingId,'');
+  const payload=runtime.requests.find(row=>row.body?.action==='submit').body;assert.equal(payload.originalLessonId,'');assert.equal('classSlotId' in payload,false);assert.equal(payload.originalProviderAccountKey,'');assert.equal(payload.originalMeetingId,'');
 });
 
 test('disabled actual Zoom Schedule component hides Import and booking controls and issues no schedule request',async t=>{
@@ -133,7 +133,11 @@ test('Replacement type/source changes preserve independently selected Teacher, d
 });
 
 test('Add Schedule opens the existing form without a slot, accepts manual times, and resets source/booking identity', async t => {
-  const h=await zoomRepairFixture(t),runtime=ui(h,null);
+  const h=await zoomRepairFixture(t);
+  // One Class, one Zoom meeting: both Zoom Weekly Slots point at the same account and Meeting ID.
+  await h.exec("UPDATE class_slot_provider_mappings SET provider_account_key='ZOOM_ACCOUNT_1',external_resource_id='zoom-series:5151:slot:qa-zoom-sibling-slot' WHERE slot_id='qa-zoom-sibling-slot'");
+  await h.exec("DELETE FROM zoom_class_mappings WHERE class_slot_id='qa-zoom-sibling-slot'");
+  const runtime=ui(h,null);
   let tree=await runtime.settle();
   const clickAdd=()=>elements(tree).find(node=>node.type==='Button'&&text(node)==='Add Schedule').props.onClick();
   clickAdd();tree=runtime.draw();
@@ -147,16 +151,16 @@ test('Add Schedule opens the existing form without a slot, accepts manual times,
   runtime.select(tree,'Select Teacher').props.onValueChange('qa-ngck');tree=runtime.draw();
   elements(tree).find(node=>node.type==='Input'&&node.props.type==='date').props.onChange({target:{value:h.deps.addDays(h.date,1)}});tree=runtime.draw();
   for(const [index,value] of [[0,'16:00'],[1,'17:00']]){elements(tree).filter(node=>node.type==='Input'&&node.props.type==='time')[index].props.onChange({target:{value}});tree=runtime.draw();}
-  runtime.select(tree,'Zoom Weekly Slot').props.onValueChange('qa-fixed-slot');tree=runtime.draw();
+  assert.equal(runtime.select(tree,'Zoom Weekly Slot'),undefined,'an Extra never asks for a Weekly Slot');
   await elements(tree).find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
   const payload=runtime.requests.find(row=>row.body?.action==='submit').body;
-  assert.equal(payload.lessonDate,h.deps.addDays(h.date,1));assert.equal(payload.startTime,'16:00');assert.equal(payload.endTime,'17:00');assert.equal(payload.originalLessonId,'');assert.equal(payload.classSlotId,'qa-fixed-slot');assert.equal(payload.originalMeetingId,'');
-  assert.ok(runtime.notices.some(([message])=>/submitted for approval/.test(message)));
+  assert.equal(payload.lessonDate,h.deps.addDays(h.date,1));assert.equal(payload.startTime,'16:00');assert.equal(payload.endTime,'17:00');assert.equal(payload.originalLessonId,'');assert.equal('classSlotId' in payload,false);assert.equal(payload.originalMeetingId,'');
+  assert.ok(runtime.notices.some(([message])=>/submitted for approval/.test(message)),JSON.stringify(runtime.notices));
   tree=runtime.draw();clickAdd();tree=runtime.draw();
   runtime.select(tree,'Class').props.onValueChange('qa-fixed');tree=runtime.draw();
   runtime.select(tree,'Select Teacher').props.onValueChange('qa-ngck');tree=runtime.draw();
   elements(tree).find(node=>node.type==='Input'&&node.props.type==='date').props.onChange({target:{value:h.deps.addDays(h.date,2)}});tree=runtime.draw();
-  runtime.select(tree,'Zoom Weekly Slot').props.onValueChange('qa-fixed-slot');tree=runtime.draw();
+  assert.equal(runtime.select(tree,'Zoom Weekly Slot'),undefined,'an Extra never asks for a Weekly Slot');
   await elements(tree).find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
   const second=runtime.requests.filter(row=>row.body?.action==='submit')[1].body;
   assert.notEqual(second.bookingId,payload.bookingId);

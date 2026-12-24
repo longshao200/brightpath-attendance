@@ -456,3 +456,42 @@ test('a Teaching Team Extra request is approved into a Teaching Team Extra with 
   assert.deepEqual({...lesson},{teacher_id:null,team_assignment:1,type:'EXTRA',status:'ACTIVE'});
   assert.equal(h.receipt('team').loan.status,'ON_LOAN');
 });
+
+// Owner decision 2026-12-23: an Extra asks for no Weekly Slot. One Class has one Zoom meeting, so the Extra
+// borrows the nearest Regular after it on that meeting, whichever Weekly Slot that Regular belongs to.
+function secondSlot(h, {sameMeeting = true, linked = true} = {}) {
+  h.sql.exec("INSERT INTO class_weekly_slots VALUES('s2','c','ACTIVE','ZOOM')");
+  if (!linked) return;
+  if (sameMeeting) h.sql.exec("INSERT INTO class_slot_provider_mappings VALUES('s2','ZOOM_ACCOUNT_1','zoom-series:5151:slot:s2','ZOOM','ACTIVE')");
+  else {
+    h.sql.exec("INSERT INTO class_slot_provider_mappings VALUES('s2','ZOOM_ACCOUNT_1','6262','ZOOM','ACTIVE')");
+    h.sql.exec("INSERT INTO zoom_class_mappings VALUES('s2','c','ZOOM_ACCOUNT_1','6262','host','LINKED')");
+  }
+}
+const extraRequest = {class_id:'c',lesson_date:'2026-12-15',start_time:'13:00',end_time:'14:30'};
+
+test('without a Weekly Slot, an Extra borrows the nearest later Regular across the Class meeting',async t=>{
+  const h=fixture(t);
+  secondSlot(h);
+  h.regular('18');
+  h.sql.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,platform_type) VALUES('16-12','c','s2','t','REGULAR','ACTIVE','2026-12-16','12:00','13:00','ZOOM')");
+  h.provider.occurrences.push({occurrence_id:'16-12',start_time:'2026-12-16T12:00:00+08:00',duration:60});
+  const series=await h.service.resolveExtraZoomSeries(h.db,'c',undefined,extraRequest);
+  assert.deepEqual(series,{slotId:'s2',account:'ZOOM_ACCOUNT_1',meetingId:'5151',hostId:'host'});
+  h.sql.prepare(`INSERT INTO zoom_booking_requests(id,class_id,teacher_id,lesson_type,status,lesson_date,start_time,end_time,provider_status)
+    VALUES('b','c','t','EXTRA','PENDING','2026-12-15','13:00','14:30','DISABLED')`).run();
+  await h.service.approveExtraZoomBooking(h.db,h.get("SELECT * FROM zoom_booking_requests WHERE id='b'"),'admin',series);
+  await h.process();
+  assert.equal(h.writes[0].occurrenceId,'16-12');
+  // An Extra after Wednesday's lesson moves on to the next one, on the other Weekly Slot.
+  assert.equal((await h.service.resolveExtraZoomSeries(h.db,'c',undefined,{...extraRequest,lesson_date:'2026-12-16',start_time:'15:00',end_time:'16:00'})).slotId,'s');
+});
+
+test('without a Weekly Slot, two different Zoom meetings block the Extra and an unlinked Zoom slot is left out',async t=>{
+  const blocked=fixture(t);
+  secondSlot(blocked,{sameMeeting:false});
+  await assert.rejects(blocked.service.resolveExtraZoomSeries(blocked.db,'c',undefined,extraRequest),/more than one Zoom meeting/);
+  const unlinked=fixture(t);
+  secondSlot(unlinked,{linked:false});
+  assert.equal((await unlinked.service.resolveExtraZoomSeries(unlinked.db,'c',undefined,extraRequest)).slotId,'s');
+});

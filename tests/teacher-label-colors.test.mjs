@@ -350,7 +350,11 @@ test('saved team order drives cards and lessons even with a stale owner', () => 
     assert.equal(display.lesson(row)[0].color.background, teachers.find(t=>t.id===first).label_color);
     assert.equal(display.lesson({...row,substitute_teacher_id:other})[0].id, other);
     for (const type of ['EXTRA','REPLACEMENT']) {
-      assert.equal(display.lesson({...row,type,team_assignment:1})[0].id, first);
+      const team = display.lesson({...row,type,team_assignment:1});
+      assert.equal(team.length, 1);
+      assert.equal(team[0].name, 'Teaching Team');
+      assert.equal(team[0].id, '');
+      assert.deepEqual(team[0].color, TEACHER_LABEL_FALLBACK);
       assert.equal(display.lesson({...row,type,team_assignment:0})[0].id, other);
     }
   }

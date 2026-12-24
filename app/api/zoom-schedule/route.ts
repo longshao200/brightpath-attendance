@@ -289,7 +289,7 @@ async function finishExtraBooking(booking: Row, user: User, submittedSlotId?: st
     const source = await db.prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_BOOKING_SOURCE' AND entity_id=? ORDER BY created_at DESC LIMIT 1").bind(booking.id).first<Row>();
     const slotId = submittedSlotId || (source ? clean(JSON.parse(String(source.metadata)).classSlotId) : "");
     try {
-      const series = await resolveExtraZoomSeries(db, String(booking.class_id), slotId || undefined);
+      const series = await resolveExtraZoomSeries(db, String(booking.class_id), slotId || undefined, booking);
       await approveExtraZoomBooking(db, booking, user.id, series);
       justApproved = true;
     } catch (error) {
@@ -496,7 +496,7 @@ async function handlePost(request: Request) {
       const teamAssignment = body.teamAssignment === true ? 1 : 0;
       const teacherId = teamAssignment ? null : clean(body.teacherId);
       if (!await selectedBookingTeacherAuthorized(classId, teacherId, teamAssignment)) return Response.json({ error: teamAssignment ? "This Class has no active saved Teaching Team member." : "Select an active saved Teaching Team member for this lesson." }, { status: 403 });
-      const extraSeries = type === "EXTRA" ? await resolveExtraZoomSeries(db, classId, clean(body.classSlotId) || undefined) : null;
+      const extraSeries = type === "EXTRA" ? await resolveExtraZoomSeries(db, classId, clean(body.classSlotId) || undefined, { lesson_date: lessonDate, start_time: startTime, end_time: endTime }) : null;
       const providerAccountKey = extraSeries?.account ?? requestedAccount(body.providerAccountKey);
       await verifyBookingCalendarCapabilities(db);
       const calendarSyncEnabled = lessonCalendarSyncRequested(body.calendarSyncEnabled) ? 1 : 0;
@@ -527,9 +527,10 @@ async function handlePost(request: Request) {
         if (type === "EXTRA") {
           const audit = await db.prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_BOOKING_SOURCE' AND entity_id=? ORDER BY created_at DESC LIMIT 1").bind(bookingId).first<Row>();
           const savedSlot = audit ? clean(JSON.parse(String(audit.metadata)).classSlotId) : "";
-          if (savedSlot && savedSlot !== extraSeries?.slotId) return Response.json({ error: "This request belongs to a different Weekly Slot." }, { status: 409 });
+          // The Weekly Slot is picked by the server (nearest Regular) unless an older client named one; a retry keeps the saved pick.
+          if (savedSlot && clean(body.classSlotId) && savedSlot !== extraSeries?.slotId) return Response.json({ error: "This request belongs to a different Weekly Slot." }, { status: 409 });
           if (user.role === "MAIN_ADMIN" && ["PENDING", "BOOKED"].includes(String(retriedRequest.status))) {
-            return finishExtraBooking({ ...retriedRequest, class_id: classId }, user, extraSeries?.slotId ?? undefined);
+            return finishExtraBooking({ ...retriedRequest, class_id: classId }, user, savedSlot || (extraSeries?.slotId ?? undefined));
           }
         }
         if (retriedRequest.status === "PENDING" || retriedRequest.status === "BOOKED") return Response.json({ ok: true, id: bookingId, status: retriedRequest.status, providerStatus: retriedRequest.provider_status, providerMeetingId: retriedRequest.provider_meeting_id, lessonId: retriedRequest.approved_lesson_id, retried: true });
