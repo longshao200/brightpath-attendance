@@ -101,6 +101,9 @@ export function CentreCalendar({ teachers, classes, upcoming, attendanceLessons,
     const id = String(row.id); const name = String(row.english_name ?? row.name ?? "Teacher");
     return { id, name, color: teacherColor?.(id) ?? NEUTRAL, count: weekLessons.filter((lesson) => lesson.teacher.id === id).length };
   });
+  // Teaching Team lessons belong to no single teacher, so they get their own filter row.
+  const teamLessons = weekLessons.filter((lesson) => lesson.teacher.name === "Teaching Team" && !lesson.teacher.id);
+  if (teamLessons.length) teacherOptions.push({ id: "", name: "Teaching Team", color: teamLessons[0].teacher.color, count: teamLessons.length });
   const shownTeachers = teacherOptions.filter((option) => !hiddenTeachers.has(option.id));
   const teacherSummary = shownTeachers.length === teacherOptions.length ? "All teachers" : shownTeachers.length === 0 ? "No teachers" : `${shownTeachers.length} of ${teacherOptions.length} teachers`;
   const toggleTeacher = (id: string) => setHiddenTeachers((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
