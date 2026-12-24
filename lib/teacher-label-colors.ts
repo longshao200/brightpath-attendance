@@ -112,8 +112,9 @@ export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[
   function lesson(row: Row): TeacherChip[] {
     if (row.substitute_teacher_id) return [chip(row.substitute_teacher_id, row.substitute_teacher_name)];
     const slot = slots.get(String(row.class_slot_id));
-    const oneOffTeam = row.type !== "REGULAR" && Number(row.team_assignment ?? 0) === 1;
-    if (oneOffTeam || (row.type === "REGULAR" && slot?.assignment_mode === "TEAM" && slot.class_id === row.class_id)) {
+    // A one-off Extra/Replacement taught by the whole team is labelled as the team, never as one member.
+    if (row.type !== "REGULAR" && Number(row.team_assignment ?? 0) === 1) return [chip(null, "Teaching Team")];
+    if (row.type === "REGULAR" && slot?.assignment_mode === "TEAM" && slot.class_id === row.class_id) {
       const members = team(row.class_id);
       if (members.length) return members;
       if (!row.teacher_id) return [chip(null, "Teaching Team")];
