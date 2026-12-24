@@ -110,7 +110,9 @@ test("recurring imports are unchanged next to one-time support", () => {
 
 test("one-time import is verified against the exact date and never creates a meeting", async () => {
   const sync = await read("lib/zoom-class-sync.ts");
-  assert.match(sync, /preview\.oneTime\s*\n?\s*\/\/[^\n]*\n\s*\? String\(slot\.startDate\) === String\(preview\.startDate\) && String\(slot\.endDate \?\? ""\) === String\(preview\.startDate\)/);
-  assert.match(sync, /\(preview\.oneTime && imported\.length !== 1\)/);
+  // A one-time meeting still imports only as one slot on its exact date; a
+  // weekly meeting takes every Zoom row on its account (QA 2026-12-24).
+  assert.match(sync, /const oneTimeFits = imported\.length === 1 &&[\s\S]*String\(slot\.startDate\) === String\(preview\.startDate\) && String\(slot\.endDate \?\? ""\) === String\(preview\.startDate\)/);
+  assert.match(sync, /\(preview\.oneTime && !oneTimeFits\)/);
   assert.doesNotMatch(await read("app/api/zoom-import/route.ts"), /createZoomMeeting/);
 });

@@ -5,7 +5,7 @@ import { deletedDates, planOccurrenceWork, workWindow } from "@/lib/zoom-shared-
 
 type Row = Record<string, unknown>;
 export type SharedSlotSpec = { slotId?: string; weekday: number; time: string; duration: number; startDate: string; endDate: string | null; was?: Array<[string, number]> };
-export type OverrideSpec = { time: string; duration: number; dates: string[]; slots: SharedSlotSpec[]; strays?: string[] };
+export type OverrideSpec = { time: string; duration: number; dates: string[]; slots: SharedSlotSpec[]; strays?: string[]; moved?: Record<string, Array<[string, number]>> };
 /** Saved after each successful run of a shared meeting (save or worker). */
 export type OverrideState = OverrideSpec & {
   classId: string; account: string; meetingId: string; hostId: string; anchorId?: string; through: string | null;

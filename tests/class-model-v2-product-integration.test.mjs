@@ -22,7 +22,8 @@ test("V2 Slot validation is enforced on the trusted server boundary", async () =
   const route = await read("app/api/app/route.ts");
   assert.match(route, /must end after it starts/);
   assert.match(route, /supports one Teacher/);
-  assert.match(route, /Duplicate identical Weekly Slots are not allowed/);
+  assert.match(route, /const duplicate = weeklySlotDuplicateError\(slots\);\s*if \(duplicate\) throw new Error\(duplicate\)/);
+  assert.match(await read("lib/weekly-slot-duplicates.mjs"), /Duplicate identical Weekly Slots are not allowed/);
   assert.match(route, /Weekly Slot IDs must be unique/);
   assert.match(route, /ON CONFLICT\(id\) DO UPDATE/);
   assert.match(route, /UPDATE class_weekly_slots SET status='DISABLED'/);

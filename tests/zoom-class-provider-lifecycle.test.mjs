@@ -9,7 +9,8 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 test("non-Zoom creation skips the provider while a Zoom Class requests one recurring meeting", async () => {
   const [route, sync, api] = await Promise.all([read("app/api/app/route.ts"), read("lib/zoom-class-sync.ts"), read("lib/zoom-api.ts")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
-  assert.match(add, /const zoomSync = importingExistingZoomMeeting[\s\S]*: hasV2ZoomSlots[\s\S]*await reconcileZoomClassSlots/);
+  // An Import is scheduled through the same slot sync as Add Class (QA 2026-12-24).
+  assert.match(add, /const zoomSync = hasV2ZoomSlots\s*\?\s*await reconcileZoomClassSlots/);
   assert.match(add, /platform\.platformType === "ZOOM"/);
   assert.match(add, /safeReconcileZoomClassMeeting/);
   assert.match(add, /hasV2ZoomSlots/);
@@ -76,7 +77,7 @@ test("provider mapping is written after creation and existing identity prevents 
 test("provider failures preserve BrightPath writes and expose retry status", async () => {
   const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
-  assert.ok(add.indexOf("INSERT INTO classes") < add.indexOf("const zoomSync = importingExistingZoomMeeting"));
+  assert.ok(add.indexOf("INSERT INTO classes") < add.indexOf("const zoomSync = hasV2ZoomSlots"));
   assert.match(route, /case "retry_zoom_class_setup"/);
   assert.match(page, /Zoom Meeting/);
   assert.match(page, /Select Zoom host to create meeting/);
