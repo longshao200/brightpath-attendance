@@ -180,26 +180,40 @@ function saveHarness(t) {
   return { ...h, request, complete, zoomWrites, inspections, syncRequests, setActor: user => { actor = user; } };
 }
 
-test('End Date-only save persists the date, keeps the Weekly Slot ID and makes zero Zoom write requests', async t => {
+// Method 1: every Zoom row follows its End Date on Zoom, so a Zoom row's End
+// Date is a Zoom change of that slot (same meeting). A non-Zoom row's End Date
+// never reaches the provider.
+test('a Zoom row End Date-only save persists the date, keeps the Weekly Slot ID and syncs only that slot', async t => {
   const h = saveHarness(t);
+  const meetingBefore = h.sqlite.prepare("SELECT external_resource_id FROM class_slot_provider_mappings WHERE id='mapping'").get().external_resource_id;
   const saved = await h.request(editBody([{ ...zoomSlot, endDate: '2026-12-31' }, siblingSlot]));
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   assert.equal(saved.body.classSaved, true);
+  assert.deepEqual(saved.body.changedZoomSlotIds, ['qa-slot']);
+  assert.equal(saved.body.zoomUnchanged, undefined);
+  await h.complete(saved.body);
+  assert.equal(h.syncRequests.length, 1);
+  assert.deepEqual(h.zoomWrites.map(([name, , , changed]) => [name, changed]), [['reconcileZoomClassSlots', ['qa-slot']]]);
+  const rows = h.sqlite.prepare("SELECT id,end_date FROM class_weekly_slots ORDER BY id").all().map(row => ({ ...row }));
+  assert.deepEqual(rows, [{ id: 'qa-sibling-slot', end_date: null }, { id: 'qa-slot', end_date: '2026-12-31' }]);
+  assert.equal(h.sqlite.prepare("SELECT external_resource_id FROM class_slot_provider_mappings WHERE id='mapping'").get().external_resource_id, meetingBefore, 'same meeting');
+  // Historical Attendance and its lesson are untouched.
+  assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status, 'ACTIVE');
+  assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS n FROM attendance_records").get().n, 2);
+});
+
+test('a non-Zoom row End Date-only save makes zero Zoom write requests', async t => {
+  const h = saveHarness(t);
+  const saved = await h.request(editBody([zoomSlot, { ...siblingSlot, endDate: '2026-12-31' }]));
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
   assert.deepEqual(saved.body.changedZoomSlotIds, []);
   assert.equal(saved.body.zoomSync, 'SKIPPED');
   assert.equal(saved.body.zoomUnchanged, true);
   const completed = await h.complete(saved.body);
   assert.equal(h.syncRequests.length, 0, 'sync_saved_class_zoom must not be requested');
   assert.deepEqual(h.zoomWrites, []);
-  assert.equal(completed.zoomSync, 'SKIPPED');
-  assert.doesNotMatch(classSaveNotice(completed), /Zoom (?:synced|updated|created|syncing)/i);
   assert.match(classSaveNotice(completed), /Zoom meeting unchanged/);
-  const rows = h.sqlite.prepare("SELECT id,end_date FROM class_weekly_slots ORDER BY id").all().map(row => ({ ...row }));
-  assert.deepEqual(rows, [{ id: 'qa-sibling-slot', end_date: null }, { id: 'qa-slot', end_date: '2026-12-31' }]);
-  assert.equal(h.sqlite.prepare("SELECT external_resource_id,status FROM class_slot_provider_mappings WHERE id='mapping'").get().status, 'ACTIVE');
-  // Historical Attendance and its lesson are untouched.
-  assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status, 'ACTIVE');
-  assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS n FROM attendance_records").get().n, 2);
+  assert.equal(h.sqlite.prepare("SELECT status FROM class_slot_provider_mappings WHERE id='mapping'").get().status, 'ACTIVE');
 });
 
 test('an actual Zoom schedule change still synchronizes through the existing flow', async t => {

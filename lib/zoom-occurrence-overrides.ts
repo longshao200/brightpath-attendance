@@ -33,6 +33,8 @@ export class StaleOverrideWork extends Error {
 
 export async function alignOccurrenceOverrides(account: ZoomProviderAccountKey, token: string, meetingId: number, spec: OverrideSpec, now: number, onRequest: () => void,
   size = SAVE_WINDOW, batch = BATCH, stillValid?: () => Promise<boolean>) {
+  // Nothing to move or delete (one time, no gaps): no read is needed.
+  if (!workWindow(spec, now, size).length) return { done: [] as string[], skipped: [] as string[], deleted: [] as string[], remaining: 0 };
   onRequest();
   let meeting = (await getZoomMeeting(account, token, meetingId)).data;
   const step = planOccurrenceWork(meeting, spec, now, size) as WorkStep, todo = step.tasks.slice(0, batch);

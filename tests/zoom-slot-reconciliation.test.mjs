@@ -424,10 +424,10 @@ test("a save waits for the worker's short lock instead of failing", async t => {
   assert.equal(synced.status,200,JSON.stringify(synced.body));
 });
 
-test("source wiring: route marks shared End Date changes, the reconciler never retires a shared meeting, the worker runs", async () => {
+test("source wiring: route marks every Zoom End Date change, the reconciler never retires a shared meeting, the worker runs", async () => {
   const [route,sync,worker,overrides]=await Promise.all(["../app/api/app/route.ts","../lib/zoom-class-sync.ts","../worker/index.ts","../lib/zoom-occurrence-overrides.ts"]
     .map(path=>readFile(new URL(path,import.meta.url),"utf8")));
-  assert.match(route,/sharesMeeting\(previous\) && String\(previous\.end_date \?\? ""\)\.slice\(0, 10\) !== String\(slot\.endDate \?\? ""\)/);
+  assert.match(route,/\|\| String\(previous\.end_date \?\? ""\)\.slice\(0, 10\) !== String\(slot\.endDate \?\? ""\)/);
   assert.match(route,/sharedAdditions\.set\(slot\.id, `zoom-share:\$\{meetingId\}:slot:\$\{slot\.id\}`\)/);
   assert.doesNotMatch(sync,/reconcileSharedZoomSlots|reconcileAddedZoomSlots/);
   assert.match(sync,/existing\.results\.filter\(\(row\) => !sharedMappings\.has\(row\) && !wantedIds\.has/);
@@ -706,4 +706,100 @@ test("midnight: a switch Zoom refuses is tried again after fifteen minutes, neve
 test("source wiring: the worker switches periods before aligning occurrences", async () => {
   const worker = await readFile(new URL("../worker/index.ts",import.meta.url),"utf8");
   assert.match(worker,/advanceSharedPeriods\(db\)[\s\S]*?\.then\(\(\) => maintainZoomOccurrenceOverrides\(db\)\)/);
+});
+
+// Method 1 for a Class with one Zoom row: the meeting holds lessons up to the
+// End Date (at most fifty), never the fixed fifty-week series.
+test("one row: a new meeting's first period runs to the End Date, at most fifty lessons", () => {
+  const now = Date.parse("2026-12-24T01:00:00Z"); // Thursday 09:00 in Malaysia
+  const slot = (endDate) => ({class_slot_id:"s",weekday:4,start_date:"2026-12-24",end_date:endDate,start_time:"15:30",end_time:"17:30"});
+  const short = sharedMeeting.newMeetingPeriod(slot("2027-03-25"), now);
+  assert.equal(short.dates.length,14);
+  assert.equal(short.dates[0],"2026-12-24");
+  assert.equal(short.through,"2027-03-25");
+  const year = sharedMeeting.newMeetingPeriod(slot("2027-12-16"), now);
+  assert.equal(year.dates.length,50);
+  assert.equal(year.through,"2027-12-02");
+  const open = sharedMeeting.newMeetingPeriod(slot(null), now);
+  assert.equal(open.dates.length,50);
+});
+
+async function oneRowClass(t) {
+  const h = await zoomRepairFixture(t);
+  const first = h.deps.addDays(h.today,1), weekday = date => new Date(date+"T00:00:00Z").getUTCDay();
+  await h.exec("UPDATE class_weekly_slots SET start_date=?,weekday=? WHERE id='qa-fixed-slot'",[first,weekday(first)]);
+  await h.exec("UPDATE lesson_instances SET lesson_date=? WHERE id IN ('qa-fixed-occ','qa-zoom-source')",[h.deps.addDays(h.today,-7)]);
+  const parent = h.meetings.get("ZOOM_ACCOUNT_1:5151");
+  parent.start_time = first+"T09:00:00+08:00";
+  parent.recurrence = {type:2,repeat_interval:1,weekly_days:String(weekday(first)+1),end_times:50};
+  parent.occurrences = Array.from({length:50},(_,i)=>({occurrence_id:"original-"+i,start_time:h.deps.addDays(first,7*i)+"T09:00:00+08:00",duration:60,status:"available"}));
+  const slots = await fixtureSlots(h);
+  return {h, parent, first, slots};
+}
+
+test("one row: shortening the End Date ends the same meeting there, no fifty-week series", async t => {
+  const {h, parent, first, slots} = await oneRowClass(t);
+  const endDate = h.deps.addDays(first,21);
+  h.calls.length = 0;
+  const saved = await editClass(h, slots.map(slot => slot.id === "qa-fixed-slot" ? {...slot,endDate} : slot));
+  assert.deepEqual(saved.body.changedZoomSlotIds,["qa-fixed-slot"]);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  const synced = await syncClass(h, saved.body.changedZoomSlotIds);
+  assert.equal(synced.status,200,JSON.stringify(synced.body));
+  assert.equal(seriesPatches(h).length,1);
+  assert.equal(posts(h).length,0);
+  assert.equal(meetingDeletes(h).length,0);
+  const future = parent.occurrences.filter(row => row.status !== "deleted" && localDate(row.start_time) >= first).map(row => localDate(row.start_time));
+  assert.deepEqual(future,[first,h.deps.addDays(first,7),h.deps.addDays(first,14),endDate]);
+  // Nothing left for the worker: one time, no gaps.
+  h.calls.length = 0;
+  const worker = compile(strip(overridesSource),{...sharedMeeting,...h.zoom},"return {maintainZoomOccurrenceOverrides};");
+  await worker.maintainZoomOccurrenceOverrides(h.db);
+  assert.equal(h.calls.length,0);
+});
+
+test("one row: an unchanged save sends nothing to Zoom", async t => {
+  const {h, slots} = await oneRowClass(t);
+  h.calls.length = 0;
+  const saved = await editClass(h, slots);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  if (saved.body.changedZoomSlotIds?.length) await syncClass(h, saved.body.changedZoomSlotIds);
+  assert.equal(h.calls.filter(call => ["PATCH","POST","DELETE"].includes(call.method)).length,0);
+});
+
+test("one row: Add Class creates one meeting up to the End Date and saves its period for the night switch", async t => {
+  const h = await zoomRepairFixture(t);
+  const start = h.deps.addDays(h.today,1), endDate = h.deps.addDays(start,63);
+  const created = await h.call("qa-admin","app",{action:"add_class",name:"QA One Row",subject:"Math",teacherIds:["qa-junwei"],startDate:start,startTime:"09:00",endTime:"10:00",calendarSyncEnabled:false,
+    weeklySlots:[{id:"qa-one",startDate:start,endDate,startTime:"09:00",endTime:"10:00",platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_1",assignmentMode:"FIXED",teacherIds:["qa-junwei"],status:"ACTIVE"}]});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  assert.equal(posts(h).length,1);
+  assert.equal(created.body.zoomSync,"MATCHED");
+  const meeting = [...h.meetings.values()].find(row => row.topic === "QA One Row · Math");
+  assert.equal(Number(meeting.recurrence.end_times),10);
+  assert.equal(localDate(meeting.occurrences.at(-1).start_time),endDate);
+  const row = (await h.exec("SELECT metadata FROM audit_logs WHERE action='ZOOM_OCCURRENCE_OVERRIDE' AND id LIKE ?",[`%:${meeting.id}`])).results[0];
+  const state = JSON.parse(String(row.metadata));
+  assert.equal(state.through,endDate);
+  assert.equal(state.meetingId,String(meeting.id));
+});
+
+test("one row: a year of lessons starts with fifty; at night the same meeting moves on to the rest", async t => {
+  const h = await zoomRepairFixture(t);
+  const start = h.deps.addDays(h.today,1), endDate = h.deps.addDays(start,7*51);
+  const created = await h.call("qa-admin","app",{action:"add_class",name:"QA Year",subject:"Math",teacherIds:["qa-junwei"],startDate:start,startTime:"09:00",endTime:"10:00",calendarSyncEnabled:false,
+    weeklySlots:[{id:"qa-year",startDate:start,endDate,startTime:"09:00",endTime:"10:00",platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_1",assignmentMode:"FIXED",teacherIds:["qa-junwei"],status:"ACTIVE"}]});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  const meeting = [...h.meetings.values()].find(row => row.topic === "QA Year · Math");
+  assert.equal(Number(meeting.recurrence.end_times),50);
+  const row = (await h.exec("SELECT id,metadata FROM audit_logs WHERE action='ZOOM_OCCURRENCE_OVERRIDE' AND id LIKE ?",[`%:${meeting.id}`])).results[0];
+  const state = JSON.parse(String(row.metadata));
+  assert.equal(state.through,h.deps.addDays(start,7*49));
+  // The fiftieth lesson has passed: the worker moves the same meeting on.
+  await h.exec("UPDATE audit_logs SET metadata=? WHERE id=?",[JSON.stringify({...state,through:h.deps.addDays(h.today,-1)}),row.id]);
+  h.calls.length = 0;
+  await h.sync.advanceSharedPeriods(h.db);
+  assert.equal(posts(h).length,0);
+  assert.equal(h.calls.filter(call => call.method==="PATCH" && call.path===`/v2/meetings/${meeting.id}` && !call.query).length,1);
+  assert.ok(JSON.parse(String((await h.exec("SELECT metadata FROM audit_logs WHERE id=?",[row.id])).results[0].metadata)).through > h.today);
 });
