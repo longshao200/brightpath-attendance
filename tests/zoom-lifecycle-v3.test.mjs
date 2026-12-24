@@ -354,7 +354,7 @@ for(const postgres of [false,true])for(const v3 of [false,true])test(`Teacher PE
  assert.deepEqual(f.meeting,f.initial);
  assert.deepEqual(writes(h).map(c=>c.method),['PATCH','PATCH']);
  assert.ok(writes(h).every(c=>c.query==='?occurrence_id=ZOOM_ACCOUNT_1-occ'));
- for(const call of writes(h))assert.deepEqual(Object.keys(call.body).sort(),['duration','start_time']);
+ for(const call of writes(h))assert.deepEqual(Object.keys(call.body).sort(),['duration','start_time','timezone']);
 });
 test('Teacher Submit → Admin Approve → Cancel Replacement tolerates Postgres microsecond timestamps in frozen snapshots',async t=>{
  const f=await setup(t,true),{h}=f;

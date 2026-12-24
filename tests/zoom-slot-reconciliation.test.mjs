@@ -615,4 +615,18 @@ test("Add Class with two Zoom rows on one account creates one meeting; the secon
   const refs = (await h.exec("SELECT slot_id,external_resource_id,status FROM class_slot_provider_mappings WHERE slot_id IN ('qa-new-tue','qa-new-wed') ORDER BY slot_id")).results.map(r => ({...r}));
   assert.deepEqual(refs,[{slot_id:"qa-new-tue",external_resource_id:meetingId,status:"ACTIVE"},{slot_id:"qa-new-wed",external_resource_id:`zoom-series:${meetingId}:slot:qa-new-wed`,status:"ACTIVE"}]);
   assert.equal(created.body.zoomSync,"MATCHED");
+  // Real Zoom reads an occurrence start_time as Malaysia wall-clock time: the
+  // Wednesday lesson must land at 13:30 local, not at 05:30 (its UTC clock).
+  const meeting = [...h.meetings.values()].find(m => String(m.id) === meetingId);
+  const malaysiaTime = iso => new Date(Date.parse(iso) + 8*3600000).toISOString().slice(11,16);
+  const wednesday = meeting.occurrences.find(row => localDate(row.start_time) === wed);
+  assert.ok(wednesday,"the Wednesday lesson is on the meeting");
+  assert.equal(malaysiaTime(wednesday.start_time),"13:30");
+  const moves = h.calls.filter(c => c.method === "PATCH" && /occurrence_id=/.test(c.query));
+  assert.ok(moves.length > 0,"the Wednesday lesson was moved to its own time");
+  for (const move of moves) {
+    const body = move.body;
+    assert.match(String(body.start_time),/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/,"local time, no Z");
+    assert.equal(body.timezone,"Asia/Kuala_Lumpur");
+  }
 });
