@@ -126,18 +126,17 @@ test('TeacherColorLabel renders the resolved color as inline style', () => {
   const { TeacherColorLabel, TeacherChips } = module('components/teacher-color-label.tsx', { '@/lib/teacher-label-colors': { teacherLabelColorFromHex } });
   const teachers = [{id:'a',english_name:'A',label_color:'#FF8A4C'},{id:'b',english_name:'B',label_color:'#51624A'}];
   const colors = buildTeacherLabelColorIndex(teachers);
-  const display = buildTeacherDisplay({teachers, weeklySlots:[{id:'s',class_id:'c',assignment_mode:'TEAM'}],
+  const display = buildTeacherDisplay({teachers, weeklySlots:[{id:'s',class_id:'c',assignment_mode:'TEAM'},{id:'fixed',class_id:'c',assignment_mode:'FIXED'}],
     classTeachers:['a','b','a'].map(teacher_id => ({class_id:'c',teacher_id}))}, id => teacherLabelColor(colors,id));
   const row = {type:'REGULAR',class_id:'c',class_slot_id:'s'};
-  assert.deepEqual(display.team('c').map(m=>m.id), ['a'], 'Class team exposes only the first saved Teacher');
   const members = display.lesson(row);
-  assert.deepEqual(members.map(m=>m.id), ['a']);
+  assert.deepEqual(members.map(m=>m.name), ['Teaching Team']);
   const html = renderToStaticMarkup(createElement(TeacherChips,{members,compact:true}));
-  assert.match(html,/background-color:#FF8A4C/);
-  assert.doesNotMatch(html,/background-color:#51624A|>B</);
+  assert.match(html,/>Teaching Team</);
+  assert.doesNotMatch(html,/background-color:#(51624A|FF8A4C)|>[AB]</);
   assert.equal(classTeacherStyle(members[0].color,members)['--class-stripe'],'none');
   for (const type of ['REGULAR','EXTRA','REPLACEMENT']) {
-    const assigned = {...row,type,teacher_id:'a'};
+    const assigned = {...row,type,teacher_id:'a',class_slot_id:'fixed'};
     assert.equal(display.lesson(assigned)[0].color.background,'#FF8A4C');
     assert.deepEqual(display.lesson({...assigned,substitute_teacher_id:'b'}).map(m=>m.name),['B']);
     assert.equal(display.lesson(assigned)[0].name,'A');
@@ -335,7 +334,7 @@ test('Class cards and Zoom Schedule share the same 78%-white teacher surface for
   assert.doesNotMatch(css, /zoom-teacher-surface \{\s*background-color: color-mix\([^\n]*54%/);
 });
 
-test('saved team order drives cards and lessons even with a stale owner', () => {
+test('saved team order drives Class cards; every team lesson is labelled Teaching Team even with a stale owner', () => {
   const teachers = [{id:'trial', label_placeholder:true, label_color:'#BBDEFB'}, {id:'nc',label_color:'#FFF59D'}];
   const colors = buildTeacherLabelColorIndex(teachers);
   for (const first of ['trial','nc']) {
@@ -346,16 +345,15 @@ test('saved team order drives cards and lessons even with a stale owner', () => 
     }, id=>teacherLabelColor(colors,id));
     const row = {class_id:'c',class_slot_id:'s',type:'REGULAR',teacher_id:other};
     assert.equal(display.members('c')[0].id, first);
-    assert.equal(display.lesson(row)[0].id, first);
-    assert.equal(display.lesson(row)[0].color.background, teachers.find(t=>t.id===first).label_color);
+    assert.equal(display.members('c')[0].color.background, teachers.find(t=>t.id===first).label_color);
     assert.equal(display.lesson({...row,substitute_teacher_id:other})[0].id, other);
-    for (const type of ['EXTRA','REPLACEMENT']) {
-      const team = display.lesson({...row,type,team_assignment:1});
+    for (const type of ['REGULAR','EXTRA','REPLACEMENT']) {
+      const team = display.lesson({...row,type,team_assignment:type==='REGULAR'?0:1});
       assert.equal(team.length, 1);
       assert.equal(team[0].name, 'Teaching Team');
       assert.equal(team[0].id, '');
       assert.deepEqual(team[0].color, TEACHER_LABEL_FALLBACK);
-      assert.equal(display.lesson({...row,type,team_assignment:0})[0].id, other);
+      if (type !== 'REGULAR') assert.equal(display.lesson({...row,type,team_assignment:0})[0].id, other);
     }
   }
 });

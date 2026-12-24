@@ -105,20 +105,14 @@ export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[
     if (!roster.has(id)) roster.set(id, chip(id, member.teacher_name));
     teams.set(key, roster);
   }
-  function team(id: unknown): TeacherChip[] {
-    const first = teams.get(String(id))?.values().next().value;
-    return first ? [first] : [];
-  }
   function lesson(row: Row): TeacherChip[] {
     if (row.substitute_teacher_id) return [chip(row.substitute_teacher_id, row.substitute_teacher_name)];
     const slot = slots.get(String(row.class_slot_id));
-    // A one-off Extra/Replacement taught by the whole team is labelled as the team, never as one member.
-    if (row.type !== "REGULAR" && Number(row.team_assignment ?? 0) === 1) return [chip(null, "Teaching Team")];
-    if (row.type === "REGULAR" && slot?.assignment_mode === "TEAM" && slot.class_id === row.class_id) {
-      const members = team(row.class_id);
-      if (members.length) return members;
-      if (!row.teacher_id) return [chip(null, "Teaching Team")];
-    }
+    // A lesson taught by the whole team is labelled as the team, never as one member.
+    const teamLesson = row.type === "REGULAR"
+      ? slot?.assignment_mode === "TEAM" && slot.class_id === row.class_id
+      : Number(row.team_assignment ?? 0) === 1;
+    if (teamLesson) return [chip(null, "Teaching Team")];
     if (row.teacher_id) return [chip(row.teacher_id, row.teacher_name)];
     return [chip(null, row.teacher_name)];
   }
@@ -137,7 +131,7 @@ export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[
       .map(item => chip(item.teacher_id, item.teacher_name));
     return { team: false, teachers };
   }
-  return { team, lesson, members, slot };
+  return { lesson, members, slot };
 }
 
 /** Hard stops keep each teammate's exact HEX visible even on compact cards. */

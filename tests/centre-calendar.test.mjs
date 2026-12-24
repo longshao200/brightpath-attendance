@@ -35,10 +35,10 @@ const row = (id, overrides = {}) => ({
   occurrence_key: `occ-${id}`, class_id: id, teacher_id: `t-${id}`, lesson_date: '2026-12-23',
   start_time: '16:00', end_time: '17:30', type: 'REGULAR', occurrence_status: 'ACTIVE', ...overrides,
 });
-function render(upcoming, attendanceLessons = []) {
+function render(upcoming, attendanceLessons = [], extra = {}) {
   return renderToStaticMarkup(createElement(CentreCalendar, {
     teachers, classes, upcoming, attendanceLessons, weekStart: '2026-12-21', setWeekStart() {},
-    teacherColor: () => colors.teacherLabelColorFromHex('#3B82F6'),
+    teacherColor: () => colors.teacherLabelColorFromHex('#3B82F6'), ...extra,
   }));
 }
 const cards = (html) => [...html.matchAll(/<button\b[^>]*data-centre-lesson="([^"]+)"[^>]*>/g)];
@@ -67,6 +67,16 @@ test('a legacy substitute never replaces the responsible teacher on the card', (
   const html = render([row('a', { substitute_teacher_id: 'sub', substitute_teacher_name: 'Actual Substitute' })]);
   assert.match(html, />Teacher A<\/span>/);
   assert.doesNotMatch(html, /Actual Substitute/);
+});
+
+test('Teaching Team lessons show the team and get their own teacher filter row', () => {
+  const { lesson } = colors.buildTeacherDisplay({ teachers, classTeachers: [{ class_id: 'a', teacher_id: 't-a' }], weeklySlots: [{ id: 's', class_id: 'a', assignment_mode: 'TEAM' }] }, () => colors.teacherLabelColorFromHex('#3B82F6'));
+  const html = render([row('a', { class_slot_id: 's' }), row('b')], [], { lessonTeachers: lesson });
+  assert.match(html, /title="Class A [^"]* · Teaching Team"/);
+  const filters = [...html.matchAll(/<button\b[^>]*role="checkbox"[\s\S]*?<\/button>/g)].map(([tag]) => tag);
+  assert.match(filters.at(-1), />Teaching Team<\/span><span[^>]*>1<\/span>/);
+  assert.match(filters.find((tag) => tag.includes('Teacher A')), />0<\/span>/);
+  assert.doesNotMatch(render([row('b')], [], { lessonTeachers: lesson }), /Teaching Team/);
 });
 
 test('the calendar scrolls inside a bounded box with a sticky day header and a PNG capture source', () => {
