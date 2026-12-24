@@ -142,7 +142,7 @@ function harness(t, expiry = [{ classSlotId: 'qa-slot', providerAccountKey: 'ZOO
   return { ...h, request, complete, zoomWrites, inspections, syncRequests, lessons, history, setActor: user => { actor = user; } };
 }
 
-test('Main Admin sees how many future Regular Lessons the derived End Date will cancel; Save retires exactly those and nothing on Zoom', async t => {
+test('Main Admin sees how many future Regular Lessons the derived End Date will cancel; Save retires exactly those and syncs only that slot with Zoom', async t => {
   const h = harness(t);
   // Materialize the open-ended schedule (8 future Thursdays per slot).
   const initial = await h.request(editBody([zoomSlot, siblingSlot]));
@@ -181,11 +181,13 @@ test('Main Admin sees how many future Regular Lessons the derived End Date will 
   assert.equal(slots[1].endDate, undefined);
   const saved = await h.request(editBody(slots));
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
-  assert.equal(saved.body.zoomUnchanged, true);
-  assert.equal(saved.body.zoomSync, 'SKIPPED');
+  // Method 1: every Zoom row follows its End Date on Zoom, so the End Date is a
+  // Zoom change of that slot alone (the same meeting; Zoom already ends there).
+  assert.equal(saved.body.zoomUnchanged, undefined);
+  assert.deepEqual(saved.body.changedZoomSlotIds, ['qa-slot']);
   await h.complete(saved.body);
-  assert.equal(h.syncRequests.length, 0);
-  assert.deepEqual(h.zoomWrites, []);
+  assert.equal(h.syncRequests.length, 1);
+  assert.deepEqual(h.zoomWrites.map(write => [write[0], write[1], write[3]]), [['reconcileZoomClassSlots', 'qa-class', ['qa-slot']]]);
 
   const retired = h.lessons('qa-slot').filter(row => row.type === 'REGULAR' && row.status === 'CANCELLED');
   assert.equal(retired.length, 3, 'exactly the previewed count');
@@ -203,16 +205,18 @@ test('Main Admin sees how many future Regular Lessons the derived End Date will 
   assert.deepEqual(h.sqlite.prepare("SELECT id,end_date FROM class_weekly_slots ORDER BY id").all().map(row => ({ ...row })),
     [{ id: 'qa-sibling-slot', end_date: null }, { id: 'qa-slot', end_date: expiryDate }]);
   assert.deepEqual({ ...h.sqlite.prepare("SELECT slot_id,provider_account_key,external_resource_id,status FROM class_slot_provider_mappings").get() },
-    { slot_id: 'qa-slot', provider_account_key: 'ZOOM_ACCOUNT_1', external_resource_id: '987654321', status: 'ACTIVE' });
+    // Same meeting; the changed slot waits for Zoom's read-back (the sync is stubbed here).
+    { slot_id: 'qa-slot', provider_account_key: 'ZOOM_ACCOUNT_1', external_resource_id: '987654321', status: 'DISABLED' });
 
   // Reload: the saved date is now a configured End Date and is never re-derived or overwritten.
   const reloaded = [{ ...zoomSlot, endDate: expiryDate }, siblingSlot];
   assert.equal(applyZoomExpiryEndDates(reloaded, { 'qa-slot': { ...expiryBySlot['qa-slot'], expiryDate: addIsoDays(expiryDate, 7) } }, reloaded), reloaded);
+  const writesBefore = h.zoomWrites.length;
   const again = await h.request(editBody(reloaded));
   assert.equal(again.status, 200);
   // (An unchanged re-save keeps its existing Zoom sync semantics; the client was not asked to complete it here.)
   assert.equal(h.lessons('qa-slot').filter(row => row.status === 'CANCELLED').length, 3, 'idempotent');
-  assert.deepEqual(h.zoomWrites, []);
+  assert.equal(h.zoomWrites.length, writesBefore);
 });
 
 test('non-RELIABLE inspection results report no cancellation preview', async t => {

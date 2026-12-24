@@ -117,6 +117,7 @@ test('processor waits for COMPLETED and CLOSED, then publishes without another a
     runZoomRecordingChecks: async () => [],
     processApprovedZoomExtras: h.extra.processApprovedZoomExtras,
     maintainZoomOccurrenceOverrides: async () => {},
+    advanceSharedPeriods: async () => {},
     notifyApprovedZoomBooking: async (_db, _env, id) => published.push(id),
     captureUpdateRecipients: async () => null,
     publishCommittedUpdate: async () => {},

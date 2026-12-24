@@ -1270,20 +1270,13 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           FROM class_weekly_slots ws LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
           WHERE ws.class_id=? AND ws.status='ACTIVE'`).bind(classId).all<Record<string, unknown>>()).results : [];
         const previousById = new Map(previousSlots.map((slot) => [String(slot.id), slot]));
-        // A slot that shares its Zoom meeting with another slot follows its own
-        // End Date on Zoom too, so an End Date change there is a Zoom change.
-        const meetingOf = (row: Record<string, unknown>) => {
-          const reference = String(row.external_resource_id ?? "");
-          const series = /^zoom-series:(\d+):slot:/.exec(reference);
-          return row.platform_type === "ZOOM" ? `${String(row.provider_account_key)}:${series ? series[1] : /^\d+$/.test(reference) ? reference : `slot:${String(row.id)}`}` : null;
-        };
-        const sharesMeeting = (row: Record<string, unknown>) => String(row.external_resource_id ?? "").startsWith("zoom-series:")
-          || previousSlots.some(other => String(other.id) !== String(row.id) && meetingOf(other) !== null && meetingOf(other) === meetingOf(row));
+        // Every Zoom slot follows its End Date on Zoom (method 1: the meeting
+        // holds lessons up to the End Date), so an End Date change is a Zoom change.
         const changedZoomSlotIds = (slots ?? []).filter((slot) => {
           if (slot.status !== "ACTIVE" || slot.platformType !== "ZOOM") return false;
           const previous = previousById.get(slot.id);
           return !previous
-            || (sharesMeeting(previous) && String(previous.end_date ?? "").slice(0, 10) !== String(slot.endDate ?? ""))
+            || String(previous.end_date ?? "").slice(0, 10) !== String(slot.endDate ?? "")
             || Number(previous.weekday) !== slot.weekday
             || String(previous.start_date) !== slot.startDate
             || String(previous.start_time).slice(0, 5) !== slot.startTime.slice(0, 5)
@@ -1291,10 +1284,9 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
             || String(previous.platform_type) !== slot.platformType
             || String(previous.provider_account_key ?? "") !== String(slot.providerAccountKey ?? "");
         }).map((slot) => slot.id);
-        // For a slot with its own Zoom meeting, End Date governs BrightPath's
-        // Regular lesson window only: a save whose sole change is such an End
-        // Date never reaches the Zoom provider. (A shared slot's End Date change
-        // is counted in changedZoomSlotIds above.)
+        // A save whose sole change is the End Date of a non-Zoom slot never
+        // reaches the Zoom provider. (A Zoom slot's End Date change is counted in
+        // changedZoomSlotIds above.)
         const endDateOnlyChange = Boolean(slots) && changedZoomSlotIds.length === 0
           && text(body.name) === String(currentClass.name ?? "") && text(body.subject) === String(currentClass.subject ?? "")
           && (slots ?? []).length === previousSlots.length

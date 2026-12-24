@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { shouldReconcileZoomSlot } from "../lib/zoom-slot-reconciliation.mjs";
-import { planSharedMeeting, verifySharedSeries, planOccurrenceWork, workWindow, deletedDates } from "../lib/zoom-shared-meeting.mjs";
+import { planSharedMeeting, verifySharedSeries, planOccurrenceWork, workWindow, deletedDates, periodDue } from "../lib/zoom-shared-meeting.mjs";
 import { zoomRepairFixture } from "./support/zoom-repair-runtime.mjs";
 import { compile } from "./support/route-runtime.mjs";
 import { strip } from "./support/cross-account-runtime.mjs";
@@ -95,29 +95,31 @@ test("a weekday at another time joins the same meeting; the series keeps the anc
   assert.deepEqual(planOccurrenceWork(moved(both),saved(both),mon).tasks,[]);
 });
 
-test("each slot keeps its own End Date on Zoom: days after it are deleted one by one", () => {
+test("a slot that ends early ends the period: Zoom holds both weekdays until then, never days nobody teaches", () => {
   const short={...tue,end_date:"2027-01-12"};
   const plan=planSharedMeeting(tuesdaysOnly,owner,[short,wed],mon);
-  assert.equal(plan.through,"2027-02-24");
-  const after=["2027-01-19","2027-01-26","2027-02-02","2027-02-09","2027-02-16","2027-02-23"];
-  assert.deepEqual(workWindow(saved(plan),mon,Infinity),[...wednesdays,...after].sort());
-  const all=planOccurrenceWork(moved(plan),saved(plan),mon,Infinity);
-  assert.deepEqual(all.tasks.map(task=>[task.kind,task.date]),after.map(date=>["delete",date]));
-  const gone=zoom(plan.dates.filter(date=>!after.includes(date)).map(date=>wednesdays.includes(date)?[date,"09:00",60]:[date,"16:30"]),"3,4");
-  const done=planOccurrenceWork(gone,saved(plan),mon,Infinity);
-  assert.deepEqual(done.tasks,[]);
-  assert.deepEqual(deletedDates(saved(plan),done.done),after);
+  assert.deepEqual([plan.through,plan.weeklyDays,plan.dates.length],["2027-01-13","3,4",8]);
+  // Only this period's Wednesdays are moved; no Tuesday after the End Date is on Zoom.
+  assert.deepEqual(workWindow(saved(plan),mon,Infinity),wednesdays.filter(date=>date<="2027-01-13"));
+  assert.deepEqual(planOccurrenceWork(moved(plan),saved(plan),mon,Infinity).tasks.filter(task=>task.kind==="delete"),[]);
+  // After the period, the same meeting holds only the Wednesdays, at their own time.
+  const after=Date.parse("2027-01-14T00:05:00+08:00");
+  assert.equal(periodDue(saved(plan),Date.parse("2027-01-13T23:59:00+08:00")),false);
+  assert.equal(periodDue(saved(plan),after),true);
+  const next=planSharedMeeting(moved(plan),owner,[short,wed],after,saved(plan));
+  assert.deepEqual([next.meetingId,next.needsPatch,next.weeklyDays,next.time,next.through,next.dates.length],["8300",true,"4","09:00","2027-02-24",6]);
+  assert.deepEqual(workWindow(saved(next),after,Infinity),[]);
+  assert.equal(periodDue(saved(next),Date.parse("2027-02-25T00:05:00+08:00")),false); // nothing left
 });
 
-test("End Date changes: shortening a slot deletes its days, extending the latest one PATCHes the series range", () => {
+test("End Date changes: shortening a slot ends the period earlier, a day deleted earlier that runs again comes back", () => {
   const previous=saved(both);
   const shorter=planSharedMeeting(moved(both),owner,[{...tue,end_date:"2027-01-12"},wed],mon,previous);
-  assert.equal(shorter.needsPatch,false);
-  assert.ok(planOccurrenceWork(moved(both),saved(shorter),mon,Infinity).tasks.every(task=>task.kind==="delete"));
+  assert.deepEqual([shorter.needsPatch,shorter.through],[true,"2027-01-13"]);
+  // Extending one slot past the period does not move the series now; the worker continues it later.
   const longer=planSharedMeeting(moved(both),owner,[tue,{...wed,end_date:"2027-03-03"}],mon,previous);
-  assert.equal(longer.needsPatch,true);
-  // 03-02 is in range too: a Tuesday after the Tue End Date, deleted one by one.
-  assert.deepEqual([longer.through,longer.dates.length],["2027-03-03",22]);
+  assert.deepEqual([longer.needsPatch,longer.through],[false,"2027-02-24"]);
+  assert.equal(periodDue(saved(longer),Date.parse("2027-02-25T00:05:00+08:00")),true);
   // A day deleted earlier that runs again needs the series PATCH to bring it back.
   const restored=planSharedMeeting(moved(both),owner,[tue,wed],mon,{...previous,deleted:["2027-01-19"]});
   assert.equal(restored.needsPatch,true);
@@ -167,14 +169,24 @@ test("read-back names the field that differs; single-occurrence work never touch
   assert.ok(cancelled.skipped.includes("2026-12-30") && !cancelled.tasks.some(task=>task.date==="2026-12-30"));
 });
 
-test("planner limits: more than fifty dated lessons, and a one-time meeting", () => {
-  assert.throws(()=>planSharedMeeting(tuesdaysOnly,owner,[{...tue,end_date:"2027-12-28"},{...wed,end_date:"2027-12-29"}],mon),/unverified/);
+test("planner limits: more than fifty lessons are planned fifty at a time; one-time and no-fixed-time meetings convert", () => {
+  const long=[{...tue,end_date:"2027-12-28"},{...wed,end_date:"2027-12-29"}];
+  const fresh=planSharedMeeting({...tuesdaysOnly,occurrences:[]},owner,long,mon);
+  assert.deepEqual([fresh.dates.length,fresh.through],[50,"2027-06-09"]);
+  // An existing series keeps its end on a save; it is not cut and not refused.
+  const kept=planSharedMeeting(tuesdaysOnly,owner,long,mon);
+  assert.deepEqual([kept.dates.length,kept.through],[19,"2027-02-23"]);
+  assert.equal(periodDue(saved(kept),Date.parse("2027-02-24T00:05:00+08:00")),true);
   const open=planSharedMeeting(tuesdaysOnly,owner,[{...tue,end_date:null},{...wed,end_date:null}],mon);
   assert.equal(open.through,"2027-02-23"); // the open range keeps the existing horizon
   assert.equal(open.dates.length,19);
   const oneTime={id:8300,host_id:"host",join_url:"https://zoom.us/j/8300",type:2,topic:"BA · Math",timezone:"Asia/Kuala_Lumpur",start_time:"2026-12-22T08:30:00Z",duration:120};
   const converted=planSharedMeeting(oneTime,owner,[tue,wed],mon);
   assert.deepEqual([converted.needsPatch,converted.input.type,converted.input.startTime],[true,8,"2026-12-22T16:30:00"]);
+  // Type 3 (no fixed time) becomes the weekly series of the same meeting.
+  const noFixedTime={id:8300,host_id:"host",join_url:"https://zoom.us/j/8300",type:3,topic:"BA · Math",timezone:"Asia/Kuala_Lumpur",duration:60};
+  const type8=planSharedMeeting(noFixedTime,owner,[tue,wed],mon);
+  assert.deepEqual([type8.needsPatch,type8.meetingId,type8.input.type,type8.input.recurrence.weeklyDays,type8.dates.length],[true,"8300",8,"3,4",20]);
 });
 
 test("when every slot has ended there are zero future lessons: no series PATCH, each remaining occurrence is deleted", () => {
@@ -281,7 +293,7 @@ test("Edit Class removes the other slot: its weekday leaves the series and the m
   assert.ok(s.parent.occurrences.every(row => localTime(row.start_time)==="09:00"));
 });
 
-test("Edit Class changes only a shared slot's End Date: Zoom drops that slot's later days without a series PATCH", async t => {
+test("Edit Class changes only a shared slot's End Date: the period ends there, the same meeting keeps only the days taught", async t => {
   const s = await sharedClass(t), {h} = s;
   await s.runWorker();
   h.calls.length = 0;
@@ -293,8 +305,8 @@ test("Edit Class changes only a shared slot's End Date: Zoom drops that slot's l
   assert.deepEqual(saved.body.changedZoomSlotIds,["qa-wed"]);
   assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
   await s.runWorker();
-  assert.equal(seriesPatches(h).length,0);
-  assert.ok(occurrenceCalls(h,"DELETE").length > 0);
+  assert.equal(seriesPatches(h).length,1); // the series now ends with this period
+  assert.equal(occurrenceCalls(h,"DELETE").length,0); // no day nobody teaches was put on Zoom
   assert.deepEqual(secondDay(s).map(row => localDate(row.start_time)),[s.second,endDate]);
   assert.equal(meetingDeletes(h).length,0);
 });
@@ -381,13 +393,16 @@ test("worker deletes a day while the teacher extends the End Date: the save brin
   const s = await sharedClass(t), {h} = s;
   await s.runWorker();
   const all = secondDay(s).map(row => localDate(row.start_time));
-  const short = await editClass(h, await fixtureSlots(h, {"qa-wed":{endDate:s.second}}));
+  // A one-week gap on that weekday stays in the period; its day is deleted one by one.
+  const gap = await fixtureSlots(h, {"qa-wed":{endDate:h.deps.addDays(s.second,28)}});
+  gap.push({...gap.find(slot => slot.id === "qa-wed"),id:"qa-wed-2",startDate:h.deps.addDays(s.second,42),endDate:""});
+  const short = await editClass(h, gap);
   assert.equal((await syncClass(h, short.body.changedZoomSlotIds)).status,200);
   assert.ok(all.length - 1 > 5); // work left for the worker
   let extended = null;
   h.hook(async call => {
     if (extended || call.method!=="DELETE" || !call.query.includes("occurrence_id")) return;
-    extended = await editClass(h, await fixtureSlots(h, {"qa-wed":{endDate:""}}));
+    extended = await editClass(h, (await fixtureSlots(h, {"qa-wed":{endDate:""}})).filter(slot => slot.id !== "qa-wed-2"));
   });
   await workerFor(h)();
   h.hook(null);
@@ -409,10 +424,10 @@ test("a save waits for the worker's short lock instead of failing", async t => {
   assert.equal(synced.status,200,JSON.stringify(synced.body));
 });
 
-test("source wiring: route marks shared End Date changes, the reconciler never retires a shared meeting, the worker runs", async () => {
+test("source wiring: route marks every Zoom End Date change, the reconciler never retires a shared meeting, the worker runs", async () => {
   const [route,sync,worker,overrides]=await Promise.all(["../app/api/app/route.ts","../lib/zoom-class-sync.ts","../worker/index.ts","../lib/zoom-occurrence-overrides.ts"]
     .map(path=>readFile(new URL(path,import.meta.url),"utf8")));
-  assert.match(route,/sharesMeeting\(previous\) && String\(previous\.end_date \?\? ""\)\.slice\(0, 10\) !== String\(slot\.endDate \?\? ""\)/);
+  assert.match(route,/\|\| String\(previous\.end_date \?\? ""\)\.slice\(0, 10\) !== String\(slot\.endDate \?\? ""\)/);
   assert.match(route,/sharedAdditions\.set\(slot\.id, `zoom-share:\$\{meetingId\}:slot:\$\{slot\.id\}`\)/);
   assert.doesNotMatch(sync,/reconcileSharedZoomSlots|reconcileAddedZoomSlots/);
   assert.match(sync,/existing\.results\.filter\(\(row\) => !sharedMappings\.has\(row\) && !wantedIds\.has/);
@@ -629,4 +644,162 @@ test("Add Class with two Zoom rows on one account creates one meeting; the secon
     assert.match(String(body.start_time),/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/,"local time, no Z");
     assert.equal(body.timezone,"Asia/Kuala_Lumpur");
   }
+});
+
+// Method 1: a shared meeting holds one period of lessons at a time. When its
+// last date has passed and lessons continue, the worker moves the same meeting
+// on to the next period through the save's own reconcile.
+const overrideState = async h => {
+  const row = (await h.exec("SELECT id,metadata FROM audit_logs WHERE action='ZOOM_OCCURRENCE_OVERRIDE'")).results[0];
+  return {id: row.id, state: JSON.parse(String(row.metadata))};
+};
+const endPeriod = async h => {
+  const {id, state} = await overrideState(h);
+  await h.exec("UPDATE audit_logs SET metadata=? WHERE id=?",[JSON.stringify({...state,through:h.deps.addDays(h.today,-1)}),id]);
+};
+
+test("midnight: the period on Zoom is over, the worker moves the same meeting on to the next one", async t => {
+  const s = await sharedClass(t), {h} = s;
+  await s.runWorker();
+  // Nothing due: the worker reads only the database.
+  h.calls.length = 0;
+  await h.sync.advanceSharedPeriods(h.db);
+  assert.equal(h.calls.length,0);
+  await endPeriod(h);
+  await h.sync.advanceSharedPeriods(h.db);
+  assert.equal(seriesPatches(h).length,1);
+  assert.equal(posts(h).length,0);
+  assert.equal(meetingDeletes(h).length,0);
+  const {state} = await overrideState(h);
+  assert.equal(state.meetingId,"5151");
+  assert.ok(state.through > h.today);
+  assert.equal(s.parent.occurrences.length,50);
+  assert.deepEqual([...new Set((await h.identity()).results.map(row => String(row.zoom_meeting_id)))],["5151"]);
+  // Done: the next minute makes no request.
+  h.calls.length = 0;
+  await h.sync.advanceSharedPeriods(h.db);
+  assert.equal(h.calls.length,0);
+});
+
+test("midnight: a switch Zoom refuses is tried again after fifteen minutes, never on a new meeting", async t => {
+  const s = await sharedClass(t), {h} = s;
+  await s.runWorker();
+  await endPeriod(h);
+  h.fail(({method}) => method === "PATCH" ? {status:500} : null);
+  h.calls.length = 0;
+  await h.sync.advanceSharedPeriods(h.db);
+  const {state} = await overrideState(h);
+  assert.ok(Date.parse(state.nextAttemptAt) > Date.now() + 14 * 60000);
+  assert.equal(posts(h).length,0);
+  // Within the wait: no request at all.
+  h.calls.length = 0;
+  await h.sync.advanceSharedPeriods(h.db);
+  assert.equal(h.calls.length,0);
+  // After it: the same meeting moves on.
+  h.fail(null);
+  await h.sync.advanceSharedPeriods(h.db, Date.now() + 16 * 60000);
+  assert.equal(seriesPatches(h).length,1);
+  assert.equal(posts(h).length,0);
+  assert.ok((await overrideState(h)).state.through > h.today);
+});
+
+test("source wiring: the worker switches periods before aligning occurrences", async () => {
+  const worker = await readFile(new URL("../worker/index.ts",import.meta.url),"utf8");
+  assert.match(worker,/advanceSharedPeriods\(db\)[\s\S]*?\.then\(\(\) => maintainZoomOccurrenceOverrides\(db\)\)/);
+});
+
+// Method 1 for a Class with one Zoom row: the meeting holds lessons up to the
+// End Date (at most fifty), never the fixed fifty-week series.
+test("one row: a new meeting's first period runs to the End Date, at most fifty lessons", () => {
+  const now = Date.parse("2026-12-24T01:00:00Z"); // Thursday 09:00 in Malaysia
+  const slot = (endDate) => ({class_slot_id:"s",weekday:4,start_date:"2026-12-24",end_date:endDate,start_time:"15:30",end_time:"17:30"});
+  const short = sharedMeeting.newMeetingPeriod(slot("2027-03-25"), now);
+  assert.equal(short.dates.length,14);
+  assert.equal(short.dates[0],"2026-12-24");
+  assert.equal(short.through,"2027-03-25");
+  const year = sharedMeeting.newMeetingPeriod(slot("2027-12-16"), now);
+  assert.equal(year.dates.length,50);
+  assert.equal(year.through,"2027-12-02");
+  const open = sharedMeeting.newMeetingPeriod(slot(null), now);
+  assert.equal(open.dates.length,50);
+});
+
+async function oneRowClass(t) {
+  const h = await zoomRepairFixture(t);
+  const first = h.deps.addDays(h.today,1), weekday = date => new Date(date+"T00:00:00Z").getUTCDay();
+  await h.exec("UPDATE class_weekly_slots SET start_date=?,weekday=? WHERE id='qa-fixed-slot'",[first,weekday(first)]);
+  await h.exec("UPDATE lesson_instances SET lesson_date=? WHERE id IN ('qa-fixed-occ','qa-zoom-source')",[h.deps.addDays(h.today,-7)]);
+  const parent = h.meetings.get("ZOOM_ACCOUNT_1:5151");
+  parent.start_time = first+"T09:00:00+08:00";
+  parent.recurrence = {type:2,repeat_interval:1,weekly_days:String(weekday(first)+1),end_times:50};
+  parent.occurrences = Array.from({length:50},(_,i)=>({occurrence_id:"original-"+i,start_time:h.deps.addDays(first,7*i)+"T09:00:00+08:00",duration:60,status:"available"}));
+  const slots = await fixtureSlots(h);
+  return {h, parent, first, slots};
+}
+
+test("one row: shortening the End Date ends the same meeting there, no fifty-week series", async t => {
+  const {h, parent, first, slots} = await oneRowClass(t);
+  const endDate = h.deps.addDays(first,21);
+  h.calls.length = 0;
+  const saved = await editClass(h, slots.map(slot => slot.id === "qa-fixed-slot" ? {...slot,endDate} : slot));
+  assert.deepEqual(saved.body.changedZoomSlotIds,["qa-fixed-slot"]);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  const synced = await syncClass(h, saved.body.changedZoomSlotIds);
+  assert.equal(synced.status,200,JSON.stringify(synced.body));
+  assert.equal(seriesPatches(h).length,1);
+  assert.equal(posts(h).length,0);
+  assert.equal(meetingDeletes(h).length,0);
+  const future = parent.occurrences.filter(row => row.status !== "deleted" && localDate(row.start_time) >= first).map(row => localDate(row.start_time));
+  assert.deepEqual(future,[first,h.deps.addDays(first,7),h.deps.addDays(first,14),endDate]);
+  // Nothing left for the worker: one time, no gaps.
+  h.calls.length = 0;
+  const worker = compile(strip(overridesSource),{...sharedMeeting,...h.zoom},"return {maintainZoomOccurrenceOverrides};");
+  await worker.maintainZoomOccurrenceOverrides(h.db);
+  assert.equal(h.calls.length,0);
+});
+
+test("one row: an unchanged save sends nothing to Zoom", async t => {
+  const {h, slots} = await oneRowClass(t);
+  h.calls.length = 0;
+  const saved = await editClass(h, slots);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  if (saved.body.changedZoomSlotIds?.length) await syncClass(h, saved.body.changedZoomSlotIds);
+  assert.equal(h.calls.filter(call => ["PATCH","POST","DELETE"].includes(call.method)).length,0);
+});
+
+test("one row: Add Class creates one meeting up to the End Date and saves its period for the night switch", async t => {
+  const h = await zoomRepairFixture(t);
+  const start = h.deps.addDays(h.today,1), endDate = h.deps.addDays(start,63);
+  const created = await h.call("qa-admin","app",{action:"add_class",name:"QA One Row",subject:"Math",teacherIds:["qa-junwei"],startDate:start,startTime:"09:00",endTime:"10:00",calendarSyncEnabled:false,
+    weeklySlots:[{id:"qa-one",startDate:start,endDate,startTime:"09:00",endTime:"10:00",platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_1",assignmentMode:"FIXED",teacherIds:["qa-junwei"],status:"ACTIVE"}]});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  assert.equal(posts(h).length,1);
+  assert.equal(created.body.zoomSync,"MATCHED");
+  const meeting = [...h.meetings.values()].find(row => row.topic === "QA One Row · Math");
+  assert.equal(Number(meeting.recurrence.end_times),10);
+  assert.equal(localDate(meeting.occurrences.at(-1).start_time),endDate);
+  const row = (await h.exec("SELECT metadata FROM audit_logs WHERE action='ZOOM_OCCURRENCE_OVERRIDE' AND id LIKE ?",[`%:${meeting.id}`])).results[0];
+  const state = JSON.parse(String(row.metadata));
+  assert.equal(state.through,endDate);
+  assert.equal(state.meetingId,String(meeting.id));
+});
+
+test("one row: a year of lessons starts with fifty; at night the same meeting moves on to the rest", async t => {
+  const h = await zoomRepairFixture(t);
+  const start = h.deps.addDays(h.today,1), endDate = h.deps.addDays(start,7*51);
+  const created = await h.call("qa-admin","app",{action:"add_class",name:"QA Year",subject:"Math",teacherIds:["qa-junwei"],startDate:start,startTime:"09:00",endTime:"10:00",calendarSyncEnabled:false,
+    weeklySlots:[{id:"qa-year",startDate:start,endDate,startTime:"09:00",endTime:"10:00",platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_1",assignmentMode:"FIXED",teacherIds:["qa-junwei"],status:"ACTIVE"}]});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  const meeting = [...h.meetings.values()].find(row => row.topic === "QA Year · Math");
+  assert.equal(Number(meeting.recurrence.end_times),50);
+  const row = (await h.exec("SELECT id,metadata FROM audit_logs WHERE action='ZOOM_OCCURRENCE_OVERRIDE' AND id LIKE ?",[`%:${meeting.id}`])).results[0];
+  const state = JSON.parse(String(row.metadata));
+  assert.equal(state.through,h.deps.addDays(start,7*49));
+  // The fiftieth lesson has passed: the worker moves the same meeting on.
+  await h.exec("UPDATE audit_logs SET metadata=? WHERE id=?",[JSON.stringify({...state,through:h.deps.addDays(h.today,-1)}),row.id]);
+  h.calls.length = 0;
+  await h.sync.advanceSharedPeriods(h.db);
+  assert.equal(posts(h).length,0);
+  assert.equal(h.calls.filter(call => call.method==="PATCH" && call.path===`/v2/meetings/${meeting.id}` && !call.query).length,1);
+  assert.ok(JSON.parse(String((await h.exec("SELECT metadata FROM audit_logs WHERE id=?",[row.id])).results[0].metadata)).through > h.today);
 });
