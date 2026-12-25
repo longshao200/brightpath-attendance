@@ -306,3 +306,13 @@ for(const postgres of [true])test(`${postgres?'PostgreSQL':'SQLite'} system snap
  assert.equal((await h.exec('SELECT original_platform_type FROM zoom_booking_requests WHERE id=?',[pending.body.id])).results[0].original_platform_type,'OTHER');
  assert.deepEqual(writes(h),[]);
 });
+
+test('Remove restores the original Regular when Zoom gave it a new occurrence ID meanwhile, and not when it was moved',async t=>{
+ for(const moved of [false,true]){
+  const f=await setup(t),{h}=f;assert.equal((await f.replace()).status,201);const replacement=await f.replacementOf();
+  const original=f.meeting.occurrences[0];
+  if(moved)f.meeting.occurrences.push({...original,occurrence_id:'other'}),original.start_time=`${h.deps.addDays(h.date,3)}T09:00:00+08:00`;else original.occurrence_id='renumbered';
+  const removed=await f.remove(replacement.id);assert.equal(removed.status,200,JSON.stringify(removed));
+  assert.equal(removed.body.originalRestoreStatus,moved?'BLOCKED':'RESTORED');assert.equal((await row(h,'qa-zoom-source')).status,moved?'REPLACED':'ACTIVE');assert.deepEqual(writes(h),[]);
+ }
+});

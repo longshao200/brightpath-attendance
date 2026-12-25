@@ -1,6 +1,6 @@
 import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import type { ApplicationDatabase } from '@/lib/database';
-import { unchangedZoomReturn, captureZoomOccurrence, runZoomOccurrenceV3, zoomOccurrenceRows, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
+import { unchangedZoomReturn, captureZoomOccurrence, locateZoomOccurrence, runZoomOccurrenceV3, zoomOccurrenceRows, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
 import { currentMalaysiaDate } from '@/lib/regular-lesson-dates.mjs';
 import { workWindow } from '@/lib/zoom-shared-meeting.mjs';
 import { loanRules, loanSources, matchingSlot, noReplacement, saveSource } from '@/lib/zoom-extra-source';
@@ -238,7 +238,7 @@ async function findSource(db: ApplicationDatabase, booking: Row, series: Series,
       continue;
     }
     if (future && exact.length !== 1) return blocked('Multiple Zoom occurrences match the same Regular lesson.');
-    const resource: Resource = captureZoomOccurrence(provider, { ...series, joinUrl: provider.join_url, ...(meetingType && { meetingType, occurrenceId: '' }) },
+    const resource: Resource = locateZoomOccurrence(provider, { ...series, joinUrl: provider.join_url, ...(meetingType && { meetingType, occurrenceId: '' }) },
       before, previous?.resource.occurrenceId ?? "");
     if (!await read(db, occurrenceClaimKey(resource))) return { source, before, resource, pointer };
   }

@@ -519,3 +519,14 @@ test('the last lesson of the schedule has no row yet: the loan writes it, and wa
   assert.deepEqual([row.type,row.lesson_date,row.start_time,row.teacher_id],['REGULAR','2027-06-02','09:00','t']);
   assert.equal(h.receipt().sourceId,row.id);
 });
+test('the last lesson has a saved occurrence ID that Zoom replaced: the Extra borrows it under the new ID',async t=>{
+  const h=fixture(t);
+  h.regular('16');
+  h.provider.occurrences[0].occurrence_id='16-new';
+  h.sql.prepare("INSERT INTO audit_logs VALUES('zoom-v3-resource:16-09','admin','ZOOM_LIFECYCLE_V3','LESSON_INSTANCE','16-09',?)")
+    .run(JSON.stringify({resource:{account:'ZOOM_ACCOUNT_1',meetingId:'5151',hostId:'host',joinUrl:h.provider.join_url,occurrenceId:'16-old'},schedule:{startTime:'2026-12-16T09:00:00+08:00',duration:60},cancelled:false}));
+  await h.approve();
+  await h.process();
+  assert.deepEqual(h.writes.map(w=>w.occurrenceId),['16-new']);
+  assert.equal(h.receipt().resource.occurrenceId,'16-new');
+});

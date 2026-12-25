@@ -2,7 +2,7 @@ import { lessonPlatformTypeSql } from '@/lib/lesson-platform.mjs';
 import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import { getDb } from '@/lib/server-auth';
 import { createFreshZoomRestoreMeeting } from '@/lib/zoom-restore-provider';
-import { captureZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
+import { captureZoomOccurrence, locateZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
 import { zoomLifecycleV3Enabled, getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, deleteZoomMeetingOccurrence, updateZoomMeeting, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey } from '@/lib/zoom-api';
 
 type Row = Record<string, unknown>;
@@ -360,10 +360,9 @@ export async function executeZoomLifecycleV3(options: {kind: string; operationId
     await lock(state,actorId);
     try{
       // Read-only verification: neither Soft Cancel, its Restore, nor a keep-source Replacement Cancel may mutate Zoom.
-      const verified=captureZoomOccurrence(await getResourceMeeting(state.resource,previous),state.resource,state.before,state.resource.occurrenceId);
-      if(verified.occurrenceId!==state.resource.occurrenceId)return blocked('The exact original occurrence changed.');
+      const verified=locateZoomOccurrence(await getResourceMeeting(state.resource,previous),state.resource,state.before,state.resource.occurrenceId) as Resource;
       if(!await guard(state,authorized))return blocked('The exact Regular, permissions, Attendance or mapping changed.');
-      if(state.phase==='PREPARED')state=await save(state,{...state,phase:'VERIFIED',verifiedOccurrenceId:verified.occurrenceId});
+      if(state.phase==='PREPARED'||verified.occurrenceId!==state.resource.occurrenceId)state=await save(state,{...state,resource:verified,phase:'VERIFIED',verifiedOccurrenceId:verified.occurrenceId});
     }catch(error){
       await getDb().prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?").bind(JSON.stringify({owner:null}),lockKey(state.resource),JSON.stringify({owner:state.key})).run();
       throw error;
@@ -388,6 +387,7 @@ export async function executeZoomLifecycleV3(options: {kind: string; operationId
     await lock(state,actorId);
     const mutationState=state;
     try{state=await runZoomOccurrenceV3(mutationState,{
+      relocate:true,
       get:(resource: Resource)=>getResourceMeeting(resource,previous),guard:()=>guard(mutationState,authorized),save,
       mutate:async(resource:Resource,schedule:Schedule)=>{
         const token=await getZoomAccessToken(resource.account);
@@ -568,8 +568,11 @@ async function verifyZoomRegularOccurrence(lesson: Row) {
   if(pointer.cancelled)return blocked('The original Zoom occurrence was cancelled. It cannot be preserved for a Replacement.');
   const schedule=zoomV3Schedule(lesson);
   if(!same(pointer.schedule,schedule))return blocked('The original Regular schedule no longer matches its Zoom occurrence.');
-  const verified=captureZoomOccurrence(await getResourceMeeting(pointer.resource),pointer.resource,schedule,pointer.resource.occurrenceId||undefined);
-  return {resource:verified as Resource,schedule};
+  const meeting=await getResourceMeeting(pointer.resource);
+  const verified=locateZoomOccurrence(meeting,pointer.resource,schedule,pointer.resource.occurrenceId);
+  // Whether Zoom replaced a saved occurrence ID (it no longer lists it) instead of moving that lesson.
+  const renumbered=(occurrenceId: string)=>!meeting?.occurrences?.some(row=>String(row.occurrence_id)===occurrenceId);
+  return {resource:verified as Resource,schedule,renumbered};
 }
 
 async function withSeriesLock<T>(resource: Resource,owner: string,actorId: string,work: ()=>Promise<T>) {
@@ -684,14 +687,14 @@ export async function removeZoomSoftReplacement(replacementId: string,actorId: s
   const lockResource={account:receipt.resource.account,meetingId:receipt.resource.meetingId} as Resource;
   if(await zoomOccurrenceTimeBusy({account:receipt.resource.account,lesson:original,excludedLessonIds:[replacementId,original.id]}))
     throw new ZoomSoftReplacementBusy('The original Regular time is now booked on this Zoom account. Resolve the conflicting BrightPath booking before removing this Replacement.');
-  let verified: {resource: Resource; schedule: Schedule};
+  let verified: Awaited<ReturnType<typeof verifyZoomRegularOccurrence>>;
   try{verified=await verifyZoomRegularOccurrence(original);}
   catch(error){
     if(!(error instanceof ZoomV3Blocked)&&!(error instanceof ZoomApiError&&error.zoomCode===3001))throw error;
     return finishWithoutSource('REPLACEMENT_CANCELLED','BLOCKED',`Replacement cancelled. The original Zoom Regular could not be verified (${error instanceof Error?error.message:'unknown'}); no Zoom meeting was created. Retry Restore from Class Detail after checking the original occurrence.`);
   }
   const identityMatches=verified.resource.account===receipt.resource.account&&verified.resource.meetingId===receipt.resource.meetingId
-    &&verified.resource.hostId===receipt.resource.hostId&&(receipt.rescheduled===true||verified.resource.occurrenceId===receipt.resource.occurrenceId)&&same(verified.schedule,receipt.schedule);
+    &&verified.resource.hostId===receipt.resource.hostId&&(receipt.rescheduled===true||verified.resource.occurrenceId===receipt.resource.occurrenceId||verified.renumbered(receipt.resource.occurrenceId))&&same(verified.schedule,receipt.schedule);
   if(!identityMatches)return finishWithoutSource('REPLACEMENT_CANCELLED','BLOCKED','Replacement cancelled. The original Zoom meeting identity changed since the Replacement was created; no Zoom meeting was created. Review Class Detail.');
   return withSeriesLock(lockResource,softReplaceKey(replacementId),actorId,async()=>{
     if(await zoomOccurrenceTimeBusy({account:receipt.resource.account,lesson:original,excludedLessonIds:[replacementId,original.id]}))

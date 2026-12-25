@@ -457,3 +457,47 @@ test('uncertain same-account approval cannot fall through to cross-account creat
  const reconciled=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:f.body.bookingId,providerAccountKey:'ZOOM_ACCOUNT_1'});
  assert.equal(reconciled.status,200,JSON.stringify(reconciled));assert.equal(writes(h).length,1);
 });
+// Edit Class changes the weekly series and Zoom gives the same lessons new occurrence IDs.
+async function renumbered(t,postgres=false){
+ const f=await setup(t,postgres),{h}=f;
+ const booked=await h.call('qa-admin','zoom-schedule',f.body);assert.equal(booked.status,201,JSON.stringify(booked));
+ const undone=await f.cancel(booked.body.lessonId);assert.equal(undone.status,200,JSON.stringify(undone));assert.equal((await row(h,f.source.id)).status,'ACTIVE');
+ const pointer=async()=>JSON.parse((await h.exec('SELECT metadata FROM audit_logs WHERE id=?',[`zoom-v3-resource:${f.source.id}`])).results[0].metadata);
+ assert.equal((await pointer()).resource.occurrenceId,'ZOOM_ACCOUNT_1-occ');
+ f.meeting.occurrences=f.meeting.occurrences.map((item,index)=>({...item,occurrence_id:`new-${index}`}));
+ h.calls.length=0;
+ return {...f,pointer,regular:f.meeting.occurrences.find(item=>item.start_time.startsWith(h.date)||Date.parse(item.start_time)===Date.parse(`${h.date}T09:00:00+08:00`))};
+}
+for(const postgres of [false,true])test(`a Regular whose Zoom occurrence ID changed can be cancelled and restored (${postgres?'Postgres':'SQLite'})`,async t=>{
+ const f=await renumbered(t,postgres),{h}=f;
+ const cancelled=await f.cancel();assert.equal(cancelled.status,200,JSON.stringify(cancelled));assert.equal((await row(h,f.source.id)).status,'CANCELLED');
+ assert.equal((await f.pointer()).resource.occurrenceId,f.regular.occurrence_id);
+ f.regular.occurrence_id='newer';
+ const restored=await f.restore();assert.equal(restored.status,200,JSON.stringify(restored));assert.equal((await row(h,f.source.id)).status,'ACTIVE');
+ assert.equal((await f.pointer()).resource.occurrenceId,'newer');assert.deepEqual(writes(h),[]);
+});
+test('a Regular whose Zoom occurrence ID changed can be replaced and edited under its new ID',async t=>{
+ const f=await renumbered(t),{h}=f,id=f.regular.occurrence_id,others=structuredClone(f.meeting.occurrences.filter(item=>item!==f.regular));
+ const booked=await h.call('qa-admin','zoom-schedule',{...f.body,bookingId:crypto.randomUUID()});assert.equal(booked.status,201,JSON.stringify(booked));assert.equal(booked.body.providerMeetingId,'5151');
+ assert.deepEqual(writes(h).map(call=>[call.method,call.query]),[['PATCH',`?occurrence_id=${id}`]]);
+ assert.equal((await f.cancel(booked.body.lessonId)).status,200);assert.equal((await row(h,f.source.id)).status,'ACTIVE');
+ f.regular.occurrence_id='newer';h.calls.length=0;
+ const edited=await f.edit(f.source.id);assert.equal(edited.status,200,JSON.stringify(edited));
+ assert.deepEqual(writes(h).map(call=>call.query),['?occurrence_id=newer']);assert.deepEqual(f.meeting.occurrences.filter(item=>item!==f.regular),others);
+});
+test('a Cancel that was blocked by the old occurrence ID succeeds when pressed again',async t=>{
+ const f=await renumbered(t),{h}=f,time=f.regular.start_time;
+ f.regular.start_time=`${h.deps.addDays(h.date,3)}T09:00:00+08:00`;
+ assert.equal((await f.cancel()).status,409);assert.equal((await row(h,f.source.id)).status,'ACTIVE');
+ f.regular.start_time=time;
+ const cancelled=await f.cancel();assert.equal(cancelled.status,200,JSON.stringify(cancelled));assert.deepEqual(writes(h),[]);
+});
+for(const reason of ['two lessons at its time','no lesson at its time','another length','the old ID at another time','the old ID deleted'])test(`a changed occurrence ID is never guessed: ${reason}`,async t=>{
+ const f=await renumbered(t),{h}=f;
+ if(reason.startsWith('two'))f.meeting.occurrences.push({...f.regular,occurrence_id:'twin'});
+ if(reason.startsWith('no '))f.meeting.occurrences=f.meeting.occurrences.filter(item=>item!==f.regular);
+ if(reason==='another length')f.regular.duration=90;
+ if(reason.startsWith('the old ID'))f.meeting.occurrences.push({...f.regular,occurrence_id:'ZOOM_ACCOUNT_1-occ',...(reason.endsWith('deleted')?{status:'deleted'}:{start_time:`${h.deps.addDays(h.date,3)}T09:00:00+08:00`})});
+ const blocked=await f.cancel();assert.equal(blocked.status,409,JSON.stringify(blocked));assert.equal((await row(h,f.source.id)).status,'ACTIVE');
+ const replaced=await h.call('qa-admin','zoom-schedule',{...f.body,bookingId:crypto.randomUUID()});assert.notEqual(replaced.body.status,'BOOKED');assert.equal((await row(h,f.source.id)).status,'ACTIVE');assert.deepEqual(writes(h),[]);
+});

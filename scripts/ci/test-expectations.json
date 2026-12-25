@@ -578,8 +578,8 @@
       "todo": 0
     },
     "tests/lesson-platform-override.test.mjs": {
-      "tests": 36,
-      "passed": 36,
+      "tests": 37,
+      "passed": 37,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1898,8 +1898,8 @@
       "todo": 0
     },
     "tests/zoom-extra-loan.test.mjs": {
-      "tests": 31,
-      "passed": 31,
+      "tests": 32,
+      "passed": 32,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2042,8 +2042,8 @@
       "todo": 0
     },
     "tests/zoom-lifecycle-v3.test.mjs": {
-      "tests": 54,
-      "passed": 54,
+      "tests": 63,
+      "passed": 63,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
