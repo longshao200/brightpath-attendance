@@ -102,7 +102,7 @@ test('Edit Class wires auto-fill into the draft only; the old "(no End Date)" wa
   assert.match(dialog, /data\.user\.role === "MAIN_ADMIN" && initialSlots\.some\(\(slot\) => slot\.platformType === "ZOOM"\)/);
   assert.equal((dialog.match(/action: "edit_class"/g) ?? []).length, 1, 'persisted only by the normal Save');
   // Manual edits drop the derived marker.
-  assert.match(page, /update\(index, \{ endDate: event\.target\.value, endDateFromZoom: false \}\)/);
+  assert.match(page, /update\(index, \{ endDate: event\.target\.value, endDateFromZoom: false, endDateAuto: false \}\)/);
 });
 
 // ---------------------------------------------------------------------------

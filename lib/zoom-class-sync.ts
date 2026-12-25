@@ -9,7 +9,7 @@ import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZ
 import { validateZoomWeeklyMeeting, zoomSlotSeriesExpiry, zoomWeeklyRecurrence } from "@/lib/zoom-recurrence.mjs";
 import { isZoomResourceAbsent, removeExactZoomOccurrence, removeOwnedZoomMappings, removeFutureZoomOccurrences, zoomCleanupErrorCode, selectOccurrenceMapping } from "@/lib/zoom-class-lifecycle.mjs";
 import { shouldReconcileZoomSlot } from "@/lib/zoom-slot-reconciliation.mjs";
-import { newMeetingPeriod, periodDue, planSharedMeeting, verifySharedSeries } from "@/lib/zoom-shared-meeting.mjs";
+import { lessonsAfter, newMeetingPeriod, partOver, planSharedMeeting, verifySharedSeries } from "@/lib/zoom-shared-meeting.mjs";
 import { alignOccurrenceOverrides, OVERRIDE_ACTION, overrideKey, type OverrideSpec, type OverrideState } from "@/lib/zoom-occurrence-overrides";
 import { ZOOM_ACCOUNT_MIGRATION_ACTION, isOpenZoomAccountMigration, zoomAccountMigrationAgenda, zoomAccountMigrationId, zoomMigrationIssueSummary, zoomMigrationMeetingIssues, zoomScheduleIssues, TARRAN_OLD_ZOOM_MEETING, TARRAN_MISROUTED_ZOOM_MEETING } from "@/lib/zoom-account-migration.mjs";
 
@@ -620,13 +620,13 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
     if (!patched) {
       plan = planSharedMeeting(before,mapping,all,now,previous);
       if (plan.needsPatch && plan.input) {
-        // A series PATCH regenerates every future occurrence of the period it
+        // A series PATCH regenerates every future occurrence of the dates it
         // writes (the lower layer); the upper layer is put back on top of it.
         // Published Extra loans, a Replacement still being booked, moved lessons
-        // and a lesson in progress on a date of this period own their occurrence
+        // and a lesson in progress on one of these dates own their occurrence
         // and block. A cancelled lesson and a booked Replacement's original do
         // not: their day is removed again right after the PATCH (below). Dates
-        // after the period are not on Zoom and never block. A substitute changes
+        // after the last one are not on Zoom and never block. A substitute changes
         // no Zoom occurrence. Lessons retired by a schedule edit (End Date,
         // removed slot) do not block.
         const loans = await db.prepare(`SELECT a.metadata FROM audit_logs a JOIN zoom_booking_requests b ON a.id='zoom-extra-move:'||b.id
@@ -706,7 +706,7 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
     // A series PATCH regenerates the occurrences: only this run's deletions count.
     const kept = patched ? [] : (previous?.deleted ?? []).filter(date => date >= today && spec.dates.includes(date));
     const state: OverrideState = {...spec,classId:String(mapping.class_id),account,meetingId,hostId:String(mapping.zoom_host_id),anchorId:plan.anchorId as string | undefined,
-      through:plan.through as string | null,done:result.done,skipped:result.skipped,deleted:[...new Set([...kept,...result.deleted])].sort(),checkedAt:null,nextAttemptAt:null};
+      whole:true,through:plan.through as string | null,done:result.done,skipped:result.skipped,deleted:[...new Set([...kept,...result.deleted])].sort(),checkedAt:null,nextAttemptAt:null};
     await assertFrame();
     // Guard every membership in the publishing transaction (the audit action
     // is NOT NULL; a stale frame aborts the entire batch).
@@ -766,11 +766,11 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
 
 const PERIOD_RETRY_MINUTES = 15;
 
-/** Worker step (every minute): a shared meeting holds one period of lessons at
- * a time. Once its last date has passed and a slot still has lessons, the same
- * meeting is moved on to the next period through the save's own reconcile
- * (lower layer first, then cancelled and replaced days removed again). Reads
- * only the database until a period is due. A run that cannot finish (a lesson
+/** Worker step (every minute), only for meetings last saved when Zoom held one
+ * part of the lessons at a time: once that part is over, all remaining lessons
+ * (at most fifty) are put on the same meeting through the save's own reconcile,
+ * once. Meetings saved since then hold every lesson and are never touched here.
+ * Reads only the database until a part is over. A run that cannot finish (a lesson
  * in progress, an Extra on the meeting, Zoom unavailable) is tried again after
  * fifteen minutes; the Meeting ID never changes. */
 export async function advanceSharedPeriods(db: ApplicationDatabase = getDb(), now = Date.now()) {
@@ -779,7 +779,7 @@ export async function advanceSharedPeriods(db: ApplicationDatabase = getDb(), no
     const raw = String(row.metadata);
     let state: OverrideState;
     try { state = JSON.parse(raw) as OverrideState; } catch { continue; }
-    if (!state?.classId || !periodDue(state, now) || (state.nextAttemptAt && Date.parse(state.nextAttemptAt) > now)) continue;
+    if (!state?.classId || !partOver(state, now) || (state.nextAttemptAt && Date.parse(state.nextAttemptAt) > now)) continue;
     const active = await db.prepare("SELECT 1 FROM classes WHERE id=? AND status='ACTIVE'").bind(state.classId).first();
     if (!active) continue;
     const actor = row.account_id ? String(row.account_id)
@@ -865,16 +865,16 @@ async function reconcileZoomClassSlotsOnce(classId: string, actedByAccountId: st
     const joined = (await db.prepare("SELECT id FROM audit_logs WHERE action='ZOOM_SHARE_MEMBER' AND id LIKE ?").bind(`zoom-share-member:${acct}:${meetingKey}:%`).all<Row>()).results
       .map(row => String(row.id).slice(`zoom-share-member:${acct}:${meetingKey}:`.length));
     const anchorGone = !members.some(slot => String(slot.class_slot_id) === String(mapping.class_slot_id));
-    // Every linked meeting, one Weekly Slot or several, holds one period of
-    // lessons up to the End Date (method 1); a single slot is never sent the
-    // fixed fifty-week series again.
+    // Every linked meeting, one Weekly Slot or several, holds the lessons
+    // up to the End Date; a single slot is never sent the fixed fifty-week
+    // series again.
     sharedMappings.add(mapping);
     const pendingPlan = await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(`zoom-share-plan:${acct}:${meetingKey}`).first();
     const dirty = additions.length > 0 || anchorGone || Boolean(pendingPlan) || mapping.reconciliation_state !== "MATCHED"
       || members.some(slot => slot.provider_mapping_status !== "ACTIVE")
       || joined.some(slotId => !members.some(slot => String(slot.class_slot_id) === slotId))
-      // The period on Zoom is over and lessons continue: move the same meeting on.
-      || (previous !== null && periodDue(previous, Date.now()))
+      // Saved when Zoom held one part of the lessons: that part is over, put the rest on.
+      || (previous !== null && partOver(previous, Date.now()))
       || (previous ? sharedFingerprint(previous.slots) !== sharedFingerprint(members.map(memberSpec))
         : members.some(slot => changedSlotIds?.includes(String(slot.class_slot_id)) && !joined.includes(String(slot.class_slot_id))));
     try {
@@ -952,8 +952,7 @@ async function reconcileZoomClassSlotsOnce(classId: string, actedByAccountId: st
         return { ok: false, providerAccountKey: account, classSlotId: slotId, failureReason: "This Weekly Schedule's Zoom account changed without a migration request. To migrate it, a Main Admin should set the original Zoom account, save, then select the new account and save again. The original meeting and association are retained." };
       }
       const token = await getZoomAccessToken(account);
-      // A new meeting holds its first period only (up to the End Date, at
-      // most fifty lessons); the worker moves it on when that period is over.
+      // A new meeting runs to the End Date, at most fifty lessons.
       const first = newMeetingPeriod(slot);
       const base = slotProviderInput(slot);
       const input = first.dates.length ? {...base, startTime: `${first.dates[0]}T${first.spec.time}:00`, recurrence: {...base.recurrence, endTimes: first.dates.length}} : base;
@@ -1002,9 +1001,8 @@ async function reconcileZoomClassSlotsOnce(classId: string, actedByAccountId: st
         await db.prepare("UPDATE class_slot_provider_mappings SET provider_account_key=?,external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM'")
           .bind(account, String(created.data.id), slotId).run();
         if (first.through) {
-          // The saved period lets the worker move this meeting on at night.
           const state: OverrideState = {time:first.spec.time,duration:first.spec.duration,dates:first.dates,slots:[first.spec] as OverrideSpec["slots"],strays:[],
-            classId,account,meetingId:String(created.data.id),hostId:host.id,anchorId:slotId,through:first.through,done:[],skipped:[],deleted:[],checkedAt:null,nextAttemptAt:null};
+            classId,account,meetingId:String(created.data.id),hostId:host.id,anchorId:slotId,whole:true,through:first.through,done:[],skipped:[],deleted:[],checkedAt:null,nextAttemptAt:null};
           await db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,?,'ZOOM_SERIES',?,?)
             ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata,account_id=excluded.account_id`)
             .bind(overrideKey(account,String(created.data.id)),actedByAccountId,OVERRIDE_ACTION,String(created.data.id),JSON.stringify(state)).run();
@@ -1190,6 +1188,14 @@ export async function commitZoomClassRestore(classId:string,actorId:string,prepa
   await db.batch(statements);
 }
 
+/** The saved meeting holds one part of its lessons (no `whole`) and more follow. */
+function holdsOnePart(metadata: string, expiryDate: string) {
+  try {
+    const state = JSON.parse(metadata) as OverrideState;
+    return !state.whole && Array.isArray(state.slots) && lessonsAfter(state, expiryDate);
+  } catch { return false; }
+}
+
 /** Explicit provider read. This is intentionally never called by schedule/page rendering. */
 export type ZoomSlotExpiryStatus = "RELIABLE" | "UNKNOWN" | "NOT_RECURRING" | "MEETING_MISSING" | "NOT_LINKED" | "UNAVAILABLE";
 export type ZoomSlotExpiryInspection = { classSlotId: string; providerAccountKey: string | null; meetingId: string | null; status: ZoomSlotExpiryStatus; expiryDate: string | null; source: string | null; reason: string | null };
@@ -1241,6 +1247,10 @@ export async function inspectZoomSlotSeriesExpiry(classId: string): Promise<Zoom
     const loaded = await load(target.account, target.meetingId);
     if (!loaded.meeting) return { ...base, status: loaded.status ?? "UNAVAILABLE", expiryDate: null, source: null, reason: loaded.reason ?? null };
     const expiry = zoomSlotSeriesExpiry(loaded.meeting, { weekday: target.weekday });
+    // A meeting that still holds only one part of its lessons ends on Zoom
+    // before the class does: its last date is not the slot's End Date.
+    const saved = await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action=?").bind(overrideKey(target.account, target.meetingId), OVERRIDE_ACTION).first<Row>();
+    if (expiry.expiryDate && saved && holdsOnePart(String(saved.metadata), expiry.expiryDate)) return { ...base, status: "UNKNOWN", expiryDate: null, source: null, reason: "SERIES_CONTINUES" };
     return { ...base, status: expiry.status as ZoomSlotExpiryStatus, expiryDate: expiry.expiryDate, source: expiry.source, reason: expiry.reason };
   }));
 }

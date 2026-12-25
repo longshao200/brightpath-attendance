@@ -69,7 +69,8 @@ class ZoomApiError extends Error { constructor(status, zoomCode = null) { super(
 
 async function inspectionHarness(t, meetings) {
   const sqlite = new DatabaseSync(':memory:'); t.after(() => sqlite.close());
-  sqlite.exec(`CREATE TABLE class_weekly_slots(id TEXT PRIMARY KEY,class_id TEXT,weekday INTEGER,status TEXT,platform_type TEXT,created_at TEXT,end_date TEXT);
+  sqlite.exec(`CREATE TABLE audit_logs(id TEXT PRIMARY KEY,account_id TEXT,action TEXT,entity_type TEXT,entity_id TEXT,metadata TEXT);
+    CREATE TABLE class_weekly_slots(id TEXT PRIMARY KEY,class_id TEXT,weekday INTEGER,status TEXT,platform_type TEXT,created_at TEXT,end_date TEXT);
     CREATE TABLE class_slot_provider_mappings(id TEXT,slot_id TEXT,provider TEXT,provider_account_key TEXT,external_resource_id TEXT,status TEXT);
     CREATE TABLE zoom_class_mappings(provider_account_key TEXT,zoom_meeting_id TEXT,class_id TEXT,class_slot_id TEXT,disposition TEXT,reconciliation_state TEXT);
     INSERT INTO class_weekly_slots VALUES ('mon','class',1,'ACTIVE','ZOOM','1',NULL),('wed','class',3,'ACTIVE','ZOOM','2','2026-11-25'),('fri','class',5,'ACTIVE','ZOOM','3',NULL),

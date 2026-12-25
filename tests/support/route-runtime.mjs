@@ -16,6 +16,10 @@ import * as attendanceRemoval from '../../lib/attendance-removal.ts';
 import * as googleMeet from '../../lib/google-meet.mjs';
 import * as sharedMeeting from '../../lib/zoom-shared-meeting.mjs';
 import { weeklySlotDuplicateError } from '../../lib/weekly-slot-duplicates.mjs';
+import { zoomWeeklyRuleError as weeklyRuleError } from '../../lib/zoom-weekly-rule.mjs';
+/** `on`: the Class was saved before rows on one Zoom account had to share one time and fifty lessons. */
+export const savedBeforeWeeklyRule={on:false};
+const zoomWeeklyRuleError=(...args)=>savedBeforeWeeklyRule.on?null:weeklyRuleError(...args);
 const overrideHelperSource=readFileSync(new URL('../../lib/zoom-occurrence-overrides.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 
 const restoreHelperSource=readFileSync(new URL('../../lib/zoom-restore-provider.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
@@ -34,6 +38,7 @@ export function compile(source, dependencies = {}, result = '') {
   dependencies = { retireAutoArchiveStatement, ...lessonPlatform, ...zoomAccountMigration, isZoomProviderAccountSelectable, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if(/weeklySlotDuplicateError/.test(source))dependencies={weeklySlotDuplicateError,...dependencies};
+  if(/zoomWeeklyRuleError/.test(source))dependencies={zoomWeeklyRuleError,...dependencies};
   if(/withTeacherLabelColor/.test(source))dependencies={withTeacherLabelColor,...dependencies};
   if(/normalizeGoogleMeetCode|googleMeetUrl/.test(source))dependencies={...googleMeet,...dependencies};
   if(/removeFinalizedAttendance|restoreRemovedAttendance|listRemovedAttendance/.test(source))dependencies={...attendanceRemoval,...dependencies};

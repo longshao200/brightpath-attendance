@@ -216,7 +216,7 @@ for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'}: le
   const original=await h.identity();
   // These are independent single-day meetings, not an incompletely linked multi-day import.
   for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])h.meetings.get(`${account}:5151`).recurrence.weekly_days=String(new Date(`${h.date}T00:00:00Z`).getUTCDay()+1);
-  const slots=[['qa-fixed-slot','ZOOM_ACCOUNT_1','09:00','10:00'],['qa-zoom-sibling-slot','ZOOM_ACCOUNT_2','12:00','13:00'],['qa-added-slot','ZOOM_ACCOUNT_1','18:00','19:00']].map(([id,providerAccountKey,startTime,endTime])=>({id,providerAccountKey,startTime,endTime,startDate:id==='qa-added-slot'?h.deps.addDays(h.date,1):h.date,platformType:'ZOOM',status:'ACTIVE',assignmentMode:'FIXED',teacherIds:['qa-ngck']}));
+  const slots=[['qa-fixed-slot','ZOOM_ACCOUNT_1','09:00','10:00'],['qa-zoom-sibling-slot','ZOOM_ACCOUNT_2','12:00','13:00'],['qa-added-slot','ZOOM_ACCOUNT_1','09:00','10:00']].map(([id,providerAccountKey,startTime,endTime])=>({id,providerAccountKey,startTime,endTime,startDate:id==='qa-added-slot'?h.deps.addDays(h.date,1):h.date,platformType:'ZOOM',status:'ACTIVE',assignmentMode:'FIXED',teacherIds:['qa-ngck']}));
   const saved=await h.call('qa-admin','app',{action:'edit_class',classId:'qa-fixed',name:'QA Zoom',subject:'Math',teacherId:'qa-junwei',teacherIds:['qa-junwei','qa-ngck'],startDate:h.date,weeklySlots:slots});
   assert.equal(saved.status,200,JSON.stringify(saved.body));
   assert.equal((await h.sync.reconcileZoomClassSlots('qa-fixed','qa-admin',saved.body.changedZoomSlotIds)).status,'MATCHED');

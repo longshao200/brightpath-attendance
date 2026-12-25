@@ -9,6 +9,8 @@ export type OverrideSpec = { time: string; duration: number; dates: string[]; sl
 /** Saved after each successful run of a shared meeting (save or worker). */
 export type OverrideState = OverrideSpec & {
   classId: string; account: string; meetingId: string; hostId: string; anchorId?: string; through: string | null;
+  /** The series holds every lesson (at most fifty), not one part of them. */
+  whole?: boolean;
   done: string[]; skipped: string[]; deleted: string[]; checkedAt?: string | null; nextAttemptAt?: string | null;
 };
 

@@ -4,6 +4,7 @@ import { createZoomSoftReplacement, removeZoomSoftReplacement, zoomSoftReplaceme
 import { activateLessonQr, deactivateLessonQr, resetLessonQr } from "@/lib/qr-reset";
 import { zoomImportOwnershipSelect, zoomImportDisposition } from "@/lib/zoom-import.mjs";
 import { weeklySlotDuplicateError } from "@/lib/weekly-slot-duplicates.mjs";
+import { zoomWeeklyRuleError } from "@/lib/zoom-weekly-rule.mjs";
 import { finalizeAttendanceStatements } from "@/lib/attendance-finalization";
 import { issueLessonQr, qrWindow } from "@/lib/lesson-qr";
 import { zoomV3LessonAction, zoomRegularSoftAction } from '@/lib/zoom-lifecycle-v3';
@@ -1089,6 +1090,8 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         const mutationId = text(body.mutationId);
         const classId = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(mutationId) ? mutationId : id();
         const slots = weeklySlotInputs(body.weeklySlots);
+        const zoomRule = zoomWeeklyRuleError(slots ?? []);
+        if (zoomRule) throw new Error(zoomRule);
         const requestedTeam = stringIds(body.teacherIds);
         const assignedTeacherId = user.role === "TEACHER" ? user.teacherId : text(body.teacherId) || requestedTeam[0] || slots?.flatMap((slot) => slot.teacherIds)[0] || null;
         if (user.role === "TEACHER" && !assignedTeacherId) throw new Response(JSON.stringify({ error: "Your Teacher profile is not active." }), { status: 403 });
@@ -1270,8 +1273,9 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           FROM class_weekly_slots ws LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
           WHERE ws.class_id=? AND ws.status='ACTIVE'`).bind(classId).all<Record<string, unknown>>()).results : [];
         const previousById = new Map(previousSlots.map((slot) => [String(slot.id), slot]));
-        // Every Zoom slot follows its End Date on Zoom (method 1: the meeting
-        // holds lessons up to the End Date), so an End Date change is a Zoom change.
+        const zoomRule = zoomWeeklyRuleError(slots ?? [], previousSlots.map((slot) => ({ id: slot.id, weekday: slot.weekday, startDate: slot.start_date, endDate: slot.end_date, startTime: slot.start_time, endTime: slot.end_time, platformType: slot.platform_type, providerAccountKey: slot.provider_account_key })));
+        if (zoomRule) return Response.json({ error: zoomRule }, { status: 400 });
+        // The Zoom meeting holds lessons up to the End Date, so an End Date change is a Zoom change.
         const changedZoomSlotIds = (slots ?? []).filter((slot) => {
           if (slot.status !== "ACTIVE" || slot.platformType !== "ZOOM") return false;
           const previous = previousById.get(slot.id);
