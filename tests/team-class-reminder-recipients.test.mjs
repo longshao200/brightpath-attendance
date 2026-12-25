@@ -85,3 +85,25 @@ test('reminderDeliveryKey only suffixes non-Class-Teacher recipients of TEAM occ
  assert.equal(key({occurrence_key:'instance:x',teacher_id:'a',recipient_teacher_id:'b',team_slot:true}),'instance:x:teacher:b');
  assert.equal(key({occurrence_key:'instance:x',teacher_id:'a',recipient_teacher_id:'a',team_slot:false}),'instance:x');
 });
+
+test('Class Reminders need at least one enrolled Student and resume once one is enrolled',async t=>{
+ const ticks=['2026-10-19T09:30:00Z','2026-10-19T09:55:00Z','2026-10-19T10:20:00Z'];
+ const h=await setup(t,{mode:'FIXED'});
+ const runAll=async()=>{let sent=0;for(const at of ticks)sent+=(await h.run(at)).sent;return sent;};
+ await h.exec("UPDATE enrolments SET status='INACTIVE' WHERE class_id='class'");
+ assert.equal(await runAll(),0,'only withdrawn enrolments: none of the three reminders is sent');
+ await h.exec("UPDATE enrolments SET status='ACTIVE' WHERE class_id='class'");
+ await h.exec("UPDATE students SET status='ARCHIVED' WHERE id IN (SELECT student_id FROM enrolments WHERE class_id='class')");
+ assert.equal(await runAll(),0,'an enrolment of a Student who is not active does not count');
+ assert.deepEqual(await h.ledger(),[],'a skipped reminder leaves no ledger row, so it can still be sent later');
+ await h.exec("UPDATE students SET status='ACTIVE' WHERE id=(SELECT MIN(student_id) FROM enrolments WHERE class_id='class')");
+ assert.equal(await runAll(),3,'one enrolled Student is enough');
+ assert.deepEqual(h.messages.map(m=>m.body.subject),['BrightPath — Class starts in 30 minutes','BrightPath — Class starts in 5 minutes','BrightPath — Class ends in 10 minutes']);
+});
+
+test('An empty Class sends no reminder for a TEAM lesson or a projected Regular occurrence',async t=>{
+ const h=await setup(t);await h.exec("DELETE FROM enrolments WHERE class_id='class'");
+ assert.equal((await h.run()).sent,0);
+ await h.exec("DELETE FROM lesson_instances WHERE id='lesson'");
+ assert.equal((await h.run()).sent,0);assert.equal(h.messages.length,0);
+});

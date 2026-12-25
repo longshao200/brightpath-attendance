@@ -101,6 +101,7 @@ export async function processDueReminders(db: ApplicationDatabase, configuration
   // A Regular occurrence of a Weekly Slot assigned to Teaching Team (TEAM) goes to every
   // active saved Teaching Team member; every other occurrence keeps c.teacher_id as before.
   // Substitute routing is intentionally unchanged.
+  // A Class with no ACTIVE enrolled Student gets no Class Reminder (owner decision 2026-12-25).
   const result = await db.prepare(`WITH dates AS (SELECT generate_series((?::timestamptz AT TIME ZONE 'Asia/Kuala_Lumpur')::date - 1, (?::timestamptz AT TIME ZONE 'Asia/Kuala_Lumpur')::date + 1, interval '1 day')::date AS lesson_date),
   explicit AS (SELECT 'instance:' || li.id AS occurrence_key, c.name AS class_name, li.lesson_date::text, li.start_time::text, li.end_time::text, li.type AS lesson_type, c.teacher_id, c.id AS class_id,
     ((li.type='REGULAR' AND EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.id=li.class_slot_id AND ws.class_id=c.id AND ws.assignment_mode='TEAM')) OR (li.type<>'REGULAR' AND li.team_assignment=1)) AS team_slot
@@ -111,6 +112,7 @@ export async function processDueReminders(db: ApplicationDatabase, configuration
   SELECT o.*, t.id AS recipient_teacher_id, t.english_name AS teacher_name, t.email AS teacher_email FROM (SELECT * FROM explicit UNION ALL SELECT * FROM regular) o
     JOIN teachers t ON (NOT o.team_slot AND t.id=o.teacher_id) OR (o.team_slot AND EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id=o.class_id AND ct.teacher_id=t.id))
     WHERE t.status='ACTIVE' AND t.email IS NOT NULL AND btrim(t.email) ~ '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'
+      AND EXISTS (SELECT 1 FROM enrolments e JOIN students st ON st.id=e.student_id WHERE e.class_id=o.class_id AND e.status='ACTIVE' AND st.status='ACTIVE')
     ORDER BY o.occurrence_key, (t.id=o.teacher_id) DESC, t.id`).bind(now.toISOString(), now.toISOString()).all<ReminderRecipient>();
   let sent = 0, failed = 0;
   // One email per address per occurrence, even if two Teacher records share an inbox.
