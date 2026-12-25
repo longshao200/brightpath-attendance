@@ -67,7 +67,7 @@ test('Teaching Team is refused when the Class has no active saved team member', 
 
 test('non-Zoom Teaching Team Replacement references its exact Regular and stores no single Teacher', async t => {
   const h = harness(t);
-  h.sqlite.exec('DELETE FROM attendance_records;DELETE FROM attendance_sessions;ALTER TABLE zoom_booking_requests ADD COLUMN approved_lesson_id TEXT');
+  h.sqlite.exec('DELETE FROM attendance_records;DELETE FROM attendance_sessions;');
   const result = await h.call({ action: 'schedule_lesson', classId: 'qa-class', type: 'REPLACEMENT', teamAssignment: true, originalOccurrenceId: 'qa-occurrence',
     originalOccurrenceDate: '2026-10-08', lessonDate: '2026-10-10', startTime: '10:00', endTime: '11:00', allowSimilar: true });
   assert.equal(result.status, 201, JSON.stringify(result.body));

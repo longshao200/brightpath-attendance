@@ -76,7 +76,7 @@ for(const provider of ['Calendar','Zoom'])test(`${provider} cancellation failure
  fail=false;assert.equal((await h.call(body)).status,200);assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='qa-occurrence'").get().status,'CANCELLED');assert.deepEqual(h.sqlite.prepare("SELECT * FROM lesson_instances WHERE id='qa-sibling'").get(),before);assert.equal(calls.length,2);
 });
 for(const platform of ['OTHER','ZOOM'])test(`${platform}: Replacement retains exact source; missing Zoom identity blocks cancellation while non-Zoom recovery is preserved`,async t=>{
- const h=harness(t);h.sqlite.exec('DELETE FROM attendance_records;DELETE FROM attendance_sessions;ALTER TABLE zoom_booking_requests ADD COLUMN approved_lesson_id TEXT');
+ const h=harness(t);h.sqlite.exec('DELETE FROM attendance_records;DELETE FROM attendance_sessions;');
  const body={action:'schedule_lesson',classId:'qa-class',type:'REPLACEMENT',teacherId:'alice',originalOccurrenceId:'qa-occurrence',originalOccurrenceDate:'2026-10-08',lessonDate:'2026-10-10',startTime:'10:00',endTime:'11:00',allowSimilar:true};
  assert.equal((await h.call(body)).status,201);assert.equal((await h.call({...body,startTime:'12:00',endTime:'13:00'})).status,409);
  const replacement=h.sqlite.prepare("SELECT * FROM lesson_instances WHERE type='REPLACEMENT'").get();assert.equal(replacement.replaces_lesson_id,'qa-occurrence');assert.equal(replacement.teacher_id,'alice');assert.equal(h.sqlite.prepare("SELECT teacher_id FROM lesson_instances WHERE id='qa-occurrence'").get().teacher_id,'bob');
@@ -97,7 +97,7 @@ test('crafted Add Schedule and Create Anyway never bypass Zoom booking and exact
 });
 
 test('legacy Zoom cancellation recovery requires both exact lesson and provider receipts; never mutates evidence',async t=>{
- const h=harness(t);h.sqlite.exec("ALTER TABLE zoom_booking_requests ADD COLUMN approved_lesson_id TEXT;INSERT INTO zoom_booking_requests(id,class_id,approved_lesson_id,status,provider_status) VALUES('booking','qa-class','qa-occurrence','CANCELLED','FAILED');UPDATE lesson_instances SET status='CANCELLED' WHERE id='qa-occurrence'");
+ const h=harness(t);h.sqlite.exec("INSERT INTO zoom_booking_requests(id,class_id,approved_lesson_id,status,provider_status) VALUES('booking','qa-class','qa-occurrence','CANCELLED','FAILED');UPDATE lesson_instances SET status='CANCELLED' WHERE id='qa-occurrence'");
  const body={action:'lesson_cancellation_state',classId:'qa-class',occurrenceId:'qa-occurrence',bookingId:'booking'};
  const before=h.sqlite.prepare('SELECT * FROM lesson_instances').all();assert.equal((await h.call(body)).body.cancellationConfirmed,false);
  h.sqlite.exec("UPDATE zoom_booking_requests SET provider_status='CANCELLED'");assert.equal((await h.call(body)).body.cancellationConfirmed,true);
