@@ -2,11 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { strip } from './support/cross-account-runtime.mjs';
-import { compile, olderExtraApprovals } from './support/route-runtime.mjs';
+import { compile } from './support/route-runtime.mjs';
 import { zoomRepairFixture } from './support/zoom-repair-runtime.mjs';
 
-// Extras approved before an Extra became one more lesson on the series: they still finish through the loan flow.
-olderExtraApprovals.on = true;
 const classId = 'qa-fixed';
 const sourceId = 'qa-zoom-source';
 const seriesLock = 'zoom-v3-lock:ZOOM_ACCOUNT_1:5151';

@@ -246,7 +246,9 @@ for (const loseResponse of [false,true]) test(`Edit Class shared slot extends on
   } else assert.equal(firstSync.status,200,JSON.stringify(firstSync.body));
   assert.deepEqual(await member(),{external_resource_id:"zoom-series:5151:slot:qa-added-shared",status:"ACTIVE"});
   assert.equal(parent.join_url,originalLink);
-  assert.equal(Date.parse(parent.occurrences.at(-1).start_time),Date.parse(last));
+  // No End Date: the same meeting gets all fifty lessons at once.
+  assert.equal(parent.occurrences.length,50);
+  assert.ok(Date.parse(parent.occurrences.at(-1).start_time)>Date.parse(last));
   assert.deepEqual(h.meetings.get("ZOOM_ACCOUNT_2:5151"),other);
   assert.equal(method(h,"PATCH").length,1);
   assert.equal(method(h,"POST").length,0);assert.equal(method(h,"DELETE").length,0);

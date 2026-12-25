@@ -54,7 +54,7 @@ test("normal Create Class editor owns imported draft Teachers, slots and final s
   assert.match(page, /WeeklyScheduleEditor/);
   assert.match(page, /Add another weekly time/);
   assert.match(page, /setClassSlots/);
-  assert.match(page, /submit\(\{ \.\.\.values,[\s\S]*weeklySlots: classSlots,[\s\S]*importSource/);
+  assert.match(page, /submit\(\{ \.\.\.values,[\s\S]*weeklySlots: savedSlots,[\s\S]*importSource/);
   assert.doesNotMatch(await read("components/zoom-import.tsx"), /method: "POST"|action: "add_class"/);
 });
 

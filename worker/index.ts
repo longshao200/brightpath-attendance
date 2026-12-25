@@ -231,8 +231,8 @@ const worker = {
     }).catch(() => console.error("scheduled_task_failed", { task: "zoom_extra_booking" })));
     // Shared meetings with slots at another time: keep the next five of those
     // occurrences moved. Reads Zoom only when a window date is not aligned yet.
-    // A shared meeting whose period on Zoom is over moves on to the next one
-    // first (same Meeting ID), then its single occurrences are aligned.
+    // A meeting that still holds one part of its lessons gets the rest first,
+    // once (same Meeting ID), then its single occurrences are aligned.
     if (env.ZOOM_ACCOUNT_ID || env.ZOOM_ACCOUNT_2_ACCOUNT_ID || env.ZOOM_ACCOUNT_3_ACCOUNT_ID || env.ZOOM_ACCOUNT_4_ACCOUNT_ID) ctx.waitUntil(advanceSharedPeriods(db)
       .catch(() => console.error("scheduled_task_failed", { task: "zoom_shared_period" }))
       .then(() => maintainZoomOccurrenceOverrides(db))

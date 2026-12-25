@@ -1,4 +1,3 @@
-import { syncUpperLessons } from '@/lib/zoom-class-sync';
 import { lessonPlatformTypeSql } from '@/lib/lesson-platform.mjs';
 import { notifyApprovedZoomBooking, notifyCancelledZoomBooking, notifyRejectedZoomBooking } from '@/lib/zoom-approval-email';
 import { withDatabaseTimings, withoutDatabaseTimings } from '@/lib/database-operation-timing';
@@ -299,13 +298,11 @@ async function finishExtraBooking(booking: Row, user: User, submittedSlotId?: st
   }
 
   let providerWarning: string | undefined;
-  let published = false, zoomWarning: string | undefined;
+  let published = false;
   try {
     const result = await processExtraZoomBooking(db, String(booking.id));
     if (result) {
       published = true;
-      // The lesson is saved; Zoom follows here, else the worker goes on every minute.
-      if (result.zoomPending && !await syncUpperLessons(result.classId, user.id)) zoomWarning = "Extra saved. Zoom is not updated yet; the system keeps trying by itself. The Zoom link stays the same.";
       waitUntil(syncLessonToGoogle(result.lessonId, { operation: "zoom_booking_approved" }).then(() => undefined));
       deferApprovalEmail(db, result.bookingId, result.joinUrl);
     }
@@ -319,23 +316,19 @@ async function finishExtraBooking(booking: Row, user: User, submittedSlotId?: st
   const current = await db.prepare("SELECT * FROM zoom_booking_requests WHERE id=?").bind(booking.id).first<Row>();
   return Response.json({ ok: true, id: booking.id, status: "BOOKED", lessonId: current?.approved_lesson_id,
     providerStatus: current?.provider_status, providerAccountKey: current?.provider_account_key, providerMeetingId: current?.provider_meeting_id,
-    awaitingOccurrence: !current?.provider_meeting_id, providerWarning, ...(zoomWarning && { zoomWarning }) }, { status });
+    awaitingOccurrence: !current?.provider_meeting_id, providerWarning }, { status });
 }
-
-const ZOOM_FOLLOWS='Replacement saved. Zoom is not updated yet; the system keeps trying by itself. The Zoom link stays the same.';
 
 async function finishReplacementBooking(booking: Row,user: User,status=200) {
   try{
     const result=await bookZoomReplacement(booking,user.id,()=>approvalOriginalLesson(booking),()=>selectedBookingTeacherAuthorized(String(booking.class_id),booking.teacher_id==null?null:String(booking.teacher_id),booking.team_assignment));
-    // The lesson is saved; Zoom follows here, else the worker goes on every minute.
-    const zoomSaved=!('zoomPending' in result&&result.zoomPending)||await syncUpperLessons(String(booking.class_id),user.id);
     if(!result.retried)waitUntil(withoutDatabaseTimings(async()=>{
       const started=performance.now();
       try{await syncLessonToGoogle(String(result.lessonId),{operation:'zoom_booking_approved'});}
       finally{console.info('brightpath_zoom_approval_calendar_timing',{duration_ms:Math.round(performance.now()-started),deferred:true});}
     }));
     if(result.status==='BOOKED')deferApprovalEmail(getDb(),String(booking.id));
-    return Response.json(zoomSaved?result:{...result,zoomWarning:ZOOM_FOLLOWS},{status});
+    return Response.json(result,{status});
   }catch(error){
     if(((error instanceof Error&&'code' in error&&error.code==='ZOOM_V3_BLOCKED')||await getDb().prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3:booking-${String(booking.id)}`).first()))return Response.json({ok:false,error:error instanceof Error?error.message:'Occurrence move is unverified; retry the same booking.',code:'ZOOM_V3_BLOCKED',id:booking.id,status:'PENDING',bookingSaved:true},{status:409});
     await getDb().prepare("UPDATE zoom_booking_requests SET provider_status='FAILED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(booking.id).run().catch(()=>undefined);

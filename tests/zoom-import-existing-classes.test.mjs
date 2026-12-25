@@ -112,7 +112,7 @@ test("Import has no separate Link endpoint or schedule mutation path", async () 
   assert.match(route, /action === "ignore"/);
   assert.doesNotMatch(route, /action === "link"|INSERT INTO class_weekly_slots/);
   assert.match(page, /classPrefill/);
-  assert.match(page, /weeklySlots: classSlots/);
+  assert.match(page, /weeklySlots: savedSlots/);
 });
 
 test("reviewed imports reuse the normal Class Model V2 editor and add_class save", async () => {
