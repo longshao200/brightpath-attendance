@@ -224,7 +224,7 @@ async function findSource(db: ApplicationDatabase, booking: Row, series: Series,
     // A one-off is lent only while no lifecycle pointer has been recorded for its Regular.
     if (meetingType === 2 && pointer) continue;
     const previous = pointer ? JSON.parse(pointer) : null;
-    if (future && previous && (!same(previous.schedule, before) || previous.resource.joinUrl !== provider.join_url
+    if (future && previous && (previous.resource.joinUrl !== provider.join_url
       || previous.resource.meetingType === 2)) continue;
     if (previous && (previous.cancelled || previous.softCancelled || previous.resource.account !== series.account
       || previous.resource.meetingId !== series.meetingId || previous.resource.hostId !== series.hostId || !previous.resource.occurrenceId)) continue;

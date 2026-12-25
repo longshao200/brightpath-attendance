@@ -92,9 +92,13 @@ async function currentMapping(resource: Resource,lesson: Row) {
   const predicate=mappingPredicate(resource,lesson);
   return Boolean(await getDb().prepare(`SELECT 1 WHERE ${predicate.sql}`).bind(...predicate.values).first());
 }
+// Edit Class gives a Regular its new weekly time in lesson_instances and in Zoom, not in its saved Zoom record. The lesson
+// row holds the time; Zoom must still show the lesson exactly there before anything changes.
+const followsWeekly=(lesson: Row,resource: Resource)=>lesson.type==='REGULAR'&&lesson.status!=='CANCELLED'&&resource.meetingType!==2;
 async function resolve(lesson: Row, allowRestored=false): Promise<Pointer> {
   const pointer=decode<Pointer>(await read(pointerKey(lesson.id)));
-  if(pointer){if(!await currentMapping(pointer.resource,lesson))return blocked('The current Class mapping no longer owns this original occurrence.');return pointer;}
+  if(pointer){if(!await currentMapping(pointer.resource,lesson))return blocked('The current Class mapping no longer owns this original occurrence.');
+    return !pointer.cancelled&&followsWeekly(lesson,pointer.resource)?{...pointer,schedule:zoomV3Schedule(lesson)}:pointer;}
   if(lesson.type!=='REGULAR')return blocked('This legacy Replacement has no verified V3 occurrence receipt.');
   const restoredRow=await getDb().prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(`zoom-restored-provider:${String(lesson.id)}`).first<Row>();
   if(restoredRow&&!allowRestored)return blocked('A legacy restored one-off cannot preserve an original recurring occurrence.');
@@ -325,6 +329,9 @@ export async function executeZoomLifecycleV3(options: {kind: string; operationId
   }
   if(state&&!same(state.payload,payload))return blocked('This operation ID belongs to a different lesson or schedule.');
   if(state?.phase==='PUBLISHED')return result(state,true);
+  // PREPARED: Zoom is untouched. An attempt saved with the lesson's old weekly time continues with its current one.
+  if(state?.phase==='PREPARED'&&['REPLACE','SOFT_CANCEL','CANCEL','EDIT'].includes(kind)&&followsWeekly(state.lesson,state.resource)&&!same(state.before,zoomV3Schedule(state.lesson)))
+    state=await save(state,{...state,before:zoomV3Schedule(state.lesson)});
   if(!state){
     if(!await authorized())return blocked('Current lesson permission denied.');
     const pointer=await resolve(lesson,kind==='SOFT_CANCEL'),before=pointer.schedule,after=zoomV3Schedule(target);

@@ -501,3 +501,37 @@ for(const reason of ['two lessons at its time','no lesson at its time','another 
  const blocked=await f.cancel();assert.equal(blocked.status,409,JSON.stringify(blocked));assert.equal((await row(h,f.source.id)).status,'ACTIVE');
  const replaced=await h.call('qa-admin','zoom-schedule',{...f.body,bookingId:crypto.randomUUID()});assert.notEqual(replaced.body.status,'BOOKED');assert.equal((await row(h,f.source.id)).status,'ACTIVE');assert.deepEqual(writes(h),[]);
 });
+// Edit Class also changed the lesson's own time; its saved Zoom record still names the old one.
+async function retimed(t,postgres=false){
+ const f=await renumbered(t,postgres),{h}=f;
+ await h.exec("UPDATE lesson_instances SET start_time='11:00',end_time='13:00' WHERE id=?",[f.source.id]);
+ Object.assign(f.regular,{start_time:`${h.date}T11:00:00+08:00`,duration:120});
+ assert.deepEqual((await f.pointer()).schedule,{startTime:`${h.date}T09:00:00+08:00`,duration:60});
+ return f;
+}
+for(const postgres of [false,true])test(`a Regular that Edit Class moved to a new time can be replaced and comes back to that time (${postgres?'Postgres':'SQLite'})`,async t=>{
+ const f=await retimed(t,postgres),{h}=f,id=f.regular.occurrence_id;
+ const booked=await h.call('qa-admin','zoom-schedule',{...f.body,bookingId:crypto.randomUUID()});assert.equal(booked.status,201,JSON.stringify(booked));assert.equal(booked.body.providerMeetingId,'5151');
+ assert.deepEqual(writes(h).map(call=>[call.method,call.query]),[['PATCH',`?occurrence_id=${id}`]]);
+ const undone=await f.cancel(booked.body.lessonId);assert.equal(undone.status,200,JSON.stringify(undone));
+ assert.equal(Date.parse(f.regular.start_time),Date.parse(`${h.date}T11:00:00+08:00`));assert.equal(f.regular.duration,120);
+ const saved=await row(h,f.source.id);assert.deepEqual([saved.status,String(saved.start_time).slice(0,5)],['ACTIVE','11:00']);
+});
+test('a Regular that Edit Class moved to a new time can be cancelled and restored',async t=>{
+ const f=await retimed(t),{h}=f;
+ const cancelled=await f.cancel();assert.equal(cancelled.status,200,JSON.stringify(cancelled));
+ assert.deepEqual((await f.pointer()).schedule,{startTime:`${h.date}T11:00:00+08:00`,duration:120});
+ const restored=await f.restore();assert.equal(restored.status,200,JSON.stringify(restored));assert.equal((await row(h,f.source.id)).status,'ACTIVE');assert.deepEqual(writes(h),[]);
+});
+test('a Replacement approval that was blocked with the old time succeeds when approved again',async t=>{
+ const f=await retimed(t),{h}=f,bookingId=crypto.randomUUID();
+ const pending=await h.call('ngck','zoom-schedule',{...f.body,bookingId});assert.equal(pending.body.status,'PENDING',JSON.stringify(pending));
+ const approve=()=>h.call('qa-admin','zoom-schedule',{action:'approve',bookingId});
+ const start=f.regular.start_time;f.regular.start_time=`${h.date}T12:00:00+08:00`;
+ assert.equal((await approve()).status,409,'Zoom does not show the lesson at its time');assert.deepEqual(writes(h),[]);
+ const key=`zoom-v3:booking-${bookingId}`,receipt=JSON.parse((await h.exec('SELECT metadata FROM audit_logs WHERE id=?',[key])).results[0].metadata);
+ assert.equal(receipt.phase,'PREPARED');
+ await h.exec('UPDATE audit_logs SET metadata=? WHERE id=?',[JSON.stringify({...receipt,before:{startTime:`${h.date}T09:00:00+08:00`,duration:60}}),key]);
+ f.regular.start_time=start;
+ const approved=await approve();assert.equal(approved.status,200,JSON.stringify(approved));assert.equal(writes(h).length,1);assert.equal((await row(h,f.source.id)).status,'REPLACED');
+});
