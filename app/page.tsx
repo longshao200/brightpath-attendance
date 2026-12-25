@@ -3240,7 +3240,6 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     else if (result.zoomCancellationWarning) showNotice([result.zoomCancellationWarning,result.calendarCleanupWarning].filter(Boolean).join(" "),result.calendarCleanupWarning?"error":"success");
     else if (result.originalRestoreStatus === "NOT_RESTORED" && result.originalRestoreWarning) showNotice(String(result.originalRestoreWarning));
     else if (result.originalRestoreWarning) showNotice(String(result.originalRestoreWarning), "error");
-    else if (result.zoomWarning) showNotice(String(result.zoomWarning));
     else if (payload.action === "reschedule_replacement") showNotice("Replacement rescheduled.");
     else if (result.originalRestoreStatus === "RESTORED") showNotice("Replacement cancelled. Original Regular restored.");
     else if (lifecycleNotice && !result.zoomCleanupWarning && result.zoomSync !== "FAILED") showNotice(lifecycleNotice, ["FAILED","PARTIAL_FAILED"].includes(String(result.calendarSync)) || result.calendarNotConnected || result.calendarCleanupWarning ? "error" : "success");

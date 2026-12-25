@@ -1,36 +1,19 @@
 import type { ApplicationDatabase } from "@/lib/database";
 import { deleteZoomMeetingOccurrence, getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, type ZoomProviderAccountKey } from "@/lib/zoom-api";
 import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
-import { deletedDates, layUpper, planOccurrenceWork, workWindow } from "@/lib/zoom-shared-meeting.mjs";
+import { deletedDates, planOccurrenceWork, workWindow } from "@/lib/zoom-shared-meeting.mjs";
 
 type Row = Record<string, unknown>;
 export type SharedSlotSpec = { slotId?: string; weekday: number; time: string; duration: number; startDate: string; endDate: string | null; was?: Array<[string, number]> };
-/** One occurrence a Replacement or an Extra placed on the meeting. */
-export type UpperOccurrence = { date: string; time: string; minutes: number; lesson?: boolean; kept?: boolean; need?: boolean };
-export type OverrideSpec = { time: string; duration: number; dates: string[]; slots: SharedSlotSpec[]; strays?: string[]; moved?: Record<string, Array<[string, number]>>; upper?: UpperOccurrence[] };
+export type OverrideSpec = { time: string; duration: number; dates: string[]; slots: SharedSlotSpec[]; strays?: string[]; moved?: Record<string, Array<[string, number]>> };
 /** Saved after each successful run of a shared meeting (save or worker). */
 export type OverrideState = OverrideSpec & {
   classId: string; account: string; meetingId: string; hostId: string; anchorId?: string; through: string | null;
-  done: string[]; skipped: string[]; deleted: string[]; filled?: boolean; checkedAt?: string | null; nextAttemptAt?: string | null;
+  done: string[]; skipped: string[]; deleted: string[]; checkedAt?: string | null; nextAttemptAt?: string | null;
 };
 
 export const OVERRIDE_ACTION = "ZOOM_OCCURRENCE_OVERRIDE";
 export const overrideKey = (account: string, meetingId: string) => `zoom-occurrence-override:${account}:${meetingId}`;
-/** A Replacement or an Extra changed the timetable and Zoom has to follow. Written in the
- * same transaction as the lesson, removed once Zoom shows it. `vacated`: places
- * on Zoom that lesson no longer uses. */
-export const UPPER_ACTION = "ZOOM_UPPER_PENDING";
-export const upperPendingKey = (account: string, meetingId: string) => `zoom-upper-pending:${account}:${meetingId}`;
-export type UpperPending = { classId: string; vacated: UpperOccurrence[]; nextAttemptAt?: string | null };
-/** The statement that saves this request, keeping what an earlier one still
- * waits for. The caller holds the meeting's lock. */
-export async function upperPendingStatement(db: ApplicationDatabase, actorId: string, meeting: { account: string; meetingId: string; classId: string }, vacated: UpperOccurrence[]) {
-  const key = upperPendingKey(meeting.account, meeting.meetingId);
-  const row = await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action=?").bind(key, UPPER_ACTION).first<Row>();
-  const pending: UpperPending = { classId: meeting.classId, vacated: [...(row ? (JSON.parse(String(row.metadata)) as UpperPending).vacated : []), ...vacated] };
-  return db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,?,'CLASS',?,?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata,account_id=excluded.account_id")
-    .bind(key, actorId, UPPER_ACTION, meeting.classId, JSON.stringify(pending));
-}
 const RETRY_MINUTES = 15;
 const RECHECK_HOURS = 12;
 /** The save does the next five tasks; the worker does the rest, five per run. */
@@ -76,56 +59,6 @@ export async function alignOccurrenceOverrides(account: ZoomProviderAccountKey, 
     if (todo.some(task => !result.done.includes(task.date))) throw new Error("zoom_occurrence_override_unverified");
   }
   return { done: result.done, skipped: result.skipped, deleted: deletedDates(spec, result.done) as string[], remaining: result.tasks.length };
-}
-
-/** What BrightPath put on top of the Regular series of this meeting, from today:
- * `upper` the occurrences of Replacements and Extras (`need`: Zoom must have
- * it); `gone` the days whose own occurrence is not needed (a replaced lesson, a
- * lesson restored on its own meeting, an old cancellation that deleted its Zoom
- * day); `away` every day that may be missing. A lesson cancelled in BrightPath
- * only, or replaced by a lesson that is not on Zoom, keeps its Zoom day. Reads
- * only the database. */
-export async function upperLayer(db: ApplicationDatabase, classId: string, account: string, meetingId: string, today: string, slots: SharedSlotSpec[]) {
-  const placed: UpperOccurrence[] = [], off = new Map<string, Set<string>>(), soft = new Map<string, Set<string>>();
-  type Placed = { startTime: string; duration: number };
-  type Resource = { account?: string; meetingId?: string; meetingType?: number };
-  const ours = (resource?: Resource) => resource?.account === account && String(resource?.meetingId) === meetingId && resource?.meetingType !== 2;
-  const place = (at: Placed, own: Partial<UpperOccurrence> = {}) => {
-    const local = new Date(Date.parse(at.startTime) + 8 * 3600000).toISOString();
-    if (local.slice(0, 10) >= today) placed.push({ date: local.slice(0, 10), time: local.slice(11, 16), minutes: Number(at.duration), ...own });
-  };
-  const lessons = (await db.prepare(`SELECT li.type,li.status,li.lesson_date,li.class_slot_id,p.metadata AS pointer,
-      EXISTS(SELECT 1 FROM audit_logs rp WHERE rp.id='zoom-restored-provider:'||li.id AND rp.action='ZOOM_RESTORE_PROVIDER') AS own_meeting,
-      EXISTS(SELECT 1 FROM audit_logs ra WHERE ra.action='CLASS_SCHEDULE_RETIREMENT' AND ra.entity_type='LESSON' AND ra.entity_id=li.id) AS retired,
-      EXISTS(SELECT 1 FROM lesson_instances rl JOIN audit_logs sr ON sr.id='zoom-soft-replace:'||rl.id AND sr.action='ZOOM_SOFT_REPLACE' WHERE rl.replaces_lesson_id=li.id AND rl.status!='CANCELLED') AS off_zoom_replacement
-    FROM lesson_instances li LEFT JOIN audit_logs p ON p.id='zoom-v3-resource:'||li.id AND p.action='ZOOM_LIFECYCLE_V3'
-    WHERE li.class_id=? AND li.type IN ('REGULAR','REPLACEMENT') AND li.lesson_date>=?`).bind(classId, today).all<Row>()).results;
-  for (const lesson of lessons) {
-    const pointer = lesson.pointer ? JSON.parse(String(lesson.pointer)) as { resource?: Resource; schedule: Placed; softCancelled?: boolean; keepSource?: boolean } : null;
-    const date = String(lesson.lesson_date).slice(0, 10), slotId = String(lesson.class_slot_id);
-    if (lesson.type === "REPLACEMENT") {
-      // A Replacement cancelled without its original coming back stays on Zoom.
-      if (pointer && ours(pointer.resource) && (lesson.status !== "CANCELLED" || pointer.keepSource)) place(pointer.schedule, lesson.status === "ACTIVE" ? { lesson: true } : { kept: true });
-      continue;
-    }
-    if (!slots.some(slot => slot.slotId === slotId)) continue;
-    const mark = (days: Map<string, Set<string>>) => days.set(date, (days.get(date) ?? new Set()).add(slotId));
-    if (lesson.status === "ACTIVE" && !Number(lesson.own_meeting)) continue;
-    if ((lesson.status === "CANCELLED" && pointer?.softCancelled && ours(pointer.resource)) || (lesson.status === "REPLACED" && Number(lesson.off_zoom_replacement))) mark(soft);
-    else if (lesson.status === "ACTIVE" || (["CANCELLED", "REPLACED"].includes(String(lesson.status)) && !Number(lesson.retired))) mark(off);
-  }
-  const extras = (await db.prepare(`SELECT a.action,a.metadata,li.status FROM audit_logs a JOIN zoom_booking_requests b ON a.id='zoom-extra-move:'||b.id
-    LEFT JOIN lesson_instances li ON li.id=b.approved_lesson_id
-    WHERE b.class_id=? AND a.action IN ('ZOOM_EXTRA_MOVE','ZOOM_EXTRA_LOAN','ZOOM_EXTRA_ADDED')`).bind(classId).all<Row>()).results;
-  for (const row of extras) {
-    const state = JSON.parse(String(row.metadata)) as { phase?: string; resource?: Resource; before: Placed; after: Placed; loan?: { status?: string } };
-    if (state.phase !== "PUBLISHED" || !ours(state.resource) || (state.loan && state.loan.status !== "ON_LOAN")) continue;
-    // An Extra added to the series is a lesson of the timetable like a Replacement: Zoom must have it while
-    // it is taught, and a cancelled one gives its place back. An older one owns a Regular's occurrence.
-    if (row.action !== "ZOOM_EXTRA_ADDED") place(state.after);
-    else if (row.status !== "CANCELLED") place(state.after, row.status === "ACTIVE" ? { lesson: true } : { kept: true });
-  }
-  return layUpper(slots, placed, off, soft) as { upper: UpperOccurrence[]; gone: Set<string>; away: string[] };
 }
 
 const minutesBetween = (start: unknown, end: unknown) =>
@@ -189,9 +122,7 @@ export async function maintainZoomOccurrenceOverrides(db: ApplicationDatabase, n
     try {
       if (!await unchanged()) continue;
       const token = await getZoomAccessToken(state.account);
-      // A Replacement or an Extra may have moved onto one of these days since the save.
-      const { upper } = await upperLayer(db, state.classId, state.account, state.meetingId, new Date(now + 8 * 3600000).toISOString().slice(0, 10), state.slots);
-      const result = await alignOccurrenceOverrides(state.account, token, Number(state.meetingId), { ...state, upper }, now, () => {}, Infinity, BATCH, unchanged);
+      const result = await alignOccurrenceOverrides(state.account, token, Number(state.meetingId), state, now, () => {}, Infinity, BATCH, unchanged);
       // Zoom's own read is the truth for every remaining date.
       next = { ...state, done: result.done, skipped: result.skipped, deleted: [...new Set([...(state.deleted ?? []), ...result.deleted])].filter(date => date >= new Date(now + 8 * 3600000).toISOString().slice(0, 10)).sort(),
         checkedAt: new Date(now).toISOString(), nextAttemptAt: null };

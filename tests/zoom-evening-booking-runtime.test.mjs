@@ -85,28 +85,23 @@ function harness(t, account = 'ZOOM_ACCOUNT_2', existing = ['17:00:00', '18:00:0
     ZOOM_ACCOUNT_2_ACCOUNT_ID: 'account-2', ZOOM_ACCOUNT_2_CLIENT_ID: 'fake-client-2', ZOOM_ACCOUNT_2_CLIENT_SECRET: 'fake-secret-2',
   }, ZoomTokenCache, fetch: fakeFetch }, 'return {getZoomAccessToken,resolveZoomMeetingHost,listZoomUsers,createZoomMeeting,getZoomMeeting,listZoomMeetings,deleteZoomMeeting,deleteZoomMeetingOccurrence,ZoomApiError,zoomLifecycleV3Enabled,patchZoomMeetingOccurrence};');
   const provider = compile(providerSource, { ...zoom, getDb: () => h.db }, 'return {createOrVerifyZoomBookingMeeting};');
-  const followed=[],sync={...compile(awaitSyncSource,{...h.deps,...zoom,...lifecycle},'return {removeZoomClassOccurrence};'),syncUpperLessons:async classId=>{followed.push(classId);return !failure;}};
+  const sync=compile(awaitSyncSource,{...h.deps,...zoom,...lifecycle},'return {removeZoomClassOccurrence};');
   const api = compile(apiSource, {
     ...h.deps, ...calendarDeps, ...zoom, ...provider, ...sync, ...scheduling, ...permissions, ...replacement, ...occupancy,
     ...zoomAccounts, attendanceSessionForOccurrence, zoomAttendanceState, notifyApprovedZoomBooking:async()=>{}, env: {}, requireUser: async () => auth, Date: FixtureDate,
   }, 'return {POST,GET};');
   async function post(body) { return api.POST(new Request('https://local.test/api/zoom-schedule', { method: 'POST', body: JSON.stringify(body) })); }
   return {
-    ...h, calls, meetings, followed, account, post,
+    ...h, calls, meetings, account, post,
     setTime(value) { now = Date.parse(value); },
     user(value) { auth = value; },
     submit(body = {}) { return post({ action: 'submit', teacherId:'alice', bookingId: crypto.randomUUID(), classId: 'qa-class', classSlotId:'qa-slot', type: 'EXTRA', lessonDate: date, startTime: '18:00', endTime: '19:00', providerAccountKey: account, ...body }); },
     async items() { const response = await api.GET(new Request(`https://local.test/api/zoom-schedule?weekStart=${date}`)); assert.equal(response.status, 200); return (await response.json()).items; },
   };
 }
-// An Extra gets the Class meeting's link at once, and Zoom is asked to follow the timetable (what is then sent
-// to Zoom is covered in zoom-slot-reconciliation). No Regular occurrence is moved and no meeting is created.
-function followsTimetable(h) {
-  assert.ok(h.calls.every(call => call.method !== 'PATCH' && (call.method !== 'POST' || call.path === '/oauth/token')));
-  assert.deepEqual(h.followed, ['qa-class']);
-  const booking = h.sqlite.prepare("SELECT b.*,li.lesson_date day,li.start_time began,li.end_time ended FROM zoom_booking_requests b JOIN lesson_instances li ON li.id=b.approved_lesson_id").get();
-  assert.deepEqual([booking.provider_status, booking.provider_meeting_id, booking.day], ['BOOKED', '9202', date]);
-  assert.deepEqual([booking.began.slice(0, 5), booking.ended.slice(0, 5)], ['18:00', '19:00']);
+function movedPayload(h) {
+  assert.ok(h.calls.every(call => call.method !== 'POST' || call.path === '/oauth/token'));
+  return JSON.parse(h.calls.find(call => call.method === 'PATCH' && call.path === '/v2/meetings/9202').body);
 }
 function uiBooking(h, items) {
   const form = { classId: 'qa-class', teacherId: 'alice', type: 'EXTRA' };
@@ -136,7 +131,8 @@ for (const account of ['ZOOM_ACCOUNT_1', 'ZOOM_ACCOUNT_2']) test(`6–7 pm UI �
   const ui = uiBooking(h, items); assert.equal(ui.drawer(), true); assert.equal(ui.form.startTime, '18:00'); assert.equal(ui.form.endTime, '19:00');
   assert.equal(ui.form.teacherId,''); ui.form.teacherId='alice';
   await ui.submit(); assert.equal(ui.drawer(), false, JSON.stringify(ui.notifications)); assert.deepEqual(ui.notifications, [['Zoom lesson scheduled.']]);
-  followsTimetable(h);
+  const payload = movedPayload(h); assert.equal(payload.duration, 60); assert.equal('recurrence' in payload, false);
+  assert.equal(payload.start_time, `${date}T18:00:00`); assert.equal(payload.timezone, 'Asia/Kuala_Lumpur');
   assert.equal(new URLSearchParams(h.calls[0].body).get('account_id'), account === 'ZOOM_ACCOUNT_1' ? 'account-1' : 'account-2');
   const saved = h.sqlite.prepare('SELECT * FROM zoom_booking_requests').get(); assert.equal(saved.status, 'BOOKED'); assert.equal(saved.provider_account_key, account); assert.equal(saved.provider_meeting_id, '9202');
   const lesson = h.sqlite.prepare("SELECT * FROM lesson_instances WHERE type='EXTRA'").get(); assert.equal(lesson.start_time, '18:00'); assert.equal(lesson.end_time, '19:00'); assert.equal(lesson.calendar_sync_enabled, 0);
@@ -158,26 +154,26 @@ test('Teacher 6–7 pm request reserves the account; approval rechecks seconds-f
   const response = await h.submit(); assert.equal(response.status, 201); const request = await response.json(); assert.equal(request.status, 'PENDING'); assert.equal(h.calls.length, 0);
   assert.equal((await h.submit({ startTime: '18:30', endTime: '19:30' })).status, 409);
   h.user(h.admin); assert.equal((await h.post({ action: 'approve', bookingId: request.id, providerAccountKey: h.account })).status, 200);
-  followsTimetable(h);
+  assert.equal(movedPayload(h).start_time, `${date}T18:00:00`); assert.equal(movedPayload(h).timezone, 'Asia/Kuala_Lumpur');
 });
-test('6–7 pm Replacement on a day the class already teaches uses that lesson\'s link: no second occurrence on Zoom', async t => {
+test('6–7 pm Replacement uses the same strict boundary check and preserves the exact original relationship', async t => {
   const h = harness(t);
   h.sqlite.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES ('original','qa-class','qa-slot','alice','REGULAR','ACTIVE','2026-10-18','17:00:00','18:00:00')");
   const submitted=await h.submit({ type: 'REPLACEMENT', originalLessonId: 'original' });
   assert.equal(submitted.status, 201, JSON.stringify(await submitted.clone().json()));
   assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='original'").get().status, 'REPLACED');
   const lesson = h.sqlite.prepare("SELECT * FROM lesson_instances WHERE type='REPLACEMENT'").get(); assert.equal(lesson.replaces_lesson_id, 'original'); assert.equal(lesson.class_slot_id, 'qa-slot');
-  // Zoom keeps one occurrence a day, at the earliest lesson. The timetable is saved and Zoom is asked to follow it.
-  const body=await submitted.json();assert.equal(body.providerMeetingId,'9202');assert.equal(body.zoomPending,true);assert.deepEqual(h.followed,['qa-class']);
-  assert.equal(h.calls.filter(c=>c.method==='PATCH').length,0);assert.equal(h.calls.filter(c=>c.method==='POST'&&c.path.endsWith('/meetings')).length,0);
+  const patch=h.calls.find(c=>c.method==='PATCH');assert.equal(JSON.parse(patch.body).duration,60);assert.equal(h.calls.filter(c=>c.method==='POST'&&c.path.endsWith('/meetings')).length,0);
 });
-test('6–7 pm Zoom rejection keeps the approved Extra and its Class link, and says Zoom is not updated yet', async t => {
+test('6–7 pm mocked PATCH rejection retains approval without a Zoom meeting attached', async t => {
   const h = harness(t, 'ZOOM_ACCOUNT_2', ['17:00', '18:00'], true);
   const response = await h.submit(); assert.equal(response.status, 201);
-  const result = await response.json(); assert.equal(result.awaitingOccurrence, false); assert.match(result.zoomWarning, /Zoom is not updated yet/);
-  followsTimetable(h);
+  const result = await response.json(); assert.equal(result.awaitingOccurrence, true); assert.match(result.providerWarning, /unverified/);
+  const booking = h.sqlite.prepare('SELECT * FROM zoom_booking_requests').get();
+  assert.equal(booking.status, 'BOOKED'); assert.equal(booking.provider_meeting_id, null);
+  // Approval is committed in BrightPath (a lesson exists); no Zoom meeting is attached to it.
   assert.equal(h.sqlite.prepare("SELECT COUNT(*) n FROM lesson_instances WHERE type='EXTRA'").get().n, 1);
-  assert.equal(h.sqlite.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='ZOOM_UPPER_PENDING'").get().n, 1, 'the worker goes on from here');
+  assert.equal(booking.approved_lesson_id, h.sqlite.prepare("SELECT id FROM lesson_instances WHERE type='EXTRA'").get().id);
 });
 test('Malaysia labels and board geometry identify the evening slot without timezone or AM/PM shifts', () => {
   assert.match(formatters.displayTime('18:00'), /6:00\s*pm/i); assert.match(formatters.displayTime('19:00'), /7:00\s*pm/i);
@@ -199,7 +195,7 @@ test('approval allows 6–7 pm with seconds-formatted request times next to a mi
   h.sqlite.prepare('UPDATE zoom_booking_requests SET start_time=?,end_time=? WHERE id=?').run('18:00:00', '19:00:00', booking.id);
   h.user(h.admin);
   assert.equal((await h.post({ action: 'approve', bookingId: booking.id, providerAccountKey: h.account })).status, 200);
-  followsTimetable(h);
+  assert.equal(movedPayload(h).start_time, `${date}T18:00:00`); assert.equal(movedPayload(h).timezone, 'Asia/Kuala_Lumpur'); assert.equal(movedPayload(h).duration, 60);
 });
 
 test('missing booking Calendar column fails visibly before mock Zoom provider I/O; retry after local schema repair retains Calendar preference',async t=>{
@@ -259,17 +255,17 @@ for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2']) test(`${account}: Repl
  assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='original'").get().status,'ACTIVE');
 });
 
-test('a publication rollback keeps the approval, and approval retry attaches the meeting once',async t=>{
+test('verified PATCH survives a publication rollback and approval retry sends no second PATCH',async t=>{
  const h=harness(t);h.user(h.teacher('alice'));const pending=await h.submit();const booking=await pending.json();h.user(h.admin);
- const prepare=h.db.prepare.bind(h.db),batch=h.db.batch.bind(h.db);let fail=true;
+ const prepare=h.db.prepare.bind(h.db),batch=h.db.batch.bind(h.db);let fail=true,seen=0;
  h.db.prepare=sql=>Object.assign(prepare(sql),{qaSql:sql});
  // The approval batch also creates the lesson; the rollback under test is the later publication batch.
- h.db.batch=async statements=>{if(fail&&statements.some(s=>s.qaSql?.startsWith('UPDATE zoom_booking_requests SET provider_meeting_id'))){fail=false;throw new Error('QA atomic commit failure');}return batch(statements);};
+ h.db.batch=async statements=>{if(fail&&statements.some(s=>s.qaSql?.startsWith('INSERT INTO lesson_instances'))&&++seen===2){fail=false;throw new Error('QA atomic commit failure');}return batch(statements);};
  const body={action:'approve',bookingId:booking.id,providerAccountKey:h.account};
  const first=await h.post(body);assert.equal(first.status,200);assert.equal((await first.json()).awaitingOccurrence,true);
  const retained=h.sqlite.prepare('SELECT * FROM zoom_booking_requests WHERE id=?').get(booking.id);
  assert.equal(retained.status,'BOOKED');assert.equal(retained.provider_meeting_id,null);assert.equal(retained.provider_account_key,h.account);
- assert.equal((await h.post(body)).status,200);followsTimetable(h);
+ assert.equal((await h.post(body)).status,200);assert.equal(h.calls.filter(c=>c.method==='PATCH').length,1);
  assert.equal(h.calls.filter(c=>c.path.endsWith('/meetings')&&c.method==='POST').length,0);
  assert.equal(h.sqlite.prepare("SELECT COUNT(*) n FROM lesson_instances WHERE type='EXTRA'").get().n,1);
 });
