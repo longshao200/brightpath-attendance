@@ -542,6 +542,8 @@ type SoftReplaceReceipt = {
   replacementId: string; originalLessonId: string; classId: string; classSlotId: string | null;
   resource: {account: string; meetingId: string; hostId: string; occurrenceId: string; meetingType?: number};
   schedule: Schedule; platformType: string; platformOtherName: string | null;
+  /** Edit Class changed the weekly time; Zoom may have given the occurrence a new ID. */
+  rescheduled?: boolean;
 };
 const softReplaceKey = (replacementId: unknown) => `zoom-soft-replace:${String(replacementId)}`;
 export class ZoomSoftReplacementBusy extends Error { code='ZOOM_SOFT_REPLACEMENT_TIME_BUSY'; }
@@ -689,7 +691,7 @@ export async function removeZoomSoftReplacement(replacementId: string,actorId: s
     return finishWithoutSource('REPLACEMENT_CANCELLED','BLOCKED',`Replacement cancelled. The original Zoom Regular could not be verified (${error instanceof Error?error.message:'unknown'}); no Zoom meeting was created. Retry Restore from Class Detail after checking the original occurrence.`);
   }
   const identityMatches=verified.resource.account===receipt.resource.account&&verified.resource.meetingId===receipt.resource.meetingId
-    &&verified.resource.hostId===receipt.resource.hostId&&verified.resource.occurrenceId===receipt.resource.occurrenceId&&same(verified.schedule,receipt.schedule);
+    &&verified.resource.hostId===receipt.resource.hostId&&(receipt.rescheduled===true||verified.resource.occurrenceId===receipt.resource.occurrenceId)&&same(verified.schedule,receipt.schedule);
   if(!identityMatches)return finishWithoutSource('REPLACEMENT_CANCELLED','BLOCKED','Replacement cancelled. The original Zoom meeting identity changed since the Replacement was created; no Zoom meeting was created. Review Class Detail.');
   return withSeriesLock(lockResource,softReplaceKey(replacementId),actorId,async()=>{
     if(await zoomOccurrenceTimeBusy({account:receipt.resource.account,lesson:original,excludedLessonIds:[replacementId,original.id]}))

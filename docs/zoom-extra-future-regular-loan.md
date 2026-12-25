@@ -62,7 +62,7 @@ The Worker returns a loan on the first tick after the Extra ends with closed att
 
 - Direct: `app/api/app/route.ts` (schedule return after committed Cancel), `lib/zoom-extra-booking-lifecycle.ts` (selection, both PATCH sites, verified-ID checks, return publication), `lib/zoom-occurrence-v3.mjs` (one-off rows in the return check), `lib/zoom-api.ts` (flag removed), `wrangler.staging.jsonc`.
 - Downstream, reading the Extra lesson row and receipt as before: Class Detail, Timetable, Dashboard, Zoom Schedule board and meeting link, approval email, Extra QR and attendance, Main Admin loan notices. The Regular row, QR, notes, attendance and calendar are not written.
-- Conditional: Edit Class, Class sync, Restore V3 and account migration do not read loan claims. A write to a lent meeting is caught at return as drift and goes to Main Admin review; it is not prevented. Restore V3 shares `zoom-occurrence-v3.mjs`; its tests must stay green. Google Calendar follows the existing Extra sync (CAL-03, conditional).
+- Conditional: Edit Class and Class sync move a lent occurrence back to the Extra after a weekly change and update its return time (`lib/zoom-kept-lessons.ts`, 2026-12-25). Restore V3 and account migration do not read loan claims. A write to a lent meeting is caught at return as drift and goes to Main Admin review; it is not prevented. Restore V3 shares `zoom-occurrence-v3.mjs`; its tests must stay green. Google Calendar follows the existing Extra sync (CAL-03, conditional).
 - Unchanged: Class Model V2 and Weekly Slot IDs, no whole-series write, no new meeting, server permission checks, no schema change.
 
 QA scope: ZM-01, ZM-05, ZM-06, ZM-08, LES-02, QR-01, TIM-01, RF-01, RF-04, HIS-03 and conditional CAL-03.
