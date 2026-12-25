@@ -32,7 +32,7 @@ for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_
  const imported=await h.call('ngck','app',{action:'add_class',...draft,subject:'Math',startDate:day,calendarSyncEnabled:false});
  assert.equal(imported.status,201,JSON.stringify(imported.body));
  // Since QA 2026-12-24 Import schedules the meeting from its rows. This case is
- // about approval with no exact occurrence on Zoom, so Zoom holds none again.
+ // about approval while Zoom shows no occurrence at all, so Zoom holds none again.
  h.meetings.get(`${account}:${meetingId}`).occurrences=[];
  const identity=await h.identity(),bookingId=crypto.randomUUID();
  const slot=(await h.exec("SELECT id FROM class_weekly_slots WHERE class_id=?",[imported.body.id])).results[0].id;
@@ -45,15 +45,17 @@ for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_
  assert.match(response.headers.get('Server-Timing'),/auth;dur=.*total;dur=/);
  assert.equal(sql.filter(s=>s.includes('SELECT l.* FROM lesson_calendar_links')||s.includes('SELECT ct.class_id,ct.teacher_id,t.english_name AS teacher_name')).length,0,'approval does not load calendar display metadata');
  assert.ok(sql.some(s=>s.includes('LIMIT 0')&&s.includes('lesson_instances')),'calendar schema gate stays before provider work');
- assert.equal(body.awaitingOccurrence,true);
- // A future Regular exists, so approval reads the meeting once to try lending it. It has no exact occurrence and
- // the new class has no completed one, so nothing is written to Zoom.
- assert.deepEqual(h.calls.map(c=>c.method),['GET'],'lending reads Zoom once and never writes');
+ // The Extra gets the Class link at once: no lent or completed Regular is needed. Same meeting, nothing created or deleted.
+ assert.equal(body.awaitingOccurrence,false);assert.equal(body.providerMeetingId,meetingId);
+ // Zoom lost every lesson of this full series, so the notice stays until it shows them again.
+ assert.match(body.zoomWarning,/Zoom is not updated yet/);
+ assert.ok(h.calls.every(c=>['GET','PATCH'].includes(c.method)&&(c.method==='GET'||c.path===`/v2/meetings/${meetingId}`)));
  assert.deepEqual(await h.identity(),identity,'Extra must preserve the imported recurring identity');
+ h.calls.length=0;
  const retry=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId,providerAccountKey:account});
- assert.equal(retry.status,200);assert.equal(retry.body.awaitingOccurrence,true);assert.ok(h.calls.every(c=>c.method==='GET'));
+ assert.equal(retry.status,200);assert.ok(h.calls.every(c=>c.method==='GET'));
  const projected=await h.call('ngck','zoom-schedule');assert.equal(projected.status,200);
  const shown=projected.body.items.filter(row=>row.booking_id===bookingId);
- // The approved Extra is already a lesson on the board: exactly one row, no duplicate booking card and no Zoom meeting attached.
- assert.equal(shown.length,1);assert.equal(shown[0].type,'EXTRA');assert.ok(shown[0].occurrence_id);assert.equal(shown[0].booking_status,'BOOKED');assert.equal(shown[0].provider_account_key,account);assert.ok(!shown[0].provider_meeting_id);
+ // The approved Extra is already a lesson on the board: exactly one row and no duplicate booking card, with the Class meeting.
+ assert.equal(shown.length,1);assert.equal(shown[0].type,'EXTRA');assert.ok(shown[0].occurrence_id);assert.equal(shown[0].booking_status,'BOOKED');assert.equal(shown[0].provider_account_key,account);assert.equal(String(shown[0].provider_meeting_id??shown[0].zoom_meeting_id),meetingId);
 });

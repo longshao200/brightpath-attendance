@@ -32,10 +32,10 @@ import { chooseRecordingCandidate, saveManualRecordingLink, validateRecordingUrl
 import { deterministicRegularLessonId } from "@/lib/regular-lesson-dates.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
-import { prepareZoomClassImport, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
+import { prepareZoomClassImport, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, syncUpperLessons, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
-import { cancelUnpublishedExtra, recurringExtraIdentity, verifyRecurringExtraProvider, withRecurringExtraLock, recurringExtraTimeBusy, recurringExtraCommitGuard, returnCancelledExtraLoan } from "@/lib/zoom-extra-booking-lifecycle";
+import { cancelUnpublishedExtra, recurringExtraIdentity, verifyRecurringExtraProvider, withRecurringExtraLock, recurringExtraTimeBusy, recurringExtraCommitGuard, returnCancelledExtraLoan, addedExtraStatements } from "@/lib/zoom-extra-booking-lifecycle";
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
@@ -1825,8 +1825,9 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER'){await ensureLessonAttendanceAccess(user,occurrenceId);if(occurrence.replaces_lesson_id)await ensureLessonAttendanceAccess(user,String(occurrence.replaces_lesson_id));}return true;}catch{return false;}};
         try{
           const result=await zoomV3LessonAction('EDIT',occurrence,{operationId:required(body.operationId,'Operation ID'),expected:occurrence,lessonDate:required(body.lessonDate,'Lesson Date'),startTime:required(body.startTime,'Start Time'),endTime:required(body.endTime,'End Time')},user.id,authorized,{replacementReschedule:true});
+          const zoomSaved=!result.zoomPending||await syncUpperLessons(classId,user.id);
           waitUntil(syncLessonToGoogle(occurrenceId,{operation:'edit_scheduled_lesson'}).then(()=>undefined));
-          return Response.json(result);
+          return Response.json(zoomSaved?result:{...result,zoomWarning:'Replacement moved. Zoom is not updated yet; the system keeps trying by itself. The Zoom link stays the same.'});
         }catch(error){return Response.json({error:error instanceof Error?error.message:'Replacement reschedule is unverified.',code:'ZOOM_V3_BLOCKED'},{status:409});}
       }
       case "ensure_regular_occurrence": {
@@ -1968,9 +1969,10 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
                   // Cancel sees a non-ACTIVE lesson and writes neither row.
                   const writes = await db.batch([
                     db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_CANCELLED','LESSON_INSTANCE',id,? FROM lesson_instances WHERE ${guard}`)
-                      .bind(id(), user.id, JSON.stringify({ scheduledTeacherId: occurrence.teacher_id ?? null, operatorTeacherId: user.teacherId ?? null, zoomRecurringExtra: true, providerWrites: 0 }), ...guardValues),
+                      .bind(id(), user.id, JSON.stringify({ scheduledTeacherId: occurrence.teacher_id ?? null, operatorTeacherId: user.teacherId ?? null, zoomRecurringExtra: true, ...(extra.state.added ? { zoomFollowsTimetable: true } : { providerWrites: 0 }) }), ...guardValues),
                     db.prepare(`UPDATE lesson_instances SET status='CANCELLED',reason=?,updated_at=CURRENT_TIMESTAMP WHERE ${guard}`).bind(reason, ...guardValues),
                     db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND class_id=? AND type='EXTRA' AND status='CANCELLED' AND qr_revision=?").bind(qrRevision, occurrenceId, classId, qrRevision + 1),
+                    ...await addedExtraStatements(db, extra, user.id, true),
                   ]);
                   if (Number(writes[1].meta.changes) !== 1) {
                     const current = await db.prepare("SELECT status FROM lesson_instances WHERE id=? AND class_id=?").bind(occurrenceId, classId).first<Record<string, unknown>>();
@@ -1985,8 +1987,9 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
                 return Response.json({ error: "The Zoom occurrence could not be verified. The lesson remains active; retry Cancel.", code: "ZOOM_EXTRA_CANCEL_UNVERIFIED" }, { status: 502 });
               }
               queueLoanReturn();
+              const zoomSaved = !extra.state.added || await syncUpperLessons(classId, user.id);
               const cleanup = await deleteOwnedFutureGoogleEvent(occurrenceId, malaysiaNow().date);
-              return Response.json({ ok: true, ...(unchanged ? { unchanged: true } : {}), cancellationStatus: "CANCELLED", zoomCleanupStatus: "SKIPPED", cancelledOccurrence: { ...occurrence, status: "CANCELLED", ...(unchanged ? {} : { reason }), zoom_soft_cancelled: true }, reactivatedOccurrence: null, ...calendarCleanupFeedback(cleanup, "Lesson cancelled in BrightPath, but its Google Calendar event could not be removed.") });
+              return Response.json({ ok: true, ...(unchanged ? { unchanged: true } : {}), cancellationStatus: "CANCELLED", zoomCleanupStatus: "SKIPPED", cancelledOccurrence: { ...occurrence, status: "CANCELLED", ...(unchanged ? {} : { reason }), zoom_soft_cancelled: true }, reactivatedOccurrence: null, ...(zoomSaved ? {} : { zoomCancellationWarning: "Extra cancelled. Zoom is not updated yet; the system keeps trying by itself. The Zoom link stays the same." }), ...calendarCleanupFeedback(cleanup, "Lesson cancelled in BrightPath, but its Google Calendar event could not be removed.") });
             }
           }
           // Remove a non-Zoom Replacement of a Zoom Regular: restore the exact original with its
@@ -2038,6 +2041,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
                 const work=zoomV3LessonAction(occurrence.type==='REPLACEMENT'?'CANCEL_REPLACEMENT':'CANCEL',occurrence,body,user.id,authorized);
                 waitUntil(work.then(()=>undefined,()=>undefined));
                 const result=await work;
+                if(result.zoomPending&&!await syncUpperLessons(classId,user.id))result.zoomCancellationWarning='Replacement cancelled. Zoom is not updated yet; the system keeps trying by itself. The Zoom link stays the same.';
                 const lifecycleCompleted=performance.now();
                 const cleanup=await deleteOwnedFutureGoogleEvent(occurrenceId,malaysiaNow().date);
                 if(result.reactivatedOccurrence)deferLifecycleCalendarSync([String(result.reactivatedOccurrence.id)],'restore_lesson');
@@ -2173,7 +2177,11 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
             const work=zoomRegularSoftAction('RESTORE',occurrence,body,user.id,authorized);
             waitUntil(work.then(()=>undefined,()=>undefined));
             const result=await work;
-            if(result){deferLifecycleCalendarSync([occurrenceId],'restore_lesson');return Response.json(result);}
+            if(result){
+              const zoomSaved=!('zoomPending' in result)||await syncUpperLessons(classId,user.id);
+              deferLifecycleCalendarSync([occurrenceId],'restore_lesson');
+              return Response.json(zoomSaved?result:{...result,zoomWarning:'Lesson restored. Zoom is not updated yet; the system keeps trying by itself. The Zoom link stays the same.'});
+            }
           }catch(error){return Response.json({error:error instanceof Error?error.message:'Original Zoom occurrence verification failed.',code:'ZOOM_SOFT_RESTORE_BLOCKED'},{status:409});}
         }
         if(isZoom&&typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()&&occurrence.type==='REGULAR'&&await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first()){
@@ -2195,7 +2203,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
             if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Zoom lesson has ended and cannot be restored.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
             const extraConflict = await lessonCancellationConflict(occurrenceId);
             if (extraConflict && "error" in extraConflict) return Response.json(extraConflict, { status: 409 });
-            const reactivated = (row: Record<string, unknown>, unchanged: boolean, calendarSync = "SKIPPED") => Response.json({ ok: true, restored: true, ...(unchanged ? { unchanged: true } : {}), reactivatedOccurrence: { ...row, occurrence_id: occurrenceId, status: "ACTIVE", reason: extra.booking.notes ?? null, zoom_soft_cancelled: false }, calendarSync });
+            const reactivated = (row: Record<string, unknown>, unchanged: boolean, calendarSync = "SKIPPED", notice: Record<string, unknown> = {}) => Response.json({ ok: true, restored: true, ...(unchanged ? { unchanged: true } : {}), reactivatedOccurrence: { ...row, occurrence_id: occurrenceId, status: "ACTIVE", reason: extra.booking.notes ?? null, zoom_soft_cancelled: false }, calendarSync, ...notice });
             if (occurrence.status === "ACTIVE") return reactivated(occurrence, true);
             const authorized = async () => { try { await ensureClassAccess(user, classId); if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, occurrenceId); return true; } catch { return false; } };
             const commit = recurringExtraCommitGuard(extra, db);
@@ -2215,10 +2223,11 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
                 const qrRevision = Number((await db.prepare("SELECT qr_revision FROM lesson_instances WHERE id=?").bind(occurrenceId).first<Record<string, unknown>>())?.qr_revision ?? 0);
                 const writes = await db.batch([
                   db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_RESTORED','LESSON_INSTANCE',id,? FROM lesson_instances WHERE ${guard}`)
-                    .bind(id(), user.id, JSON.stringify({ scheduledTeacherId: occurrence.teacher_id ?? null, operatorTeacherId: user.teacherId ?? null, zoomRecurringExtra: true, providerWrites: 0 }), ...guardValues),
+                    .bind(id(), user.id, JSON.stringify({ scheduledTeacherId: occurrence.teacher_id ?? null, operatorTeacherId: user.teacherId ?? null, zoomRecurringExtra: true, ...(extra.state.added ? { zoomFollowsTimetable: true } : { providerWrites: 0 }) }), ...guardValues),
                   db.prepare(`UPDATE lesson_instances SET status='ACTIVE',reason=?,updated_at=CURRENT_TIMESTAMP WHERE ${guard}`).bind(extra.booking.notes ?? null, ...guardValues),
                   db.prepare("UPDATE lesson_instances SET qr_revision=? WHERE id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND qr_revision=?").bind(qrRevision, occurrenceId, classId, qrRevision + 1),
                   ...commit.requeue,
+                  ...await addedExtraStatements(db, extra, user.id, false),
                 ]);
                 changed = Number(writes[1].meta.changes) === 1;
               });
@@ -2230,7 +2239,8 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
             if (current?.status !== "ACTIVE") return Response.json({ error: "The lesson changed during Restore. Refresh before retrying.", code: "LESSON_RESTORE_CONFLICT" }, { status: 409 });
             const calendarEligible = changed && String(current.lesson_date) >= malaysiaNow().date && Boolean(current.calendar_sync_enabled);
             if (calendarEligible) deferLifecycleCalendarSync([occurrenceId], "restore_lesson");
-            return reactivated(current, !changed, calendarEligible ? "PENDING" : "SKIPPED");
+            const zoomSaved = !extra.state.added || await syncUpperLessons(classId, user.id);
+            return reactivated(current, !changed, calendarEligible ? "PENDING" : "SKIPPED", zoomSaved ? {} : { zoomWarning: "Extra restored. Zoom is not updated yet; the system keeps trying by itself. The Zoom link stays the same." });
           }
         }
         if (isZoom && occurrence.type !== 'REGULAR') return Response.json({ error: "Only Zoom Regular lessons can be restored. Replacement and Extra lessons require a new booking.", code: "MANUAL_ZOOM_BOOKING_REQUIRED" }, { status: 409 });
