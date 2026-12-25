@@ -5,7 +5,7 @@ import test from "node:test";
 import { shouldReconcileZoomSlot } from "../lib/zoom-slot-reconciliation.mjs";
 import { planSharedMeeting, verifySharedSeries, planOccurrenceWork, workWindow, deletedDates, partOver } from "../lib/zoom-shared-meeting.mjs";
 import { zoomRepairFixture } from "./support/zoom-repair-runtime.mjs";
-import { compile, savedBeforeWeeklyRule } from "./support/route-runtime.mjs";
+import { compile } from "./support/route-runtime.mjs";
 import { changedZoomRows, changeStartDate, fillZoomEndDates, zoomWeeklyRuleError } from "../lib/zoom-weekly-rule.mjs";
 import { strip } from "./support/cross-account-runtime.mjs";
 import * as sharedMeeting from "../lib/zoom-shared-meeting.mjs";
@@ -237,11 +237,8 @@ const localDate = iso => new Date(Date.parse(iso)+8*3600000).toISOString().slice
 const localTime = iso => new Date(Date.parse(iso)+8*3600000).toISOString().slice(11,16);
 const overridesSource = await readFile(new URL("../lib/zoom-occurrence-overrides.ts",import.meta.url),"utf8");
 
-// A Class saved before the same-time rule: its rows keep different times.
-const olderClass = t => { savedBeforeWeeklyRule.on = true; t.after(() => { savedBeforeWeeklyRule.on = false; }); };
 
 async function sharedClass(t) {
-  olderClass(t);
   const h = await zoomRepairFixture(t);
   const first = h.deps.addDays(h.today,1), second = h.deps.addDays(h.today,2);
   const weekday = date => new Date(date+"T00:00:00Z").getUTCDay();
@@ -276,6 +273,24 @@ test("Edit Class adds a weekday at another time: one series PATCH, the next five
   assert.ok(secondDay(s).every(row => localTime(row.start_time)==="14:00"));
   const calls = h.calls.length; await s.runWorker();
   assert.equal(h.calls.length,calls); // nothing left: no Zoom request
+});
+
+test("two times on one account: after a new End Date rebuilds the series, every lesson gets its own time again", async t => {
+  const s = await sharedClass(t), {h} = s;
+  await s.runWorker();
+  const last = h.deps.addDays(s.second,7*9);
+  h.calls.length = 0;
+  const saved = await editClass(h, (await fixtureSlots(h)).map(slot => ({...slot,endDate:slot.id === "qa-wed" ? last : h.deps.addDays(s.first,7*9)})));
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
+  assert.equal(seriesPatches(h).length,1);
+  // Zoom put every lesson back at the series time; five are moved at once.
+  assert.equal(secondDay(s).filter(row => localTime(row.start_time) === "14:00").length,5);
+  await s.runWorker();
+  assert.equal(secondDay(s).length,10);
+  assert.ok(secondDay(s).every(row => localTime(row.start_time) === "14:00"));
+  assert.ok(s.parent.occurrences.filter(row => !secondDay(s).includes(row)).every(row => localTime(row.start_time) === "09:00"));
+  assert.equal(posts(h).length + meetingDeletes(h).length,0);
 });
 
 test("Edit Class removes the anchor slot: the meeting stays, the other slot becomes the anchor", async t => {
@@ -335,7 +350,6 @@ test("Edit Class changes the other slot's time: its occurrences move again witho
 });
 
 test("a move that fails at save is reported; Retry continues without a second series PATCH", async t => {
-  olderClass(t);
   const h = await zoomRepairFixture(t);
   const first = h.deps.addDays(h.today,1), second = h.deps.addDays(h.today,2), weekday = date => new Date(date+"T00:00:00Z").getUTCDay();
   await h.exec("UPDATE class_weekly_slots SET start_date=?,weekday=? WHERE id='qa-fixed-slot'",[first,weekday(first)]);
@@ -548,7 +562,6 @@ test("a row deleted and added again in one save joins the original meeting, not 
 });
 
 test("same weekday, same dates, another time: the row joins the original meeting; that day keeps the earlier time", async t => {
-  olderClass(t);
   const {h, parent, first} = await thursdayClass(t);
   const weeklySlots = await fixtureSlots(h);
   weeklySlots.push({...weeklySlots.find(slot => slot.id === "qa-fixed-slot"),id:"qa-same-day",startTime:"11:00",endTime:"12:00"});
@@ -789,7 +802,6 @@ test("one row: more than fifty lessons are refused with the last possible End Da
 // lesson the same day). Removing that row, or ending it earlier, must move the
 // date back to its own slot's time and length, read back from Zoom.
 async function earlyLessonClass(t) {
-  olderClass(t);
   const s = await oneRowClass(t), {h, parent, first} = s;
   const early = {id:"qa-early",startDate:h.deps.addDays(first,7),endDate:h.deps.addDays(first,14),startTime:"07:15",endTime:"08:45",platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_1",assignmentMode:"FIXED",teacherIds:["qa-junwei"],status:"ACTIVE"};
   const saved = await editClass(h, [...s.slots, early]);
@@ -929,29 +941,20 @@ test("Import: rows may change and be added; the same meeting is scheduled from t
   assert.ok(ids.length === 2 && ids.every(ref => ref === meetingId || ref.startsWith(`zoom-series:${meetingId}:`)),JSON.stringify(ids));
 });
 
-// Owner rule 2026-12-25: rows on one Zoom account share one meeting, so they
-// have one time and at most fifty lessons; weekdays and dates may differ.
+// Owner rule 2026-12-25: rows on one Zoom account share one meeting of at most
+// fifty lessons; weekdays, dates and times may differ.
 const ruleRow = (id, startDate, endDate = "", change = {}) => ({id,weekday:new Date(startDate+"T00:00:00Z").getUTCDay(),startDate,endDate,startTime:"23:00",endTime:"23:30",
   platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_3",status:"ACTIVE",...change});
 const ruleToday = "2026-12-25";
 const endDates = rows => rows.map(row => row.endDate);
 
-test("weekly rule: one Zoom account needs one time; another account, another platform and an ended row do not", () => {
+test("weekly rule: rows on one Zoom account may have different times, new or saved; the fifty lessons still count together", () => {
   const fri = ruleRow("fri","2026-12-25","2027-03-26"), sat = change => ruleRow("sat","2027-01-02","2027-03-27",change);
-  assert.equal(zoomWeeklyRuleError([fri,sat()],[],ruleToday),null);
-  assert.match(zoomWeeklyRuleError([fri,sat({startTime:"21:00",endTime:"21:30"})],[],ruleToday),/must have the same start and end time/);
-  assert.match(zoomWeeklyRuleError([fri,sat({endTime:"23:45"})],[],ruleToday),/must have the same start and end time/);
-  assert.equal(zoomWeeklyRuleError([fri,sat({startTime:"21:00",providerAccountKey:"ZOOM_ACCOUNT_1"})],[],ruleToday),null);
-  assert.equal(zoomWeeklyRuleError([fri,sat({startTime:"21:00",platformType:"GOOGLE_MEET",providerAccountKey:""})],[],ruleToday),null);
-  assert.equal(zoomWeeklyRuleError([ruleRow("old","2026-10-02","2026-12-18",{startTime:"20:00"}),sat()],[],ruleToday),null);
-});
-
-test("weekly rule: a Class saved earlier with two times may change its dates, not add a row or a time that differs", () => {
-  const before = [ruleRow("fri","2026-12-25","2027-03-26"),ruleRow("sat","2027-01-02","2027-03-27",{startTime:"21:00:00",endTime:"21:30:00"})];
-  assert.equal(zoomWeeklyRuleError(before.map(row => ({...row,startTime:row.startTime.slice(0,5),endTime:row.endTime.slice(0,5),endDate:"2027-02-27"})),before,ruleToday),null);
-  assert.match(zoomWeeklyRuleError([before[0],{...before[1],startTime:"20:00"}],before,ruleToday),/same start and end time/);
-  assert.match(zoomWeeklyRuleError([...before,ruleRow("sun","2027-01-03","2027-03-28")],before,ruleToday),/same start and end time/);
-  assert.equal(zoomWeeklyRuleError([before[0],{...before[1],startTime:"23:00",endTime:"23:30"}],before,ruleToday),null);
+  assert.equal(zoomWeeklyRuleError([fri,sat({startTime:"21:00",endTime:"21:30"})],[],ruleToday),null);
+  assert.equal(zoomWeeklyRuleError([fri,sat({endTime:"23:45"})],[],ruleToday),null);
+  assert.equal(zoomWeeklyRuleError([fri,sat({startTime:"20:00"})],[fri,sat()],ruleToday),null);
+  assert.match(zoomWeeklyRuleError([ruleRow("fri","2026-12-25","2027-12-03"),sat({startTime:"21:00",endTime:"21:30"})],[],ruleToday),/at most 50 lessons/);
+  assert.deepEqual(endDates(fillZoomEndDates([ruleRow("fri","2026-12-25"),ruleRow("sat","2027-01-02","",{startTime:"21:00",endTime:"21:30"})],["fri","sat"],ruleToday)),["2027-06-11","2027-06-12"]);
 });
 
 test("End Date: a Start Date fills the fiftieth lesson; adding Saturday later shortens Friday so both fit", () => {
@@ -1009,9 +1012,6 @@ test("weekly rule: an End Date past the fiftieth is refused also when the 51st d
 test("Friday now, Saturday from next week at the same time: one save puts both weekdays on the same meeting, nothing waits", async t => {
   const {h, parent, first, slots} = await oneRowClass(t);
   const fixed = slots.find(slot => slot.id === "qa-fixed-slot"), later = h.deps.addDays(first,8);
-  const other = await editClass(h, [...slots,{...fixed,id:"qa-later",startDate:later,endDate:"",startTime:"14:00",endTime:"15:00"}]);
-  assert.equal(other.status,400);
-  assert.match(other.body.error,/must have the same start and end time/);
   h.calls.length = 0;
   const day = date => new Date(date+"T00:00:00Z").getUTCDay();
   const rows = fillZoomEndDates([...slots.map(slot => ({...slot,weekday:day(slot.startDate)})),{...fixed,id:"qa-later",weekday:new Date(later+"T00:00:00Z").getUTCDay(),startDate:later,endDate:""}],["qa-later"],h.today);
