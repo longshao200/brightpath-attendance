@@ -8,7 +8,7 @@ export const TEACHER_LABEL_COLORS: Readonly<Record<string, string>> = Object.fre
   tsaiyt: "#FFD6DF",
   ngck: "#FFF59D",
   tanyq: "#90CAF9",
-  tarran: "#64B5F6",
+  tarran: "#FF69B4",
   lewjc: "#E1BEE7",
   yapfy: "#51624A",
   jackiepyh: "#B04F6F",
@@ -18,7 +18,8 @@ export const TEACHER_LABEL_COLORS: Readonly<Record<string, string>> = Object.fre
   foov: "#EF5350",
   leeps: "#8C6B4F",
   lingjs: "#26C6DA",
-  trialclass: "#BBDEFB",
+  jordantzh: "#03ADF0",
+  trialclass: "#40E0D0",
 });
 
 // Placeholder metadata does not affect display order or colour.

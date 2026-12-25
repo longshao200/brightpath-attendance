@@ -20,16 +20,16 @@ function module(path, deps = {}) {
 
 const APPROVED = TEACHER_LABEL_COLORS;
 const EXPECTED_APPROVED = {
-  tsaiyt: '#FFD6DF', ngck: '#FFF59D', tanyq: '#90CAF9', tarran: '#64B5F6',
+  tsaiyt: '#FFD6DF', ngck: '#FFF59D', tanyq: '#90CAF9', tarran: '#FF69B4',
   lewjc: '#E1BEE7', yapfy: '#51624A', jackiepyh: '#B04F6F', yeawyj: '#C4B5FD',
   khorre: '#2E1065', douglasbjf: '#FF8A4C', foov: '#EF5350', leeps: '#8C6B4F',
-  lingjs: '#26C6DA', trialclass: '#BBDEFB',
+  lingjs: '#26C6DA', jordantzh: '#03ADF0', trialclass: '#40E0D0',
 };
 const accountFor = hex => Object.keys(APPROVED).find(key => APPROVED[key] === hex);
 
 test('server-only config normalizes every default account key', () => {
-  assert.equal(Object.keys(TEACHER_LABEL_COLORS).length, 14);
-  assert.deepEqual(TEACHER_LABEL_COLORS, EXPECTED_APPROVED, 'all 14 account colours must match the approved Colour Sample table exactly');
+  assert.equal(Object.keys(TEACHER_LABEL_COLORS).length, 15);
+  assert.deepEqual(TEACHER_LABEL_COLORS, EXPECTED_APPROVED, 'all 15 account colours must match the approved Colour Sample table exactly');
   for (const [username, hex] of Object.entries(APPROVED)) {
     assert.equal(teacherLabelHexForUsername(username), hex, username);
     assert.equal(teacherLabelHexForUsername(` ${username.toUpperCase()} `), hex, 'username lookup ignores case and padding');
@@ -51,14 +51,14 @@ test('client resolves colors by teacher_id and server label_color, never by disp
     projected('t-1', accountFor('#90CAF9'), { english_name: 'Alex Tan', chinese_name: '陈' }),
     projected('t-2', accountFor('#C4B5FD'), { english_name: 'Alex Tan', chinese_name: '陈' }),
     projected('t-3', 'someone-else', { english_name: accountFor('#FFD6DF'), chinese_name: accountFor('#FFD6DF') }),
-    projected('t-4', accountFor('#64B5F6'), { english_name: 'Teacher C' }),
+    projected('t-4', accountFor('#FF69B4'), { english_name: 'Teacher C' }),
     { id: 't-5', english_name: 'Raw', username: accountFor('#26C6DA') },
   ];
   const index = buildTeacherLabelColorIndex(teachers);
   assert.equal(teacherLabelColor(index, 't-1').background, '#90CAF9');
   assert.equal(teacherLabelColor(index, 't-2').background, '#C4B5FD', 'same-name Teachers stay distinct');
   assert.equal(teacherLabelColor(index, 't-3').known, false, 'a display name equal to an approved username is ignored');
-  assert.equal(teacherLabelColor(index, 't-4').background, '#64B5F6');
+  assert.equal(teacherLabelColor(index, 't-4').background, '#FF69B4');
   assert.equal(teacherLabelColor(index, 't-5').known, false, 'the client never maps a raw username');
   assert.equal(teacherLabelColor(index, 'Alex Tan').known, false, 'a name is not a teacher_id');
 });
