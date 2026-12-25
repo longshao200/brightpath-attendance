@@ -19,7 +19,7 @@ import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertS
 
 import { attendanceStatus } from "@/lib/attendance-status.mjs";
 import { weeklySlotDuplicateError } from "@/lib/weekly-slot-duplicates.mjs";
-import { changedZoomRows, fillZoomEndDates, zoomWeeklyRuleError } from "@/lib/zoom-weekly-rule.mjs";
+import { changedZoomRows, changeStartDate, fillZoomEndDates, zoomWeeklyRuleError } from "@/lib/zoom-weekly-rule.mjs";
 import { applyZoomExpiryEndDates, expiryForSlot, zoomExpiryNotice } from "@/lib/zoom-expiry-end-date.mjs";
 import { attendanceReportType, effectiveAttendanceLesson, effectiveAttendance } from "@/lib/monthly-attendance.mjs";
 import { classRestoreFailureMessage } from "@/lib/class-lifecycle-feedback.mjs";
@@ -178,14 +178,14 @@ function ZoomExpiryNotice({ expiry, endDate, startDate, derived }: { expiry?: Zo
 
 function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeacherId, zoomExpiry = {} }: { slots: WeeklySlotDraft[]; setSlots: (slots: WeeklySlotDraft[]) => void; teachers: Record<string, unknown>[]; team: string[]; preferredTeacherId?: string | null; zoomExpiry?: Record<string, ZoomSlotExpiry> }) {
   const update = (index: number, values: Partial<WeeklySlotDraft>) => setSlots(slots.map((slot, position) => position === index ? { ...slot, ...values } : slot));
-  // Zoom holds at most fifty lessons: a Start Date or Zoom Account sets the End Date to the fiftieth.
+  // Zoom holds at most fifty lessons: a Start Date or Zoom Account sets the End Date to the fiftieth (`changeStartDate` for the Start Date).
   const updateRange = (index: number, values: Partial<WeeklySlotDraft>) => setSlots(fillZoomEndDates(slots.map((slot, position) => position === index ? { ...slot, ...values } : slot), [slots[index].id]) as WeeklySlotDraft[]);
   return <section className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5">
     <div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">3</span><h3 className="font-semibold text-slate-900">Weekly Schedule</h3></div>
     <div className="space-y-2">{slots.map((slot, index) => <article key={slot.id} className={`rounded-xl border border-slate-200 bg-slate-50/60 p-3 ${slot.status === "DISABLED" ? "opacity-60" : ""}`}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.05fr_1.2fr_1.2fr_.85fr_.85fr_1.2fr_1fr_auto] lg:items-end">
         <label className="text-sm font-medium text-slate-700">Day<Input aria-label={`Weekly Schedule ${index + 1} Day`} readOnly value={WEEKDAYS[slot.weekday]} className="mt-2 h-11 bg-slate-100 text-slate-700" /></label>
-        <label className="text-sm font-medium text-slate-700">Start Date *<Input type="date" required value={slot.startDate} onChange={(event) => updateRange(index, { startDate: event.target.value, weekday: event.target.value ? weekdayFromCalendarDate(event.target.value) : slot.weekday })} className="mt-2 h-11 bg-white" /></label>
+        <label className="text-sm font-medium text-slate-700">Start Date *<Input type="date" required value={slot.startDate} onChange={(event) => setSlots(changeStartDate(slots, slot.id, event.target.value) as WeeklySlotDraft[])} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">End Date<Input type="date" aria-label={`Weekly Schedule ${index + 1} End Date`} min={slot.startDate || undefined} value={slot.endDate ?? ""} onChange={(event) => update(index, { endDate: event.target.value, endDateFromZoom: false, endDateAuto: false })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">Start Time *<Input type="time" required value={slot.startTime} onChange={(event) => update(index, { startTime: event.target.value })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">End Time *<Input type="time" required value={slot.endTime} onChange={(event) => update(index, { endTime: event.target.value })} className="mt-2 h-11 bg-white" /></label>
@@ -332,16 +332,14 @@ function StatusPill({ value }: { value: unknown }) {
   return <span className={`inline-flex min-h-7 items-center rounded-lg border px-3 py-1 text-xs font-bold tracking-wide shadow-sm ring-1 ring-inset ${tone}`}>{label.replaceAll("_", " ")}</span>;
 }
 
+// Owner rule 2026-12-25: a failed Google Calendar sync is not shown here; Class details keep "Retry Calendar sync".
 function CalendarStatusBadge({ enabled, status, connected }: { enabled: boolean; status: unknown; connected: boolean }) {
   const operationalStatus = ["SYNCED","SYNC_FAILED","SYNCING","PARTIAL_FAILED","PARTIAL_NOT_CONNECTED","AUTO_SYNC_OFF","NOT_CONNECTED"].includes(String(status)) ? String(status) : connected ? "SYNCING" : "NOT_CONNECTED";
   return <div className="mt-2 flex flex-wrap items-center gap-2">
     <span className={`inline-flex items-center rounded-lg px-2 py-1 text-[11px] font-semibold ring-1 ring-inset ${enabled ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-slate-50 text-slate-600 ring-slate-200"}`}><CalendarDays className="mr-1 size-3" />{enabled ? "Auto Sync On" : "Auto Sync Off"}</span>
-    {operationalStatus === "SYNC_FAILED" && <span className="inline-flex items-center rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">Sync Failed</span>}
     {enabled && operationalStatus === "NOT_CONNECTED" && <span className="inline-flex items-center rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-200">Calendar Not Connected · Connect in Settings</span>}
-    {operationalStatus === "PARTIAL_FAILED" && <span className="text-xs font-semibold text-rose-700">Calendar partially failed · Retry Calendar</span>}
     {enabled && operationalStatus === "PARTIAL_NOT_CONNECTED" && <span className="text-xs text-amber-700">Calendar partially connected</span>}
     {enabled && operationalStatus === "SYNCED" && <span className="text-xs text-emerald-700">Calendar synced</span>}
-    {operationalStatus === "SYNC_FAILED" && <span className="text-xs text-slate-600">Google Calendar · Retry Calendar sync from Class details</span>}
     {enabled && operationalStatus === "SYNCING" && <span className="inline-flex items-center rounded-lg bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-200">Syncing</span>}
   </div>;
 }
@@ -3240,7 +3238,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     const copiedLink = result.activationUrl ?? result.passwordResetUrl;
     const lifecycleNotice = ["restore_class","cancel_lesson","retry_calendar_sync"].includes(String(payload.action)) ? calendarLifecycleNotice(payload.action, result) : null;
     const calendarSummary = result.calendarSync && typeof result.calendarSync === "object" ? result.calendarSync as Record<string, unknown> : null;
-    if (payload.action === "edit_class" && result.classSaved === true) showNotice(classSaveNotice(result), result.zoomSync === "FAILED" || result.calendarSync === "FAILED" ? "error" : "success");
+    if (payload.action === "edit_class" && result.classSaved === true) showNotice(classSaveNotice(result), result.zoomSync === "FAILED" ? "error" : "success");
     else if (result.zoomOriginalNotice) showNotice(String(result.zoomOriginalNotice));
     else if (result.refreshWarning) showNotice(String(result.refreshWarning), "error");
     else if (result.zoomCancellationWarning) showNotice([result.zoomCancellationWarning,result.calendarCleanupWarning].filter(Boolean).join(" "),result.calendarCleanupWarning?"error":"success");
@@ -3248,7 +3246,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     else if (result.originalRestoreWarning) showNotice(String(result.originalRestoreWarning), "error");
     else if (payload.action === "reschedule_replacement") showNotice("Replacement rescheduled.");
     else if (result.originalRestoreStatus === "RESTORED") showNotice("Replacement cancelled. Original Regular restored.");
-    else if (lifecycleNotice && !result.zoomCleanupWarning && result.zoomSync !== "FAILED") showNotice(lifecycleNotice, ["FAILED","PARTIAL_FAILED"].includes(String(result.calendarSync)) || result.calendarNotConnected || result.calendarCleanupWarning ? "error" : "success");
+    else if (lifecycleNotice && !result.zoomCleanupWarning && result.zoomSync !== "FAILED") showNotice(lifecycleNotice, payload.action === "retry_calendar_sync" && ["FAILED","PARTIAL_FAILED"].includes(String(result.calendarSync)) || result.calendarNotConnected || result.calendarCleanupWarning ? "error" : "success");
     else if (result.zoomCleanupWarning) showNotice(String(result.zoomCleanupWarning), "error");
     else if (result.zoomSync === "FAILED" && payload.action === "add_class") showNotice("Class created. Zoom setup failed. Retry from Class details.", "error");
     else if (result.zoomSync === "CREATED" && payload.action === "add_class") showNotice("Class created. Zoom meeting created.");
@@ -3258,12 +3256,10 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     else if (result.zoomSync === "CREATED" && payload.action === "retry_zoom_class_setup") showNotice("Zoom meeting created.");
     else if (result.calendarCleanupWarning && !classLifecycle) showNotice(String(result.calendarCleanupWarning), "error");
     else if (payload.action === "restore_class" && result.calendarReconnectRequired) showNotice("Class restored. Reconnect Google Calendar to restore Calendar events.", "error");
-    else if (payload.action === "restore_class" && result.calendarSync === "FAILED") showNotice("Class restored, but some Google Calendar events could not be recreated.", "error");
     else if (payload.action === "restore_class") showNotice("Class restored.");
-    else if (calendarSummary && Number(calendarSummary.failed ?? 0) > 0) showNotice("Class saved. Some Google Calendar lessons could not be synced.", "error");
+    else if (calendarSummary && Number(calendarSummary.failed ?? 0) > 0) showNotice("Class saved.");
     else if (calendarSummary && Number(calendarSummary.synced ?? 0) > 0) showNotice("Class saved. Google Calendar synced.");
     else if (result.calendarReconnectRequired) showNotice("Lesson saved, but Google Calendar permission is missing. Reconnect Google Calendar in Settings.", "error");
-    else if (result.calendarSync === "FAILED") showNotice("Lesson saved, but Google Calendar sync failed.", "error");
     else if (result.calendarSync === "SYNCED") showNotice("Google Calendar synced");
     else if (payload.action === "add_teacher" && result.emailAccepted !== true) showNotice(`Teacher created. ${String(result.emailError ?? "Email sending failed.")} Use Resend Email for this Teacher; do not create another account.`, "error");
     else if (payload.action === "resend_activation_email") showNotice("Email accepted by the provider. Inbox delivery is not yet verified.");
@@ -3378,7 +3374,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
       const refreshCompletedAt = performance.now();
       if (refreshed && payload.action === "edit_class" && result.classSaved === true) {
         result = reconcileSavedClassRefresh(result, refreshed.classes.find((row) => String(row.id) === String(payload.classId)));
-        showNotice(classSaveNotice(result), result.zoomSync === "FAILED" || result.calendarSync === "FAILED" ? "error" : "success");
+        showNotice(classSaveNotice(result), result.zoomSync === "FAILED" ? "error" : "success");
       }
 
       if (["add_class", "edit_class"].includes(String(payload.action))) console.info("brightpath_class_mutation_client_stages", { operation: payload.action, server_request_ms: Math.round(serverResponseAt - requestStartedAt), client_processing_ms: Math.round(refreshStartedAt - serverResponseAt), authoritative_refresh_ms: Math.round(refreshCompletedAt - refreshStartedAt), total_ms: Math.round(refreshCompletedAt - clientStartedAt), refresh_succeeded: Boolean(refreshed) });

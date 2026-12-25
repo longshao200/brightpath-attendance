@@ -49,5 +49,5 @@ test("provider failures cannot roll back restore and scope failure remains obser
   assert.match(api, /summary\.results\.some\(\(result\) => result\.errorCode === "GOOGLE_SCOPE_REQUIRED"\)/);
   assert.match(calendar, /markFailed\(linkId, errorCode\)/);
   assert.match(page, /Class restored\. Reconnect Google Calendar to restore Calendar events\./);
-  assert.match(page, /Class restored, but some Google Calendar events could not be recreated\./);
+  assert.doesNotMatch(page, /Class restored, but some Google Calendar events could not be recreated\./);
 });

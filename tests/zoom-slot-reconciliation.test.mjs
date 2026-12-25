@@ -6,7 +6,7 @@ import { shouldReconcileZoomSlot } from "../lib/zoom-slot-reconciliation.mjs";
 import { planSharedMeeting, verifySharedSeries, planOccurrenceWork, workWindow, deletedDates, partOver } from "../lib/zoom-shared-meeting.mjs";
 import { zoomRepairFixture } from "./support/zoom-repair-runtime.mjs";
 import { compile, savedBeforeWeeklyRule } from "./support/route-runtime.mjs";
-import { changedZoomRows, fillZoomEndDates, zoomWeeklyRuleError } from "../lib/zoom-weekly-rule.mjs";
+import { changedZoomRows, changeStartDate, fillZoomEndDates, zoomWeeklyRuleError } from "../lib/zoom-weekly-rule.mjs";
 import { strip } from "./support/cross-account-runtime.mjs";
 import * as sharedMeeting from "../lib/zoom-shared-meeting.mjs";
 import { weeklySlotDuplicateError } from "../lib/weekly-slot-duplicates.mjs";
@@ -973,6 +973,37 @@ test("End Date: a chosen date that fits stays; a row on another account or platf
   assert.deepEqual(endDates(filled).slice(0,3),["2027-03-26","",""]);
   assert.ok(filled[3].endDate > "2027-03-26");
   assert.equal(zoomWeeklyRuleError(filled,[],ruleToday),null);
+});
+
+// Owner's recording 2026-12-25: Saturday until 3 Feb, then a second row.
+const recorded = () => [ruleRow("later","2027-02-06","2027-12-04"),ruleRow("first","2026-12-26","2027-02-03")];
+
+test("End Date: changing only the Start Date to any weekday always sets the End Date again, also on a saved row", () => {
+  const saved = recorded();
+  // The 51st date is a Saturday without a lesson; it must still count.
+  const friday = changeStartDate(saved,"later","2027-02-05",ruleToday);
+  assert.equal(friday[0].weekday,5);
+  assert.deepEqual(endDates(friday),["2027-06-18","2027-02-03"]);
+  assert.equal(zoomWeeklyRuleError(friday,saved,ruleToday),null);
+  const thursday = changeStartDate(friday,"later","2027-02-04",ruleToday);
+  assert.equal(thursday[0].weekday,4);
+  assert.deepEqual(endDates(thursday),["2027-06-17","2027-02-03"]);
+  // Saved on Friday and opened again: back to Saturday gets the longer End Date.
+  const reopened = [ruleRow("later","2027-02-05","2027-06-18"),saved[1]];
+  assert.deepEqual(endDates(changeStartDate(reopened,"later","2027-02-06",ruleToday)),["2027-12-04","2027-02-03"]);
+  // Typed by hand afterwards: stays.
+  const typed = friday.map(row => row.id === "later" ? {...row,endDate:"2027-03-26",endDateAuto:false} : row);
+  assert.deepEqual(endDates(fillZoomEndDates(typed,["later"],ruleToday)),["2027-03-26","2027-02-03"]);
+  // Emptied while typing, then a date again; other platforms keep their End Date.
+  const empty = changeStartDate(saved,"later","",ruleToday);
+  assert.deepEqual(endDates(empty),["","2027-02-03"]);
+  assert.equal(changeStartDate(empty,"later","2027-02-05",ruleToday)[0].endDate,"2027-06-18");
+  assert.equal(changeStartDate([ruleRow("meet","2027-02-06","2027-12-04",{platformType:"GOOGLE_MEET",providerAccountKey:""})],"meet","2027-02-05",ruleToday)[0].endDate,"2027-12-04");
+});
+
+test("weekly rule: an End Date past the fiftieth is refused also when the 51st date has no lesson", () => {
+  const saved = recorded();
+  assert.match(zoomWeeklyRuleError([ruleRow("later","2027-02-05","2027-12-04"),saved[1]],saved,ruleToday),/at most 50 lessons.*18\/06\/2027 or earlier/);
 });
 
 test("Friday now, Saturday from next week at the same time: one save puts both weekdays on the same meeting, nothing waits", async t => {

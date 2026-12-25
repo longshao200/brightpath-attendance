@@ -37,10 +37,9 @@ export function isResolvedLesson(lesson: Pick<TimetableLesson, "status" | "atten
 export function isActionRequiredLesson(
   lesson: Pick<TimetableLesson, "status" | "attendanceState" | "isCovered">,
   primaryStatus: string,
-  calendarSyncStatus = "",
 ) {
   if (isResolvedLesson(lesson)) return false;
-  return primaryStatus === "NOW" || primaryStatus === "ATTENDANCE REQUIRED" || ["FAILED","PARTIAL_FAILED"].includes(calendarSyncStatus);
+  return primaryStatus === "NOW" || primaryStatus === "ATTENDANCE REQUIRED";
 }
 
 export type PositionedTimetableLesson = TimetableLesson & { lane: number; laneCount: number };
