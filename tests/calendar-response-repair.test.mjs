@@ -125,12 +125,12 @@ for (const override of [undefined,false,true]) test(`Create Class respects accou
   console.info('repair_fixture_timing',{operation:'add_class',override:override??'account_default',elapsed_ms:Number(elapsed.toFixed(2)),backend:'SQLite class SQL; mocked materialization/projection; no provider'});
 });
 
-for (const status of ['SYNCING','SYNC_FAILED','CALENDAR_ON']) test(`rendered badge respects saved recipient status independently of legacy Class owner connection ${status}`, () => {
+for (const status of ['SYNCING','SYNC_FAILED','PARTIAL_FAILED','CALENDAR_ON']) test(`rendered badge respects saved recipient status independently of legacy Class owner connection ${status}`, () => {
   const source = between(page,'function CalendarStatusBadge(', 'function EmptyState(');
   const js = ts.transpileModule(source, {compilerOptions:{jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
   const Badge = new Function('require','CalendarDays','exports',js+';return CalendarStatusBadge;')(() => jsxRuntime,() => null,{});
   const html=renderToStaticMarkup(React.createElement(Badge,{enabled:true,connected:false,status}));
-  assert.match(html,/Auto Sync On/);assert.match(html,status==='SYNCING'?/Syncing/:status==='SYNC_FAILED'?/Sync Failed/:/Calendar Not Connected/);assert.doesNotMatch(html,/Calendar synced/);
+  assert.match(html,/Auto Sync On/);if(status.endsWith('FAILED'))assert.doesNotMatch(html,/fail|retry|Not Connected/i);else assert.match(html,status==='SYNCING'?/Syncing/:/Calendar Not Connected/);assert.doesNotMatch(html,/Calendar synced/);
   const off=renderToStaticMarkup(React.createElement(Badge,{enabled:false,connected:false,status}));
   assert.match(off,/Auto Sync Off/);assert.doesNotMatch(off,/Syncing/);
 });

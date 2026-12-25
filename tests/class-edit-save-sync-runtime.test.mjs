@@ -57,7 +57,7 @@ for (const zoomStatus of ['MATCHED','FAILED']) test(`Sunday V2 save commits befo
   if (zoomStatus === 'FAILED') assert.match(classSaveNotice(completed), /Class saved\. Zoom sync failed\. Retry Zoom setup/);
   await Promise.all(h.tasks);
   assert.equal(h.sqlite.prepare("SELECT count(*) AS n FROM lesson_calendar_links WHERE sync_status='FAILED'").get().n, 8);
-  assert.match(classSaveNotice({...completed, calendarSync: {failed: 8}}), /Google Calendar sync failed/);
+  assert.doesNotMatch(classSaveNotice({...completed, calendarSync: {failed: 8}}), /Calendar/);
 });
 test('unconnected Calendar is explicit beside a successful saved Class', async t => {
   const h = harness(t, 'FAILED', 'SKIPPED', false); const saved = await (await h.request(body)).json();
@@ -75,7 +75,7 @@ test('empty gateway 502, network rejection, and both provider failures retain sa
   for (const error of [new Error('502'), new TypeError('fetch failed')]) {
     let calls = 0; const saved = {classSaved:true,classId:'qa-class',zoomSync:'PENDING',calendarSync:'FAILED'};
     const result = await completeSavedClassZoomSync(saved, async payload => {calls++; assert.equal(payload.action,'sync_saved_class_zoom'); throw error;});
-    assert.equal(calls, 1); assert.equal(result.classSaved,true); assert.match(classSaveNotice(result), /Class saved\. Zoom sync failed\.[\s\S]*Google Calendar sync failed/);
+    assert.equal(calls, 1); assert.equal(result.classSaved,true); assert.equal(classSaveNotice(result), 'Class saved. Zoom sync failed. Retry Zoom setup from Class details.');
   }
   let calls = 0; await completeSavedClassZoomSync({error:'save failed'}, async()=>{calls++;}); assert.equal(calls,0);
 });
@@ -105,6 +105,6 @@ test('authoritative refresh retains failed Calendar status in Class Detail and s
   const row = {id:'qa-class',calendar_status:'SYNC_FAILED'};
   const refreshed = reconcileSavedClassRefresh(saved, row);
   assert.equal(refreshed.class, row); assert.equal(refreshed.calendarSync,'FAILED');
-  assert.match(classSaveNotice(refreshed), /^Class saved\. Google Calendar sync failed/);
+  assert.equal(classSaveNotice(refreshed), 'Class saved.');
   assert.equal(reconcileSavedClassRefresh(saved, undefined), saved);
 });

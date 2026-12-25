@@ -47,6 +47,7 @@ The manifest covers all 280 files, including lesson Platform overrides, Student 
 `tests/zoom-slot-reconciliation.test.mjs` was then raised by hand from 54/54 to 59/59 for the owner rule of 2026-12-25 (rows on one Zoom account share one time, all lessons at once up to fifty, End Date filled to the fiftieth), measured locally with Linux Node: all pass, no skips; no rebalance or other count/skip changes.
 `tests/team-class-reminder-recipients.test.mjs` was then raised by hand from 9/9 to 11/11 for Class Reminders needing an enrolled Student, measured locally: all pass, no skips; no rebalance or other count/skip changes.
 `tests/zoom-account-4-migration.test.mjs` was then raised by hand from 15/15 to 16/16 for the account name in Class Detail, measured locally: all pass, no skips; no rebalance or other count changed.
+`tests/zoom-slot-reconciliation.test.mjs` was then raised by hand from 59/59 to 61/61 (End Date set again on every Start Date change, different times on one Zoom account) and `tests/calendar-response-repair.test.mjs` by one (a partial Calendar failure is not shown), measured locally: all pass, no skips; no rebalance or other count changed.
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
 

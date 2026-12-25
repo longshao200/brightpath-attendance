@@ -35,8 +35,9 @@ test("permanent removal uses short copy with authorized removal and retained rec
 
 test("Class header separates Auto Sync preference from operational failure", () => {
   assert.match(page, /enabled \? "Auto Sync On" : "Auto Sync Off"/);
-  assert.match(page, /operationalStatus === "SYNC_FAILED"/);
-  assert.match(page, />Sync Failed</);
+  // Owner rule 2026-12-25: the failure stays in the data and is not shown.
+  assert.doesNotMatch(page, />Sync Failed<|Calendar partially failed/);
+  assert.match(page, /Retry Calendar sync/);
   assert.doesNotMatch(page, /Sync Issue/);
   assert.match(api, /THEN 'SYNC_FAILED'/);
   assert.match(page, /Sync future lessons to Google Calendar/);

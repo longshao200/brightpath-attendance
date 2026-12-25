@@ -186,8 +186,8 @@
       "todo": 0
     },
     "tests/calendar-response-repair.test.mjs": {
-      "tests": 14,
-      "passed": 14,
+      "tests": 15,
+      "passed": 15,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2290,8 +2290,8 @@
       "todo": 0
     },
     "tests/zoom-slot-reconciliation.test.mjs": {
-      "tests": 59,
-      "passed": 59,
+      "tests": 61,
+      "passed": 61,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

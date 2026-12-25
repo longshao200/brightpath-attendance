@@ -18,8 +18,8 @@ test("cancelled, replaced, completed lessons are resolved", () => {
   assert.match(model, /if \(isResolvedLesson\(lesson\)\) return false/);
 });
 
-test("only current attendance, past missing attendance, and active sync failures are actionable", () => {
-  assert.match(model, /primaryStatus === "NOW" \|\| primaryStatus === "ATTENDANCE REQUIRED" \|\| \["FAILED","PARTIAL_FAILED"\].includes\(calendarSyncStatus\)/);
+test("only current attendance and past missing attendance are actionable, not a failed Calendar sync", () => {
+  assert.match(model, /primaryStatus === "NOW" \|\| primaryStatus === "ATTENDANCE REQUIRED";/);
   assert.match(board, /const window=lessonScanWindow/);
   assert.match(board, /window\.start[\s\S]*return "ATTENDANCE REQUIRED"/);
   assert.match(board, /lesson\.attendanceState === "OPEN"/);
