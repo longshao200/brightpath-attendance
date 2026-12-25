@@ -2,6 +2,8 @@ import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import type { ApplicationDatabase } from '@/lib/database';
 import { unchangedZoomReturn, captureZoomOccurrence, runZoomOccurrenceV3, zoomOccurrenceRows, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
 import { currentMalaysiaDate } from '@/lib/regular-lesson-dates.mjs';
+import { workWindow } from '@/lib/zoom-shared-meeting.mjs';
+import { loanRules, loanSources, matchingSlot, noReplacement, saveSource } from '@/lib/zoom-extra-source';
 import { getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, updateZoomMeeting, type ZoomProviderAccountKey } from '@/lib/zoom-api';
 import { lock as lockZoomV3Series, lockKey as zoomV3SeriesLockKey, zoomV3ExtraTimeBusy, zoomV3Schedule } from '@/lib/zoom-lifecycle-v3';
 import { validateZoomBookingInput } from '@/lib/zoom-scheduling.mjs';
@@ -67,16 +69,14 @@ async function slotMeeting(db: ApplicationDatabase, classId: string, slotId: str
   return results;
 }
 
-// Owner decision 2026-12-23: a Class has one Zoom meeting, so an Extra no longer asks for a Weekly Slot. With
-// several Zoom slots on that one meeting, the Extra borrows the nearest Regular after it, whichever slot it is on.
-async function nearestLoanSlot(db: ApplicationDatabase, classId: string, slotIds: string[], target?: Row) {
-  const { results } = await db.prepare(`SELECT li.* FROM lesson_instances li WHERE li.class_id=? AND li.type='REGULAR'
-    AND li.class_slot_id IN (${slotIds.map(() => '?').join(',')}) AND ${loanRules} AND li.lesson_date>?
-    ORDER BY li.lesson_date,li.start_time,li.id`).bind(classId, ...slotIds, today()).all<Row>();
+// Several Zoom slots on one meeting: the Extra belongs to the slot of the lesson it borrows.
+async function lastLoanSlot(db: ApplicationDatabase, classId: string, account: string, slotIds: string[], target?: Row) {
   let after = -Infinity;
   try { if (target) after = endOf(schedule(target)); } catch { /* the request's own time check reports this */ }
-  const nearest = results.find(row => { try { return Date.parse(schedule(row).startTime) > after; } catch { return false; } });
-  return String(nearest?.class_slot_id ?? slotIds[0]);
+  const last = (await loanSources(db, classId, account, null, today())).find(row => {
+    try { return slotIds.includes(String(row.class_slot_id)) && Date.parse(schedule(row).startTime) > after; } catch { return false; }
+  });
+  return String(last?.class_slot_id ?? slotIds[0]);
 }
 
 export async function resolveExtraZoomSeries(db: ApplicationDatabase, classId: string, selectedSlotId?: string, target?: Row): Promise<Series> {
@@ -97,7 +97,7 @@ export async function resolveExtraZoomSeries(db: ApplicationDatabase, classId: s
     if (!identity(linked[0]) || linked.some(rows => identity(rows) !== identity(linked[0]))) {
       return blocked('This Class has more than one Zoom meeting. Fix the Class Zoom setup before scheduling an Extra.');
     }
-    slotId = ids.length === 1 ? ids[0] : await nearestLoanSlot(db, classId, ids, target);
+    slotId = ids.length === 1 ? ids[0] : await lastLoanSlot(db, classId, String(linked[0][0].provider_account_key), ids, target);
   }
   const mappings = slotId
     ? await slotMeeting(db, classId, slotId)
@@ -144,20 +144,10 @@ export async function approveExtraZoomBooking(db: ApplicationDatabase, booking: 
   }
 }
 
-const matchingSlot = `li.class_id=? AND (li.class_slot_id=? OR (li.class_slot_id IS NULL AND CAST(? AS TEXT) IS NULL))
-  AND li.type='REGULAR'`;
 const completedSource = `li.status='COMPLETED'
   AND EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.class_id=li.class_id AND ats.status='CLOSED')
   AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status='OPEN')`;
-const noReplacement = `NOT EXISTS (SELECT 1 FROM lesson_instances repl WHERE repl.replaces_lesson_id=li.id AND repl.status<>'CANCELLED')
-  AND NOT EXISTS (SELECT 1 FROM zoom_booking_requests req WHERE req.lesson_type='REPLACEMENT' AND req.status='PENDING'
-    AND (req.original_lesson_id=li.id OR (req.original_lesson_id IS NULL AND req.class_id=li.class_id AND req.original_occurrence_date=li.lesson_date)))
-  AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.id='zoom-restored-provider:'||li.id)`;
 const eligibleSource = `${matchingSlot} AND ${completedSource} AND ${noReplacement}`;
-const loanRules = `li.status='ACTIVE' AND li.substitute_teacher_id IS NULL
-  AND (li.platform_type IS NULL OR li.platform_type='ZOOM')
-  AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id)
-  AND ${noReplacement}`;
 const loanSource = `${matchingSlot} AND ${loanRules}`;
 const sourceParams = (booking: Row, series: Series) => [booking.class_id, series.slotId, series.slotId];
 
@@ -204,11 +194,20 @@ async function pointerSnapshot(db: ApplicationDatabase, id: unknown) {
   return row ? String(row.metadata) : null;
 }
 
+/** The one-by-one moves after a weekly change have not reached this day yet. */
+async function waitsForWorker(db: ApplicationDatabase, series: Series, day: string) {
+  const state = await read<{ done?: string[]; skipped?: string[] }>(db, `zoom-occurrence-override:${series.account}:${series.meetingId}`);
+  return Boolean(state) && (workWindow(state, Date.now(), Infinity) as string[]).includes(day)
+    && ![...(state?.done ?? []), ...(state?.skipped ?? [])].includes(day);
+}
+
 async function findSource(db: ApplicationDatabase, booking: Row, series: Series, future = false, cache: { data?: ProviderMeeting } = {}) {
-  const { results } = await db.prepare(`SELECT li.* FROM lesson_instances li WHERE ${future ? loanSource + ' AND li.lesson_date>?' : eligibleSource}
+  // A Class without Weekly Slots has no schedule to read a later lesson from: only its saved lessons.
+  const results: Row[] = future && series.slotId ? await loanSources(db, booking.class_id, series.account, series.slotId, today())
+    : (await db.prepare(`SELECT li.* FROM lesson_instances li WHERE ${future ? loanSource + ' AND li.lesson_date>?' : eligibleSource}
     AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.id='zoom-extra-source:'||li.id)
-    ORDER BY ${future ? 'li.lesson_date,li.start_time,li.id' : 'li.lesson_date DESC,li.start_time DESC'}`)
-    .bind(...sourceParams(booking, series), ...(future ? [today()] : [])).all<Row>();
+    ORDER BY li.lesson_date DESC,li.start_time DESC`)
+      .bind(...sourceParams(booking, series), ...(future ? [today()] : [])).all<Row>()).results;
   if (!results.length) return future ? null : blocked(noSource);
 
   const provider = cache.data ??= await meeting(series);
@@ -231,7 +230,13 @@ async function findSource(db: ApplicationDatabase, booking: Row, series: Series,
       || previous.resource.meetingId !== series.meetingId || previous.resource.hostId !== series.hostId || !previous.resource.occurrenceId)) continue;
     const exact = (zoomOccurrenceRows(provider, { meetingType }) ?? []).filter(row => typeof row.start_time === 'string' && Date.parse(row.start_time) === Date.parse(before.startTime)
       && Number(row.duration) === before.duration && !['deleted', 'cancelled'].includes(String(row.status).toLowerCase()));
-    if (exact.length === 0) continue;
+    if (exact.length === 0) {
+      // The last lesson still waits for the worker to move it to its own time: borrow it a few minutes later,
+      // not an earlier lesson. An Extra that starts within the hour takes what is ready.
+      if (future && Date.parse(schedule(booking).startTime) - Date.now() > 60 * 60_000
+        && await waitsForWorker(db, series, before.startTime.slice(0, 10))) return 'WAIT' as const;
+      continue;
+    }
     if (future && exact.length !== 1) return blocked('Multiple Zoom occurrences match the same Regular lesson.');
     const resource: Resource = captureZoomOccurrence(provider, { ...series, joinUrl: provider.join_url, ...(meetingType && { meetingType, occurrenceId: '' }) },
       before, previous?.resource.occurrenceId ?? "");
@@ -299,13 +304,14 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
     const current = await resolveExtraZoomSeries(db, String(booking.class_id), series.slotId ?? undefined);
     if (!same(current, series)) return blocked('The approved Weekly Slot mapping changed. Review the Class Zoom mapping.');
     // Approvals saved without futureLoan (before #395, or while its flag was off) keep completed-Regular selection.
-    // Every later approval first borrows the nearest future Regular. When none can be lent now, it moves a
+    // Every later approval first borrows the last future Regular. When none can be lent now, it moves a
     // completed Regular's spent occurrence for good. With neither, findSource blocks with a manual-meeting notice.
     const cache: { data?: ProviderMeeting } = {};
     let selected = approval.futureLoan === true ? await findSource(db, booking, series, true, cache) : null;
+    if (selected === 'WAIT') return null;
     const future = Boolean(selected);
     selected ??= await findSource(db, booking, series, false, cache);
-    if (!selected) return null;
+    if (!selected || selected === 'WAIT') return null;
     const initial: Receipt = { key, kind: 'EXTRA', phase: 'PREPARED', bookingId, lessonId: approval.lessonId ?? crypto.randomUUID(),
       sourceId: String(selected.source.id), resource: selected.resource, before: selected.before, after };
     if (future) {
@@ -323,6 +329,7 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
         ON CONFLICT(id) DO NOTHING`).bind(id, actor, entityType, entityId, JSON.stringify(key), key, initialMetadata);
       await db.batch([
         lockRow(db, initial),
+        ...saveSource(db, selected.source),
         db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
           SELECT ?,?,'${future ? 'ZOOM_EXTRA_LOAN' : 'ZOOM_EXTRA_MOVE'}','ZOOM_BOOKING',?,? WHERE NOT EXISTS(SELECT 1 FROM audit_logs WHERE id IN (?,?))
           AND EXISTS(SELECT 1 FROM audit_logs WHERE id=? AND metadata=?) ON CONFLICT(id) DO NOTHING`)

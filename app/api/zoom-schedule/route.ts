@@ -527,7 +527,7 @@ async function handlePost(request: Request) {
         if (type === "EXTRA") {
           const audit = await db.prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_BOOKING_SOURCE' AND entity_id=? ORDER BY created_at DESC LIMIT 1").bind(bookingId).first<Row>();
           const savedSlot = audit ? clean(JSON.parse(String(audit.metadata)).classSlotId) : "";
-          // The Weekly Slot is picked by the server (nearest Regular) unless an older client named one; a retry keeps the saved pick.
+          // The Weekly Slot is picked by the server (last Regular) unless an older client named one; a retry keeps the saved pick.
           if (savedSlot && clean(body.classSlotId) && savedSlot !== extraSeries?.slotId) return Response.json({ error: "This request belongs to a different Weekly Slot." }, { status: 409 });
           if (user.role === "MAIN_ADMIN" && ["PENDING", "BOOKED"].includes(String(retriedRequest.status))) {
             return finishExtraBooking({ ...retriedRequest, class_id: classId }, user, savedSlot || (extraSeries?.slotId ?? undefined));

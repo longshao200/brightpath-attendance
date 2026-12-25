@@ -1898,8 +1898,8 @@
       "todo": 0
     },
     "tests/zoom-extra-loan.test.mjs": {
-      "tests": 30,
-      "passed": 30,
+      "tests": 31,
+      "passed": 31,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2290,8 +2290,8 @@
       "todo": 0
     },
     "tests/zoom-slot-reconciliation.test.mjs": {
-      "tests": 72,
-      "passed": 72,
+      "tests": 81,
+      "passed": 81,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

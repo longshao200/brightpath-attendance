@@ -1,14 +1,17 @@
 import type { ApplicationDatabase } from "@/lib/database";
 import { deleteZoomMeetingOccurrence, getZoomMeeting, patchZoomMeetingOccurrence, type ZoomProviderAccountKey } from "@/lib/zoom-api";
 import { ownerOn, readOccurrences, seriesDates, slotSpec } from "@/lib/zoom-shared-meeting.mjs";
+import { lendableDates, loanRules, saveSource } from "@/lib/zoom-extra-source";
 import type { SharedSlotSpec } from "@/lib/zoom-occurrence-overrides";
 
 // Extra and Replacement lessons that use an occurrence of the Class's weekly
 // Zoom meeting. A change of the weekly schedule rebuilds every occurrence, so
 // Edit Class looks up these lessons first and moves each one back to its own
 // date and time afterwards, on the same meeting:
-// - an Extra borrowed a later Regular; after class it goes back to that date,
-//   at the new weekly time;
+// - an Extra borrows the last Regular of the Class; when the change makes
+//   another lesson the last one, the Extra borrows that one instead
+//   (`followLastLesson`). After class it goes back to that date, at the new
+//   weekly time;
 // - a same-account Replacement took over its original's occurrence for good;
 //   cancelling it later brings the original back at the new weekly time.
 
@@ -23,6 +26,10 @@ export type KeptLesson = {
   /** Its saved time before this change, and the Extra's or Replacement's own time. */
   before: Schedule; target: Schedule; occurrenceId: string;
   receipt: Saved; sourcePointer?: Saved;
+  /** An Extra whose borrowed lesson changes: the one it holds until now. */
+  held?: { sourceId: string; sourceDate: string };
+  /** The Zoom record of the lesson it borrows from now on. */
+  loanPointer?: string | null;
 };
 /** A lesson that cannot be moved back safely right now, with the reason to show. */
 export type HeldLesson = { account: string; meetingId?: string; message: string };
@@ -122,6 +129,32 @@ export async function loadKeptLessons(db: ApplicationDatabase, classId: string, 
   return { kept, held, own, offline };
 }
 
+/** An Extra always borrows the last lesson of the Class. Points each Extra to
+ * the last lessons of the new weekly rows; one that holds such a lesson already
+ * keeps it. An Extra stays as it is when no later lesson is left: then
+ * `keptLessonIssue` names it. Reads only. */
+export async function followLastLesson(db: ApplicationDatabase, classId: string, kept: KeptLesson[], rows: SharedSlotSpec[], dates: string[], now = Date.now()) {
+  const extras = kept.filter(lesson => lesson.kind === "Extra");
+  if (!extras.length) return kept;
+  const today = new Date(now + 8 * 3600_000).toISOString().slice(0, 10);
+  const free = await lendableDates(db, classId, rows, dates, extras.map(lesson => lesson.held?.sourceId ?? lesson.sourceId), today);
+  const last = free.slice(0, extras.length), holds = (lesson: KeptLesson) => lesson.held?.sourceDate ?? lesson.sourceDate;
+  const taken = new Set(extras.map(holds).filter(date => last.some(item => item.date === date)));
+  return kept.map(lesson => {
+    if (lesson.kind !== "Extra") return lesson;
+    const own = last.find(item => item.date === holds(lesson) && item.sourceId === (lesson.held?.sourceId ?? lesson.sourceId));
+    const next = own ?? last.find(item => {
+      const slot = ownerOn(rows, item.date) as SharedSlotSpec;
+      return !taken.has(item.date) && ms(at(item.date, slot.time, slot.duration)) > endOf(lesson.target);
+    });
+    if (!next) return lesson;
+    taken.add(next.date);
+    if (own) return lesson.held ? { ...lesson, ...lesson.held, slotId: next.slotId, held: undefined, loanPointer: undefined } : lesson;
+    return { ...lesson, slotId: next.slotId, sourceId: next.sourceId, sourceDate: next.date, loanPointer: next.pointer,
+      held: lesson.held ?? { sourceId: lesson.sourceId, sourceDate: lesson.sourceDate } };
+  });
+}
+
 /** Why this lesson cannot be moved back after the change, or null. `rows` are
  * the Class's new weekly rows on its Zoom account, `dates` their Zoom dates. */
 export function keptLessonIssue(lesson: KeptLesson, rows: SharedSlotSpec[], dates: string[]) {
@@ -159,47 +192,66 @@ export async function keptLessonSaveError(db: ApplicationDatabase, classId: stri
   const waiting = held.find(lesson => accounts.has(lesson.account));
   if (waiting) return waiting.message;
   const today = new Date(now + 8 * 3600_000).toISOString().slice(0, 10);
+  const byAccount = new Map<string, SharedSlotSpec[]>();
   for (const lesson of kept) {
     if (!accounts.has(lesson.account)) continue;
     const specs = rows.filter(row => onZoom(row) && row.providerAccountKey === lesson.account)
       .map(row => slotSpec({ slotId: String(row.id), weekday: row.weekday, start_date: row.startDate, end_date: row.endDate, start_time: row.startTime, end_time: row.endTime })) as SharedSlotSpec[];
-    const issue = keptLessonIssue(lesson, specs, seriesDates(specs, today));
-    if (issue) return issue;
+    byAccount.set(lesson.account, specs);
+  }
+  for (const [account, specs] of byAccount) {
+    const dates = seriesDates(specs, today) as string[];
+    for (const lesson of await followLastLesson(db, classId, kept.filter(item => item.account === account), specs, dates, now)) {
+      const issue = keptLessonIssue(lesson, specs, dates);
+      if (issue) return issue;
+    }
   }
   return null;
 }
 
-/** The occurrence that already is this lesson. Zoom may give a moved occurrence
- * a new ID: then its own day is empty and one occurrence sits at its time. */
-function placed(rows: Occurrence[], lesson: KeptLesson, kept: KeptLesson[], slots: SharedSlotSpec[]) {
+/** The occurrence that already is this lesson, and the weekly day it came
+ * from. Zoom may give a moved occurrence a new ID: then its own day is empty
+ * and one occurrence sits at its time. An Extra that changes its lesson may
+ * still come from the one it held (`held`). `day` is null for an occurrence
+ * whose own day is no longer in the schedule (`dates`). */
+function placed(rows: Occurrence[], lesson: KeptLesson, kept: KeptLesson[], slots: SharedSlotSpec[], dates?: string[]): { row: Occurrence; day: string | null } | null {
   const there = rows.filter(row => sits(row, lesson.target)), found = there.find(row => row.id === lesson.occurrenceId) ?? (there.length === 1 ? there[0] : null);
-  // Its weekly day still has its own lesson: Zoom rebuilt the series.
-  if (!found || rows.some(row => live(row) && row !== found && row.date === lesson.sourceDate && !kept.some(other => other !== lesson && sits(row, other.target)))) return null;
-  if (found.id === lesson.occurrenceId || found.date === lesson.sourceDate) return found;
+  if (!found) return null;
+  // A weekly day that still has its own lesson: Zoom rebuilt the series.
+  const empty = (day: string) => !rows.some(row => live(row) && row !== found && row.date === day && !kept.some(other => other !== lesson && sits(row, other.target)));
+  const gone = lesson.held && dates && !dates.includes(lesson.held.sourceDate);
+  const day = lesson.held && !gone && empty(lesson.held.sourceDate) ? lesson.held.sourceDate : empty(lesson.sourceDate) ? lesson.sourceDate : null;
+  if (!day && !gone) return null;
+  if (found.id === lesson.occurrenceId || found.date === day) return { row: found, day };
   // With a new ID it must not be the weekly lesson of that day.
-  return ownerOn(slots, found.date) && rows.filter(row => live(row) && row.date === found.date).length < 2 ? null : found;
+  return ownerOn(slots, found.date) && rows.filter(row => live(row) && row.date === found.date).length < 2 ? null : { row: found, day };
 }
 
 /** The meeting as it would be without these lessons: each one back on its
  * weekly day, so the planner and the read-back see a plain weekly series. */
-export function withoutKeptLessons<T extends { type?: number; occurrences?: unknown }>(meeting: T, kept: KeptLesson[], slots: SharedSlotSpec[], time?: { time: string; duration: number }): T {
+export function withoutKeptLessons<T extends { type?: number; occurrences?: unknown }>(meeting: T, kept: KeptLesson[], slots: SharedSlotSpec[], plan?: { time: string; duration: number; dates: string[] }): T {
   if (!kept.length || !Array.isArray(meeting.occurrences)) return meeting;
   const rows = readOccurrences(meeting) as Occurrence[];
   const back = new Map(kept.flatMap(lesson => {
-    const row = placed(rows, lesson, kept, slots);
-    return row ? [[row.id, time ? at(lesson.sourceDate, time.time, time.duration) : lesson.before] as const] : [];
+    const found = placed(rows, lesson, kept, slots, plan?.dates);
+    if (!found) return [];
+    const slot = found.day ? ownerOn(slots, found.day) as SharedSlotSpec | null : null;
+    return [[found.row.id, !found.day ? null : plan ? at(found.day, plan.time, plan.duration)
+      : found.day === (lesson.held?.sourceDate ?? lesson.sourceDate) ? lesson.before : slot ? at(found.day, slot.time, slot.duration) : null] as const];
   }));
-  return { ...meeting, occurrences: (meeting.occurrences as Row[]).map(row => {
-    const weekly = back.get(String(row.occurrence_id));
-    return weekly ? { ...row, start_time: weekly.startTime, duration: weekly.duration } : row;
+  return { ...meeting, occurrences: (meeting.occurrences as Row[]).flatMap(row => {
+    const id = String(row.occurrence_id), weekly = back.get(id);
+    return !back.has(id) ? [row] : weekly ? [{ ...row, start_time: weekly.startTime, duration: weekly.duration }] : [];
   }) };
 }
 
 const SETTLE_READS = 3, SETTLE_MS = 1500;
 type PutBack = {
   db: ApplicationDatabase; account: ZoomProviderAccountKey; token: string; meetingId: string; kept: KeptLesson[];
-  slots: SharedSlotSpec[]; series: { time: string; duration: number }; lock: Lock; onRequest: () => void;
+  slots: SharedSlotSpec[]; dates: string[]; series: { time: string; duration: number }; lock: Lock; onRequest: () => void;
 };
+
+const lostTime = (lesson: KeptLesson) => new KeptLessonError(`The Zoom time for the ${lesson.kind} on ${display(localDate(lesson.target))} could not be found. The meeting and its link are unchanged; check this lesson in Zoom Schedule.`);
 
 type Lock = { id: string; owner: string };
 // audit_logs.action is NOT NULL: a changed receipt or a lost lock aborts the whole batch.
@@ -224,12 +276,51 @@ export async function retimeOfflineOriginals(db: ApplicationDatabase, offline: O
   if (statements.length) await db.batch(statements);
 }
 
+/** The Extra borrows another lesson from now on: its receipt, its claims and
+ * its weekly row point to that lesson, and the one it held is a plain weekly
+ * lesson again, or is retired when the schedule no longer has it (`slots` is
+ * empty then). */
+async function changeLoan(db: ApplicationDatabase, lock: Lock, lesson: KeptLesson, held: { sourceId: string; sourceDate: string }, slot: SharedSlotSpec, before: Schedule, verifiedOccurrenceId: string, moved: string | undefined, slots: SharedSlotSpec[], parent: unknown) {
+  const state = JSON.parse(lesson.receipt.raw), key = JSON.stringify(state.key), classId = String(state.loan.classId);
+  const teacher = (await db.prepare(`SELECT CASE WHEN s.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),
+      CASE WHEN s.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id WHERE s.id=?`).bind(slot.slotId).first<Row>())?.teacher_id ?? null;
+  const saved = await db.prepare("SELECT teacher_id FROM lesson_instances WHERE id=? AND status='ACTIVE'").bind(lesson.sourceId).first<Row>();
+  const resource = { ...state.resource, slotId: lesson.slotId, occurrenceId: moved ?? state.resource.occurrenceId };
+  const next = { ...state, sourceId: lesson.sourceId, resource, before, verifiedOccurrenceId, parent, loan: { ...state.loan, teacher: saved ? saved.teacher_id : teacher, pointer: lesson.loanPointer ?? null } };
+  const times = [before.startTime.slice(11, 16), new Date(endOf(before) + 8 * 3600_000).toISOString().slice(11, 16)];
+  const claim = (name: string, was: string, now: string) => db.prepare("UPDATE audit_logs SET id=?,entity_id=? WHERE id=? AND action='ZOOM_EXTRA_SOURCE' AND metadata=?").bind(`zoom-extra-${name}:${now}`, lesson.sourceId, `zoom-extra-${name}:${was}`, key);
+  const occurrence = (id: string) => `${lesson.account}:${lesson.meetingId}:${id}`;
+  const back = ownerOn(slots, held.sourceDate) as SharedSlotSpec | null, approval = `zoom-extra-approval:${String(state.bookingId)}`;
+  const approved = await db.prepare("SELECT metadata FROM audit_logs WHERE id=?").bind(approval).first<Row>(), series = approved ? JSON.parse(String(approved.metadata)) : null;
+  const pointer = await db.prepare("SELECT metadata FROM audit_logs WHERE id=?").bind(`zoom-v3-resource:${held.sourceId}`).first<Row>(), old = pointer ? JSON.parse(String(pointer.metadata)) : null;
+  return [
+    ...saveSource(db, { id: lesson.sourceId, class_id: classId, class_slot_id: lesson.slotId, teacher_id: teacher, lesson_date: lesson.sourceDate, start_time: times[0], end_time: times[1], unsaved: true }),
+    retime(db, lesson.sourceId, before),
+    // Someone may have taken this lesson in the meantime: then nothing is saved, and a Retry looks again.
+    db.prepare(`UPDATE audit_logs SET action=CASE WHEN EXISTS(SELECT 1 FROM lesson_instances li WHERE li.id=? AND ${loanRules}) AND NOT EXISTS(SELECT 1 FROM audit_logs c WHERE c.id=?) THEN action ELSE NULL END WHERE id=?`)
+      .bind(lesson.sourceId, `zoom-extra-source:${lesson.sourceId}`, lesson.receipt.id),
+    replaceReceipt(db, lock, lesson.receipt, next),
+    claim("source", held.sourceId, lesson.sourceId),
+    claim("occurrence", occurrence(state.resource.occurrenceId), occurrence(resource.occurrenceId)),
+    db.prepare("UPDATE lesson_instances SET class_slot_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND type='EXTRA'").bind(lesson.slotId, lesson.lessonId),
+    ...(series?.series ? [db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?").bind(JSON.stringify({ ...series, series: { ...series.series, slotId: lesson.slotId } }), approval, String(approved!.metadata))] : []),
+    // Its Zoom record names an occurrence and a time that no longer hold.
+    ...(old && !old.cancelled && !old.softCancelled ? [db.prepare("UPDATE audit_logs SET id=?,action='ZOOM_EXTRA_RETURN_SUPERSEDED' WHERE id=? AND metadata=?")
+      .bind(`zoom-v3-resource:${held.sourceId}:superseded:${crypto.randomUUID()}`, `zoom-v3-resource:${held.sourceId}`, String(pointer!.metadata))] : []),
+    ...(back ? [retime(db, held.sourceId, at(held.sourceDate, back.time, back.duration))] : [
+      db.prepare("INSERT INTO audit_logs(id,action,entity_type,entity_id,metadata) SELECT ?,'CLASS_SCHEDULE_RETIREMENT','LESSON',id,? FROM lesson_instances WHERE id=? AND status='ACTIVE'")
+        .bind(crypto.randomUUID(), JSON.stringify({ classId, classSlotId: state.resource.slotId }), held.sourceId),
+      db.prepare("UPDATE lesson_instances SET status='CANCELLED',reason='Class schedule changed',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(held.sourceId),
+    ]),
+  ];
+}
+
 /** After the weekly series is right: move each Extra and Replacement from its
  * weekly day to its own date and time (nothing to do when it is there already),
  * read Zoom back, and save the new occurrence and the new weekly time. Safe to
  * run again after a failure: it looks at what Zoom shows. Never creates a
  * meeting. The caller holds the meeting's lock. Returns the days it deleted. */
-export async function putBackKeptLessons({ db, account, token, meetingId, kept, slots, series, lock, onRequest }: PutBack) {
+export async function putBackKeptLessons({ db, account, token, meetingId, kept, slots, dates, series, lock, onRequest }: PutBack) {
   const deleted: string[] = [];
   if (!kept.length) return deleted;
   const load = async () => { onRequest(); return (await getZoomMeeting(account, token, Number(meetingId), { showPreviousOccurrences: true })).data; };
@@ -241,7 +332,13 @@ export async function putBackKeptLessons({ db, account, token, meetingId, kept, 
     try { await patchZoomMeetingOccurrence(account, token, Number(meetingId), row.id, target); } catch (error) { uncertain.push(error); }
     rows = rows.map(other => other === row ? { ...row, ms: ms(target), date: localDate(target), minutes: target.duration } : other);
   };
-  const settled = new Set(kept.filter(lesson => placed(rows, lesson, kept, slots)));
+  const settled = new Set<KeptLesson>(), arrive: Array<{ lesson: KeptLesson; day: string | null }> = [];
+  for (const lesson of kept) {
+    const found = placed(rows, lesson, kept, slots, dates);
+    if (!found) continue;
+    settled.add(lesson);
+    if (found.day !== lesson.sourceDate) arrive.push({ lesson, day: found.day });
+  }
   const settledRows = () => [...settled].map(lesson => rows.find(row => sits(row, lesson.target)));
   /** The weekly occurrence of the lesson's own day. */
   const weekly = (lesson: KeptLesson) => {
@@ -251,11 +348,26 @@ export async function putBackKeptLessons({ db, account, token, meetingId, kept, 
     const ours = day.filter(row => times.some(([time, duration]) => sits(row, at(lesson.sourceDate, time, duration))));
     return ours.length === 1 ? ours[0] : null;
   };
+  // An Extra that is in its place but borrows another lesson from now on stays
+  // where it is. The new last lesson fills the day it held; when that day is no
+  // longer in the schedule, the new last day only becomes empty.
+  const filled: Array<{ from: string; day: string | null }> = [];
+  for (const { lesson, day } of arrive) {
+    const row = weekly(lesson), slot = day ? ownerOn(slots, day) as SharedSlotSpec | null : null;
+    if (!row) throw lostTime(lesson);
+    if (day && slot) await move(row, at(day, slot.time, slot.duration));
+    else {
+      onRequest();
+      await deleteZoomMeetingOccurrence(account, token, Number(meetingId), row.id).catch(error => { uncertain.push(error); });
+      rows = rows.filter(item => item !== row);
+    }
+    filled.push({ from: lesson.sourceDate, day: slot ? day : null });
+  }
   while (settled.size < kept.length) {
     const open = kept.filter(lesson => !settled.has(lesson));
     const busy = (lesson: KeptLesson) => rows.find(row => live(row) && row.ms === ms(lesson.target) && row !== weekly(lesson));
     const lesson = open.find(item => !busy(item)) ?? open[0], row = weekly(lesson);
-    if (!row) throw new KeptLessonError(`The Zoom time for the ${lesson.kind} on ${display(localDate(lesson.target))} could not be found. The meeting and its link are unchanged; check this lesson in Zoom Schedule.`);
+    if (!row) throw lostTime(lesson);
     const other = busy(lesson);
     if (other) {
       // A weekly lesson that still has to go to its own time, or a day without a lesson.
@@ -272,13 +384,17 @@ export async function putBackKeptLessons({ db, account, token, meetingId, kept, 
     await move(row, lesson.target);
     settled.add(lesson);
   }
-  if (from.size) {
+  if (from.size || filled.length) {
     // Zoom can show a move a moment after it answers. Reads only.
     for (let read = 0; ; read++) {
       meeting = await load();
       rows = readOccurrences(meeting) as Occurrence[];
       const shown = kept.every(lesson => rows.filter(row => sits(row, lesson.target)).length === 1
-        && (!from.has(lesson) || !rows.some(row => live(row) && row.id === from.get(lesson) && !sits(row, lesson.target))));
+        && (!from.has(lesson) || !rows.some(row => live(row) && row.id === from.get(lesson) && !sits(row, lesson.target))))
+        && filled.every(({ from: left, day }) => {
+          const on = (date: string) => rows.some(row => live(row) && row.date === date && !kept.some(lesson => sits(row, lesson.target)));
+          return !on(left) && (!day || on(day));
+        });
       if (shown) break;
       if (uncertain.length) throw uncertain[0];
       if (read === SETTLE_READS) throw new Error("zoom_occurrence_override_unverified");
@@ -290,6 +406,11 @@ export async function putBackKeptLessons({ db, account, token, meetingId, kept, 
   for (const lesson of kept) {
     const slot = ownerOn(slots, lesson.sourceDate) as SharedSlotSpec, before = at(lesson.sourceDate, slot.time, slot.duration);
     const row = rows.find(item => sits(item, lesson.target))!;
+    if (lesson.held) {
+      statements.push(...await changeLoan(db, lock, lesson, lesson.held, slot, before, row.id, from.get(lesson), dates.includes(lesson.held.sourceDate) ? slots : [],
+        { topic: meeting.topic, timezone: meeting.timezone, recurrence: meeting.recurrence }));
+      continue;
+    }
     const source = await db.prepare("SELECT teacher_id,status,lesson_date,start_time,end_time FROM lesson_instances WHERE id=? AND type='REGULAR'").bind(lesson.sourceId).first<Row>();
     if (!source) throw new Error("zoom_shared_addition_unverified");
     // The weekly lesson returns at the new time. Edit Class already changed a

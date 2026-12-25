@@ -16,6 +16,8 @@ async function setup(t, postgres = false) {
   const meeting = h.meetings.get('ZOOM_ACCOUNT_1:5151');
   const historical = h.deps.addDays(h.today, -7);
   await h.exec('UPDATE lesson_instances SET lesson_date=? WHERE id=?', [historical, sourceId]);
+  // The weekly schedule is over: only the saved lessons of each test can be borrowed.
+  await h.exec("UPDATE class_weekly_slots SET start_date=?,end_date=? WHERE id='qa-fixed-slot'", [h.deps.addDays(h.today, -28), h.deps.addDays(h.today, -1)]);
   meeting.occurrences[0].start_time = `${historical}T09:00:00+08:00`;
   meeting.occurrences.push({ occurrence_id: 'sibling', start_time: `${h.date}T09:00:00+08:00`, duration: 60, status: 'available' });
   const body = {

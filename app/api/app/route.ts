@@ -609,7 +609,7 @@ export async function GET(request: Request) {
         CASE WHEN c.calendar_sync_enabled=0 THEN 'CALENDAR_OFF'
           WHEN c.teacher_id IS NULL OR NOT EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE') THEN 'NOT_CONNECTED'
           WHEN EXISTS(SELECT 1 FROM lesson_instances li JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND l.sync_status='FAILED') THEN 'SYNC_FAILED'
-          WHEN EXISTS(SELECT 1 FROM lesson_instances li LEFT JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND li.calendar_sync_enabled=1 AND (l.id IS NULL OR l.sync_status='PENDING')) THEN 'SYNCING'
+          WHEN EXISTS(SELECT 1 FROM lesson_instances li LEFT JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND li.calendar_sync_enabled=1 AND (l.id IS NULL OR l.sync_status='PENDING') AND NOT EXISTS(SELECT 1 FROM audit_logs lent WHERE lent.id='zoom-extra-source:'||li.id)) THEN 'SYNCING'
           ELSE 'CALENDAR_ON' END AS calendar_status,
         COUNT(DISTINCT CASE WHEN e.status='ACTIVE' AND st.status='ACTIVE' THEN e.student_id END) AS student_count,
         COUNT(DISTINCT CASE WHEN e.status='ACTIVE' AND st.status='ACTIVE' THEN e.id END) AS active_enrolment_count,
@@ -633,7 +633,7 @@ export async function GET(request: Request) {
             CASE WHEN c.calendar_sync_enabled=0 THEN 'CALENDAR_OFF'
               WHEN c.teacher_id IS NULL OR NOT EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE') THEN 'NOT_CONNECTED'
               WHEN EXISTS(SELECT 1 FROM lesson_instances li JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND l.sync_status='FAILED') THEN 'SYNC_FAILED'
-              WHEN EXISTS(SELECT 1 FROM lesson_instances li LEFT JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND li.calendar_sync_enabled=1 AND (l.id IS NULL OR l.sync_status='PENDING')) THEN 'SYNCING'
+              WHEN EXISTS(SELECT 1 FROM lesson_instances li LEFT JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id WHERE li.class_id=c.id AND li.lesson_date>=CURRENT_DATE AND li.status='ACTIVE' AND li.calendar_sync_enabled=1 AND (l.id IS NULL OR l.sync_status='PENDING') AND NOT EXISTS(SELECT 1 FROM audit_logs lent WHERE lent.id='zoom-extra-source:'||li.id)) THEN 'SYNCING'
               ELSE 'CALENDAR_ON' END AS calendar_status,
             COUNT(DISTINCT CASE WHEN e.status='ACTIVE' AND st.status='ACTIVE' THEN e.student_id END) AS student_count,
             COUNT(DISTINCT CASE WHEN e.status='ACTIVE' AND st.status='ACTIVE' THEN e.id END) AS active_enrolment_count,

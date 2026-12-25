@@ -1027,8 +1027,14 @@ test("Friday now, Saturday from next week at the same time: one save puts both w
 });
 
 // Extra and Replacement on the weekly meeting while Edit Class changes it.
-async function withKept(t, type, {slot = "qa-fixed-slot", slotTime = "09:00", weekly = 1, day = 3, startTime = "17:00", endTime = "18:00", postgres = false} = {}) {
+async function withKept(t, type, {slot = "qa-fixed-slot", slotTime = "09:00", weekly = type === "EXTRA" ? 12 : 1, day = 3, startTime = "17:00", endTime = "18:00", postgres = false} = {}) {
   const s = await sharedClass(t, postgres), {h} = s;
+  // An Extra borrows the last lesson of the Class: give the row of `slot` the latest End Date.
+  if (type === "EXTRA") {
+    const other = slot === "qa-wed" ? "qa-fixed-slot" : "qa-wed", first = {"qa-wed":s.second,"qa-fixed-slot":s.first};
+    const ended = await editClass(h, await fixtureSlots(h,{[slot]:{endDate:h.deps.addDays(first[slot],7*weekly)},[other]:{endDate:h.deps.addDays(first[other],7*(weekly-2))}}));
+    assert.equal((await syncClass(h, ended.body.changedZoomSlotIds)).status,200);
+  }
   await s.runWorker();
   // The weekly lesson that the Extra borrows, or the Replacement replaces.
   const sourceDate = h.deps.addDays(slot === "qa-wed" ? s.second : s.first,7*weekly), targetDate = h.deps.addDays(h.today,day);
@@ -1066,8 +1072,8 @@ for (const postgres of [false,true]) test(`Edit Class keeps an Extra: the weekly
   assert.equal(seriesPatches(h).length,1);
   assert.equal(k.at(k.targetDate,"17:00").length,1);
   assert.equal(k.at(k.sourceDate,"11:00").length,0); // still lent to the Extra
-  assert.equal(k.at(h.deps.addDays(k.sourceDate,7),"11:00").length,1);
-  assert.ok(secondDay(k).filter(row => localTime(row.start_time) !== "17:00").every(row => localTime(row.start_time) === "14:00"));
+  assert.equal(k.at(h.deps.addDays(k.sourceDate,-7),"11:00").length,1);
+  assert.ok(secondDay(k).filter(row => localTime(row.start_time) !== "17:00" && localDate(row.start_time) <= h.deps.addDays(k.second,7*10)).every(row => localTime(row.start_time) === "14:00"));
   assert.equal(posts(h).length + meetingDeletes(h).length,0);
   assert.equal((await k.cancel()).status,200);
   await h.drain();
@@ -1095,8 +1101,8 @@ for (const postgres of [false,true]) test(`Edit Class keeps a Replacement: its o
   assert.equal(k.at(k.targetDate,"17:00").length,0);
 });
 
-test("a change that removes the borrowed or replaced day is refused before Save and names the lesson", async t => {
-  for (const type of ["EXTRA","REPLACEMENT"]) {
+test("a change that removes the replaced day is refused before Save and names the lesson", async t => {
+  for (const type of ["REPLACEMENT"]) {
     const k = await withKept(t,type), {h} = k, show = date => date.split("-").reverse().join("/");
     const before = JSON.stringify(await fixtureSlots(h));
     const otherDay = h.deps.addDays(k.first,2);
@@ -1104,7 +1110,7 @@ test("a change that removes the borrowed or replaced day is refused before Save 
       const refused = await editClass(h, await fixtureSlots(h,{"qa-fixed-slot":change && {...change,...(change.startDate ? {weekday:new Date(change.startDate+"T00:00:00Z").getUTCDay()} : {})}}));
       assert.equal(refused.status,409,JSON.stringify(refused.body));
       assert.equal(refused.body.code,"ZOOM_LESSON_IN_USE");
-      assert.match(refused.body.error,new RegExp(`${type === "EXTRA" ? "Extra" : "Replacement"} on ${show(k.targetDate)} .*${show(k.sourceDate)}`));
+      assert.match(refused.body.error,new RegExp(`Replacement on ${show(k.targetDate)} .*${show(k.sourceDate)}`));
     }
     assert.equal(JSON.stringify(await fixtureSlots(h)),before);
     assert.equal(h.calls.length,0);
@@ -1137,7 +1143,7 @@ test("a change of the other row leaves the Extra alone, also when it has the ser
   assert.equal(plain.at(plain.targetDate,"09:00").length,1);
   assert.equal((await plain.receipt()).loan.status,"ON_LOAN");
   // On a day of the other row, at the series time: Zoom rebuilds that lesson at the same time first.
-  const shared = await withKept(t,"EXTRA",{weekly:2,day:9,startTime:"11:00",endTime:"12:30"});
+  const shared = await withKept(t,"EXTRA",{day:9,startTime:"11:00",endTime:"12:30"});
   assert.equal((await newTime(shared)).status,200);
   await shared.runWorker();
   assert.equal(shared.at(shared.targetDate,"11:00").length,1);
@@ -1159,7 +1165,7 @@ test("an Extra that borrowed a lesson of the row at another time returns it at t
 });
 
 test("two saves in a row keep the Extra and the Replacement of one Class", async t => {
-  const k = await withKept(t,"EXTRA",{weekly:1}), {h} = k;
+  const k = await withKept(t,"EXTRA"), {h} = k;
   const secondSource = h.deps.addDays(k.first,14), target = h.deps.addDays(h.today,4);
   const original = (await h.exec("SELECT id FROM lesson_instances WHERE class_slot_id='qa-fixed-slot' AND type='REGULAR' AND lesson_date=?",[secondSource])).results[0];
   const booked = await h.call("qa-admin","zoom-schedule",{action:"submit",bookingId:crypto.randomUUID(),classId:"qa-fixed",classSlotId:"qa-fixed-slot",type:"REPLACEMENT",teacherId:"qa-ngck",lessonDate:target,startTime:"19:00",endTime:"20:00",
@@ -1210,4 +1216,117 @@ test("a lesson replaced outside Zoom keeps its occurrence, and removing the Repl
   const restored = await original();
   assert.deepEqual([restored.status,String(restored.start_time).slice(0,5),String(restored.end_time).slice(0,5)],["ACTIVE","11:00","12:30"]);
   assert.equal(posts(h).length + meetingDeletes(h).length,0);
+});
+
+// Owner decision 2026-12-25: an Extra always borrows the last lesson of the Class, over all its weekly rows.
+const saveRows = async (k, change) => {
+  const saved = await editClass(k.h, await fixtureSlots(k.h,change));
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  const synced = await syncClass(k.h, saved.body.changedZoomSlotIds);
+  assert.equal(synced.status,200,JSON.stringify(synced.body));
+  await k.runWorker();
+};
+const borrows = async (k, date, slot) => {
+  const receipt = await k.receipt(), {h} = k;
+  assert.equal(receipt.loan.status,"ON_LOAN");
+  assert.equal(receipt.before.startTime.slice(0,10),date);
+  assert.equal(k.at(k.targetDate,"17:00").length,1,"the Extra stays on Zoom");
+  assert.equal(k.parent.occurrences.filter(row => localDate(row.start_time) === date).length,0,"the borrowed day is empty");
+  const lesson = (await h.exec("SELECT status,class_slot_id,lesson_date FROM lesson_instances WHERE id=?",[receipt.sourceId])).results[0];
+  assert.deepEqual([lesson.status,lesson.class_slot_id,String(lesson.lesson_date).slice(0,10)],["ACTIVE",slot,date]);
+  assert.equal((await h.exec("SELECT class_slot_id FROM lesson_instances WHERE id=?",[k.lesson.id])).results[0].class_slot_id,slot);
+  assert.deepEqual((await h.exec("SELECT id FROM audit_logs WHERE id LIKE 'zoom-extra-source:%'")).results.map(row => row.id),[`zoom-extra-source:${receipt.sourceId}`]);
+  assert.equal(posts(h).length + meetingDeletes(h).length,0);
+};
+const givesBack = async (k, date, time) => {
+  assert.equal((await k.cancel()).status,200);
+  await k.h.drain();
+  await k.h.extra.processApprovedZoomExtras(k.h.db, async () => {});
+  assert.equal((await k.receipt()).loan.status,"RETURNED_EARLY",JSON.stringify((await k.receipt()).loan));
+  assert.equal(k.at(date,time).length,1);
+  assert.equal(k.at(k.targetDate,"17:00").length,0);
+};
+
+for (const [postgres,keep] of [[false,false],[true,false],[false,true]]) test(`an earlier End Date: the Extra borrows the new last lesson, of whichever row has it (${postgres ? "PostgreSQL" : "SQLite"}, Zoom ${keep ? "keeps" : "rebuilds"} moved days)`, async t => {
+  const k = await withKept(t,"EXTRA",{postgres}), {h} = k, was = (await k.receipt()).sourceId;
+  if (keep) for (const row of k.at(k.targetDate,"17:00")) row.origin = k.sourceDate+"T09:00:00+08:00";
+  h.keepMoved(keep);
+  const last = h.deps.addDays(k.second,7*10); // the other row now runs longest
+  await saveRows(k,{"qa-fixed-slot":{endDate:h.deps.addDays(k.first,7*5)}});
+  await borrows(k,last,"qa-wed");
+  assert.equal((await h.exec("SELECT status FROM lesson_instances WHERE id=?",[was])).results[0].status,"CANCELLED");
+  assert.equal(k.parent.occurrences.filter(row => localDate(row.start_time) === k.sourceDate).length,0);
+  await givesBack(k,last,"14:00");
+});
+
+for (const keep of [false,true]) test(`a later End Date: the Extra borrows the new last lesson and the day it held is a normal lesson again (Zoom ${keep ? "keeps" : "rebuilds"} moved days)`, async t => {
+  const k = await withKept(t,"EXTRA"), {h} = k;
+  if (keep) for (const row of k.at(k.targetDate,"17:00")) row.origin = k.sourceDate+"T09:00:00+08:00";
+  h.keepMoved(keep);
+  const last = h.deps.addDays(k.sourceDate,14);
+  await saveRows(k,{"qa-fixed-slot":{endDate:last}});
+  await borrows(k,last,"qa-fixed-slot");
+  assert.equal(k.at(k.sourceDate,"09:00").length,1);
+  await givesBack(k,last,"09:00");
+});
+
+test("removing the row whose lesson is borrowed moves the loan to the other row; without any later lesson the save is refused", async t => {
+  const k = await withKept(t,"EXTRA"), {h} = k;
+  const refused = await editClass(h, await fixtureSlots(h,{"qa-fixed-slot":null,"qa-wed":{endDate:k.second}}));
+  assert.equal(refused.status,409,JSON.stringify(refused.body));
+  assert.equal(refused.body.code,"ZOOM_LESSON_IN_USE");
+  assert.match(refused.body.error,/^The Extra on .* Cancel the Extra first/);
+  await saveRows(k,{"qa-fixed-slot":null});
+  await borrows(k,h.deps.addDays(k.second,7*10),"qa-wed");
+});
+
+test("the change of the borrowed lesson fails halfway; Retry finishes it on the same meeting", async t => {
+  for (const keep of [false,true]) for (const failing of [2,3]) {
+    const k = await withKept(t,"EXTRA"), {h} = k, last = h.deps.addDays(k.sourceDate,14);
+    if (keep) for (const row of k.at(k.targetDate,"17:00")) row.origin = k.sourceDate+"T09:00:00+08:00";
+    h.keepMoved(keep);
+    let calls = 0;
+    h.fail(call => call.method === "PATCH" && ++calls === failing ? {status:500} : null);
+    const saved = await editClass(h, await fixtureSlots(h,{"qa-fixed-slot":{endDate:last}}));
+    assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,502);
+    h.fail(null);
+    const retried = await h.call("qa-admin","app",{action:"retry_zoom_class_setup",classId:"qa-fixed"});
+    assert.equal(retried.status,200,JSON.stringify(retried.body));
+    await k.runWorker();
+    await borrows(k,last,"qa-fixed-slot");
+    assert.equal(k.at(k.sourceDate,"09:00").length,1);
+    assert.equal(seriesPatches(h).length,1);
+  }
+});
+
+test("while an Extra is on loan, the next lesson can be replaced, and the weekly lesson window keeps the borrowed lesson", async t => {
+  const k = await withKept(t,"EXTRA"), {h} = k, next = h.deps.addDays(k.first,7), target = h.deps.addDays(h.today,4);
+  const original = (await h.exec("SELECT id FROM lesson_instances WHERE class_slot_id='qa-fixed-slot' AND type='REGULAR' AND lesson_date=?",[next])).results[0];
+  const booked = await h.call("qa-admin","zoom-schedule",{action:"submit",bookingId:crypto.randomUUID(),classId:"qa-fixed",classSlotId:"qa-fixed-slot",type:"REPLACEMENT",teacherId:"qa-ngck",lessonDate:target,startTime:"19:00",endTime:"20:00",
+    notes:"",calendarSyncEnabled:false,originalLessonId:original.id,originalProviderAccountKey:"ZOOM_ACCOUNT_1",originalMeetingId:"5151",originalOccurrenceDate:next,providerAccountKey:"ZOOM_ACCOUNT_1"});
+  assert.equal(booked.status,201,JSON.stringify(booked.body));
+  assert.equal(k.at(target,"19:00").length,1);
+  assert.equal((await editClass(h, await fixtureSlots(h))).status,200); // runs the eight-lesson window
+  await borrows(k,k.sourceDate,"qa-fixed-slot");
+  // Given back, it is a plain lesson: an earlier End Date removes it from the schedule.
+  await givesBack(k,k.sourceDate,"09:00");
+  const id = (await k.receipt()).sourceId;
+  assert.equal((await editClass(h, await fixtureSlots(h,{"qa-fixed-slot":{endDate:h.deps.addDays(k.first,7*11)}}))).status,200);
+  const lesson = (await h.exec("SELECT status,reason FROM lesson_instances WHERE id=?",[id])).results[0];
+  assert.deepEqual([lesson.status,lesson.reason],["CANCELLED","Class schedule changed"]);
+  assert.equal((await h.exec("SELECT id FROM audit_logs WHERE id=?",[`zoom-v3-resource:${id}`])).results.length,0);
+});
+
+test("two Extras borrow the last two lessons, and follow an earlier End Date together", async t => {
+  const k = await withKept(t,"EXTRA"), {h} = k, target = h.deps.addDays(h.today,4), bookingId = crypto.randomUUID();
+  const booked = await h.call("ngck","zoom-schedule",{action:"submit",bookingId,classId:"qa-fixed",classSlotId:"qa-fixed-slot",type:"EXTRA",teacherId:"qa-ngck",lessonDate:target,startTime:"19:00",endTime:"20:00",notes:"",calendarSyncEnabled:false});
+  assert.equal(booked.status,201,JSON.stringify(booked.body));
+  assert.equal((await h.call("qa-admin","zoom-schedule",{action:"approve",bookingId})).status,200);
+  await h.extra.processApprovedZoomExtras(h.db, async () => {});
+  const days = async () => (await h.exec("SELECT metadata FROM audit_logs WHERE action='ZOOM_EXTRA_LOAN'")).results.map(row => JSON.parse(row.metadata).before.startTime.slice(0,10)).sort();
+  assert.deepEqual(await days(),[h.deps.addDays(k.sourceDate,-7),k.sourceDate]);
+  h.calls.length = 0;
+  await saveRows(k,{"qa-fixed-slot":{endDate:h.deps.addDays(k.sourceDate,-7)}});
+  assert.deepEqual(await days(),[h.deps.addDays(k.second,7*10),h.deps.addDays(k.sourceDate,-7)]);
+  assert.equal(k.at(k.targetDate,"17:00").length + k.at(target,"19:00").length,2);
 });

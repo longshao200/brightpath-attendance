@@ -406,7 +406,7 @@ export function ZoomSchedule({ lessonTeachers, teacherColor = () => TEACHER_LABE
     if (!form.teacherId) { notify("Select Teacher for this lesson.", "error"); return; }
     mutationInFlight.current = true; setBusy(true);
     try {
-      // An Extra names no Weekly Slot: the server borrows the Class meeting's nearest Regular (owner decision 2026-12-23).
+      // An Extra names no Weekly Slot: the server borrows the Class meeting's last Regular (owner decision 2026-12-25).
       const {teacherId:selectedTeacherId,classSlotId,...rest}=form;
       const fields=form.type==="EXTRA"?rest:{...rest,classSlotId};
       const result = await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action: "submit", ...fields,
