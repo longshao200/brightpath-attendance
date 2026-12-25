@@ -2,7 +2,7 @@ import {currentMalaysiaDate,deterministicRegularLessonId} from '../../lib/regula
 import { retireAutoArchiveStatement } from '../../lib/class-auto-archive.ts';
 import * as lessonPlatform from '../../lib/lesson-platform.mjs';
 import {timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings} from '../../lib/database-operation-timing.ts';
-import { unchangedZoomReturn, captureZoomOccurrence, runZoomOccurrenceV3, zoomOccurrenceRows, ZoomV3Blocked } from '../../lib/zoom-occurrence-v3.mjs';
+import { unchangedZoomReturn, captureZoomOccurrence, locateZoomOccurrence, runZoomOccurrenceV3, zoomOccurrenceRows, ZoomV3Blocked } from '../../lib/zoom-occurrence-v3.mjs';
 import {readFileSync} from 'node:fs';
 import {zoomMeetingJoinUrl} from '../../lib/zoom-schedule-projection.mjs';
 import ts from 'typescript';
@@ -67,12 +67,12 @@ export function compile(source, dependencies = {}, result = '') {
   }
 
   if(source!==v3HelperSource&&(dependencies.getDb||dependencies.db)&&/zoomV3LessonAction|bookSameAccountZoomV3|zoomLifecycleStatus|createZoomSoftReplacement|removeZoomSoftReplacement|zoomSoftReplacementFor/.test(source)&&!dependencies.zoomV3LessonAction){
-    const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,zoomRegularSoftAction,bookSameAccountZoomV3,withCrossAccountZoomV3,zoomLifecycleStatus,createZoomSoftReplacement,removeZoomSoftReplacement,zoomSoftReplacementFor,zoomOccurrenceTimeBusy};');
+    const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence, locateZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,zoomRegularSoftAction,bookSameAccountZoomV3,withCrossAccountZoomV3,zoomLifecycleStatus,createZoomSoftReplacement,removeZoomSoftReplacement,zoomSoftReplacementFor,zoomOccurrenceTimeBusy};');
     dependencies={...helpers,...dependencies};
   }
 
   if(source!==extraHelperSource && (dependencies.getDb||dependencies.db) && extraHelperNames.some(name=>source.includes(name)&&!dependencies[name])){
-    const imports={...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,validateZoomBookingInput};
+    const imports={...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence, locateZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,validateZoomBookingInput};
     const series=compile(v3HelperSource,imports,'return {lockZoomV3Series:lock,zoomV3ExtraTimeBusy,zoomV3Schedule,zoomV3SeriesLockKey:lockKey};');
     const helpers=compile(extraHelperSource,{unchangedZoomReturn,zoomOccurrenceRows,currentMalaysiaDate,...sharedMeeting,...imports,...series},'return {'+extraHelperNames.join(',')+'};');
     dependencies={...helpers,...dependencies};
