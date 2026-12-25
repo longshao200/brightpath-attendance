@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { stripTypeScriptTypes } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { currentMalaysiaDate } from '../lib/regular-lesson-dates.mjs';
+import { currentMalaysiaDate, deterministicRegularLessonId } from '../lib/regular-lesson-dates.mjs';
+import * as sharedMeeting from '../lib/zoom-shared-meeting.mjs';
 import * as occurrence from '../lib/zoom-occurrence-v3.mjs';
 
 // Compile the same server functions as the routes, with a deterministic clock and no network.
@@ -17,23 +18,26 @@ function fixture(t, {oneOff = false} = {}) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
   sql.exec(`
-    CREATE TABLE classes(id,platform_type,status);
+    CREATE TABLE classes(id,platform_type,status,start_date DEFAULT '2026-12-01',teacher_id DEFAULT 't');
+    CREATE TABLE class_slot_teachers(slot_id,teacher_id,created_at);
     CREATE TABLE teachers(id,status);
     CREATE TABLE class_teachers(class_id,teacher_id);
-    CREATE TABLE class_weekly_slots(id,class_id,status,platform_type);
+    CREATE TABLE class_weekly_slots(id,class_id,status,platform_type,
+      -- Ended before the clock of these tests: only the saved lessons below count, unless a test gives it dates.
+      weekday DEFAULT 2,start_date DEFAULT '2026-12-01',end_date DEFAULT '2026-12-01',start_time DEFAULT '09:00',end_time DEFAULT '10:00',assignment_mode DEFAULT 'LEGACY');
     CREATE TABLE class_slot_provider_mappings(slot_id,provider_account_key,external_resource_id,provider,status);
     CREATE TABLE zoom_class_mappings(class_slot_id,class_id,provider_account_key,zoom_meeting_id,zoom_host_id,disposition);
     CREATE TABLE audit_logs(id TEXT PRIMARY KEY,account_id,action TEXT NOT NULL,entity_type,entity_id,metadata);
     CREATE TABLE attendance_sessions(lesson_instance_id,class_id,status);
-    CREATE TABLE lesson_instances(id TEXT PRIMARY KEY,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,
-      reason,calendar_sync_enabled,platform_type,substitute_teacher_id,replaces_lesson_id,qr_revision DEFAULT 7,team_assignment DEFAULT 0);
+    CREATE TABLE lesson_instances(id TEXT PRIMARY KEY,class_id,class_slot_id,teacher_id,type,status DEFAULT 'ACTIVE',lesson_date,start_time,end_time,
+      reason,calendar_sync_enabled,platform_type,substitute_teacher_id,replaces_lesson_id,qr_revision DEFAULT 7,team_assignment DEFAULT 0,updated_at);
     CREATE TABLE zoom_booking_requests(id TEXT PRIMARY KEY,class_id,teacher_id,lesson_type,status,lesson_date,start_time,end_time,
       notes,calendar_sync_enabled,provider_meeting_kind,provider_account_key,provider_meeting_id,reviewed_by_account_id,
       reviewed_at,updated_at,provider_status,approved_lesson_id,original_lesson_id,original_occurrence_date,team_assignment DEFAULT 0);
-    INSERT INTO classes VALUES('c','ZOOM','ACTIVE');
+    INSERT INTO classes(id,platform_type,status) VALUES('c','ZOOM','ACTIVE');
     INSERT INTO teachers VALUES('t','ACTIVE');
     INSERT INTO class_teachers VALUES('c','t');
-    INSERT INTO class_weekly_slots VALUES('s','c','ACTIVE','ZOOM');
+    INSERT INTO class_weekly_slots(id,class_id,status,platform_type) VALUES('s','c','ACTIVE','ZOOM');
     INSERT INTO class_slot_provider_mappings VALUES('s','ZOOM_ACCOUNT_1','5151','ZOOM','ACTIVE');
     INSERT INTO zoom_class_mappings VALUES('s','c','ZOOM_ACCOUNT_1','5151','host','LINKED');
   `);
@@ -67,8 +71,9 @@ function fixture(t, {oneOff = false} = {}) {
   const controls = { failRead:false, reject:false, lose:false, busy:false, lag:0, staleReads:0, stale:null, pauses:0 };
   const deps = {...occurrence, getDb:()=>db, Date:class extends Date {static now(){return now;}}};
   const life = load('zoom-lifecycle-v3.ts', deps,'zoomV3Schedule,lockZoomV3Series:lock,zoomV3SeriesLockKey:lockKey');
+  const source = load('zoom-extra-source.ts',{...deps,...sharedMeeting,deterministicRegularLessonId},'matchingSlot,noReplacement,loanRules,loanSources,saveSource');
   const service = load('zoom-extra-booking-lifecycle.ts', {
-    ...deps,...life,currentMalaysiaDate,
+    ...deps,...life,...source,currentMalaysiaDate,workWindow:sharedMeeting.workWindow,
     isZoomProviderAccountKey:k=>k==='ZOOM_ACCOUNT_1', validateZoomBookingInput:()=>{}, zoomV3ExtraTimeBusy:()=>controls.busy,
     getZoomAccessToken:async ()=>'token',
     // No real waiting in tests: a pause between provider reads resolves at once.
@@ -117,7 +122,7 @@ function fixture(t, {oneOff = false} = {}) {
 
 test('MYT tomorrow is a hard lower bound and a future Regular wins over a completed one',async t=>{
   const h=fixture(t);
-  h.regular('14'); h.regular('15','18'); h.regular('18'); h.regular('16');
+  h.regular('14'); h.regular('15','18'); h.regular('16');
   h.sql.exec("UPDATE lesson_instances SET status='COMPLETED' WHERE id='14-09'; INSERT INTO attendance_sessions VALUES('14-09','c','CLOSED')");
   const before = h.get("SELECT * FROM lesson_instances WHERE id='16-09'");
   await h.approve();
@@ -247,9 +252,9 @@ test('overnight Extra excludes earlier Regular, two Extras cannot share a source
   h.sql.exec("UPDATE zoom_booking_requests SET updated_at='2026-12-10' WHERE id='b2'");
   await h.approve('b','15','23:00','01:00');
   await h.tick();
-  assert.equal(h.receipt('b').sourceId,'17-09');
-  assert.equal(h.receipt('b2').sourceId,'18-09');
-  assert.deepEqual(h.writes.map(w=>w.occurrenceId),['17-09','18-09']);
+  assert.equal(h.receipt('b').sourceId,'18-09');
+  assert.equal(h.receipt('b2').sourceId,'17-09');
+  assert.deepEqual(h.writes.map(w=>w.occurrenceId),['18-09','17-09']);
 });
 
 test('lost response in either direction reconciles by GET without replay',async t=>{
@@ -418,13 +423,13 @@ test('an approved Extra is published in the same run when Zoom shows the borrow 
   assert.equal(h.writes.length,1);
 });
 
-test('a second Extra, while the first is still on loan and not cancelled, borrows the next Regular',async t=>{
+test('a second Extra, while the first is still on loan and not cancelled, borrows the lesson before the last',async t=>{
   const h=fixture(t);h.regular('16');h.regular('17');h.regular('18');
   await h.approve('b','15','13:00','14:30');await h.process('b');
   await h.approve('b2','15','16:00','17:00');await h.process('b2');
-  assert.equal(h.receipt('b').sourceId,'16-09');assert.equal(h.receipt('b').loan.status,'ON_LOAN');
+  assert.equal(h.receipt('b').sourceId,'18-09');assert.equal(h.receipt('b').loan.status,'ON_LOAN');
   assert.equal(h.receipt('b2').sourceId,'17-09');assert.equal(h.receipt('b2').loan.status,'ON_LOAN');
-  assert.deepEqual(h.writes.map(w=>w.occurrenceId),['16-09','17-09']);
+  assert.deepEqual(h.writes.map(w=>w.occurrenceId),['18-09','17-09']);
 });
 
 test('the Zoom screen lists only loans that need a person, not routine lending or returning',async t=>{
@@ -457,10 +462,10 @@ test('a Teaching Team Extra request is approved into a Teaching Team Extra with 
   assert.equal(h.receipt('team').loan.status,'ON_LOAN');
 });
 
-// Owner decision 2026-12-23: an Extra asks for no Weekly Slot. One Class has one Zoom meeting, so the Extra
-// borrows the nearest Regular after it on that meeting, whichever Weekly Slot that Regular belongs to.
+// Owner decisions 2026-12-23 and 2026-12-25: an Extra asks for no Weekly Slot. One Class has one Zoom meeting, so
+// the Extra borrows the last Regular on that meeting, whichever Weekly Slot that Regular belongs to.
 function secondSlot(h, {sameMeeting = true, linked = true} = {}) {
-  h.sql.exec("INSERT INTO class_weekly_slots VALUES('s2','c','ACTIVE','ZOOM')");
+  h.sql.exec("INSERT INTO class_weekly_slots(id,class_id,status,platform_type) VALUES('s2','c','ACTIVE','ZOOM')");
   if (!linked) return;
   if (sameMeeting) h.sql.exec("INSERT INTO class_slot_provider_mappings VALUES('s2','ZOOM_ACCOUNT_1','zoom-series:5151:slot:s2','ZOOM','ACTIVE')");
   else {
@@ -470,10 +475,10 @@ function secondSlot(h, {sameMeeting = true, linked = true} = {}) {
 }
 const extraRequest = {class_id:'c',lesson_date:'2026-12-15',start_time:'13:00',end_time:'14:30'};
 
-test('without a Weekly Slot, an Extra borrows the nearest later Regular across the Class meeting',async t=>{
+test('without a Weekly Slot, an Extra borrows the last Regular across the Class meeting',async t=>{
   const h=fixture(t);
   secondSlot(h);
-  h.regular('18');
+  h.regular('15','18');
   h.sql.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,platform_type) VALUES('16-12','c','s2','t','REGULAR','ACTIVE','2026-12-16','12:00','13:00','ZOOM')");
   h.provider.occurrences.push({occurrence_id:'16-12',start_time:'2026-12-16T12:00:00+08:00',duration:60});
   const series=await h.service.resolveExtraZoomSeries(h.db,'c',undefined,extraRequest);
@@ -483,7 +488,8 @@ test('without a Weekly Slot, an Extra borrows the nearest later Regular across t
   await h.service.approveExtraZoomBooking(h.db,h.get("SELECT * FROM zoom_booking_requests WHERE id='b'"),'admin',series);
   await h.process();
   assert.equal(h.writes[0].occurrenceId,'16-12');
-  // An Extra after Wednesday's lesson moves on to the next one, on the other Weekly Slot.
+  // A later last lesson on the other Weekly Slot is taken instead.
+  h.regular('18');
   assert.equal((await h.service.resolveExtraZoomSeries(h.db,'c',undefined,{...extraRequest,lesson_date:'2026-12-16',start_time:'15:00',end_time:'16:00'})).slotId,'s');
 });
 
@@ -494,4 +500,22 @@ test('without a Weekly Slot, two different Zoom meetings block the Extra and an 
   const unlinked=fixture(t);
   secondSlot(unlinked,{linked:false});
   assert.equal((await unlinked.service.resolveExtraZoomSeries(unlinked.db,'c',undefined,extraRequest)).slotId,'s');
+});
+
+test('the last lesson of the schedule has no row yet: the loan writes it, and waits while the worker still has to move it',async t=>{
+  const h=fixture(t);
+  h.sql.exec("UPDATE class_weekly_slots SET weekday=3,start_date='2026-12-16',end_date='2027-06-02'");
+  h.regular('16');
+  h.provider.occurrences.push({occurrence_id:'last',start_time:'2027-06-02T08:00:00+08:00',duration:60});
+  const state={time:'08:00',duration:60,dates:['2026-12-16','2027-06-02'],slots:[{slotId:'s',weekday:3,time:'09:00',duration:60,startDate:'2026-12-16',endDate:'2027-06-02'}],done:[],skipped:[]};
+  h.sql.prepare("INSERT INTO audit_logs(id,action,metadata) VALUES('zoom-occurrence-override:ZOOM_ACCOUNT_1:5151','ZOOM_OCCURRENCE_OVERRIDE',?)").run(JSON.stringify(state));
+  await h.approve();
+  assert.equal(await h.process(),null);
+  assert.equal(h.writes.length,0,'it does not take the near lesson meanwhile');
+  h.provider.occurrences[1].start_time='2027-06-02T09:00:00+08:00';
+  await h.process();
+  assert.deepEqual(h.writes.map(w=>w.occurrenceId),['last']);
+  const row=h.get("SELECT * FROM lesson_instances WHERE id='regular:c:s:2027-06-02'");
+  assert.deepEqual([row.type,row.lesson_date,row.start_time,row.teacher_id],['REGULAR','2027-06-02','09:00','t']);
+  assert.equal(h.receipt().sourceId,row.id);
 });

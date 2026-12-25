@@ -13,8 +13,8 @@ This supersedes the 29 November rule in `docs/lesson-platform-override-v2.md` th
 ```mermaid
 flowchart TD
   A["Admin approves Extra"] --> B["GET Class meeting, read type"]
-  B -->|8 recurring| C["Nearest future Regular with an exact occurrence"]
-  B -->|2 one-off| D["Nearest future Regular at the meeting's own time"]
+  B -->|8 recurring| C["Last future Regular with an exact occurrence"]
+  B -->|2 one-off| D["Last future Regular at the meeting's own time"]
   B -->|other| X["Block: no fixed lesson time"]
   C --> E{"Future Regular can be lent now?"}
   D --> E
@@ -38,11 +38,15 @@ flowchart TD
 
 The approval and every Worker tick (once a minute) try in this order. A blocked attempt is shown to the Main Admin at approval and retried by the Worker until the Extra start time passes.
 
-1. Loan. The earliest ACTIVE Regular of the same Class and Weekly Slot whose MYT date is after today and whose start is after the Extra end. Exclude substituted, attended, replaced, pending replacement, one-off restored or claimed sources.
+1. Loan. The last ACTIVE Regular of the Class on its Zoom meeting, over all Weekly Slots (owner decision 2026-12-25; before that the nearest one), whose MYT date is after today and whose start is after the Extra end. Exclude substituted, attended, replaced, pending replacement, one-off restored or claimed sources.
 2. Fallback. The latest COMPLETED Regular with closed attendance whose occurrence is still in Zoom at its exact time. The move is permanent. This is the selection used before #395.
 3. Neither: block with "Create a Zoom meeting for this Extra manually."
 
 Approvals saved without `futureLoan: true` in the approval receipt (before #395, or while its flag was off) keep completed-only selection.
+
+BrightPath keeps rows for the next eight lessons of a Weekly Slot only. When the last lesson has no row, or a row retired by the eight-lesson window, the loan writes or reactivates it in the same transaction, with the deterministic Regular ID. The window keeps that row while it is lent. While the Worker still has to move the last lesson to its own time, the loan waits for the next tick; an Extra that starts within one hour takes the latest lesson that is ready.
+
+When Edit Class makes another lesson the last one (End Date earlier or later, a row added or removed), each on-loan Extra borrows that lesson instead (`followLastLesson` in `lib/zoom-kept-lessons.ts`). The Extra keeps its own date, time and link. The day it held becomes a normal lesson again, or leaves the schedule. Two Extras hold the last two lessons. Save is refused only when no lesson after the Extra is left to borrow. A returned lesson follows the weekly schedule like any other.
 
 ## Meeting types
 

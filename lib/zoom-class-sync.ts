@@ -9,8 +9,8 @@ import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZ
 import { validateZoomWeeklyMeeting, zoomSlotSeriesExpiry, zoomWeeklyRecurrence } from "@/lib/zoom-recurrence.mjs";
 import { isZoomResourceAbsent, removeExactZoomOccurrence, removeOwnedZoomMappings, removeFutureZoomOccurrences, zoomCleanupErrorCode, selectOccurrenceMapping } from "@/lib/zoom-class-lifecycle.mjs";
 import { shouldReconcileZoomSlot } from "@/lib/zoom-slot-reconciliation.mjs";
-import { lessonsAfter, newMeetingPeriod, partOver, planSharedMeeting, verifySharedSeries } from "@/lib/zoom-shared-meeting.mjs";
-import { KeptLessonError, keptLessonIssue, loadKeptLessons, putBackKeptLessons, retimeOfflineOriginals, withoutKeptLessons } from "@/lib/zoom-kept-lessons";
+import { lessonsAfter, newMeetingPeriod, partOver, planSharedMeeting, seriesDates, verifySharedSeries } from "@/lib/zoom-shared-meeting.mjs";
+import { followLastLesson, KeptLessonError, keptLessonIssue, loadKeptLessons, putBackKeptLessons, retimeOfflineOriginals, withoutKeptLessons } from "@/lib/zoom-kept-lessons";
 import { alignOccurrenceOverrides, OVERRIDE_ACTION, overrideKey, type OverrideSpec, type OverrideState } from "@/lib/zoom-occurrence-overrides";
 import { ZOOM_ACCOUNT_MIGRATION_ACTION, isOpenZoomAccountMigration, zoomAccountMigrationAgenda, zoomAccountMigrationId, zoomMigrationIssueSummary, zoomMigrationMeetingIssues, zoomScheduleIssues, TARRAN_OLD_ZOOM_MEETING, TARRAN_MISROUTED_ZOOM_MEETING } from "@/lib/zoom-account-migration.mjs";
 
@@ -609,7 +609,10 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
     // and the read-back see them as weekly lessons, and they are moved back to
     // their own date and time once the weekly series is right.
     const loaded = await loadKeptLessons(db,String(mapping.class_id),now), here = (lesson: {account: string; meetingId?: string}) => lesson.account === account && lesson.meetingId === meetingId;
-    const kept = loaded.kept.filter(here), offline = loaded.offline.filter(here), specs = all.map(slot => memberSpec(slot)) as OverrideSpec["slots"];
+    let kept = loaded.kept.filter(here);
+    const offline = loaded.offline.filter(here), specs = all.map(slot => memberSpec(slot)) as OverrideSpec["slots"];
+    // An Extra borrows the last lesson of the new schedule (it may be another one now).
+    kept = await followLastLesson(db,String(mapping.class_id),kept,specs,seriesDates(specs,today) as string[],now);
     if (receipt) {
       // A previous PATCH may have succeeded despite a lost response: when Zoom
       // shows the saved plan, Retry only verifies. Otherwise the outcome is
@@ -626,6 +629,7 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
     }
     if (!patched) {
       plan = planSharedMeeting(withoutKeptLessons(before,kept,previous?.slots ?? specs),mapping,all,now,previous);
+      kept = await followLastLesson(db,String(mapping.class_id),kept,plan.slots as OverrideSpec["slots"],plan.dates as string[],now);
       // Edit Class refuses this before it saves; checked again for a Retry.
       const waiting = plan.needsPatch ? loaded.held.find(here)?.message : undefined;
       const lost = waiting ?? kept.map(lesson => keptLessonIssue(lesson,plan.slots as OverrideSpec["slots"],plan.dates as string[])).find(Boolean);
@@ -668,7 +672,7 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
         onRequest();
         const after = (await getZoomMeeting(account,token,Number(meetingId),{showPreviousOccurrences:true})).data;
         try {
-          verifySharedSeries(withoutKeptLessons(after,kept,plan.slots as OverrideSpec["slots"],plan),plan,now);
+          verifySharedSeries(withoutKeptLessons(after,kept,plan.slots as OverrideSpec["slots"],{time:String(plan.time),duration:Number(plan.duration),dates:plan.dates as string[]}),plan,now);
         } catch (error) {
           // Zoom answered the PATCH, so its outcome is known: a Retry plans again.
           await db.prepare("DELETE FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(key).run();
@@ -705,7 +709,7 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
     }
     // Extras and Replacements go back to their own date and time, on the same
     // meeting; a failure keeps the extension receipt, so Retry continues here.
-    const cleared = await putBackKeptLessons({db,account,token,meetingId,kept,slots:plan.slots as OverrideSpec["slots"],series:{time:String(plan.time),duration:Number(plan.duration)},lock:{id:lockKey,owner},onRequest});
+    const cleared = await putBackKeptLessons({db,account,token,meetingId,kept,slots:plan.slots as OverrideSpec["slots"],dates:plan.dates as string[],series:{time:String(plan.time),duration:Number(plan.duration)},lock:{id:lockKey,owner},onRequest});
     await retimeOfflineOriginals(db,offline,plan.slots as OverrideSpec["slots"],{id:lockKey,owner});
     // Single occurrences: move a slot's lessons to its own time, delete days a
     // slot does not run. A failure keeps the extension receipt, so Retry

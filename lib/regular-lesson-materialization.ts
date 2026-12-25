@@ -29,17 +29,24 @@ export async function materializeFutureRegularLessons(
   // V2 is authoritative whenever at least one active Slot exists. Otherwise the
   // unchanged Class columns remain the single legacy recurrence definition.
   const rules = slotRows.results.length ? slotRows.results : [{ ...classRule, id: null }];
-  const protectedV3=typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()
-    ? (await db.prepare("SELECT li.id,li.class_slot_id,li.lesson_date,li.original_occurrence_date FROM lesson_instances li JOIN audit_logs a ON a.entity_id=li.id AND a.id='zoom-v3-resource:' || li.id AND a.action='ZOOM_LIFECYCLE_V3' WHERE li.class_id=? AND li.type='REGULAR'").bind(classId).all<Record<string,unknown>>()).results : [];
+  const recordedV3=(await db.prepare("SELECT li.id,li.class_slot_id,li.lesson_date,li.original_occurrence_date,li.status,a.metadata FROM lesson_instances li JOIN audit_logs a ON a.entity_id=li.id AND a.id='zoom-v3-resource:' || li.id AND a.action='ZOOM_LIFECYCLE_V3' WHERE li.class_id=? AND li.type='REGULAR'").bind(classId).all<Record<string,unknown>>()).results;
+  // A lesson that an Extra gave back is a plain weekly lesson again: it follows the schedule like the others.
+  const givenBack=new Set(recordedV3.filter(row=>{const pointer=JSON.parse(String(row.metadata??'null'));return row.status==='ACTIVE'&&String(pointer?.receiptKey??'').startsWith('zoom-extra-move:')&&!pointer.cancelled&&!pointer.softCancelled;}).map(row=>String(row.id)));
+  const protectedV3=typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled() ? recordedV3.filter(row=>!givenBack.has(String(row.id))) : [];
   const protectedIds=new Set(protectedV3.map(row=>String(row.id)));
 
   const existing = await db.prepare(`SELECT li.id, li.class_slot_id, li.lesson_date, li.teacher_id, li.start_time, li.end_time, li.status, li.reason,
     EXISTS (SELECT 1 FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=li.id AND q.revoked=0 AND q.revision=li.qr_revision) AS has_issued_qr,
+    EXISTS (SELECT 1 FROM audit_logs a WHERE a.id='zoom-extra-source:'||li.id) AS lent_to_extra,
     EXISTS (SELECT 1 FROM audit_logs a WHERE a.action='CLASS_SCHEDULE_RETIREMENT' AND a.entity_type='LESSON' AND a.entity_id=li.id) AS retired_by_schedule,
     EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('OPEN','CLOSED')) AS has_finalized_attendance
     FROM lesson_instances li WHERE li.class_id=? AND li.type='REGULAR' AND li.lesson_date>=?
     ORDER BY li.lesson_date`).bind(classId, fromDate).all<Record<string, unknown>>();
   const canResume = (row: Record<string, unknown>) => row.status === "CANCELLED" && row.reason === "Class schedule changed" && Boolean(row.retired_by_schedule) && !Boolean(row.has_finalized_attendance);
+  // While an Extra borrows it again, its Zoom record belongs to that loan.
+  for (const row of existing.results) if (row.lent_to_extra && givenBack.has(String(row.id))) protectedIds.add(String(row.id));
+  const dropRecord = (id: unknown) => givenBack.has(String(id)) ? [db.prepare("UPDATE audit_logs SET id=?,action='ZOOM_EXTRA_RETURN_SUPERSEDED' WHERE id=? AND action='ZOOM_LIFECYCLE_V3'")
+    .bind(`zoom-v3-resource:${String(id)}:superseded:${crypto.randomUUID()}`, `zoom-v3-resource:${String(id)}`)] : [];
   const byRuleDate = new Map(existing.results.map((row) => [`${String(row.class_slot_id ?? "legacy")}:${String(row.lesson_date)}`, row]));
   const targets = rules.flatMap((rule) => {
     const slotKey = String(rule.id ?? "legacy");
@@ -56,6 +63,9 @@ export async function materializeFutureRegularLessons(
   for (const row of existing.results) {
     if(protectedIds.has(String(row.id)))continue;
     const issuedRule = rules.find(rule=>String(rule.id??'')===String(row.class_slot_id??''));
+    // An Extra borrows the last lesson of the schedule: its row stays until the Extra gives it back.
+    if(row.lent_to_extra && issuedRule && String(row.lesson_date)>=String(issuedRule.start_date) && (!issuedRule.end_date || String(row.lesson_date)<=String(issuedRule.end_date).slice(0,10))
+      && new Date(`${row.lesson_date}T00:00:00Z`).getUTCDay()===Number(issuedRule.weekly_day))continue;
     // An issued QR keeps a lesson only inside its slot's inclusive Start/End Date window.
     if(row.has_issued_qr && issuedRule && String(row.lesson_date)>=String(issuedRule.start_date)
       && (!issuedRule.end_date || String(row.lesson_date)<=String(issuedRule.end_date).slice(0,10))
@@ -72,6 +82,7 @@ export async function materializeFutureRegularLessons(
       SELECT ?, 'CLASS_SCHEDULE_RETIREMENT','LESSON',?,? WHERE EXISTS (
         SELECT 1 FROM lesson_instances WHERE id=? AND status='CANCELLED' AND reason='Class schedule changed')`)
       .bind(crypto.randomUUID(),row.id,JSON.stringify({classId,classSlotId:row.class_slot_id ?? null}),row.id));
+    writes.push(...dropRecord(row.id));
     result.removedIds.push(String(row.id));
   }
 
@@ -80,7 +91,7 @@ export async function materializeFutureRegularLessons(
     if(protectedV3.some(row=>String(row.class_slot_id??'')===String(slotId??'')&&(String(row.original_occurrence_date??row.lesson_date)===date||String(row.lesson_date)===date)))continue;
     const row = byRuleDate.get(`${slotId ?? "legacy"}:${date}`);
     if (row) {
-      if ((row.status !== "ACTIVE" && !canResume(row)) || Boolean(row.has_finalized_attendance)) continue;
+      if ((row.status !== "ACTIVE" && !canResume(row)) || Boolean(row.has_finalized_attendance) || protectedIds.has(String(row.id))) continue;
       if (canResume(row)) {
         writes.push(db.prepare(`UPDATE lesson_instances SET status='ACTIVE',reason=NULL,updated_at=CURRENT_TIMESTAMP
           WHERE id=? AND status='CANCELLED' AND reason='Class schedule changed'
@@ -93,6 +104,7 @@ export async function materializeFutureRegularLessons(
       const changed = teacherChanged || String(row.start_time).slice(0, 5) !== String(rule.start_time).slice(0, 5)
         || String(row.end_time).slice(0, 5) !== String(rule.end_time).slice(0, 5);
       if (changed) {
+        writes.push(...dropRecord(row.id));
         writes.push(db.prepare(`UPDATE lesson_instances SET teacher_id=CASE WHEN ?='TEAM' THEN teacher_id ELSE ? END, start_time=?, end_time=?, updated_at=CURRENT_TIMESTAMP
           WHERE id=? AND status='ACTIVE' AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`).bind(rule.assignment_mode ?? "LEGACY", effectiveTeacherId, rule.start_time, rule.end_time, row.id));
         result.changedIds.push(String(row.id));
