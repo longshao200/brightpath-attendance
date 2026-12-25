@@ -413,7 +413,7 @@ export function ZoomSchedule({ lessonTeachers, teacherColor = () => TEACHER_LABE
         ...(selectedTeacherId===TEAM_TEACHER_CHOICE?{teamAssignment:true}:{teacherId:selectedTeacherId}),
         providerAccountKey: selectedAccountKey }) });
       signalMutation("zoom-submit"); setDrawer(false); clearContext(); setForm((current) => ({ ...clearZoomReplacementSource(current), type: "EXTRA", teacherId: "", notes: "" }));
-      notify(result?.zoomWarning ? String(result.zoomWarning) : result?.awaitingOccurrence ? String(result.providerWarning || "Extra approved. Its Zoom link is not ready yet; the system keeps trying by itself.") : canApprove ? "Zoom lesson scheduled." : "Zoom slot request submitted for approval.");
+      notify(result?.awaitingOccurrence ? String(result.providerWarning || "Extra approved. Waiting for a completed Regular lesson.") : canApprove ? "Zoom lesson scheduled." : "Zoom slot request submitted for approval.");
       await load(false,true);
     }
     catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to submit booking.", "error"); }
@@ -427,7 +427,7 @@ export function ZoomSchedule({ lessonTeachers, teacherColor = () => TEACHER_LABE
         ...(action === "approve" && selected.booking_type !== "EXTRA" ? { providerAccountKey: approvalAccountKey } : {}) }) });
       try { signalMutation(`zoom-${action}`); } catch { /* Saved approval still refreshes without browser storage. */ }
       setDrawer(false);
-      notify(result?.zoomWarning ? String(result.zoomWarning) : result?.awaitingOccurrence ? String(result.providerWarning || "Extra approved. Its Zoom link is not ready yet; the system keeps trying by itself.") : action === "approve" ? "Zoom booking approved." : "Zoom booking rejected.");
+      notify(result?.awaitingOccurrence ? String(result.providerWarning || "Extra approved. Waiting for a completed Regular lesson.") : action === "approve" ? "Zoom booking approved." : "Zoom booking rejected.");
       await load(false,true);
     }
     catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to review booking.", "error"); }

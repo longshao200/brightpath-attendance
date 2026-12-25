@@ -4,7 +4,6 @@ import { unchangedZoomReturn, captureZoomOccurrence, runZoomOccurrenceV3, zoomOc
 import { currentMalaysiaDate } from '@/lib/regular-lesson-dates.mjs';
 import { getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, updateZoomMeeting, type ZoomProviderAccountKey } from '@/lib/zoom-api';
 import { lock as lockZoomV3Series, lockKey as zoomV3SeriesLockKey, zoomV3ExtraTimeBusy, zoomV3Schedule } from '@/lib/zoom-lifecycle-v3';
-import { upperPendingStatement } from '@/lib/zoom-occurrence-overrides';
 import { validateZoomBookingInput } from '@/lib/zoom-scheduling.mjs';
 
 type Row = Record<string, unknown>;
@@ -12,7 +11,7 @@ type Series = { slotId: string | null; account: ZoomProviderAccountKey; meetingI
 // A one-off (type 2) meeting is one whole lesson: it has no occurrence ID, so its occurrenceId is ''.
 type Resource = Series & { occurrenceId: string; joinUrl: string; meetingType?: 2 };
 type Schedule = ReturnType<typeof zoomV3Schedule>;
-type Approval = { series: Series; classId: unknown; teacherId: unknown; target: Schedule; lessonId?: string; futureLoan?: boolean; spare?: boolean };
+type Approval = { series: Series; classId: unknown; teacherId: unknown; target: Schedule; lessonId?: string; futureLoan?: boolean };
 type Loan = {
   status: 'BORROWING' | 'ON_LOAN' | 'RESTORING' | 'RESTORED' | 'RETURNED_EARLY' | 'NEEDS_REVIEW';
   pointer: string | null; takenAt: number; teacher: unknown; classId: string;
@@ -23,8 +22,6 @@ type ReturnMove = {
   phase: 'PREPARED' | 'MUTATING' | 'VERIFIED'; verifiedOccurrenceId?: string;
 };
 type Receipt = {
-  // One more lesson on the series (action ZOOM_EXTRA_ADDED): no Regular is lent, and Zoom follows the timetable.
-  added?: true;
   loan?: Loan;
   parent?: { topic?: string; timezone?: string; recurrence?: unknown };
   key: string; kind: 'EXTRA'; phase: 'PREPARED' | 'MUTATING' | 'VERIFIED' | 'PUBLISHED';
@@ -130,7 +127,7 @@ export async function approveExtraZoomBooking(db: ApplicationDatabase, booking: 
     db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
       SELECT ?,?,'ZOOM_EXTRA_APPROVED','ZOOM_BOOKING',id,? FROM zoom_booking_requests WHERE id=? AND ${activeApproval}
       AND approved_lesson_id IS NULL AND provider_account_key=? AND reviewed_by_account_id=? ON CONFLICT(id) DO NOTHING`)
-      .bind(approvalKey(booking.id), actorId, JSON.stringify({ series, classId: booking.class_id, teacherId: booking.teacher_id, target: schedule(booking), lessonId, futureLoan: true, spare: true }), booking.id, series.account, actorId),
+      .bind(approvalKey(booking.id), actorId, JSON.stringify({ series, classId: booking.class_id, teacherId: booking.teacher_id, target: schedule(booking), lessonId, futureLoan: true }), booking.id, series.account, actorId),
     db.prepare(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,team_assignment,type,status,lesson_date,start_time,end_time,reason,calendar_sync_enabled,platform_type)
       SELECT ?,class_id,?,teacher_id,team_assignment,'EXTRA','ACTIVE',lesson_date,start_time,end_time,notes,calendar_sync_enabled,'ZOOM' FROM zoom_booking_requests
       WHERE id=? AND ${activeApproval} AND approved_lesson_id IS NULL AND provider_account_key=? AND reviewed_by_account_id=?
@@ -283,65 +280,6 @@ async function stillEligible(db: ApplicationDatabase, booking: Row, state: Recei
     && await read(db, occurrenceClaimKey(resource)) === state.key);
 }
 
-// Owner decision 2026-12-25: an Extra is one more lesson on the Class Zoom series, nothing is lent. A one-off
-// meeting has no series to add to, and an older loan still out must return before the series may change; both
-// keep the loan flow below.
-async function canAddOccurrence(db: ApplicationDatabase, booking: Row, series: Series) {
-  if (!series.slotId || !await linkedMeeting(db, booking.class_id, series)) return false;
-  const loans = await db.prepare(`SELECT a.metadata FROM audit_logs a JOIN zoom_booking_requests b ON a.id='zoom-extra-move:'||b.id
-    WHERE b.class_id=? AND a.action IN ('ZOOM_EXTRA_LOAN','ZOOM_EXTRA_REVIEW')`).bind(booking.class_id).all<Row>();
-  return !loans.results.some(row => {
-    const { resource } = JSON.parse(String(row.metadata)) as Receipt;
-    return resource.account === series.account && resource.meetingId === series.meetingId;
-  });
-}
-
-const linkedMeeting = (db: ApplicationDatabase, classId: unknown, series: Series) => db.prepare(`SELECT 1 FROM zoom_class_mappings
-  WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND zoom_host_id=? AND class_slot_id IS NOT NULL AND disposition='LINKED'`)
-  .bind(classId, series.account, series.meetingId, series.hostId).first();
-
-const place = (value: Schedule) => ({ date: value.startTime.slice(0, 10), time: value.startTime.slice(11, 16), minutes: value.duration });
-const pendingFor = (db: ApplicationDatabase, actor: string, classId: unknown, series: Series, vacated: ReturnType<typeof place>[]) =>
-  upperPendingStatement(db, actor, { account: series.account, meetingId: series.meetingId, classId: String(classId) }, vacated);
-
-/** Attach the Class meeting to the approved Extra and ask Zoom to follow the timetable, in one transaction. The
- * link is the Class link, so it is right before Zoom shows the new lesson. The caller runs syncUpperLessons. */
-async function addExtra(db: ApplicationDatabase, booking: Row, series: Series, lessonId: string, provider: ProviderMeeting) {
-  if (String(provider.id) !== series.meetingId || provider.host_id !== series.hostId || !provider.join_url) return blocked('The Zoom meeting does not match the Class mapping.');
-  const actor = String(booking.reviewed_by_account_id), after = schedule(booking);
-  const state: Receipt = { added: true, key: receiptKey(booking.id), kind: 'EXTRA', phase: 'PUBLISHED', bookingId: String(booking.id), sourceId: '', lessonId,
-    resource: { ...series, occurrenceId: '', joinUrl: provider.join_url }, before: after, after };
-  const metadata = JSON.stringify(state);
-  await lockZoomV3Series(state, actor, db);
-  try {
-    if (await zoomV3ExtraTimeBusy(db, booking, series.account)) return blocked('The Class Zoom account already has a booking at that time.');
-    await db.batch([
-      lockRow(db, state),
-      // audit_logs.action is NOT NULL: a changed booking, lesson, Class or lock aborts the whole batch.
-      db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
-        SELECT ?,?,CASE WHEN EXISTS(SELECT 1 FROM audit_logs WHERE id=? AND metadata=?)
-          AND EXISTS(SELECT 1 FROM zoom_booking_requests b JOIN classes c ON c.id=b.class_id AND c.status='ACTIVE'
-            JOIN lesson_instances li ON li.id=b.approved_lesson_id AND li.class_id=b.class_id AND li.type='EXTRA' AND li.status='ACTIVE'
-            WHERE b.id=? AND li.id=? AND b.status='BOOKED' AND b.provider_meeting_id IS NULL AND b.lesson_date=li.lesson_date AND b.start_time=li.start_time AND b.end_time=li.end_time
-              AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id AND t.status='ACTIVE'
-                WHERE ct.class_id=b.class_id AND (ct.teacher_id=b.teacher_id OR b.team_assignment=1)))
-          THEN 'ZOOM_EXTRA_ADDED' ELSE NULL END,'ZOOM_BOOKING',?,?`)
-        .bind(state.key, actor, zoomV3SeriesLockKey(series), JSON.stringify({ owner: state.key }), booking.id, lessonId, booking.id, metadata),
-      db.prepare("UPDATE zoom_booking_requests SET provider_meeting_id=?,provider_status='BOOKED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(series.meetingId, booking.id),
-      await pendingFor(db, actor, booking.class_id, series, []),
-    ]);
-  } finally {
-    await unlockLoan(db, state).run();
-  }
-  return { bookingId: String(booking.id), classId: String(booking.class_id), lessonId, joinUrl: provider.join_url, zoomPending: true };
-}
-
-/** Cancel gives an added Extra's place on Zoom back; Restore asks for it again. Written with the lesson. */
-export async function addedExtraStatements(db: ApplicationDatabase, extra: Extract<RecurringExtraIdentity, { kind: 'OK' }>, actorId: string, cancelled: boolean) {
-  const { state, booking } = extra;
-  return state.added ? [await pendingFor(db, actorId, booking.class_id, state.resource, cancelled ? [place(state.after)] : [])] : [];
-}
-
 export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId: string) {
   const booking = await db.prepare(`SELECT * FROM zoom_booking_requests WHERE id=? AND ${activeApproval}`).bind(bookingId).first<Row>();
   if (!booking) return null;
@@ -364,10 +302,6 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
     // Every later approval first borrows the nearest future Regular. When none can be lent now, it moves a
     // completed Regular's spent occurrence for good. With neither, findSource blocks with a manual-meeting notice.
     const cache: { data?: ProviderMeeting } = {};
-    if (approval.spare && approval.lessonId && await canAddOccurrence(db, booking, series)) {
-      cache.data = await meeting(series);
-      if (cache.data.type === 8) return addExtra(db, booking, series, approval.lessonId, cache.data);
-    }
     let selected = approval.futureLoan === true ? await findSource(db, booking, series, true, cache) : null;
     const future = Boolean(selected);
     selected ??= await findSource(db, booking, series, false, cache);
@@ -458,7 +392,7 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
       },
     });
     await publish(db, booking, verified);
-    return { bookingId, classId: String(booking.class_id), lessonId: verified.lessonId, joinUrl: verified.resource.joinUrl, zoomPending: false };
+    return { bookingId, classId: String(booking.class_id), lessonId: verified.lessonId, joinUrl: verified.resource.joinUrl };
   } catch (error) {
     // A failed preflight has sent no PATCH. Release only the exact still-PREPARED
     // receipt so the Extra can be cancelled or reselected on the next tick.
@@ -511,12 +445,11 @@ async function publish(db: ApplicationDatabase, booking: Row, state: Receipt) {
 export async function extraZoomMeetingResource(db: ApplicationDatabase, booking: Row, lessonId: string) {
   const state = await read<Receipt>(db, receiptKey(booking.id));
   if (state?.phase !== 'PUBLISHED' || (state.loan && state.loan.status !== 'ON_LOAN') || state.lessonId !== lessonId
-    || (!state.added && !hasVerifiedOccurrence(state.resource, state.verifiedOccurrenceId))
+    || !hasVerifiedOccurrence(state.resource, state.verifiedOccurrenceId)
     || state.resource.account !== booking.provider_account_key || state.resource.meetingId !== booking.zoom_meeting_id
     || !same(state.after, schedule(booking))) return null;
   const provider = await meeting(state.resource);
-  // An added Extra may share the day's occurrence or belong to a later period: the Class link is its link.
-  if (!state.added) captureZoomOccurrence(provider, state.resource, state.after, state.verifiedOccurrenceId);
+  captureZoomOccurrence(provider, state.resource, state.after, state.verifiedOccurrenceId);
   return provider.join_url;
 }
 
@@ -552,7 +485,7 @@ export async function recurringExtraIdentity(db: ApplicationDatabase, lesson: Ro
     return unproven('The Zoom occurrence return is being verified. Check the Zoom Schedule.');
   }
   if (!state || state.phase !== 'PUBLISHED' || state.kind !== 'EXTRA' || state.bookingId !== booking.id
-    || state.lessonId !== lesson.id || (!state.added && !hasVerifiedOccurrence(state.resource, state.verifiedOccurrenceId))) {
+    || state.lessonId !== lesson.id || !hasVerifiedOccurrence(state.resource, state.verifiedOccurrenceId)) {
     return unproven('The recurring Extra has no published provider receipt for this exact lesson.');
   }
   const { resource } = state;
@@ -665,14 +598,9 @@ export function recurringExtraCommitGuard(extra: RecurringExtra, db?: Applicatio
   };
 }
 
-/** Read-only provider check (GET only) that the exact moved occurrence still exists at the saved schedule. An added
- * Extra needs none: the timetable decides and Zoom follows it. */
+/** Read-only provider check (GET only) that the exact moved occurrence still exists at the saved schedule. */
 export async function verifyRecurringExtraProvider(db: ApplicationDatabase, identity: Extract<RecurringExtraIdentity, { kind: 'OK' }>) {
   const { state, booking } = identity;
-  if (state.added) {
-    if (!await linkedMeeting(db, booking.class_id, state.resource)) return blocked('The Class Zoom mapping changed since this Extra was published.');
-    return;
-  }
   const current = await resolveExtraZoomSeries(db, String(booking.class_id), state.resource.slotId ?? undefined);
   if (!same(current, { slotId: state.resource.slotId, account: state.resource.account, meetingId: state.resource.meetingId, hostId: state.resource.hostId })) {
     return blocked('The Class Zoom mapping changed since this Extra was published.');

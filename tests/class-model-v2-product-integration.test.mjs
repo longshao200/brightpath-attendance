@@ -12,8 +12,8 @@ test("Create and Edit Class expose one academic identity, Teaching Team, and ind
   assert.match(page, /Add another weekly time/);
   assert.match(page, /> Remove</);
   assert.match(page, /key=\{slot\.id\}/);
-  assert.match(page, /teacherIds: classTeacherIds, weeklySlots: classSlots/);
-  assert.match(page, /teacherIds, weeklySlots: slots/);
+  assert.match(page, /teacherIds: classTeacherIds, weeklySlots: savedSlots/);
+  assert.match(page, /teacherIds, weeklySlots: savedSlots/);
   for (const platform of ["ZOOM", "MICROSOFT_TEAMS", "GOOGLE_MEET", "OTHER"]) assert.match(page, new RegExp(platform));
   assert.doesNotMatch(page, /Assigned Teacher\s*<Select name="teacherId"/);
 });

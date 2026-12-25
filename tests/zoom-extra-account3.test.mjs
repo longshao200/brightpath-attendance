@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeZoomWallClock, validateZoomBookingInput } from '../lib/zoom-scheduling.mjs';
-import { olderExtraApprovals } from './support/route-runtime.mjs';
 import { zoomRepairFixture } from './support/zoom-repair-runtime.mjs';
 
 // Zoom Account 3 Extra requests: Schedule Lesson payload, provider lifecycle and receipt recovery.
-// Extras approved before an Extra became one more lesson on the series: they still finish through the loan flow.
-olderExtraApprovals.on = true;
 const classId = 'qa-fixed';
 const sourceId = 'qa-zoom-source';
 const ACCOUNT = 'ZOOM_ACCOUNT_3';

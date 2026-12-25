@@ -6,10 +6,9 @@ import { readFileSync } from 'node:fs';
 import { currentMalaysiaDate } from '../lib/regular-lesson-dates.mjs';
 import * as occurrence from '../lib/zoom-occurrence-v3.mjs';
 
-// Extras approved before an Extra became one more lesson on the series: they still finish through the loan flow.
 // Compile the same server functions as the routes, with a deterministic clock and no network.
 function load(path, deps, exports) {
-  const src = readFileSync(new URL('../lib/' + path, import.meta.url), 'utf8').replace('spare: true', 'spare: false')
+  const src = readFileSync(new URL('../lib/' + path, import.meta.url), 'utf8')
     .replace(/^import .*;$/gm, '').replace(/^export /gm, '');
   return Function(...Object.keys(deps), stripTypeScriptTypes(src) + '\nreturn {' + exports + '};')(...Object.values(deps));
 }

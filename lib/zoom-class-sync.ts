@@ -5,12 +5,12 @@ import {createFreshZoomRestoreMeeting,cancelRestoredZoomProvider} from "@/lib/zo
 import { zoomRestoreFailureReason } from "@/lib/class-lifecycle-feedback.mjs";
 import { getDb } from "@/lib/server-auth";
 import type { ApplicationDatabase } from "@/lib/database";
-import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZoomAccessToken, getZoomMeeting, listZoomMeetings, patchZoomMeetingOccurrence, resolveZoomMeetingHost, updateZoomMeeting, ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2, type CreateZoomMeetingInput, type ZoomProviderAccountKey, ZoomApiError, ZoomHostConfigurationError } from "@/lib/zoom-api";
+import { createZoomMeeting, deleteZoomMeeting, deleteZoomMeetingOccurrence, getZoomAccessToken, getZoomMeeting, listZoomMeetings, resolveZoomMeetingHost, updateZoomMeeting, ZOOM_ACCOUNT_1, ZOOM_ACCOUNT_2, type CreateZoomMeetingInput, type ZoomProviderAccountKey, ZoomApiError, ZoomHostConfigurationError } from "@/lib/zoom-api";
 import { validateZoomWeeklyMeeting, zoomSlotSeriesExpiry, zoomWeeklyRecurrence } from "@/lib/zoom-recurrence.mjs";
 import { isZoomResourceAbsent, removeExactZoomOccurrence, removeOwnedZoomMappings, removeFutureZoomOccurrences, zoomCleanupErrorCode, selectOccurrenceMapping } from "@/lib/zoom-class-lifecycle.mjs";
 import { shouldReconcileZoomSlot } from "@/lib/zoom-slot-reconciliation.mjs";
-import { newMeetingPeriod, periodDue, planSharedMeeting, planUpperFit, slotSpec, verifySharedSeries } from "@/lib/zoom-shared-meeting.mjs";
-import { alignOccurrenceOverrides, OVERRIDE_ACTION, overrideKey, UPPER_ACTION, upperLayer, upperPendingKey, type OverrideSpec, type OverrideState, type UpperPending } from "@/lib/zoom-occurrence-overrides";
+import { lessonsAfter, newMeetingPeriod, partOver, planSharedMeeting, verifySharedSeries } from "@/lib/zoom-shared-meeting.mjs";
+import { alignOccurrenceOverrides, OVERRIDE_ACTION, overrideKey, type OverrideSpec, type OverrideState } from "@/lib/zoom-occurrence-overrides";
 import { ZOOM_ACCOUNT_MIGRATION_ACTION, isOpenZoomAccountMigration, zoomAccountMigrationAgenda, zoomAccountMigrationId, zoomMigrationIssueSummary, zoomMigrationMeetingIssues, zoomScheduleIssues, TARRAN_OLD_ZOOM_MEETING, TARRAN_MISROUTED_ZOOM_MEETING } from "@/lib/zoom-account-migration.mjs";
 
 type Row = Record<string, unknown>;
@@ -602,14 +602,7 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
     const before = (await getZoomMeeting(account,token,Number(meetingId),{showPreviousOccurrences:true})).data;
     const receipt = await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(key).first<Row>();
     let plan = null as unknown as ReturnType<typeof planSharedMeeting>;
-    let patched = false, shown = before;
-    // Replacements and Extras on this meeting, and the days they or a
-    // cancellation took off it: expected on Zoom, never a mismatch.
-    const layer = await upperLayer(db,String(mapping.class_id),account,meetingId,today,all.map(slotSpec));
-    const pendingRow = await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action=?").bind(upperPendingKey(account,meetingId),UPPER_ACTION).first<Row>();
-    const vacated = pendingRow ? (JSON.parse(String(pendingRow.metadata)) as UpperPending).vacated : [];
-    const expected = () => ({...plan, upper: layer.upper, away: layer.away});
-    const forget = () => db.prepare("DELETE FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(key).run();
+    let patched = false;
     if (receipt) {
       // A previous PATCH may have succeeded despite a lost response: when Zoom
       // shows the saved plan, Retry only verifies. Otherwise the outcome is
@@ -617,121 +610,103 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
       const saved = JSON.parse(String(receipt.metadata));
       try {
         if (saved.snapshot !== snapshot) throw new Error("zoom_shared_addition_unverified");
-        plan = {...saved.plan, need: planSharedMeeting(before,mapping,all,now,previous,layer.upper,layer.gone).need};
-        verifySharedSeries(before,{...expected(),partial:true},now);
+        verifySharedSeries(before,saved.plan,now);
+        plan = saved.plan;
         patched = true;
       } catch {
-        await forget();
+        await db.prepare("DELETE FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(key).run();
       }
     }
-    // One PATCH of the series, then Zoom's own read of it.
-    const patchSeries = async () => {
-      // A series PATCH regenerates every future occurrence of the period it
-      // writes (the lower layer); the upper layer is put back on top of it.
-      // An older Extra that moved a Regular's occurrence (on loan, or for good)
-      // and a lesson in progress own their occurrence and block. A Replacement
-      // or an added Extra does not: it is put back below. A request that
-      // still waits for approval has not touched Zoom, and one being booked
-      // holds this meeting's lock. A cancelled lesson keeps its day. Dates
-      // after the period are not on Zoom and never block. A substitute changes
-      // no Zoom occurrence. Lessons retired by a schedule edit (End Date,
-      // removed slot) do not block.
-      const loans = await db.prepare(`SELECT a.metadata FROM audit_logs a JOIN zoom_booking_requests b ON a.id='zoom-extra-move:'||b.id
-        WHERE b.class_id=? AND (a.action IN ('ZOOM_EXTRA_LOAN','ZOOM_EXTRA_REVIEW') OR (a.action='ZOOM_EXTRA_MOVE'
-          AND EXISTS(SELECT 1 FROM lesson_instances li WHERE li.id=b.approved_lesson_id AND li.status='ACTIVE' AND li.lesson_date>=?)))`).bind(mapping.class_id,today).all<Row>();
-      if (loans.results.some(row => {
-        const state = JSON.parse(String(row.metadata));
-        return state.resource?.account === account && String(state.resource?.meetingId) === meetingId;
-      })) throw new Error("zoom_shared_addition_busy");
-      if (layer.upper.some(own => { const start = Date.parse(`${own.date}T${own.time}:00+08:00`); return own.lesson && start <= now && start + own.minutes*60000 > now; })) throw new Error("zoom_shared_addition_busy");
-      const placeholders = ids.map(()=>"?").join(",");
-      const periodDates = plan.dates as string[], inPeriod = periodDates.map(()=>"?").join(",");
-      const exceptions = periodDates.length ? await db.prepare(`SELECT 1 FROM lesson_instances li WHERE li.class_id=? AND li.class_slot_id IN (${placeholders})
-        AND li.lesson_date>=? AND li.lesson_date IN (${inPeriod}) AND (
-          (li.type NOT IN ('REGULAR','REPLACEMENT','EXTRA') AND li.status NOT IN ('COMPLETED','CANCELLED'))
-          OR EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status='OPEN')
-          OR EXISTS(SELECT 1 FROM zoom_booking_requests b WHERE b.class_id=li.class_id AND b.lesson_type='REPLACEMENT'
-            AND b.status='BOOKED' AND li.type='REGULAR' AND li.status!='REPLACED'
-            AND (b.original_lesson_id=li.id OR (b.original_lesson_id IS NULL AND b.original_occurrence_date=li.lesson_date)))) LIMIT 1`)
-        .bind(mapping.class_id,...ids,today,...periodDates).first() : null;
-      if (exceptions) throw new Error("zoom_shared_addition_busy");
-      plan = {...plan, topic, input: {...plan.input, topic} as typeof plan.input};
-      await assertFrame();
-      await forget();
-      await db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_SHARE_EXTENSION','ZOOM_SERIES',?,?)")
-        .bind(key,actorId,meetingId,JSON.stringify({snapshot,plan})).run();
-      onRequest();
-      try {
-        await updateZoomMeeting(account,token,Number(meetingId),plan.input as Parameters<typeof updateZoomMeeting>[3]);
-      } catch (error) {
-        // A definitive API rejection can be corrected and tried again.
-        // Timeouts and uncertain server responses retain the verification receipt.
-        if (error instanceof ZoomApiError && [400,401,403,404,429].includes(error.status)) await forget();
-        throw error;
-      }
-      onRequest();
-      const after = (await getZoomMeeting(account,token,Number(meetingId),{showPreviousOccurrences:true})).data;
-      // Zoom answered the PATCH, so its outcome is known: a Retry plans again.
-      try { verifySharedSeries(after,{...expected(),partial:true},now); } catch (error) { await forget(); throw error; }
-      shown = after;
-      patched = true;
-    };
     if (!patched) {
-      plan = planSharedMeeting(before,mapping,all,now,previous,layer.upper,layer.gone);
-      if (plan.needsPatch && plan.input) await patchSeries();
-      else if (before.topic !== topic) await updateMappedMeetingName(mapping, topic, actorId, onRequest);
-    }
-    // Put the upper layer on the series. The PATCH may have wiped moved lessons,
-    // and it brings back days that are no longer taught (replaced, restored on
-    // their own meeting, or cancelled long ago). Such a day, or a spare one, is
-    // moved to a missing lesson; the rest are removed, so the link does not open
-    // a lesson that is not running. A lesson cancelled in BrightPath only keeps
-    // its day, so Restore finds it. A failure keeps the extension receipt; Retry
-    // reads Zoom again and does only what is still missing.
-    const filled = Boolean(previous?.filled || pendingRow || (plan.need as unknown[]).length);
-    const fitNow = () => planUpperFit(shown,plan,layer,vacated,Boolean(pendingRow) || (patched && filled),now);
-    const unconfirmed = () => new Error("zoom_schedule_not_confirmed:occurrence_dates");
-    let fit = shown.type === 8 ? fitNow() : {moves:[],deletes:[],short:0};
-    // Too few occurrences: the series grows by exactly the number missing. When
-    // Zoom rebuilt it instead, the count is taken again, once. Fifty is Zoom's limit: when a Regular was
-    // deleted on Zoom by hand, the lessons on top still get their place first, and the run then reports it.
-    for (let round = 0; fit.short && round < 2; round++) {
-      const held = Number(shown.recurrence?.end_times ?? 0), count = Math.min(50,Math.max(Number(plan.count),held + fit.short));
-      if (!plan.input) throw unconfirmed();
-      if (count <= held) break;
-      plan = {...plan, count, input: {...plan.input, recurrence: {...plan.input.recurrence, endTimes: count}}};
-      await patchSeries();
-      fit = fitNow();
-    }
-    if (patched || pendingRow || fit.moves.length) {
-      for (const move of fit.moves) {
+      plan = planSharedMeeting(before,mapping,all,now,previous);
+      if (plan.needsPatch && plan.input) {
+        // A series PATCH regenerates every future occurrence of the dates it
+        // writes (the lower layer); the upper layer is put back on top of it.
+        // Published Extra loans, a Replacement still being booked, moved lessons
+        // and a lesson in progress on one of these dates own their occurrence
+        // and block. A cancelled lesson and a booked Replacement's original do
+        // not: their day is removed again right after the PATCH (below). Dates
+        // after the last one are not on Zoom and never block. A substitute changes
+        // no Zoom occurrence. Lessons retired by a schedule edit (End Date,
+        // removed slot) do not block.
+        const loans = await db.prepare(`SELECT a.metadata FROM audit_logs a JOIN zoom_booking_requests b ON a.id='zoom-extra-move:'||b.id
+          WHERE b.class_id=? AND a.action IN ('ZOOM_EXTRA_LOAN','ZOOM_EXTRA_REVIEW')`).bind(mapping.class_id).all<Row>();
+        if (loans.results.some(row => {
+          const state = JSON.parse(String(row.metadata));
+          return state.resource?.account === account && String(state.resource?.meetingId) === meetingId;
+        })) throw new Error("zoom_shared_addition_busy");
+        const placeholders = ids.map(()=>"?").join(",");
+        const periodDates = plan.dates as string[], inPeriod = periodDates.map(()=>"?").join(",");
+        const exceptions = periodDates.length ? await db.prepare(`SELECT 1 FROM lesson_instances li WHERE li.class_id=? AND li.class_slot_id IN (${placeholders})
+          AND li.lesson_date>=? AND li.lesson_date IN (${inPeriod}) AND (
+            (li.type!='REGULAR' AND li.status NOT IN ('COMPLETED','CANCELLED'))
+            OR EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status='OPEN')
+            OR EXISTS(SELECT 1 FROM zoom_booking_requests b WHERE b.class_id=li.class_id AND b.lesson_type='REPLACEMENT'
+              AND (b.status='PENDING' OR (b.status='BOOKED' AND li.status!='REPLACED'))
+              AND (b.original_lesson_id=li.id OR (b.original_lesson_id IS NULL AND b.original_occurrence_date=li.lesson_date)))) LIMIT 1`)
+          .bind(mapping.class_id,...ids,today,...periodDates).first() : null;
+        if (exceptions) throw new Error("zoom_shared_addition_busy");
+        plan = {...plan, topic, input: {...plan.input, topic} as typeof plan.input};
+        await assertFrame();
+        await db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_SHARE_EXTENSION','ZOOM_SERIES',?,?)")
+          .bind(key,actorId,meetingId,JSON.stringify({snapshot,plan})).run();
         onRequest();
-        await patchZoomMeetingOccurrence(account,token,Number(meetingId),move.occurrenceId,{startTime:move.startTime,duration:move.duration});
+        try {
+          await updateZoomMeeting(account,token,Number(meetingId),plan.input as Parameters<typeof updateZoomMeeting>[3]);
+        } catch (error) {
+          // A definitive API rejection can be corrected and tried again.
+          // Timeouts and uncertain server responses retain the verification receipt.
+          if (error instanceof ZoomApiError && [400,401,403,404,429].includes(error.status)) {
+            await db.prepare("DELETE FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(key).run();
+          }
+          throw error;
+        }
+        onRequest();
+        const after = (await getZoomMeeting(account,token,Number(meetingId),{showPreviousOccurrences:true})).data;
+        try {
+          verifySharedSeries(after,plan,now);
+        } catch (error) {
+          // Zoom answered the PATCH, so its outcome is known: a Retry plans again.
+          await db.prepare("DELETE FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(key).run();
+          throw error;
+        }
+        // The PATCH brought back the days of cancelled lessons, of lessons a
+        // booked Replacement took over, and of lessons restored on their own
+        // one-off meeting: remove them again (the upper layer), so the
+        // link does not open a lesson that is not running. A failure keeps the
+        // extension receipt; Retry plans again and finishes the removals.
+        const removed = new Set((await db.prepare(`SELECT DISTINCT li.lesson_date FROM lesson_instances li WHERE li.class_id=? AND li.class_slot_id IN (${placeholders})
+          AND li.type='REGULAR' AND li.lesson_date>=? AND ((li.status IN ('CANCELLED','REPLACED')
+            AND NOT EXISTS(SELECT 1 FROM audit_logs ra WHERE ra.action='CLASS_SCHEDULE_RETIREMENT' AND ra.entity_type='LESSON' AND ra.entity_id=li.id))
+            OR (li.status='ACTIVE' AND EXISTS(SELECT 1 FROM audit_logs rp WHERE rp.id='zoom-restored-provider:'||li.id AND rp.action='ZOOM_RESTORE_PROVIDER')))`)
+          .bind(mapping.class_id,...ids,today).all<Row>()).results.map(row => String(row.lesson_date).slice(0,10)));
+        // Two slots on one day share the occurrence: it stays while one of them runs.
+        for (const row of (await db.prepare(`SELECT DISTINCT li.lesson_date FROM lesson_instances li WHERE li.class_id=? AND li.class_slot_id IN (${placeholders})
+          AND li.type='REGULAR' AND li.status='ACTIVE' AND li.lesson_date>=?
+          AND NOT EXISTS(SELECT 1 FROM audit_logs rp WHERE rp.id='zoom-restored-provider:'||li.id AND rp.action='ZOOM_RESTORE_PROVIDER')`)
+          .bind(mapping.class_id,...ids,today).all<Row>()).results) removed.delete(String(row.lesson_date).slice(0,10));
+        for (const occurrence of (after.occurrences ?? []) as Array<{occurrence_id?: string; start_time?: string; status?: string}>) {
+          const date = new Date(Date.parse(String(occurrence.start_time)) + 8*3600000).toISOString().slice(0,10);
+          if (!removed.has(date) || !occurrence.occurrence_id || (occurrence.status && occurrence.status !== "available")) continue;
+          onRequest();
+          await deleteZoomMeetingOccurrence(account,token,Number(meetingId),String(occurrence.occurrence_id));
+        }
+        patched = true;
+      } else if (before.topic !== topic) {
+        await updateMappedMeetingName(mapping, topic, actorId, onRequest);
       }
-      for (const occurrenceId of fit.deletes) {
-        onRequest();
-        await deleteZoomMeetingOccurrence(account,token,Number(meetingId),occurrenceId);
-      }
-      if (fit.moves.length) {
-        onRequest();
-        shown = (await getZoomMeeting(account,token,Number(meetingId),{showPreviousOccurrences:true})).data;
-        const left = fitNow();
-        if (left.moves.length || left.short) throw unconfirmed();
-      } else if (fit.deletes.length) shown = {...shown, occurrences: (shown.occurrences ?? []).filter(row => !fit.deletes.includes(String(row.occurrence_id)))} as typeof shown;
-      if (fit.short) throw unconfirmed();
-      if (patched) try { verifySharedSeries(shown,expected(),now); } catch (error) { await forget(); throw error; }
     }
     // Single occurrences: move a slot's lessons to its own time, delete days a
     // slot does not run. A failure keeps the extension receipt, so Retry
     // verifies the series and continues from what is not done yet.
     // A verified series PATCH leaves no occurrence outside the plan: no strays.
-    const spec: OverrideSpec = {time:String(plan.time),duration:Number(plan.duration),dates:plan.dates as string[],slots:plan.slots as OverrideSpec["slots"],strays:(patched ? [] : plan.strays ?? []) as string[],upper:layer.upper,
+    const spec: OverrideSpec = {time:String(plan.time),duration:Number(plan.duration),dates:plan.dates as string[],slots:plan.slots as OverrideSpec["slots"],strays:(patched ? [] : plan.strays ?? []) as string[],
       ...(!patched && plan.moved && Object.keys(plan.moved).length ? {moved: plan.moved as OverrideSpec["moved"]} : {})};
     const result = await alignOccurrenceOverrides(account,token,Number(meetingId),spec,now,onRequest);
     // A series PATCH regenerates the occurrences: only this run's deletions count.
     const kept = patched ? [] : (previous?.deleted ?? []).filter(date => date >= today && spec.dates.includes(date));
     const state: OverrideState = {...spec,classId:String(mapping.class_id),account,meetingId,hostId:String(mapping.zoom_host_id),anchorId:plan.anchorId as string | undefined,
-      through:plan.through as string | null,filled,done:result.done,skipped:result.skipped,deleted:[...new Set([...kept,...result.deleted])].sort(),checkedAt:null,nextAttemptAt:null};
+      whole:true,through:plan.through as string | null,done:result.done,skipped:result.skipped,deleted:[...new Set([...kept,...result.deleted])].sort(),checkedAt:null,nextAttemptAt:null};
     await assertFrame();
     // Guard every membership in the publishing transaction (the audit action
     // is NOT NULL; a stale frame aborts the entire batch).
@@ -764,7 +739,6 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
         ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata,account_id=excluded.account_id`)
         .bind(overrideKey(account,meetingId),actorId,OVERRIDE_ACTION,meetingId,JSON.stringify(state)),
       db.prepare("DELETE FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(key),
-      db.prepare("DELETE FROM audit_logs WHERE id=? AND action=?").bind(upperPendingKey(account,meetingId),UPPER_ACTION),
     ]);
   } finally {
     await db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND metadata=?").bind(unlocked,lockKey,owner).run();
@@ -792,47 +766,20 @@ export async function reconcileZoomClassSlots(classId: string, actedByAccountId:
 
 const PERIOD_RETRY_MINUTES = 15;
 
-/** Make Zoom follow a Replacement or an Extra that was just saved, moved, cancelled or restored. True
- * once Zoom shows it; otherwise the saved request stays and the worker goes on. */
-export async function syncUpperLessons(classId: string, actorId: string) {
-  try {
-    await reconcileZoomClassSlots(classId, actorId, []);
-    return !await getDb().prepare("SELECT 1 FROM audit_logs WHERE action=? AND entity_id=?").bind(UPPER_ACTION, classId).first();
-  } catch (error) {
-    safeLog("sync_upper_lessons", classId, error);
-    return false;
-  }
-}
-
-/** Worker step (every minute): finish those a request could not finish. */
-async function advanceUpperLessons(db: ApplicationDatabase, now: number) {
-  const rows = (await db.prepare("SELECT id,account_id,metadata FROM audit_logs WHERE action=?").bind(UPPER_ACTION).all<Row>()).results;
-  for (const row of rows) {
-    const raw = String(row.metadata), pending = JSON.parse(raw) as UpperPending;
-    if (pending.nextAttemptAt && Date.parse(pending.nextAttemptAt) > now) continue;
-    if (!await db.prepare("SELECT 1 FROM classes WHERE id=? AND status='ACTIVE'").bind(pending.classId).first()) continue;
-    if (await syncUpperLessons(pending.classId, String(row.account_id))) continue;
-    // A lesson saved meanwhile wins: it is tried at the next minute.
-    await db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND action=? AND metadata=?")
-      .bind(JSON.stringify({ ...pending, nextAttemptAt: new Date(now + PERIOD_RETRY_MINUTES * 60000).toISOString() }), String(row.id), UPPER_ACTION, raw).run();
-  }
-}
-
-/** Worker step (every minute): a shared meeting holds one period of lessons at
- * a time. Once its last date has passed and a slot still has lessons, the same
- * meeting is moved on to the next period through the save's own reconcile
- * (lower layer first, then cancelled and replaced days removed again). Reads
- * only the database until a period is due. A run that cannot finish (a lesson
- * in progress, an Extra still on loan, Zoom unavailable) is tried again after
+/** Worker step (every minute), only for meetings last saved when Zoom held one
+ * part of the lessons at a time: once that part is over, all remaining lessons
+ * (at most fifty) are put on the same meeting through the save's own reconcile,
+ * once. Meetings saved since then hold every lesson and are never touched here.
+ * Reads only the database until a part is over. A run that cannot finish (a lesson
+ * in progress, an Extra on the meeting, Zoom unavailable) is tried again after
  * fifteen minutes; the Meeting ID never changes. */
 export async function advanceSharedPeriods(db: ApplicationDatabase = getDb(), now = Date.now()) {
-  await advanceUpperLessons(db, now);
   const rows = (await db.prepare("SELECT id,account_id,metadata FROM audit_logs WHERE action=?").bind(OVERRIDE_ACTION).all<Row>()).results;
   for (const row of rows) {
     const raw = String(row.metadata);
     let state: OverrideState;
     try { state = JSON.parse(raw) as OverrideState; } catch { continue; }
-    if (!state?.classId || !periodDue(state, now) || (state.nextAttemptAt && Date.parse(state.nextAttemptAt) > now)) continue;
+    if (!state?.classId || !partOver(state, now) || (state.nextAttemptAt && Date.parse(state.nextAttemptAt) > now)) continue;
     const active = await db.prepare("SELECT 1 FROM classes WHERE id=? AND status='ACTIVE'").bind(state.classId).first();
     if (!active) continue;
     const actor = row.account_id ? String(row.account_id)
@@ -918,17 +865,16 @@ async function reconcileZoomClassSlotsOnce(classId: string, actedByAccountId: st
     const joined = (await db.prepare("SELECT id FROM audit_logs WHERE action='ZOOM_SHARE_MEMBER' AND id LIKE ?").bind(`zoom-share-member:${acct}:${meetingKey}:%`).all<Row>()).results
       .map(row => String(row.id).slice(`zoom-share-member:${acct}:${meetingKey}:`.length));
     const anchorGone = !members.some(slot => String(slot.class_slot_id) === String(mapping.class_slot_id));
-    // Every linked meeting, one Weekly Slot or several, holds one period of
-    // lessons up to the End Date (method 1); a single slot is never sent the
-    // fixed fifty-week series again.
+    // Every linked meeting, one Weekly Slot or several, holds the lessons
+    // up to the End Date; a single slot is never sent the fixed fifty-week
+    // series again.
     sharedMappings.add(mapping);
     const pendingPlan = await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_SHARE_EXTENSION'").bind(`zoom-share-plan:${acct}:${meetingKey}`).first();
-    const upperPending = await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action=?").bind(upperPendingKey(acct, meetingKey), UPPER_ACTION).first();
-    const dirty = additions.length > 0 || anchorGone || Boolean(pendingPlan) || Boolean(upperPending) || mapping.reconciliation_state !== "MATCHED"
+    const dirty = additions.length > 0 || anchorGone || Boolean(pendingPlan) || mapping.reconciliation_state !== "MATCHED"
       || members.some(slot => slot.provider_mapping_status !== "ACTIVE")
       || joined.some(slotId => !members.some(slot => String(slot.class_slot_id) === slotId))
-      // The period on Zoom is over and lessons continue: move the same meeting on.
-      || (previous !== null && periodDue(previous, Date.now()))
+      // Saved when Zoom held one part of the lessons: that part is over, put the rest on.
+      || (previous !== null && partOver(previous, Date.now()))
       || (previous ? sharedFingerprint(previous.slots) !== sharedFingerprint(members.map(memberSpec))
         : members.some(slot => changedSlotIds?.includes(String(slot.class_slot_id)) && !joined.includes(String(slot.class_slot_id))));
     try {
@@ -1006,8 +952,7 @@ async function reconcileZoomClassSlotsOnce(classId: string, actedByAccountId: st
         return { ok: false, providerAccountKey: account, classSlotId: slotId, failureReason: "This Weekly Schedule's Zoom account changed without a migration request. To migrate it, a Main Admin should set the original Zoom account, save, then select the new account and save again. The original meeting and association are retained." };
       }
       const token = await getZoomAccessToken(account);
-      // A new meeting holds its first period only (up to the End Date, at
-      // most fifty lessons); the worker moves it on when that period is over.
+      // A new meeting runs to the End Date, at most fifty lessons.
       const first = newMeetingPeriod(slot);
       const base = slotProviderInput(slot);
       const input = first.dates.length ? {...base, startTime: `${first.dates[0]}T${first.spec.time}:00`, recurrence: {...base.recurrence, endTimes: first.dates.length}} : base;
@@ -1056,9 +1001,8 @@ async function reconcileZoomClassSlotsOnce(classId: string, actedByAccountId: st
         await db.prepare("UPDATE class_slot_provider_mappings SET provider_account_key=?,external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM'")
           .bind(account, String(created.data.id), slotId).run();
         if (first.through) {
-          // The saved period lets the worker move this meeting on at night.
           const state: OverrideState = {time:first.spec.time,duration:first.spec.duration,dates:first.dates,slots:[first.spec] as OverrideSpec["slots"],strays:[],
-            classId,account,meetingId:String(created.data.id),hostId:host.id,anchorId:slotId,through:first.through,done:[],skipped:[],deleted:[],checkedAt:null,nextAttemptAt:null};
+            classId,account,meetingId:String(created.data.id),hostId:host.id,anchorId:slotId,whole:true,through:first.through,done:[],skipped:[],deleted:[],checkedAt:null,nextAttemptAt:null};
           await db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,?,'ZOOM_SERIES',?,?)
             ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata,account_id=excluded.account_id`)
             .bind(overrideKey(account,String(created.data.id)),actedByAccountId,OVERRIDE_ACTION,String(created.data.id),JSON.stringify(state)).run();
@@ -1244,6 +1188,14 @@ export async function commitZoomClassRestore(classId:string,actorId:string,prepa
   await db.batch(statements);
 }
 
+/** The saved meeting holds one part of its lessons (no `whole`) and more follow. */
+function holdsOnePart(metadata: string, expiryDate: string) {
+  try {
+    const state = JSON.parse(metadata) as OverrideState;
+    return !state.whole && Array.isArray(state.slots) && lessonsAfter(state, expiryDate);
+  } catch { return false; }
+}
+
 /** Explicit provider read. This is intentionally never called by schedule/page rendering. */
 export type ZoomSlotExpiryStatus = "RELIABLE" | "UNKNOWN" | "NOT_RECURRING" | "MEETING_MISSING" | "NOT_LINKED" | "UNAVAILABLE";
 export type ZoomSlotExpiryInspection = { classSlotId: string; providerAccountKey: string | null; meetingId: string | null; status: ZoomSlotExpiryStatus; expiryDate: string | null; source: string | null; reason: string | null };
@@ -1295,6 +1247,10 @@ export async function inspectZoomSlotSeriesExpiry(classId: string): Promise<Zoom
     const loaded = await load(target.account, target.meetingId);
     if (!loaded.meeting) return { ...base, status: loaded.status ?? "UNAVAILABLE", expiryDate: null, source: null, reason: loaded.reason ?? null };
     const expiry = zoomSlotSeriesExpiry(loaded.meeting, { weekday: target.weekday });
+    // A meeting that still holds only one part of its lessons ends on Zoom
+    // before the class does: its last date is not the slot's End Date.
+    const saved = await db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action=?").bind(overrideKey(target.account, target.meetingId), OVERRIDE_ACTION).first<Row>();
+    if (expiry.expiryDate && saved && holdsOnePart(String(saved.metadata), expiry.expiryDate)) return { ...base, status: "UNKNOWN", expiryDate: null, source: null, reason: "SERIES_CONTINUES" };
     return { ...base, status: expiry.status as ZoomSlotExpiryStatus, expiryDate: expiry.expiryDate, source: expiry.source, reason: expiry.reason };
   }));
 }

@@ -19,6 +19,7 @@ import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertS
 
 import { attendanceStatus } from "@/lib/attendance-status.mjs";
 import { weeklySlotDuplicateError } from "@/lib/weekly-slot-duplicates.mjs";
+import { changedZoomRows, fillZoomEndDates, zoomWeeklyRuleError } from "@/lib/zoom-weekly-rule.mjs";
 import { applyZoomExpiryEndDates, expiryForSlot, zoomExpiryNotice } from "@/lib/zoom-expiry-end-date.mjs";
 import { attendanceReportType, effectiveAttendanceLesson, effectiveAttendance } from "@/lib/monthly-attendance.mjs";
 import { classRestoreFailureMessage } from "@/lib/class-lifecycle-feedback.mjs";
@@ -117,7 +118,7 @@ type Data = {
   substituteDuties: Record<string, unknown>[];
 };
 
-type WeeklySlotDraft = { id: string; weekday: number; startDate: string; endDate?: string; endDateFromZoom?: boolean; zoomExpiryDate?: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; meetCode?: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode?: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
+type WeeklySlotDraft = { id: string; weekday: number; startDate: string; endDate?: string; endDateFromZoom?: boolean; endDateAuto?: boolean; zoomExpiryDate?: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; meetCode?: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode?: "FIXED" | "TEAM"; legacyMappingSource?: boolean };
 type ImportClassDraft = { mutationId: string; name: string; subject: string; teacherIds: string[]; weeklySlots: WeeklySlotDraft[]; importSource: { providerAccountKey: string; meetingId: string; hostId: string; topic: string } };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const PLATFORM_OPTIONS = [["ZOOM", "Zoom"], ["MICROSOFT_TEAMS", "Microsoft Teams"], ["GOOGLE_MEET", "Google Meet"], ["OTHER", "Other"]] as const;
@@ -177,21 +178,24 @@ function ZoomExpiryNotice({ expiry, endDate, startDate, derived }: { expiry?: Zo
 
 function WeeklyScheduleEditor({ slots, setSlots, teachers, team, preferredTeacherId, zoomExpiry = {} }: { slots: WeeklySlotDraft[]; setSlots: (slots: WeeklySlotDraft[]) => void; teachers: Record<string, unknown>[]; team: string[]; preferredTeacherId?: string | null; zoomExpiry?: Record<string, ZoomSlotExpiry> }) {
   const update = (index: number, values: Partial<WeeklySlotDraft>) => setSlots(slots.map((slot, position) => position === index ? { ...slot, ...values } : slot));
+  // Zoom holds at most fifty lessons: a Start Date or Zoom Account sets the End Date to the fiftieth.
+  const updateRange = (index: number, values: Partial<WeeklySlotDraft>) => setSlots(fillZoomEndDates(slots.map((slot, position) => position === index ? { ...slot, ...values } : slot), [slots[index].id]) as WeeklySlotDraft[]);
   return <section className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:col-span-2 sm:p-5">
     <div className="flex gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-sky-700 text-sm font-bold text-white">3</span><h3 className="font-semibold text-slate-900">Weekly Schedule</h3></div>
     <div className="space-y-2">{slots.map((slot, index) => <article key={slot.id} className={`rounded-xl border border-slate-200 bg-slate-50/60 p-3 ${slot.status === "DISABLED" ? "opacity-60" : ""}`}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.05fr_1.2fr_1.2fr_.85fr_.85fr_1.2fr_1fr_auto] lg:items-end">
         <label className="text-sm font-medium text-slate-700">Day<Input aria-label={`Weekly Schedule ${index + 1} Day`} readOnly value={WEEKDAYS[slot.weekday]} className="mt-2 h-11 bg-slate-100 text-slate-700" /></label>
-        <label className="text-sm font-medium text-slate-700">Start Date *<Input type="date" required value={slot.startDate} onChange={(event) => update(index, { startDate: event.target.value, weekday: event.target.value ? weekdayFromCalendarDate(event.target.value) : slot.weekday })} className="mt-2 h-11 bg-white" /></label>
-        <label className="text-sm font-medium text-slate-700">End Date<Input type="date" aria-label={`Weekly Schedule ${index + 1} End Date`} min={slot.startDate || undefined} value={slot.endDate ?? ""} onChange={(event) => update(index, { endDate: event.target.value, endDateFromZoom: false })} className="mt-2 h-11 bg-white" /></label>
+        <label className="text-sm font-medium text-slate-700">Start Date *<Input type="date" required value={slot.startDate} onChange={(event) => updateRange(index, { startDate: event.target.value, weekday: event.target.value ? weekdayFromCalendarDate(event.target.value) : slot.weekday })} className="mt-2 h-11 bg-white" /></label>
+        <label className="text-sm font-medium text-slate-700">End Date<Input type="date" aria-label={`Weekly Schedule ${index + 1} End Date`} min={slot.startDate || undefined} value={slot.endDate ?? ""} onChange={(event) => update(index, { endDate: event.target.value, endDateFromZoom: false, endDateAuto: false })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">Start Time *<Input type="time" required value={slot.startTime} onChange={(event) => update(index, { startTime: event.target.value })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">End Time *<Input type="time" required value={slot.endTime} onChange={(event) => update(index, { endTime: event.target.value })} className="mt-2 h-11 bg-white" /></label>
         <label className="text-sm font-medium text-slate-700">Teacher<Select value={slot.assignmentMode === "TEAM" ? "__team" : slot.teacherIds[0] ?? ""} onValueChange={(teacherId) => update(index, { assignmentMode: teacherId === "__team" ? "TEAM" : "FIXED", teacherIds: teacherId === "__team" ? [] : [teacherId] })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Select Teacher" /></SelectTrigger><SelectContent><SelectItem value="__team">Teaching Team</SelectItem>{teachers.filter((teacher) => team.includes(String(teacher.id))).map((teacher) => <SelectItem key={String(teacher.id)} value={String(teacher.id)}>{String(teacher.english_name)}</SelectItem>)}</SelectContent></Select></label>
-        <label className="text-sm font-medium text-slate-700">Platform<Select value={slot.platformType} onValueChange={(value) => update(index, { platformType: value, providerAccountKey: value === "ZOOM" ? slot.providerAccountKey : "" })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue /></SelectTrigger><SelectContent>{PLATFORM_OPTIONS.map(([value, name]) => <SelectItem key={value} value={value}>{name}</SelectItem>)}</SelectContent></Select></label>
-        <Button type="button" size="icon" variant="ghost" disabled={slots.length === 1} aria-label="Delete weekly time" className="text-rose-700" onClick={() => setSlots(slots.filter((_, position) => position !== index))}><Trash2 /><span className="sr-only"> Remove</span></Button>
+        <label className="text-sm font-medium text-slate-700">Platform<Select value={slot.platformType} onValueChange={(value) => updateRange(index, { platformType: value, ...(value !== "ZOOM" && slot.endDateAuto ? { endDate: "", endDateAuto: false } : {}), providerAccountKey: value === "ZOOM" ? slot.providerAccountKey : "" })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue /></SelectTrigger><SelectContent>{PLATFORM_OPTIONS.map(([value, name]) => <SelectItem key={value} value={value}>{name}</SelectItem>)}</SelectContent></Select></label>
+        <Button type="button" size="icon" variant="ghost" disabled={slots.length === 1} aria-label="Delete weekly time" className="text-rose-700" onClick={() => setSlots(fillZoomEndDates(slots.filter((_, position) => position !== index), []) as WeeklySlotDraft[])}><Trash2 /><span className="sr-only"> Remove</span></Button>
       </div>
       {slot.assignmentMode !== "TEAM" && <div className="mt-2"><DraftTeachers ids={slot.teacherIds} teachers={teachers} /></div>}
-      {slot.platformType === "ZOOM" && <label className="mt-3 block text-sm font-medium text-slate-700">Zoom Account *<Select value={slot.providerAccountKey} onValueChange={(providerAccountKey) => update(index, { providerAccountKey })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Select Zoom account" /></SelectTrigger><SelectContent>{ZOOM_SELECTABLE_PROVIDER_ACCOUNTS.map((account) => <SelectItem key={account.key} value={account.key}>{account.label}</SelectItem>)}</SelectContent></Select></label>}
+      {slot.platformType === "ZOOM" && <label className="mt-3 block text-sm font-medium text-slate-700">Zoom Account *<Select value={slot.providerAccountKey} onValueChange={(providerAccountKey) => updateRange(index, { providerAccountKey })}><SelectTrigger className="mt-2 h-11 rounded-xl bg-white"><SelectValue placeholder="Select Zoom account" /></SelectTrigger><SelectContent>{ZOOM_SELECTABLE_PROVIDER_ACCOUNTS.map((account) => <SelectItem key={account.key} value={account.key}>{account.label}</SelectItem>)}</SelectContent></Select></label>}
+      {slot.platformType === "ZOOM" && slot.endDateAuto && slot.endDate && <p className="mt-2 text-xs text-slate-500">End Date set automatically: one Zoom meeting holds at most 50 lessons, counted over all weekly times on this Zoom account. No lessons are scheduled after it.</p>}
       {slot.platformType === "ZOOM" && <ZoomExpiryNotice expiry={expiryForSlot(slot, zoomExpiry) ?? (slot.zoomExpiryDate ? { status: "RELIABLE", expiryDate: slot.zoomExpiryDate } : undefined)} endDate={slot.endDate} startDate={slot.startDate} derived={Boolean(slot.endDateFromZoom || (slot.zoomExpiryDate && slot.endDate === slot.zoomExpiryDate))} />}
       {slot.platformType === "OTHER" && <label className="mt-3 block text-sm font-medium text-slate-700">Platform name<Input required value={slot.platformOtherName} onChange={(event) => update(index, { platformOtherName: event.target.value })} className="mt-2 h-11 bg-white" /></label>}
       {slot.platformType === "GOOGLE_MEET" && <label className="mt-3 block text-sm font-medium text-slate-700">Google Meet code or link<Input aria-label={`Weekly Schedule ${index + 1} Google Meet code or link`} placeholder="abc-defg-hij or https://meet.google.com/abc-defg-hij" value={slot.meetCode ?? ""} onChange={(event) => update(index, { meetCode: event.target.value })} className="mt-2 h-11 bg-white" /></label>}
@@ -588,10 +592,11 @@ function RecordDialog({ kind, open, onClose, data, submit, initialClassId = "", 
       if (kind === "class") {
         if (classSlots.some((slot) => slot.endTime <= slot.startTime)) throw new Error("Every Weekly Slot must end after it starts.");
         if (classSlots.some((slot) => slot.endDate && slot.endDate < slot.startDate)) throw new Error("A Weekly Schedule End Date cannot be earlier than its Start Date.");
-        const duplicate = weeklySlotDuplicateError(classSlots);
+        const savedSlots = fillZoomEndDates(classSlots, classSlots.map((slot) => slot.id)) as WeeklySlotDraft[];
+        const duplicate = weeklySlotDuplicateError(savedSlots) ?? zoomWeeklyRuleError(savedSlots);
         if (duplicate) throw new Error(duplicate);
         const keepsImportedMeeting = classPrefill && classSlots.some((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === classPrefill.importSource.providerAccountKey);
-        await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], saveTeacherOrder: true, teacherIds: classTeacherIds, weeklySlots: classSlots, ...(keepsImportedMeeting ? { importSource: classPrefill.importSource } : {}) }, setSaveStage);
+        await submit({ ...values, startDate: classSlots.map((slot) => slot.startDate).sort()[0], saveTeacherOrder: true, teacherIds: classTeacherIds, weeklySlots: savedSlots, ...(keepsImportedMeeting ? { importSource: classPrefill.importSource } : {}) }, setSaveStage);
       } else await submit(values);
       onClose(true);
     } catch (err) {
@@ -1625,7 +1630,8 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
       if (!slots.length) throw new Error("Add at least one Weekly Slot.");
       if (slots.some((slot) => slot.endDate && slot.endDate < slot.startDate)) throw new Error("A Weekly Schedule End Date cannot be earlier than its Start Date.");
       if (slots.some((slot) => slot.endTime <= slot.startTime)) throw new Error("Every Weekly Slot must end after it starts.");
-      const duplicate = weeklySlotDuplicateError(slots);
+      const savedSlots = fillZoomEndDates(slots, changedZoomRows(slots, initialSlots).map((slot: WeeklySlotDraft) => slot.id)) as WeeklySlotDraft[];
+      const duplicate = weeklySlotDuplicateError(savedSlots) ?? zoomWeeklyRuleError(savedSlots, initialSlots);
       if (duplicate) throw new Error(duplicate);
       const fields = new FormData(event.currentTarget);
       const orderOnly = !scheduleEdited.current && sameMembers(initialTeam, teacherIds)
@@ -1638,7 +1644,7 @@ function ClassEditDialog({ classRow, data, submit, close }: { classRow: Record<s
         close(true);
         return;
       }
-      await submit({ action: "edit_class", saveTeacherOrder: true, classId: classRow.id, ...Object.fromEntries(new FormData(event.currentTarget)), startDate: slots.map((slot) => slot.startDate).sort()[0], teacherIds, weeklySlots: slots }, setSaveStage);
+      await submit({ action: "edit_class", saveTeacherOrder: true, classId: classRow.id, ...Object.fromEntries(new FormData(event.currentTarget)), startDate: slots.map((slot) => slot.startDate).sort()[0], teacherIds, weeklySlots: savedSlots }, setSaveStage);
       close(true);
     } catch (err) { setError(err instanceof ApiError && err.status >= 500 ? `Class save status could not be confirmed (${err.status}). Refresh Class details to check the saved schedule before retrying Save.` : err instanceof Error ? err.message : "Unable to edit Class."); } finally { setBusy(false); setSaveStage(""); }
   }
@@ -3240,7 +3246,6 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     else if (result.zoomCancellationWarning) showNotice([result.zoomCancellationWarning,result.calendarCleanupWarning].filter(Boolean).join(" "),result.calendarCleanupWarning?"error":"success");
     else if (result.originalRestoreStatus === "NOT_RESTORED" && result.originalRestoreWarning) showNotice(String(result.originalRestoreWarning));
     else if (result.originalRestoreWarning) showNotice(String(result.originalRestoreWarning), "error");
-    else if (result.zoomWarning) showNotice(String(result.zoomWarning));
     else if (payload.action === "reschedule_replacement") showNotice("Replacement rescheduled.");
     else if (result.originalRestoreStatus === "RESTORED") showNotice("Replacement cancelled. Original Regular restored.");
     else if (lifecycleNotice && !result.zoomCleanupWarning && result.zoomSync !== "FAILED") showNotice(lifecycleNotice, ["FAILED","PARTIAL_FAILED"].includes(String(result.calendarSync)) || result.calendarNotConnected || result.calendarCleanupWarning ? "error" : "success");
