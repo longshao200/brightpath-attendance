@@ -1730,8 +1730,8 @@
       "todo": 0
     },
     "tests/zoom-account-4-migration.test.mjs": {
-      "tests": 15,
-      "passed": 15,
+      "tests": 16,
+      "passed": 16,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
