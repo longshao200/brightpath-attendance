@@ -17,13 +17,15 @@ async function addCompletedRegular(h) {
  await h.exec("INSERT INTO attendance_sessions(id,class_id,teacher_id,lesson_instance_id,status,qr_token_hash,qr_access_code,expires_at) VALUES('extra-source-session','qa-fixed','qa-junwei','extra-source','CLOSED','old-hash','old-code','2026-01-01T00:00:00Z')");
  h.meetings.get('ZOOM_ACCOUNT_1:5151').occurrences.push({occurrence_id:'extra-source-occurrence',start_time:`${date}T09:00:00+08:00`,duration:60,status:'available'});
 }
+// The Class is taught on the weekday of its lessons, as on staging: Zoom follows this timetable.
+const matchWeekday=h=>h.exec("UPDATE class_weekly_slots SET weekday=?,start_date=? WHERE id='qa-fixed-slot'",[new Date(`${h.date}T00:00:00Z`).getUTCDay(),h.date]);
 for(const pg of [false,true])test(`confirmed approval sends once; failures preserve booking and safe retry (${pg?'Postgres':'SQLite'})`,async t=>{
  const deliveries=[],colleague=[];const record=route(deliveries,colleague);let reject=false, ambiguous=false;
  const runtime={ENVIRONMENT:'staging',RESEND_API_KEY:'fake',NOTIFICATION_FROM_EMAIL:'qa@example.test',APP_BASE_URL:'https://qa.example.test'};
  const transport=compile(strip(mail),{fetch:async(_url,init)=>{record(JSON.parse(init.body));return ambiguous?Response.json({},{status:503}):reject?Response.json({},{status:422}):Response.json({id:'fake-receipt'});}},'return {deliverEmail,EmailDeliveryRejectedError,stagingEmailConfiguration,emailConfigurationIssue};');
  const service=compile(strip(approval),{zoomMeetingJoinUrl,...compile(strip(ledger),transport,'return {deliverZoomNotification,usableNotificationEmail};')},'return notifyApprovedZoomBooking;');
  const h=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:(db,_runtime,id,url)=>service(db,runtime,id,url)});
- await addCompletedRegular(h);
+ await addCompletedRegular(h);await matchWeekday(h);
  const body=()=>({action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type:'EXTRA',classSlotId:'qa-fixed-slot',lessonDate:h.deps.addDays(h.date,1),startTime:'20:00',endTime:'21:00',providerAccountKey:'ZOOM_ACCOUNT_1',calendarSyncEnabled:false});
  const request=body();assert.equal((await h.call('ngck','zoom-schedule',request)).status,201);await h.drain();
  await service(h.db,runtime,request.bookingId);assert.equal(deliveries.length,0,'pending cannot send approval');
@@ -43,7 +45,9 @@ for(const pg of [false,true])test(`confirmed approval sends once; failures prese
  await h.exec("UPDATE accounts SET status='ACTIVE' WHERE id='qa-ngck'");
  assert.equal((await h.call('ngck','zoom-schedule',{action:'approved_email_retry',bookingId:request.bookingId})).status,403);
  const failed={...body(),startTime:'18:00',endTime:'19:00'};await h.call('ngck','zoom-schedule',failed);
+ h.fail(()=>({status:503}));
  const waiting=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:failed.bookingId});
+ h.fail(null);
  assert.equal(waiting.status,200);assert.equal(waiting.body.awaitingOccurrence,true);await h.drain();
  // Zoom never gates approval: the Teacher is told at once, and the email makes no Zoom-ready claim.
  assert.equal(deliveries.length,3);assert.match(deliveries[2].text,/Status: Approved/);assert.match(deliveries[2].text,/link will appear in BrightPath/);assert.doesNotMatch(deliveries[2].text,/Confirmed Zoom link|https:\/\//);
@@ -79,7 +83,7 @@ for(const pg of [false,true])test(`approval email still sends after the approved
  const transport=compile(strip(mail),{fetch:async(_url,init)=>{record(JSON.parse(init.body));return reject?Response.json({},{status:422}):Response.json({id:'fake-receipt'});}},'return {deliverEmail,EmailDeliveryRejectedError,stagingEmailConfiguration,emailConfigurationIssue};');
  const service=compile(strip(approval),{zoomMeetingJoinUrl,...compile(strip(ledger),transport,'return {deliverZoomNotification,usableNotificationEmail};')},'return notifyApprovedZoomBooking;');
  const h=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:(db,_runtime,id,url)=>service(db,runtime,id,url),emailConfigurationIssue:()=>transport.emailConfigurationIssue(runtime)});
- await addCompletedRegular(h);
+ await addCompletedRegular(h);await matchWeekday(h);
  const submit=async (startTime,type='EXTRA')=>{const request={action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type,classSlotId:'qa-fixed-slot',lessonDate:type==='EXTRA'?h.deps.addDays(h.date,1):h.date,startTime,endTime:`${String(Number(startTime.slice(0,2))+1).padStart(2,'0')}:00`,providerAccountKey:'ZOOM_ACCOUNT_1',calendarSyncEnabled:false,
   ...(type==='REPLACEMENT'?{originalLessonId:'qa-zoom-source',originalProviderAccountKey:'ZOOM_ACCOUNT_1',originalMeetingId:'5151'}:{})};
   assert.equal((await h.call('ngck','zoom-schedule',request)).status,201);const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:request.bookingId});assert.equal(approved.status,200,JSON.stringify(approved));await h.drain();return request.bookingId;};
@@ -106,14 +110,15 @@ for(const pg of [false,true])test(`approval email is sent without Zoom, then one
  const h=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:(db,_runtime,id,url)=>service(db,runtime,id,url)});
  const request={action:'submit',bookingId:crypto.randomUUID(),classId:'qa-fixed',teacherId:'qa-ngck',type:'EXTRA',classSlotId:'qa-fixed-slot',lessonDate:h.deps.addDays(h.date,1),startTime:'20:00',endTime:'21:00'};
  assert.equal((await h.call('ngck','zoom-schedule',request)).status,201);await h.drain();assert.equal(deliveries.length,0,'a pending request sends no approval');
+ h.fail(()=>({status:503}));
  const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:request.bookingId});assert.equal(approved.status,200,JSON.stringify(approved));await h.drain();
  assert.equal(approved.body.awaitingOccurrence,true);assert.ok(approved.body.lessonId,'the approved Extra is already a lesson');
  assert.equal(deliveries.length,1);assert.deepEqual(deliveries[0].to,['qa-ngck@example.test']);
  assert.match(deliveries[0].text,/Status: Approved/);assert.match(deliveries[0].text,/link will appear in BrightPath/);assert.doesNotMatch(deliveries[0].text,/Confirmed Zoom link|https:\/\//);
- assert.equal(h.calls.filter(call=>['PATCH','POST','DELETE'].includes(call.method)).length,0,'no Zoom write while no source exists');
+ assert.equal(h.calls.filter(call=>['PATCH','POST','DELETE'].includes(call.method)).length,0,'no Zoom write while Zoom cannot be read');
  await service(h.db,runtime,request.bookingId);assert.equal(deliveries.length,1,'the approval is never re-sent');
 
- await addCompletedRegular(h);
+ h.fail(null);await matchWeekday(h);
  const publish=async()=>h.extra.processApprovedZoomExtras(h.db,async result=>{await service(h.db,runtime,result.bookingId,result.joinUrl);});
  await publish();
  assert.equal(deliveries.length,2,'one ready notice');assert.match(deliveries[1].subject,/Zoom meeting ready/);assert.match(deliveries[1].text,/now ready/);assert.match(deliveries[1].text,/Confirmed Zoom link: https:\/\//);
