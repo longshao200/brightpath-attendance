@@ -2042,8 +2042,8 @@
       "todo": 0
     },
     "tests/zoom-lifecycle-v3.test.mjs": {
-      "tests": 63,
-      "passed": 63,
+      "tests": 67,
+      "passed": 67,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
