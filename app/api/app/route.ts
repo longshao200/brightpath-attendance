@@ -5,6 +5,7 @@ import { activateLessonQr, deactivateLessonQr, resetLessonQr } from "@/lib/qr-re
 import { zoomImportOwnershipSelect, zoomImportDisposition } from "@/lib/zoom-import.mjs";
 import { weeklySlotDuplicateError } from "@/lib/weekly-slot-duplicates.mjs";
 import { zoomWeeklyRuleError } from "@/lib/zoom-weekly-rule.mjs";
+import { keptLessonSaveError } from "@/lib/zoom-kept-lessons";
 import { finalizeAttendanceStatements } from "@/lib/attendance-finalization";
 import { issueLessonQr, qrWindow } from "@/lib/lesson-qr";
 import { zoomV3LessonAction, zoomRegularSoftAction } from '@/lib/zoom-lifecycle-v3';
@@ -1273,7 +1274,8 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           FROM class_weekly_slots ws LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
           WHERE ws.class_id=? AND ws.status='ACTIVE'`).bind(classId).all<Record<string, unknown>>()).results : [];
         const previousById = new Map(previousSlots.map((slot) => [String(slot.id), slot]));
-        const zoomRule = zoomWeeklyRuleError(slots ?? [], previousSlots.map((slot) => ({ id: slot.id, weekday: slot.weekday, startDate: slot.start_date, endDate: slot.end_date, startTime: slot.start_time, endTime: slot.end_time, platformType: slot.platform_type, providerAccountKey: slot.provider_account_key })));
+        const savedRows = previousSlots.map((slot) => ({ id: slot.id, weekday: slot.weekday, startDate: slot.start_date, endDate: slot.end_date, startTime: slot.start_time, endTime: slot.end_time, platformType: slot.platform_type, providerAccountKey: slot.provider_account_key }));
+        const zoomRule = zoomWeeklyRuleError(slots ?? [], savedRows);
         if (zoomRule) return Response.json({ error: zoomRule }, { status: 400 });
         // The Zoom meeting holds lessons up to the End Date, so an End Date change is a Zoom change.
         const changedZoomSlotIds = (slots ?? []).filter((slot) => {
@@ -1288,6 +1290,10 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
             || String(previous.platform_type) !== slot.platformType
             || String(previous.provider_account_key ?? "") !== String(slot.providerAccountKey ?? "");
         }).map((slot) => slot.id);
+        // An Extra or Replacement on the Zoom meeting must keep its place: say so
+        // before anything is saved when this schedule leaves no way to keep it.
+        const keptLesson = slots ? await keptLessonSaveError(db, classId, slots, savedRows, changedZoomSlotIds) : null;
+        if (keptLesson) return Response.json({ error: keptLesson, code: "ZOOM_LESSON_IN_USE" }, { status: 409 });
         // A save whose sole change is the End Date of a non-Zoom slot never
         // reaches the Zoom provider. (A Zoom slot's End Date change is counted in
         // changedZoomSlotIds above.)

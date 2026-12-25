@@ -17,6 +17,7 @@ import * as googleMeet from '../../lib/google-meet.mjs';
 import * as sharedMeeting from '../../lib/zoom-shared-meeting.mjs';
 import { weeklySlotDuplicateError } from '../../lib/weekly-slot-duplicates.mjs';
 import { zoomWeeklyRuleError } from '../../lib/zoom-weekly-rule.mjs';
+const keptHelperSource=readFileSync(new URL('../../lib/zoom-kept-lessons.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const overrideHelperSource=readFileSync(new URL('../../lib/zoom-occurrence-overrides.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 
 const restoreHelperSource=readFileSync(new URL('../../lib/zoom-restore-provider.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
@@ -36,6 +37,10 @@ export function compile(source, dependencies = {}, result = '') {
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if(/weeklySlotDuplicateError/.test(source))dependencies={weeklySlotDuplicateError,...dependencies};
   if(/zoomWeeklyRuleError/.test(source))dependencies={zoomWeeklyRuleError,...dependencies};
+  // Extras and Replacements kept by Edit Class: link the real module and its SQL.
+  if(source!==keptHelperSource&&/keptLessonSaveError|loadKeptLessons/.test(source)&&!dependencies.loadKeptLessons){
+    dependencies={...compile(keptHelperSource,{...sharedMeeting,...dependencies},'return {KeptLessonError,keptLessonIssue,keptLessonSaveError,loadKeptLessons,putBackKeptLessons,retimeOfflineOriginals,withoutKeptLessons};'),...dependencies};
+  }
   if(/withTeacherLabelColor/.test(source))dependencies={withTeacherLabelColor,...dependencies};
   if(/normalizeGoogleMeetCode|googleMeetUrl/.test(source))dependencies={...googleMeet,...dependencies};
   if(/removeFinalizedAttendance|restoreRemovedAttendance|listRemovedAttendance/.test(source))dependencies={...attendanceRemoval,...dependencies};
