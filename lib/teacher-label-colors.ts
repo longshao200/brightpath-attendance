@@ -31,6 +31,9 @@ export const TEACHER_LABEL_FALLBACK: Readonly<TeacherLabelColor> = Object.freeze
   known: false,
 });
 
+/** Owner-approved colour for lessons taught by the whole team rather than one Teacher. */
+export const TEACHING_TEAM_LABEL_HEX = "#B89F7B";
+
 const HEX = /^#[0-9a-f]{6}$/i;
 
 function channels(hex: string) {
@@ -112,7 +115,7 @@ export function buildTeacherDisplay(data: { teachers: Row[]; classTeachers: Row[
     const teamLesson = row.type === "REGULAR"
       ? slot?.assignment_mode === "TEAM" && slot.class_id === row.class_id
       : Number(row.team_assignment ?? 0) === 1;
-    if (teamLesson) return [chip(null, "Teaching Team")];
+    if (teamLesson) return [{ ...chip(null, "Teaching Team"), color: teacherLabelColorFromHex(TEACHING_TEAM_LABEL_HEX) }];
     if (row.teacher_id) return [chip(row.teacher_id, row.teacher_name)];
     return [chip(null, row.teacher_name)];
   }

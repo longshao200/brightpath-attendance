@@ -133,6 +133,7 @@ test('TeacherColorLabel renders the resolved color as inline style', () => {
   assert.deepEqual(members.map(m=>m.name), ['Teaching Team']);
   const html = renderToStaticMarkup(createElement(TeacherChips,{members,compact:true}));
   assert.match(html,/>Teaching Team</);
+  assert.match(html,/background-color:#B89F7B/);
   assert.doesNotMatch(html,/background-color:#(51624A|FF8A4C)|>[AB]</);
   assert.equal(classTeacherStyle(members[0].color,members)['--class-stripe'],'none');
   for (const type of ['REGULAR','EXTRA','REPLACEMENT']) {
@@ -352,7 +353,7 @@ test('saved team order drives Class cards; every team lesson is labelled Teachin
       assert.equal(team.length, 1);
       assert.equal(team[0].name, 'Teaching Team');
       assert.equal(team[0].id, '');
-      assert.deepEqual(team[0].color, TEACHER_LABEL_FALLBACK);
+      assert.deepEqual(team[0].color, teacherLabelColorFromHex('#B89F7B'), 'the team has its own approved colour, never a member colour');
       if (type !== 'REGULAR') assert.equal(display.lesson({...row,type,team_assignment:0})[0].id, other);
     }
   }
