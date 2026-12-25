@@ -280,7 +280,7 @@ test("two times on one account: after a new End Date rebuilds the series, every 
   await s.runWorker();
   const last = h.deps.addDays(s.second,7*9);
   h.calls.length = 0;
-  const saved = await editClass(h, (await fixtureSlots(h)).map(slot => ({...slot,endDate:slot.id === "qa-wed" ? last : h.deps.addDays(s.first,7*9)})));
+  const saved = await editClass(h, (await fixtureSlots(h)).map(slot => slot.id === "qa-wed" ? {...slot,endDate:last} : slot.id === "qa-fixed-slot" ? {...slot,endDate:h.deps.addDays(s.first,7*9)} : slot));
   assert.equal(saved.status,200,JSON.stringify(saved.body));
   assert.equal((await syncClass(h, saved.body.changedZoomSlotIds)).status,200);
   assert.equal(seriesPatches(h).length,1);
