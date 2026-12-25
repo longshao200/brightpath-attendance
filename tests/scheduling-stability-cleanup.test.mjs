@@ -17,7 +17,7 @@ test("calendar dates derive weekdays deterministically without timezone conversi
 test("Create and Edit Class derive read-only Day from each authoritative Start Date", async () => {
   const page = await read("app/page.tsx");
   assert.match(page, /readOnly value=\{WEEKDAYS\[slot\.weekday\]\}/);
-  assert.match(page, /weekday: event\.target\.value \? weekdayFromCalendarDate\(event\.target\.value\) : slot\.weekday/);
+  assert.match(page, /changeStartDate\(slots, slot\.id, event\.target\.value\)/);
   assert.match(page, /weekday: weekdayFromCalendarDate\(startDate\), startDate/);
   assert.match(page, /weekday: weekdayFromCalendarDate\(String\(classRow\.start_date\)\)/);
   assert.doesNotMatch(page, /Day<Select value=\{String\(slot\.weekday\)\}/);
