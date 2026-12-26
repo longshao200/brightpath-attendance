@@ -9,6 +9,7 @@ import { zoomImportIdentity } from "@/lib/zoom-import.mjs";
 import { forwardZoomImportReview, importReviewReturn } from "@/lib/zoom-import-prefill.mjs";
 
 type Row = Record<string, unknown>;
+export type ZoomMovedLesson = { date: string; startTime: string; endTime: string };
 type AccountLoad = { status: "LOADING" | "LOADED" | "ERROR"; error?: string };
 
 export type ZoomClassPrefill = {
@@ -28,6 +29,7 @@ export type ZoomClassPrefill = {
     status: "ACTIVE";
     teacherIds: string[];
   }>;
+  movedLessons?: ZoomMovedLesson[];
   importSource: {
     providerAccountKey: string;
     meetingId: string;
@@ -47,6 +49,24 @@ const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const candidateKey = (meeting: Row) => JSON.stringify([zoomImportIdentity(meeting.providerAccountKey, meeting.meetingId), meeting.hostId]);
 function displayDate(value: unknown) { const match = String(value ?? "").match(/^(\d{4})-(\d{2})-(\d{2})$/); if (!match) return "—"; const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))); return `${days[date.getUTCDay()]}, ${date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}`; }
 function displayTime(value: unknown) { const match = String(value ?? "").match(/^(\d{2}):(\d{2})$/); if (!match) return "—"; const hour = Number(match[1]); return `${hour % 12 || 12}:${match[2]} ${hour < 12 ? "AM" : "PM"}`; }
+
+/** One line per Weekly Schedule row when the rows differ in time or dates; one line for the meeting otherwise. */
+function scheduleLines(meeting: Row) {
+  const rows = (meeting.weeklySchedules ?? []) as Row[], weekdays = meeting.weeklyDays as number[];
+  if (meeting.oneTime) return [`One-time · ${displayDate(meeting.startDate)} · ${displayTime(meeting.startTime)}–${displayTime(meeting.endTime)}`];
+  if (rows.length <= weekdays.length && rows.every((row) => row.startTime === meeting.startTime && row.endTime === meeting.endTime)) {
+    return [`${weekdays.map((day) => days[day]).join(" & ")} · ${displayTime(meeting.startTime)}–${displayTime(meeting.endTime)}`];
+  }
+  return rows.map((row) => `${days[Number(row.weekday)]} · ${displayTime(row.startTime)}–${displayTime(row.endTime)} · from ${displayDate(row.startDate).replace(/^\w+, /, "")}${row.endDate ? ` to ${displayDate(row.endDate).replace(/^\w+, /, "")}` : ""}`);
+}
+
+/** Single lessons moved on Zoom. Saving sets the meeting to the weekly rows, so they must be added again. */
+export function ZoomMovedLessonsNotice({ lessons }: { lessons?: ZoomMovedLesson[] }) {
+  if (!lessons?.length) return null;
+  return <div className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800"><p className="text-sm font-medium">{lessons.length === 1 ? "1 single lesson is" : `${lessons.length} single lessons are`} not in the weekly schedule</p>
+    <ul className="mt-1">{lessons.map((lesson) => <li key={`${lesson.date}-${lesson.startTime}`}>{displayDate(lesson.date)} · {displayTime(lesson.startTime)}–{displayTime(lesson.endTime)}</li>)}</ul>
+    <p className="mt-1">Saving the Class may remove {lessons.length === 1 ? "it" : "them"} from Zoom. Add {lessons.length === 1 ? "it" : "them"} again as Extra or Replacement after saving.</p></div>;
+}
 
 export function createZoomImportClickHandler(meeting: Row, review: (meetings: Row[]) => void) {
   return () => review([meeting]);
@@ -130,8 +150,8 @@ export function ZoomImport({ notify, openCreateClass, openClassDetail }: { notif
           const linked = meeting.disposition === "LINKED";
           const needsReview = meeting.disposition === "REVIEW_REQUIRED";
           const selected = checked.includes(candidateKey(meeting));
-          return <article key={candidateKey(meeting)} className={`rounded-xl border p-4 transition ${selected ? "border-sky-300 bg-sky-50/40" : "border-slate-200 bg-white"}`}><div className="flex items-start gap-3">{!linked && !needsReview && meeting.supported && <input aria-label={`Select ${String(meeting.topic)}`} type="checkbox" className="mt-1 size-4" checked={selected} onChange={(event) => setChecked((current) => event.target.checked ? [...current, candidateKey(meeting)] : current.filter((key) => key !== candidateKey(meeting)))}/>}<div className="min-w-0 flex-1"><h3 className="font-semibold text-slate-900">{String(meeting.topic)}</h3>{meeting.supported ? <p className="mt-1 text-sm text-slate-700">{meeting.oneTime ? `One-time · ${displayDate(meeting.startDate)}` : (meeting.weeklyDays as number[]).map((day) => days[day]).join(" & ")} · {displayTime(meeting.startTime)}–{displayTime(meeting.endTime)}</p> : <p className="mt-1 text-sm text-amber-700">{String(meeting.unsupportedReason)}</p>}<p className="mt-1 text-xs text-slate-500">{String(meeting.providerAccountLabel)} · Meeting ••••{String(meeting.meetingId).slice(-4)}</p>
-            {needsReview ? <div className="mt-3 rounded-lg bg-amber-50 p-3"><p className="text-sm font-medium text-amber-800">Meeting mapping needs review</p><p className="mt-1 text-xs text-amber-700">The saved association could not be verified. Ask the Main Admin to review this meeting.</p></div> : linked ? <div className="mt-3 rounded-lg bg-emerald-50 p-3"><p className="flex items-center gap-1.5 text-sm font-medium text-emerald-800"><CheckCircle2 className="size-4"/>Already used by BrightPath</p><p className="mt-1 text-xs text-emerald-700">{String(meeting.className)}</p><Button className="mt-3" size="sm" variant="outline" disabled={!meeting.classId || !openClassDetail} onClick={() => openClassDetail?.(String(meeting.classId))}>Open Class Detail</Button></div> : meeting.supported && <ZoomImportCreateClassButton onClick={createZoomImportClickHandler(meeting, review)}/>}
+          return <article key={candidateKey(meeting)} className={`rounded-xl border p-4 transition ${selected ? "border-sky-300 bg-sky-50/40" : "border-slate-200 bg-white"}`}><div className="flex items-start gap-3">{!linked && !needsReview && meeting.supported && <input aria-label={`Select ${String(meeting.topic)}`} type="checkbox" className="mt-1 size-4" checked={selected} onChange={(event) => setChecked((current) => event.target.checked ? [...current, candidateKey(meeting)] : current.filter((key) => key !== candidateKey(meeting)))}/>}<div className="min-w-0 flex-1"><h3 className="font-semibold text-slate-900">{String(meeting.topic)}</h3>{meeting.supported ? scheduleLines(meeting).map((line) => <p key={line} className="mt-1 text-sm text-slate-700">{line}</p>) : <p className="mt-1 text-sm text-amber-700">{String(meeting.unsupportedReason)}</p>}<p className="mt-1 text-xs text-slate-500">{String(meeting.providerAccountLabel)} · Meeting ••••{String(meeting.meetingId).slice(-4)}</p>
+            {needsReview ? <div className="mt-3 rounded-lg bg-amber-50 p-3"><p className="text-sm font-medium text-amber-800">Meeting mapping needs review</p><p className="mt-1 text-xs text-amber-700">The saved association could not be verified. Ask the Main Admin to review this meeting.</p></div> : linked ? <div className="mt-3 rounded-lg bg-emerald-50 p-3"><p className="flex items-center gap-1.5 text-sm font-medium text-emerald-800"><CheckCircle2 className="size-4"/>Already used by BrightPath</p><p className="mt-1 text-xs text-emerald-700">{String(meeting.className)}</p><Button className="mt-3" size="sm" variant="outline" disabled={!meeting.classId || !openClassDetail} onClick={() => openClassDetail?.(String(meeting.classId))}>Open Class Detail</Button></div> : meeting.supported && <><ZoomMovedLessonsNotice lessons={meeting.movedLessons as ZoomMovedLesson[] | undefined}/><ZoomImportCreateClassButton onClick={createZoomImportClickHandler(meeting, review)}/></>}
           </div></div></article>;
         })}</section>)}
       </div></SheetContent></Sheet></>;
