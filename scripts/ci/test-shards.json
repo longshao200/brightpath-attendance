@@ -601,7 +601,8 @@
       "tests/zoom-account-logins.test.mjs",
       "tests/lesson-recordings.test.mjs",
       "tests/attendance-removal.test.mjs",
-      "tests/attendance-removal-workflow.test.mjs"
+      "tests/attendance-removal-workflow.test.mjs",
+      "tests/zoom-import-mixed-schedules.test.mjs"
     ]
   ]
 }

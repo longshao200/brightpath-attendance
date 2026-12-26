@@ -60,9 +60,10 @@ test('Import uses the shared resolver and keeps recurrence validation', () => {
   const stale = normalizeZoomMeeting(weekly(90, [occ('2026-12-08', 60), occ('2026-12-15', 60)]));
   assert.deepEqual([stale.recurrenceSupportState, stale.startTime, stale.endTime, stale.durationMinutes], ['SUPPORTED_WEEKLY', '09:00', '10:00', 60]);
   assert.equal(stale.durationDiagnostics.topLevelMismatch, true);
-  const conflict = normalizeZoomMeeting(weekly(60, [occ('2026-12-08', 60), occ('2026-12-15', 45)]));
-  assert.deepEqual([conflict.recurrenceSupportState, conflict.supported, conflict.durationMinutes], ['MALFORMED_SCHEDULE', false, null]);
-  assert.equal(conflict.durationDiagnostics.reason, 'OCCURRENCE_DURATION_CONFLICT');
+  // Owner request 2026-12-26: lessons of different lengths are separate rows, not a malformed schedule.
+  const mixed = normalizeZoomMeeting(weekly(60, [occ('2026-12-08', 60), occ('2026-12-15', 45)]));
+  assert.deepEqual([mixed.recurrenceSupportState, mixed.durationMinutes], ['SUPPORTED_WEEKLY', 60]);
+  assert.deepEqual(mixed.weeklySchedules.map(row => [row.startDate, row.endDate, row.endTime]), [['2026-12-08', '2026-12-08', '10:00'], ['2026-12-15', '2026-12-15', '09:45']]);
   assert.equal(normalizeZoomMeeting(weekly(60, [occ('2026-12-08', 60), occ('2026-12-15', 0)])).recurrenceSupportState, 'MALFORMED_SCHEDULE');
   // No occurrences: top-level fallback, recurrence rules unchanged.
   assert.equal(normalizeZoomMeeting(weekly(60, [])).recurrenceSupportState, 'SUPPORTED_WEEKLY');

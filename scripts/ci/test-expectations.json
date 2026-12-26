@@ -1961,6 +1961,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-import-mixed-schedules.test.mjs": {
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-import-ownership-components.test.mjs": {
       "tests": 2,
       "passed": 2,
