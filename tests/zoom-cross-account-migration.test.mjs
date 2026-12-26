@@ -206,7 +206,7 @@ test('an imported multi-weekday meeting moves as one new recurring meeting with 
   const draft = constructZoomClassPrefill({providerAccountKey:account,meetingId:'9191',hostId:'qa-host',topic:'Imported · Math',weeklySchedules:dates.map(startDate=>({startDate,startTime:'18:00',endTime:'19:00'}))},()=>crypto.randomUUID());
   draft.teacherIds=['qa-ngck']; draft.weeklySlots.forEach(slot => { slot.teacherIds=['qa-ngck']; });
   const body = {action:'add_class',...draft,subject:'Math',startDate:dates[0],calendarSyncEnabled:false};
-  const added = await h.call('ngck','app',body); assert.equal(added.status, 201, JSON.stringify(added.body));
+  const added = await h.call('qa-admin','app',body); assert.equal(added.status, 201, JSON.stringify(added.body));
   const classId = added.body.id, original = structuredClone(h.meetings.get(`${account}:9191`));
   h.calls.length = 0;
   // Splitting one shared meeting across accounts is rejected.

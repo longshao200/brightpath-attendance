@@ -1110,11 +1110,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         const importSource = body.importSource && typeof body.importSource === "object" ? body.importSource as Record<string, unknown> : null;
         const importedProviderAccountKey = importSource ? text(importSource.providerAccountKey) : "";
         const importedMeetingId = importSource ? text(importSource.meetingId) : "";
-        if (importSource && user.role !== "MAIN_ADMIN" && (user.role !== "TEACHER" || !user.teacherId)) throw new Response(JSON.stringify({ error: "Zoom Import requires an active Teacher or Main Admin account." }), { status: 403 });
-        if (importSource && user.role === "TEACHER") {
-          const teacherAccess = await db.prepare("SELECT zoom_scheduling_enabled FROM teachers WHERE id=? AND status='ACTIVE' LIMIT 1").bind(user.teacherId).first<Record<string, unknown>>();
-          if (!teacherAccess || Number(teacherAccess.zoom_scheduling_enabled) !== 1) return Response.json({ error: "Zoom Schedule access denied." }, { status: 403 });
-        }
+        if (importSource && user.role !== "MAIN_ADMIN") return Response.json({ error: "Only the Main Admin can import from Zoom." }, { status: 403 });
         const importedSlot = importSource ? slots?.find((slot) => slot.status === "ACTIVE" && slot.platformType === "ZOOM" && slot.providerAccountKey === importedProviderAccountKey) : null;
         if (importSource && (!importedSlot || !ZOOM_PROVIDER_ACCOUNTS.some((account) => !account.hidden && account.key === importedProviderAccountKey) || !/^\d+$/.test(importedMeetingId))) {
           throw new Response(JSON.stringify({ error: "The imported Zoom meeting identity no longer matches an active Zoom Weekly Schedule. Review the Zoom Account and try again." }), { status: 400, headers: { "content-type": "application/json" } });
