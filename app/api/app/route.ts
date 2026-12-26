@@ -365,14 +365,17 @@ function projectSessionRoster(rows: Record<string, unknown>[]) {
   }));
 }
 
-function attendanceCorrectionAudit(db: ReturnType<typeof getDb>, user: Awaited<ReturnType<typeof requireUser>>, sessionId: string, studentId: string, status: string) {
+function attendanceCorrectionAudit(db: ReturnType<typeof getDb>, user: Awaited<ReturnType<typeof requireUser>>, sessionId: string, studentId: string, status: string, recordConfirmation = false) {
   // Keep QR method/time immutable for provenance and the existing QR counters.
   // The audit row records the later correction in the same transaction as the status write.
+  // Live marks also record the first Teacher confirmation of an unchanged QR status; History sends every row, so it does not.
+  const confirmation = recordConfirmation ? ` OR NOT EXISTS(SELECT 1 FROM audit_logs prior WHERE prior.entity_id=ar.id
+      AND prior.entity_type='ATTENDANCE_RECORD' AND prior.action='ATTENDANCE_MANUAL_CORRECTION')` : "";
   return db.prepare(`INSERT INTO audit_logs (id,account_id,action,entity_type,entity_id,metadata)
     SELECT ?,?,'ATTENDANCE_MANUAL_CORRECTION','ATTENDANCE_RECORD',ar.id,?
     FROM attendance_records ar JOIN attendance_sessions ats ON ats.id=ar.attendance_session_id
     JOIN classes c ON c.id=ats.class_id
-    WHERE ats.id=? AND ar.student_id=? AND ar.method='QR' AND ar.status!=?
+    WHERE ats.id=? AND ar.student_id=? AND ar.method='QR' AND (ar.status!=?${confirmation})
       AND (ats.status='CLOSED' OR (ats.status='OPEN' AND c.status='ACTIVE'
         AND EXISTS(SELECT 1 FROM enrolments e JOIN students st ON st.id=e.student_id
           WHERE e.class_id=ats.class_id AND e.student_id=ar.student_id AND e.status='ACTIVE' AND st.status='ACTIVE')))
@@ -2642,7 +2645,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         const schedule = await db.prepare(`SELECT li.lesson_date,li.start_time,li.end_time FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id WHERE s.id=?`).bind(sessionId).first<Record<string,unknown>>();
         const cutoff = schedule ? new Date(qrWindow(schedule).cutoff).toISOString() : undefined;
         const expiryFinalization = finalizeAttendanceStatements(db, {sessionId,automatic:true,cutoff,authority:user,schedule:schedule??undefined});
-        const statements = [...expiryFinalization, ...studentIds.flatMap((studentId) => [attendanceCorrectionAudit(db, user, sessionId, studentId, status), db.prepare(
+        const statements = [...expiryFinalization, ...studentIds.flatMap((studentId) => [attendanceCorrectionAudit(db, user, sessionId, studentId, status, true), db.prepare(
           `INSERT INTO attendance_records (id, attendance_session_id, student_id, class_id, student_name_snapshot, status, method, check_in_time)
           SELECT ?, ats.id, st.id, ats.class_id, st.english_full_name, ?, 'MANUAL_CORRECTION',
             CASE WHEN ? IN ('PRESENT','LATE') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fixture } from './support/attendance-integrity-runtime.mjs';
 import { attendanceMethodLabel } from '../lib/attendance-occurrence.mjs';
+import { qrHarness } from './support/qr-workflow-runtime.mjs';
 
 const records=h=>h.sqlite.prepare('SELECT * FROM attendance_records ORDER BY id').all();
 test('Live QR corrections retain original QR timestamp and counters, expose Teacher Update, and leave untouched QR unchanged',async(t)=>{
@@ -15,6 +16,23 @@ test('Live QR corrections retain original QR timestamp and counters, expose Teac
   await h.mark(h.teacher('bob'),{sessionId:'qa-session',studentIds:['qa-student'],status:'ABSENT'});
   assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS count FROM audit_logs').get().count,1,'An unchanged status is not a new correction');
 
+});
+test('Live Teacher Present on a QR check-in records one confirmation and keeps status, QR source and time',async(t)=>{
+  const h=fixture(t),original=records(h);
+  const audits=()=>h.sqlite.prepare('SELECT COUNT(*) AS count FROM audit_logs').get().count;
+  const present=async()=>(await h.mark(h.teacher('bob'),{sessionId:'qa-session',studentIds:['qa-student'],status:'PRESENT'})).json();
+  const roster=(await present()).roster,confirmed=roster.find(r=>r.id==='qa-student');
+  assert.equal(original.find(r=>r.student_id==='qa-student').status,'PRESENT');
+  assert.equal(confirmed.status,'PRESENT');assert.equal(confirmed.method,'QR');
+  assert.equal(confirmed.check_in_time,original.find(r=>r.student_id==='qa-student').check_in_time);
+  assert.equal(attendanceMethodLabel(confirmed),'Teacher Update (QR check-in)');
+  assert.equal(attendanceMethodLabel(roster.find(r=>r.id==='qa-untouched')),'QR');
+  assert.equal(audits(),1);await present();assert.equal(audits(),1,'Repeat confirmations add no more records');
+});
+test('A denied Teacher cannot record a confirmation',async(t)=>{
+  const h=fixture(t);
+  assert.equal((await h.mark(h.teacher('outsider'),{sessionId:'qa-session',studentId:'qa-student',status:'PRESENT'})).status,404);
+  assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS count FROM audit_logs').get().count,0);
 });
 test('History edits audit only changed QR rows, preserve note/status/source/time and label non-QR corrections',async(t)=>{
   const h=fixture(t);const completion=await (await h.finalize(h.teacher('bob'),{sessionId:'qa-session',lessonNote:'QA final note'})).json();
@@ -61,4 +79,18 @@ test('failed manual correction rolls back both status and provenance; retry prod
   const saved=await (await h.mark(h.teacher('bob'),{sessionId:'qa-session',studentId:'qa-student',status:'ABSENT'})).json();
   assert.equal(attendanceMethodLabel(saved.roster.find(r=>r.id==='qa-student')),'Teacher Update (QR check-in)');
   assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS count FROM audit_logs').get().count,1);
+});
+for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'}: a real QR check-in then Teacher Present shows Teacher Update without changing source, time or grace`,async t=>{
+  const h=await qrHarness(t,{pg});await h.settings(15);const q=await h.issue();
+  assert.equal((await h.post({token:q.access_code,englishFullName:'Other Person'})).status,201);
+  const sessionId=(await h.exec('SELECT id FROM attendance_sessions')).results[0].id;
+  const record=async()=>(await h.exec("SELECT status,method,check_in_time FROM attendance_records WHERE student_id='other'")).results[0];
+  const audits=async()=>Number((await h.exec("SELECT COUNT(*) n FROM audit_logs WHERE action='ATTENDANCE_MANUAL_CORRECTION'")).results[0].n);
+  const before=await record();assert.equal(before.method,'QR');assert.equal(await audits(),0);
+  const mark=()=>h.app({action:'set_attendance',sessionId,studentIds:['other'],status:'PRESENT'});
+  const saved=await mark();assert.equal(saved.status,200,JSON.stringify(saved));
+  assert.equal(attendanceMethodLabel(saved.body.roster.find(r=>r.id==='other')),'Teacher Update (QR check-in)');
+  assert.deepEqual(await record(),before);assert.equal(await audits(),1);
+  await mark();assert.equal(await audits(),1);
+  assert.equal((await h.exec('SELECT all_marked_at FROM attendance_sessions')).results[0].all_marked_at,null);
 });
