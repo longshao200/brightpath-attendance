@@ -20,9 +20,9 @@ function harness(user) {
   },'return {GET,POST};');
   return {sqlite,...funcs,providerReads:()=>providerReads};
 }
-test('Teacher preview uses organization accounts and redacts unrelated Class identity',async()=>{
-  const h=harness(teacher('alice'));const response=await h.GET(new Request('https://example.test/api/zoom-import'));assert.equal(response.status,200);
-  const data=await response.json();assert.equal(data.meetings[0].disposition,'LINKED');assert.equal(data.meetings[0].classId,null);assert.equal(data.meetings[0].className,'Linked BrightPath Class');assert.equal(h.providerReads(),3);h.sqlite.close();
+test('Teachers and Main Admin Teacher View cannot open Import; no Zoom account is read',async()=>{
+  for(const user of [teacher('alice'),{...teacher('alice'),actorRole:'MAIN_ADMIN'}]){const h=harness(user);const response=await h.GET(new Request('https://example.test/api/zoom-import'));
+    assert.equal(response.status,403);assert.equal((await response.json()).error,'Only the Main Admin can import from Zoom.');assert.equal(h.providerReads(),0);h.sqlite.close();}
 });
 test('Main Admin preview retains Class identity; unauthenticated roles never read provider accounts',async()=>{
   const h=harness({role:'MAIN_ADMIN',actorRole:'MAIN_ADMIN'});assert.equal((await (await h.GET(new Request('https://example.test'))).json()).meetings[0].classId,'other');h.sqlite.close();
@@ -31,9 +31,9 @@ test('Main Admin preview retains Class identity; unauthenticated roles never rea
 test('global Ignore rejects Teachers and Main Admin Teacher View before looking up provider mappings',async()=>{
   for(const user of [teacher('alice'),{...teacher('alice'),actorRole:'MAIN_ADMIN'}]){const h=harness(user);const response=await h.POST(new Request('https://example.test',{method:'POST',body:JSON.stringify({action:'ignore',providerAccountKey:'ZOOM_ACCOUNT_1',meetingId:'123'})}));assert.equal(response.status,403);h.sqlite.close();}
 });
-test('Teacher imports continue through the normal reviewed atomic Class save',async()=>{
+test('only the Main Admin sees Import and saves an imported Class; the save stays atomic',async()=>{
   const route=await readFile(new URL('../app/api/app/route.ts',import.meta.url),'utf8');
-  assert.match(route,/importSource && user\.role !== "MAIN_ADMIN" && \(user\.role !== "TEACHER" \|\| !user\.teacherId\)/);
+  assert.match(route,/if \(importSource && user\.role !== "MAIN_ADMIN"\) return Response\.json\(\{ error: "Only the Main Admin can import from Zoom\." \}, \{ status: 403 \}\)/);
   assert.match(route,/await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
-  const ui=await readFile(new URL('../components/zoom-schedule.tsx',import.meta.url),'utf8');assert.match(ui,/\{createClassFromZoom && <ZoomImport/);
+  const ui=await readFile(new URL('../components/zoom-schedule.tsx',import.meta.url),'utf8');assert.match(ui,/\{createClassFromZoom && currentUser\?\.role === "MAIN_ADMIN" && <ZoomImport/);
 });

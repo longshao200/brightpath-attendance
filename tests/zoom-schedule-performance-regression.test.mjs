@@ -29,7 +29,7 @@ for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_
  h.meetings.set(`${account}:${meetingId}`,{id:9191,host_id:'qa-host',topic:'Imported Math',type:8,timezone:'Asia/Kuala_Lumpur',start_time:`${day}T18:00:00+08:00`,duration:60,join_url:'https://zoom.us/j/9191',recurrence:{type:2,repeat_interval:1,weekly_days:String(new Date(day+'T00:00:00Z').getUTCDay()+1),end_times:50},occurrences:[]});
  const draft=constructZoomClassPrefill({providerAccountKey:account,meetingId,hostId:'qa-host',topic:'Imported Math',weeklySchedules:[{startDate:day,startTime:'18:00',endTime:'19:00'}]},()=>crypto.randomUUID());
  draft.teacherIds=['qa-ngck'];draft.weeklySlots.forEach(s=>s.teacherIds=['qa-ngck']);
- const imported=await h.call('ngck','app',{action:'add_class',...draft,subject:'Math',startDate:day,calendarSyncEnabled:false});
+ const imported=await h.call('qa-admin','app',{action:'add_class',...draft,subject:'Math',startDate:day,calendarSyncEnabled:false});
  assert.equal(imported.status,201,JSON.stringify(imported.body));
  // Since QA 2026-12-24 Import schedules the meeting from its rows. This case is
  // about approval with no exact occurrence on Zoom, so Zoom holds none again.

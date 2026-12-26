@@ -43,7 +43,6 @@ test("a first lesson moved to another weekday no longer makes the meeting malfor
   assert.deepEqual(rows(result), [[6, "15:00", "17:00", "2027-01-09", null]]);
   assert.deepEqual([result.startDate, result.startTime], ["2027-01-09", "15:00"]);
   assert.deepEqual(moved(result), [["2027-01-06", "19:00", "21:00"]]);
-  assert.deepEqual(constructZoomClassPrefill(result).movedLessons, result.movedLessons);
 });
 
 test("single lessons at another time are listed, not guessed into a row", () => {
@@ -76,7 +75,7 @@ test("imported rows describe the meeting as it is: saving them needs no series c
   assert.deepEqual(plan.strays, []);
 });
 
-test("the import card shows every row and the single lessons it leaves out", async () => {
+test("the import card shows every row and no box about moved single lessons", async () => {
   const source = (await readFile(new URL("../components/zoom-import.tsx", import.meta.url), "utf8")).replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
   const state = hooks();
   const render = component(source, { ...primitives(source), ...state, ...zoomAccounts, zoomImportIdentity, forwardZoomImportReview }, "ZoomImport");
@@ -88,7 +87,7 @@ test("the import card shows every row and the single lessons it leaves out", asy
   const card = elements(draw()).find((node) => node.type === "article");
   assert.match(text(card), /Monday · 3:00 PM–5:00 PM · from 4 Jan 2027/);
   assert.match(text(card), /Thursday · 8:00 PM–9:30 PM · from 7 Jan 2027/);
-  const notice = elements(card).find((node) => node.type?.name === "ZoomMovedLessonsNotice");
-  assert.match(text(notice.type(notice.props)), /1 single lesson is not in the weekly schedule[\s\S]*Wednesday, 6 Jan 2027 · 7:00 PM–8:00 PM/);
-  assert.equal(notice.type({ lessons: [] }), null);
+  assert.equal(read.movedLessons.length, 1);
+  assert.doesNotMatch(text(card), /single lesson|6 Jan 2027|Extra or Replacement/);
+  assert.doesNotMatch(source, /not in the weekly schedule/);
 });

@@ -19,13 +19,15 @@ for (const postgres of [false,true]) test(`${postgres?'PostgreSQL':'SQLite'} sav
     assert.equal(saved.status,200);
     for(const cookie of [h.cookies.ngck,view]) {
       assert.equal((await h.call('ngck','app',undefined,cookie)).body.user.zoomSchedulingEnabled,enabled);
-      for(const route of ['zoom-schedule','zoom-import']) assert.equal((await h.call('ngck',route,undefined,cookie)).status,enabled?200:403);
+      assert.equal((await h.call('ngck','zoom-schedule',undefined,cookie)).status,enabled?200:403);
+      // Import is for the Main Admin only, whatever the Teacher's Zoom setting.
+      assert.equal((await h.call('ngck','zoom-import',undefined,cookie)).status,403);
       const requestBody={...booking(h),...(cookie===view?{startTime:'17:00',endTime:'18:00'}:{})};
       const response=await h.call('ngck','zoom-schedule',requestBody,cookie);
       assert.equal(response.status,enabled?201:403);
       if(enabled)assert.equal(response.body.status,'PENDING');
       const imported={action:'add_class',name:'Blocked import',subject:'Math',startDate:h.date,importSource:{providerAccountKey:'ZOOM_ACCOUNT_1',meetingId:'9999'},weeklySlots:[{id:crypto.randomUUID(),startDate:h.date,startTime:'14:00',endTime:'15:00',assignmentMode:'TEAM',teacherIds:[],platformType:'ZOOM',providerAccountKey:'ZOOM_ACCOUNT_1',status:'ACTIVE'}]};
-      if(!enabled)assert.equal((await h.call('ngck','app',imported,cookie)).status,403);
+      assert.equal((await h.call('ngck','app',imported,cookie)).status,403);
       assert.equal((await h.call('ngck','zoom-import',{action:'ignore',meetingId:'9999',providerAccountKey:'ZOOM_ACCOUNT_1'},cookie)).status,403);
     }
     const app=await h.call('ngck','app');assert.ok(app.body.classes.some(row=>row.id==='qa-fixed'));assert.ok(app.body.classes.some(row=>row.id==='qa-team'));
@@ -44,9 +46,9 @@ for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4'])test(`Import review ren
   const body={action:'add_class',...draft,startDate:h.date,calendarSyncEnabled:false};
   const recurrence=structuredClone(h.meetings.get(`${account}:${meetingId}`).recurrence);
   h.fail(call=>call.account===account&&call.method==='PATCH');
-  const saved=await h.call('ngck','app',body);assert.equal(saved.status,201);assert.equal(saved.body.classSaved,true);assert.equal(saved.body.zoomSync,'FAILED');assert.match(classSaveNotice(saved.body),/Class saved.*Zoom sync failed/);
+  const saved=await h.call('qa-admin','app',body);assert.equal(saved.status,201);assert.equal(saved.body.classSaved,true);assert.equal(saved.body.zoomSync,'FAILED');assert.match(classSaveNotice(saved.body),/Class saved.*Zoom sync failed/);
   const identities=await h.identity();
-  h.fail(null);const retried=await h.call('ngck','app',body);assert.equal(retried.status,200);assert.equal(retried.body.retried,true);assert.equal(retried.body.zoomSync,'MATCHED');
+  h.fail(null);const retried=await h.call('qa-admin','app',body);assert.equal(retried.status,200);assert.equal(retried.body.retried,true);assert.equal(retried.body.zoomSync,'MATCHED');
   assert.deepEqual(await h.identity(),identities);
   // QA 2026-12-24: a weekly Import is scheduled from its rows on the same
   // meeting (same weekdays here); it is never a new meeting.
@@ -54,9 +56,9 @@ for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4'])test(`Import review ren
   assert.equal(h.calls.filter(call=>call.method==='POST').length,0);
   const patches=h.calls.filter(call=>call.method==='PATCH');assert.ok(patches.every(call=>call.account===account&&call.path.endsWith('/9191')));
   const scheduled=structuredClone(h.meetings.get(`${account}:${meetingId}`).recurrence);
-  const before=h.calls.length;assert.equal((await h.call('ngck','app',body)).body.zoomSync,'MATCHED');assert.equal(h.calls.length,before);
-  assert.equal((await h.call('ngck','app',{...body,importSource:{...body.importSource,meetingId:'9292'}})).status,409);
-  assert.equal((await h.call('ngck','app',{...body,importSource:{...body.importSource,providerAccountKey:account==='ZOOM_ACCOUNT_1'?'ZOOM_ACCOUNT_4':'ZOOM_ACCOUNT_1'}})).status,400);
+  const before=h.calls.length;assert.equal((await h.call('qa-admin','app',body)).body.zoomSync,'MATCHED');assert.equal(h.calls.length,before);
+  assert.equal((await h.call('qa-admin','app',{...body,importSource:{...body.importSource,meetingId:'9292'}})).status,409);
+  assert.equal((await h.call('qa-admin','app',{...body,importSource:{...body.importSource,providerAccountKey:account==='ZOOM_ACCOUNT_1'?'ZOOM_ACCOUNT_4':'ZOOM_ACCOUNT_1'}})).status,400);
   const renamed=await h.call('ngck','app',{...body,action:'edit_class',classId:saved.body.id,name:'Imported multi-slot rename'});
   assert.equal(renamed.status,200);assert.deepEqual(renamed.body.changedZoomSlotIds,[]);
   assert.equal((await h.call('ngck','app',{action:'sync_saved_class_zoom',classId:saved.body.id,changedZoomSlotIds:[]})).body.zoomSync,'MATCHED');
