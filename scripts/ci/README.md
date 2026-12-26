@@ -52,6 +52,7 @@ The manifest covers all 280 files, including lesson Platform overrides, Student 
 `tests/zoom-slot-reconciliation.test.mjs` was then raised by hand from 72/72 to 81/81 and `tests/zoom-extra-loan.test.mjs` from 30/30 to 31/31 (an Extra borrows the last lesson of the Class and follows a changed End Date), measured locally with Linux Node: all pass, no skips; no rebalance or other count/skip changes.
 Then raised by hand: `tests/zoom-lifecycle-v3.test.mjs` from 54/54 to 63/63 and `tests/zoom-extra-loan.test.mjs` from 31/31 to 32/32 and `tests/lesson-platform-override.test.mjs` from 36/36 to 37/37 (a lesson whose Zoom occurrence ID changed), measured locally with Linux Node: all pass, no skips; no rebalance or other count/skip changes.
 `tests/zoom-lifecycle-v3.test.mjs` was then raised by hand from 63/63 to 67/67 (a lesson whose weekly time Edit Class changed), measured locally with Linux Node: all pass, no skips; no rebalance or other count/skip changes.
+`tests/zoom-import-mixed-schedules.test.mjs` (9/9) was then added by hand to the second shard for reading mixed schedules in Import from Zoom, measured locally: all pass, no skips; no rebalance or other count changed.
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
 
