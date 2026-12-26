@@ -25,12 +25,12 @@ for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_
  const before=structuredClone(h.meetings);h.calls.length=0;
  assert.equal((await call({action:'remove_class',classId:id})).status,200);assert.deepEqual(h.calls,[]);assert.deepEqual(h.meetings,before);
  assert.equal((await preview()).disposition,'LINKED');const duplicate=draft({...await preview(),importMutationId:crypto.randomUUID()});assert.equal((await call(duplicate)).body.code,'ZOOM_MEETING_ALREADY_USED');
- h.calls.length=0;let removed=await call({action:'permanent_delete_class',classId:id});assert.equal(removed.status,200,JSON.stringify(removed.body));assert.deepEqual(h.calls,[]);assert.deepEqual(h.meetings,before);
+ h.calls.length=0;let removed=await call({action:'permanent_delete_class',classId:id});assert.equal(removed.status,200,JSON.stringify(removed.body));assert.ok(h.calls.every(row=>row.method==='GET'),'a plain weekly meeting is only read');assert.deepEqual(h.meetings,before);
  assert.equal((await call({action:'restore_class',classId:id})).status,403);
  for(const [action,status] of [['approve',404],['reject',404],['cancel',404]]){const response=await h.call('qa-admin','zoom-schedule',{action,bookingId:'pending-retained'});assert.equal(response.status,status,JSON.stringify(response.body));}
  const recovered=await recovery.restoreSnapshot(removed.body.recoverySnapshotId,'qa-admin');assert.equal(recovered.status,200,JSON.stringify(recovered.body));
  assert.equal((await preview()).disposition,'LINKED');
- h.calls.length=0;removed=await call({action:'permanent_delete_class',classId:id});assert.equal(removed.status,200,JSON.stringify(removed.body));assert.deepEqual(h.calls,[]);
+ h.calls.length=0;removed=await call({action:'permanent_delete_class',classId:id});assert.equal(removed.status,200,JSON.stringify(removed.body));assert.ok(h.calls.every(row=>row.method==='GET'));
  const released=await preview();assert.equal(released.disposition,'UNLINKED');assert.notEqual(released.importMutationId,id);
  const newDraft=draft(released);
  let raced=false;h.hook(async request=>{if(!raced&&request.method==='GET'&&request.path==='/v2/meetings/9292'){raced=true;await h.exec("UPDATE recovery_snapshots SET restore_status='RESTORING' WHERE id=?",[removed.body.recoverySnapshotId]);}});

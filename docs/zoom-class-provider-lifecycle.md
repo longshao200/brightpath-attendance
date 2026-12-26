@@ -40,7 +40,7 @@ Editing name, subject, date, weekday, or time updates the existing recurring mee
 
 - **Archive:** BrightPath archives first. It then deletes the mapped Zoom meeting. The mapping is deleted only after Zoom deletion succeeds or Zoom confirms the meeting is already absent. A provider failure leaves the mapping for a safe retry and returns a warning.
 - **Restore:** BrightPath restores first and reconciles. If an existing mapping remains, the same meeting is updated. If archive removed the meeting and mapping, exactly one recurring meeting is recreated and mapped.
-- **Permanent removal:** A recovery snapshot is created first. The mapped Zoom meeting must be deleted (or already absent) before destructive BrightPath deletion proceeds. If Zoom cleanup fails, permanent removal stops and the Class remains. The existing database batch then removes the mapping and Class dependencies.
+- **Permanent removal:** A recovery snapshot is created first. The mapped weekly Zoom meeting is then put back to the Weekly Schedule with the same meeting ID; it is not deleted, and Import from Zoom can use it again. If Zoom cannot be updated, permanent removal stops and the Class stays.
 
 Extra and Replacement lessons remain on their existing lesson-level booking/approval path. This change does not turn them into recurring provider meetings.
 

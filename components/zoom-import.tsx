@@ -65,7 +65,7 @@ export function ZoomMovedLessonsNotice({ lessons }: { lessons?: ZoomMovedLesson[
   if (!lessons?.length) return null;
   return <div className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800"><p className="text-sm font-medium">{lessons.length === 1 ? "1 single lesson is" : `${lessons.length} single lessons are`} not in the weekly schedule</p>
     <ul className="mt-1">{lessons.map((lesson) => <li key={`${lesson.date}-${lesson.startTime}`}>{displayDate(lesson.date)} · {displayTime(lesson.startTime)}–{displayTime(lesson.endTime)}</li>)}</ul>
-    <p className="mt-1">Saving the Class may remove {lessons.length === 1 ? "it" : "them"} from Zoom. Add {lessons.length === 1 ? "it" : "them"} again as Extra or Replacement after saving.</p></div>;
+    <p className="mt-1">Zoom may drop {lessons.length === 1 ? "it" : "them"} when you save. Add {lessons.length === 1 ? "it" : "them"} again as Extra or Replacement.</p></div>;
 }
 
 export function createZoomImportClickHandler(meeting: Row, review: (meetings: Row[]) => void) {

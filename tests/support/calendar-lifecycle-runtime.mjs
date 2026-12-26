@@ -56,7 +56,7 @@ export function calendarHarness(t, {connected=true,source=routeSource,providerDe
     fetch:async(url,init)=>{try{await provider(url,init);return new Response(null,{status:204});}catch(error){return Response.json({error:{errors:[{reason:error.reason}]}},{status:error.status});}},
     waitUntil:task=>tasks.push(task),
     removeFutureZoomClassBookings:async()=>({status:'SKIPPED',removed:0,failed:0,failures:[]}),
-    removeZoomClassMeeting:async()=>({status:'SKIPPED'}),safeReconcileZoomClassMeeting:async()=>({status:'SKIPPED'}),reconcileZoomClassSlots:async()=>({status:'SKIPPED'}),removeZoomClassOccurrence:async()=>({status:'SKIPPED'}),removeZoomBookingMeeting:async()=>{throw new Error('Unexpected Zoom booking');}};
+    resetZoomToWeeklySchedule:async()=>({ok:true}),resumeZoomAfterReset:async()=>({ok:true}),removeZoomClassMeeting:async()=>({status:'SKIPPED'}),safeReconcileZoomClassMeeting:async()=>({status:'SKIPPED'}),reconcileZoomClassSlots:async()=>({status:'SKIPPED'}),removeZoomClassOccurrence:async()=>({status:'SKIPPED'}),removeZoomBookingMeeting:async()=>{throw new Error('Unexpected Zoom booking');}};
   const sync=compile(strip(syncSource),deps,'return {syncLessonToGoogle,deleteOwnedFutureGoogleEvent};');Object.assign(deps,sync);
   Object.assign(deps,compile(strip(materializerSource),deps,'return {materializeFutureRegularLessons,syncRegularLessons,maintainRegularLessonWindow};'));
   // Freeze only the route's clock; exercise its actual validation, lifecycle SQL,

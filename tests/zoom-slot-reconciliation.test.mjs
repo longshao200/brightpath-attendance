@@ -1330,3 +1330,129 @@ test("two Extras borrow the last two lessons, and follow an earlier End Date tog
   assert.deepEqual(await days(),[h.deps.addDays(k.second,7*10),h.deps.addDays(k.sourceDate,-7)]);
   assert.equal(k.at(k.targetDate,"17:00").length + k.at(target,"19:00").length,2);
 });
+
+// Owner decision 2026-12-26: Permanent Remove puts Zoom back to the Weekly Schedule, so Import reads a plain class.
+const recoverySource = await readFile(new URL("../lib/recovery.ts", import.meta.url), "utf8");
+const removal = async h => {
+  for (const column of ["deleted_by_role TEXT","expires_at TEXT","calendar_cleanup_status TEXT","restored_at TEXT"])
+    await h.exec(`ALTER TABLE recovery_snapshots ADD COLUMN ${column}`).catch(() => undefined);
+  const recovery = compile(strip(recoverySource),h.routeDeps,"return {createClassRecoverySnapshot,restoreSnapshot,markDeleteFailed};");
+  const read = path => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+  const deps = {...h.routeDeps,...recovery,deleteOwnedGoogleEventMapping:async () => ({status:"SKIPPED"})};
+  const app = compile(strip(await read("app/api/app/route.ts")),deps,"return {POST,GET};");
+  const center = compile(strip(await read("app/api/recovery/route.ts")),{...deps,parseSnapshot:JSON.parse,syncLessonToGoogle:async () => {},waitUntil:() => {}},"return {POST};");
+  const post = async (route, body) => {
+    const response = await route.POST(new Request("https://qa.local/api",{method:"POST",headers:{cookie:h.cookies["qa-admin"],"content-type":"application/json",origin:"https://qa.local"},body:JSON.stringify(body)}));
+    return {status:response.status,body:await response.json()};
+  };
+  return {remove:() => post(app,{action:"permanent_delete_class",classId:"qa-fixed"}),add:draft => post(app,draft),recover:snapshotId => post(center,{action:"restore",snapshotId})};
+};
+const classStatus = async h => (await h.exec("SELECT status FROM classes WHERE id='qa-fixed'")).results[0].status;
+const markers = async h => (await h.exec("SELECT id FROM audit_logs WHERE action='ZOOM_WEEKLY_RESET'")).results.length;
+const preview = async h => (await h.call("qa-admin","zoom-import")).body.meetings.find(row => row.providerAccountKey === "ZOOM_ACCOUNT_1" && row.meetingId === "5151");
+
+for (const postgres of [false,true]) test(`Permanent Remove moves the Extra back; Import reads the two weekly rows and an Extra of the new Class borrows the last lesson (${postgres ? "PostgreSQL" : "SQLite"})`, async t => {
+  const k = await withKept(t,"EXTRA",{postgres}), {h} = k, {remove,add} = await removal(h);
+  const result = await remove();
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  assert.equal(k.at(k.targetDate,"17:00").length,0);
+  assert.equal(k.at(k.sourceDate,"09:00").length,1);
+  assert.equal(seriesPatches(h).filter(call => call.account === "ZOOM_ACCOUNT_1").length,0,"one moved lesson needs no series change");
+  assert.equal(occurrenceCalls(h,"PATCH").filter(call => call.account === "ZOOM_ACCOUNT_1").length,1);
+  assert.equal(posts(h).length + meetingDeletes(h).length,0);
+  const meeting = await preview(h);
+  assert.equal(meeting.disposition,"UNLINKED");
+  assert.deepEqual(meeting.movedLessons ?? [],[]);
+  assert.deepEqual(meeting.weeklySchedules.map(row => row.startTime).sort(),["09:00","14:00"]);
+  const draft = constructZoomClassPrefill(meeting,() => crypto.randomUUID());
+  draft.teacherIds = ["qa-ngck"]; draft.weeklySlots.forEach(slot => { slot.teacherIds = ["qa-ngck"]; });
+  const added = await add({action:"add_class",...draft,subject:"Math",startDate:draft.weeklySlots[0].startDate,calendarSyncEnabled:false});
+  assert.equal(added.status,201,JSON.stringify(added.body));
+  assert.equal(added.body.zoomSync,"MATCHED",JSON.stringify(added.body.zoomSync));
+  assert.equal((await h.exec("SELECT id FROM audit_logs WHERE id LIKE 'zoom-extra-occurrence:ZOOM_ACCOUNT_1:5151:%'")).results.length,0);
+  assert.equal(k.at(k.sourceDate,"09:00").length,1);
+});
+
+test("Permanent Remove moves a Replacement back to the lesson it replaced", async t => {
+  const k = await withKept(t,"REPLACEMENT"), {h} = k, {remove} = await removal(h);
+  assert.equal((await remove()).status,200);
+  assert.equal(k.at(k.targetDate,"17:00").length,0);
+  assert.equal(k.at(k.sourceDate,"09:00").length,1);
+  assert.deepEqual((await preview(h)).movedLessons ?? [],[]);
+});
+
+test("Permanent Remove brings back days that were taken off Zoom, with every row at its own time", async t => {
+  const k = await withKept(t,"EXTRA"), {h} = k, {remove} = await removal(h), gone = h.deps.addDays(k.first,14), lost = [gone,h.deps.addDays(k.first,21)];
+  k.parent.occurrences = k.parent.occurrences.filter(row => !lost.includes(localDate(row.start_time)));
+  assert.equal((await remove()).status,200);
+  assert.equal(seriesPatches(h).filter(call => call.account === "ZOOM_ACCOUNT_1").length,1);
+  assert.deepEqual(lost.map(date => k.at(date,"09:00").length),[1,1]);
+  assert.equal(k.at(k.targetDate,"17:00").length,0);
+  assert.ok(secondDay(k).length > 5);
+  assert.deepEqual([...new Set(secondDay(k).map(row => localTime(row.start_time)))],["14:00"],"a day without a lesson is not left at the series time");
+  assert.deepEqual((await preview(h)).movedLessons ?? [],[]);
+});
+
+test("Zoom fails: the Class is not deleted, the Extra goes back to its place, and trying again works", async t => {
+  const k = await withKept(t,"EXTRA"), {h} = k, {remove} = await removal(h);
+  // The move back works, but the read-back fails once.
+  let reads = 0;
+  h.fail(call => call.account === "ZOOM_ACCOUNT_1" && call.method === "GET" && call.path === "/v2/meetings/5151" && ++reads === 2 ? {status:503} : null);
+  const failed = await remove();
+  assert.equal(failed.status,502);
+  assert.equal(failed.body.error,"Zoom could not be updated. The Class was not deleted. Try again.");
+  assert.equal(failed.body.classMutationCommitted,false);
+  assert.equal(await classStatus(h),"ACTIVE");
+  assert.equal((await h.exec("SELECT id FROM recovery_snapshots WHERE restore_status='AVAILABLE'")).results.length,0);
+  assert.equal(k.at(k.targetDate,"17:00").length,1,"the Extra is back");
+  assert.equal(await markers(h),0);
+  h.fail(null);
+  assert.equal((await remove()).status,200);
+  assert.equal(k.at(k.targetDate,"17:00").length,0);
+});
+
+test("Zoom stays unavailable halfway: Class Detail shows it, and Retry puts the Extra back", async t => {
+  const k = await withKept(t,"EXTRA"), {h} = k, {remove} = await removal(h);
+  let moved = false;
+  h.fail(call => call.account !== "ZOOM_ACCOUNT_1" ? null : moved ? {status:503} : (call.method === "PATCH" && (moved = true), null));
+  assert.equal((await remove()).status,502);
+  assert.equal(await classStatus(h),"ACTIVE");
+  assert.equal(k.at(k.targetDate,"17:00").length,0);
+  assert.equal(await markers(h),1);
+  assert.equal((await h.exec("SELECT reconciliation_state FROM zoom_class_mappings WHERE provider_account_key='ZOOM_ACCOUNT_1' AND class_id='qa-fixed'")).results[0].reconciliation_state,"SCHEDULE_MISMATCH");
+  h.fail(null);
+  assert.equal((await syncClass(h,[])).status,200);
+  assert.equal(k.at(k.targetDate,"17:00").length,1);
+  assert.equal(await markers(h),0);
+});
+
+test("a meeting that is gone from Zoom does not stop Permanent Remove", async t => {
+  const k = await withKept(t,"EXTRA"), {h} = k, {remove} = await removal(h);
+  h.meetings.delete("ZOOM_ACCOUNT_1:5151");
+  assert.equal((await remove()).status,200);
+  assert.equal(await classStatus(h),"ARCHIVED");
+});
+
+test("Recovery after Permanent Remove puts the Extra back and takes the cancelled day off again", async t => {
+  const k = await withKept(t,"EXTRA"), {h} = k, {remove,recover} = await removal(h), gone = h.deps.addDays(k.first,14);
+  await h.exec("UPDATE lesson_instances SET status='CANCELLED' WHERE class_id='qa-fixed' AND class_slot_id='qa-fixed-slot' AND type='REGULAR' AND lesson_date=?",[gone]);
+  k.parent.occurrences = k.parent.occurrences.filter(row => localDate(row.start_time) !== gone);
+  const removed = await remove();
+  assert.equal(removed.status,200,JSON.stringify(removed.body));
+  assert.equal(k.at(gone,"09:00").length,1);
+  const recovered = await recover(removed.body.recoverySnapshotId);
+  assert.equal(recovered.status,200,JSON.stringify(recovered.body));
+  assert.ok(!(recovered.body.warnings ?? []).some(text => text.includes("Zoom does not show")),JSON.stringify(recovered.body));
+  assert.equal(await classStatus(h),"ACTIVE");
+  assert.equal(k.at(k.targetDate,"17:00").length,1);
+  assert.equal(k.at(k.sourceDate,"09:00").length,0);
+  assert.equal(k.at(gone,"09:00").length,0);
+  assert.equal(await markers(h),0);
+  assert.equal(posts(h).length + meetingDeletes(h).length,0);
+  // The Monday row now also teaches on a day that Permanent Remove took off Zoom.
+  const later = h.deps.addDays(k.second,7*11);
+  assert.equal(k.parent.occurrences.filter(row => localDate(row.start_time) === later).length,0);
+  await saveRows(k,{"qa-wed":{endDate:later}});
+  assert.equal(k.at(later,"14:00").length,1);
+  assert.equal(k.at(k.targetDate,"17:00").length,1);
+});
