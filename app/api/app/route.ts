@@ -34,7 +34,7 @@ import { chooseRecordingCandidate, saveManualRecordingLink, validateRecordingUrl
 import { deterministicRegularLessonId } from "@/lib/regular-lesson-dates.mjs";
 import { materializeFutureRegularLessons, syncRegularLessons } from "@/lib/regular-lesson-materialization";
 import { createClassRecoverySnapshot, createStudentRecoverySnapshot, markDeleteFailed } from "@/lib/recovery";
-import { prepareZoomClassImport, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, removeZoomClassOccurrence, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
+import { prepareZoomClassImport, inspectZoomClassMeeting, inspectZoomSlotSeriesExpiry, reconcileZoomClassSlots, removeZoomClassOccurrence, resetZoomToWeeklySchedule, resumeZoomAfterReset, restoreZoomClassOccurrence, safeReconcileZoomClassMeeting, verifyZoomClassRestore, commitZoomClassRestore } from "@/lib/zoom-class-sync";
 import { lessonCalendarSyncRequested } from "@/lib/lesson-calendar-preference.mjs";
 import { removeZoomBookingMeeting } from "@/lib/zoom-one-off-booking";
 import { cancelUnpublishedExtra, recurringExtraIdentity, verifyRecurringExtraProvider, withRecurringExtraLock, recurringExtraTimeBusy, recurringExtraCommitGuard, returnCancelledExtraLoan } from "@/lib/zoom-extra-booking-lifecycle";
@@ -1183,6 +1183,8 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
             .bind(importPlan.account, importPlan.meetingId, classId, importPlan.slots[0].id, importPlan.meeting.host_id, importPlan.meeting.topic, user.id),
           ...importPlan.slots.map((slot, index) => db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?")
             .bind(index === 0 && !reimportingRemovedZoomMeeting ? importPlan.meetingId : `zoom-series:${importPlan.meetingId}:slot:${String(slot.id)}`, slot.id, importPlan.account)),
+          // The removed Class cannot come back to this meeting: its Extras no longer hold lessons on it.
+          ...(reimportingRemovedZoomMeeting ? [db.prepare("DELETE FROM audit_logs WHERE action='ZOOM_EXTRA_SOURCE' AND id LIKE ?").bind(`zoom-extra-occurrence:${importPlan.account}:${importPlan.meetingId}:%`)] : []),
           db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,CASE WHEN EXISTS (SELECT 1 FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=? AND class_slot_id=? AND disposition='LINKED') THEN 'ZOOM_CLASS_IMPORT' ELSE NULL END,'CLASS',?,?)")
             .bind(`zoom-class-import:${classId}`, user.id, importPlan.account, importPlan.meetingId, classId, importPlan.slots[0].id, classId, JSON.stringify({providerAccountKey: importPlan.account, meetingId: importPlan.meetingId, slotIds: importPlan.slots.map(slot => slot.id)})),
         ] : [];
@@ -1540,6 +1542,8 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
             return Response.json({error:"The local Restore could not be confirmed. No Zoom resource was changed. Check the Class state before retrying.",code:rolledBack?'ZOOM_RESTORE_SAVE_FAILED':'ZOOM_RESTORE_SAVE_UNCONFIRMED',...(rolledBack?{classMutationCommitted:false}:{})},{status:503});
           }
         } else if (!alreadyActive) await db.batch([db.prepare("UPDATE classes SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('REMOVED','ARCHIVED')").bind(classId), retireAutoArchiveStatement(db,classId)]);
+        // Only a Class recovered from Permanent Remove has Zoom changes to put back.
+        await resumeZoomAfterReset(classId, user.id);
         try {
           // Archived Classes are excluded from the rolling materializer. Rebuild
           // their current window before selecting lessons for provider restore.
@@ -1601,7 +1605,9 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         let recovery: Awaited<ReturnType<typeof createClassRecoverySnapshot>>;
         try { recovery = await createClassRecoverySnapshot(classId, { id: user.id, role: user.role }); }
         catch { return Response.json({ error: "Recovery snapshot creation failed. The Class was not deleted.", classMutationCommitted: false }, { status: 503 }); }
-        // No Zoom provider operation: retain series, slot, booking and restore identities.
+        // Zoom goes back to the Weekly Schedule first (same meeting ID), so a later Import from
+        // Zoom reads it as a plain class. The local series, slot, booking and restore identities stay.
+        if (!(await resetZoomToWeeklySchedule(classId, user.id)).ok) return Response.json({ error: "Zoom could not be updated. The Class was not deleted. Try again.", code: "ZOOM_RESET_INCOMPLETE", classMutationCommitted: false }, { status: 502 });
         const ownedMappings = recovery.calendarMappings.filter((row) => row.google_event_id);
         try { await db.batch([
           retireAutoArchiveStatement(db,classId),
@@ -1611,7 +1617,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           db.prepare("DELETE FROM enrolments WHERE class_id=?").bind(classId),
           db.prepare("UPDATE classes SET status='ARCHIVED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(classId),
           db.prepare("UPDATE recovery_snapshots SET restore_status='AVAILABLE' WHERE id=? AND restore_status='DELETE_FAILED'").bind(recovery.snapshotId),
-        ]); } catch (error) { await markDeleteFailed(recovery.snapshotId); throw error; }
+        ]); } catch (error) { await markDeleteFailed(recovery.snapshotId); await resumeZoomAfterReset(classId, user.id); throw error; }
         const cleanup = await runBoundedCalendarCleanup(ownedMappings, deleteOwnedGoogleEventMapping).catch(() => ({results:[] as SyncResult[],failed:ownedMappings.length || 1,status:"FAILED"}));
         const diagnosticSnapshot = {
           ...recovery.snapshot,

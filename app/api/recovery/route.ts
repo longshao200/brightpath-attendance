@@ -1,6 +1,7 @@
 import { getDb, requireUser } from "@/lib/server-auth";
 import { parseSnapshot, restoreSnapshot } from "@/lib/recovery";
 import { syncLessonToGoogle } from "@/lib/google-calendar-sync";
+import { resumeZoomAfterReset } from "@/lib/zoom-class-sync";
 import { waitUntil } from "cloudflare:workers";
 
 async function requireMainAdmin(request: Request) {
@@ -47,6 +48,9 @@ export async function POST(request: Request) {
     if (body.action !== "restore" || typeof body.snapshotId !== "string") return Response.json({ error: "Invalid recovery request." }, { status: 400 });
     const result = await restoreSnapshot(body.snapshotId, user.id);
     const responseBody = result.body as Record<string, unknown>;
+    // Permanent Remove put Zoom back to the Weekly Schedule; its Extras and Replacements return now.
+    if (responseBody.restored && responseBody.entityType === "CLASS" && !(await resumeZoomAfterReset(String(responseBody.entityId), user.id)).ok)
+      responseBody.warnings = [...(Array.isArray(responseBody.warnings) ? responseBody.warnings : []), "Zoom does not show this Class's Extra, Replacement and cancelled lessons yet. Open the Class and retry Zoom."];
     const lessonIds = Array.isArray(responseBody.reconciliationLessonIds) ? responseBody.reconciliationLessonIds.map(String) : [];
     if (lessonIds.length) waitUntil(Promise.all(lessonIds.map((lessonId) => syncLessonToGoogle(lessonId, { operation: "recovery_restore" }))).then(() => undefined).catch(() => undefined));
     const safeBody = { ...responseBody };

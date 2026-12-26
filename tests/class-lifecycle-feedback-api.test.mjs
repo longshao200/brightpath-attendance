@@ -10,7 +10,7 @@ async function harness(t,postgres){
  const h=await crossAccountFixture(t,postgres);
  if(!postgres) for(const column of ['deleted_by_role','expires_at','calendar_cleanup_status','restored_at']) await h.exec(`ALTER TABLE recovery_snapshots ADD COLUMN ${column} TEXT`);
  let cleanup='FAILED',verify={status:'MATCHED',failures:[]},snapshotFailure=false;
- const deps={...h.deps,classRestoreFailureMessage,removeZoomClassMeeting:async()=>({status:'SKIPPED'}),removeFutureZoomClassBookings:async()=>({status:'SKIPPED'}),verifyZoomClassRestore:async()=>verify,
+ const deps={...h.deps,classRestoreFailureMessage,resetZoomToWeeklySchedule:async()=>({ok:true}),resumeZoomAfterReset:async()=>({ok:true}),removeZoomClassMeeting:async()=>({status:'SKIPPED'}),removeFutureZoomClassBookings:async()=>({status:'SKIPPED'}),verifyZoomClassRestore:async()=>verify,
   deleteOwnedGoogleEventMapping:async()=>{if(cleanup==='THROW')throw new Error('QA transport');return{status:cleanup};}};
  Object.assign(deps,compile(strip(recoverySource),deps,'return {createClassRecoverySnapshot,markDeleteFailed};'));
  const snapshot=deps.createClassRecoverySnapshot;deps.createClassRecoverySnapshot=(...args)=>snapshotFailure?Promise.reject(new Error('QA snapshot failure')):snapshot(...args);

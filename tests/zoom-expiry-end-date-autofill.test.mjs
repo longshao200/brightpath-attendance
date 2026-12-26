@@ -75,7 +75,8 @@ test('derived End Date message, cancellation count and manual-conflict warning',
   assert.equal(derived.tone, 'warning');
   assert.match(derived.text, /^End Date automatically set to match the Zoom recurring meeting expiry: 29\/11\/2026\./);
   assert.match(derived.text, /Saving will cancel 3 future Regular Lessons of this Weekly Slot after 29\/11\/2026\./);
-  assert.match(derived.text, /BrightPath will not create or change any Zoom meeting\./);
+  // Saving an import may schedule the meeting again, so the message makes no promise about Zoom.
+  assert.doesNotMatch(derived.text, /will not create or change/);
   assert.match(zoomExpiryNotice({ expiry: reliable('2026-11-29', { futureLessonsAfterExpiry: 1 }), endDate: '2026-11-29', derived: true }).text, /cancel 1 future Regular Lesson of/);
   const none = zoomExpiryNotice({ expiry: reliable('2026-11-29', { futureLessonsAfterExpiry: 0 }), endDate: '2026-11-29', derived: true });
   assert.equal(none.tone, 'info');

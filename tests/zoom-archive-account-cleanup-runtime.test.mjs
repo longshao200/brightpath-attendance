@@ -14,7 +14,7 @@ for(const operation of ['remove_class','permanent_delete_class']) for(const orig
  const tables=['zoom_class_mappings','class_slot_provider_mappings','class_weekly_slots','attendance_sessions','attendance_records'];
  const before=tables.map(table=>h.sqlite.prepare(`SELECT * FROM ${table}`).all());
  const fail=()=>assert.fail('Zoom must remain untouched, even if its credentials or mapping are unavailable');
- const run=compile(`async function run(user,body){${action(operation)}}`,{...h.deps,removeZoomClassMeeting:fail,removeFutureZoomClassBookings:fail,archiveRestoredZoomClassOccurrences:fail,removeZoomBookingMeeting:fail,malaysiaNow:()=>({date:'2026-10-09'}),deleteOwnedFutureGoogleEvent:fail},'return run;');
+ const run=compile(`async function run(user,body){${action(operation)}}`,{...h.deps,resetZoomToWeeklySchedule:async()=>({ok:true}),resumeZoomAfterReset:async()=>({ok:true}),removeZoomClassMeeting:fail,removeFutureZoomClassBookings:fail,archiveRestoredZoomClassOccurrences:fail,removeZoomBookingMeeting:fail,malaysiaNow:()=>({date:'2026-10-09'}),deleteOwnedFutureGoogleEvent:fail},'return run;');
  assert.equal((await run(h.admin,{classId:'qa-class'})).status,200);
  assert.deepEqual(tables.map(table=>h.sqlite.prepare(`SELECT * FROM ${table}`).all()),before);
  if(operation==='remove_class')assert.equal((await run(h.admin,{classId:'qa-class'})).status,200);
