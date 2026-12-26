@@ -98,8 +98,8 @@
       "todo": 0
     },
     "tests/attendance-removal-workflow.test.mjs": {
-      "tests": 4,
-      "passed": 4,
+      "tests": 10,
+      "passed": 10,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

@@ -82,4 +82,76 @@ for (const pg of [false, true]) {
     const same = (await h.exec("SELECT student_id,status FROM attendance_records WHERE student_name_snapshot='Same Name' ORDER BY student_id")).results;
     assert.deepEqual(same.map(row => row.student_id), ['a', 'b']);
   });
+
+  const setup = async t => {
+    const h = await qrHarness(t, {pg});
+    await h.exec("INSERT INTO accounts(id,username,username_normalized,password_hash,password_salt,role,status)VALUES('admin-account','Admin','ADMIN','hash','salt','MAIN_ADMIN','ACTIVE')");
+    await h.settings(5);
+    const teacher = {id: 'teacher-a-account', role: 'TEACHER', actorRole: 'TEACHER', teacherId: 'alice'};
+    return {
+      ...h,
+      startQr: () => h.app({action: 'start_session', classId: 'class', occurrenceId: 'lesson', lessonDate: '2026-10-19', attendanceMode: 'QR'}),
+      remove: async id => { h.actor(admin); const result = await h.app({action: 'remove_attendance', sessionIds: [id]}); h.actor(teacher); return result; },
+      credential: async () => (await h.exec('SELECT first_check_in_at,duration_minutes,qr_expires_at,manual_activated_at,manual_cutoff_at FROM lesson_qr_credentials')).results[0],
+    };
+  };
+  const cleared = {first_check_in_at: null, duration_minutes: null, qr_expires_at: null, manual_activated_at: null, manual_cutoff_at: null};
+
+  test(`${label}: Start QR after Remove opens a new round that does not inherit the old QR deadline`, async t => {
+    const h = await setup(t);
+    const first = await h.startQr();
+    const oldCode = first.body.session.qr_access_code;
+    assert.equal((await h.post({token: oldCode, englishFullName: 'Other Person'})).status, 201);
+    h.clock('2026-10-19T10:06:00Z');
+    assert.deepEqual(await h.auto(), {finalized: 1});
+    assert.equal((await h.remove(first.body.session.id)).status, 200);
+    assert.deepEqual({...await h.credential()}, cleared);
+    assert.deepEqual(await h.auto(), {finalized: 0});
+
+    h.clock('2026-10-19T10:08:00Z');
+    const again = await h.startQr();
+    assert.equal(again.status, 201, JSON.stringify(again.body));
+    const code = again.body.session.qr_access_code;
+    assert.notEqual(code, oldCode);
+    // The scheduled job leaves the new round open, the new QR works and the old one does not.
+    assert.deepEqual(await h.auto(), {finalized: 0});
+    assert.equal((await h.get(code)).status, 200);
+    assert.notEqual((await h.get(oldCode)).status, 200);
+    assert.equal((await h.post({token: code, englishFullName: 'Other Person'})).status, 201);
+    // The countdown runs from the first check-in of the new round.
+    assert.equal(new Date((await h.credential()).qr_expires_at).toISOString(), '2026-10-19T10:13:00.000Z');
+    h.clock('2026-10-19T10:12:00Z');
+    assert.deepEqual(await h.auto(), {finalized: 0});
+    h.clock('2026-10-19T10:13:01Z');
+    assert.deepEqual(await h.auto(), {finalized: 1});
+  });
+
+  test(`${label}: Reset QR works in the round started after Remove, and a cutoff kept by an earlier Reset is not inherited`, async t => {
+    const h = await setup(t);
+    const first = await h.startQr();
+    assert.equal((await h.post({token: first.body.session.qr_access_code, englishFullName: 'Other Person'})).status, 201);
+    h.clock('2026-10-19T10:01:00Z');
+    // Reset keeps the running 10:05 deadline as the manual cutoff.
+    assert.equal((await h.app({action: 'reset_qr', occurrenceId: 'lesson', sessionId: first.body.session.id})).status, 200);
+    const second = await h.startQr();
+    assert.equal(second.status, 201);
+    assert.equal((await h.app({action: 'close_session', sessionId: second.body.session.id})).status, 200);
+    assert.equal((await h.remove(second.body.session.id)).status, 200);
+    assert.deepEqual({...await h.credential()}, cleared);
+
+    h.clock('2026-10-19T10:08:00Z');
+    const third = await h.startQr();
+    assert.equal((await h.get(third.body.session.qr_access_code)).status, 200);
+    assert.equal((await h.app({action: 'reset_qr', occurrenceId: 'lesson', sessionId: third.body.session.id})).status, 200);
+  });
+
+  test(`${label}: a refused Remove leaves the running QR deadline alone`, async t => {
+    const h = await setup(t);
+    const open = await h.startQr();
+    await h.post({token: open.body.session.qr_access_code, englishFullName: 'Other Person'});
+    const before = {...await h.credential()};
+    assert.notEqual(before.qr_expires_at, null);
+    assert.notEqual((await h.remove(open.body.session.id)).status, 200);
+    assert.deepEqual({...await h.credential()}, before);
+  });
 }

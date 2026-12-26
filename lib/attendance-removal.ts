@@ -59,6 +59,12 @@ async function removeOne(db: ApplicationDatabase, sessionId: string, actorId: st
       AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=?)
       AND EXISTS(SELECT 1 FROM removed_attendance ra WHERE ra.session_id=? AND ra.status='REMOVED' AND ra.removed_at=?)`)
       .bind(session.lesson_instance_id, session.lesson_instance_id, sessionId, now),
+    // The QR countdown belongs to the removed round. Kept, it would close the next Start QR at once.
+    db.prepare(`UPDATE lesson_qr_credentials SET first_check_in_at=NULL,duration_minutes=NULL,qr_expires_at=NULL,manual_activated_at=NULL,manual_cutoff_at=NULL
+      WHERE COALESCE(active_lesson_instance_id,lesson_instance_id)=?
+      AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=?)
+      AND EXISTS(SELECT 1 FROM removed_attendance ra WHERE ra.session_id=? AND ra.status='REMOVED' AND ra.removed_at=?)`)
+      .bind(session.lesson_instance_id, session.lesson_instance_id, sessionId, now),
   ]);
   if (!results[2]?.meta.changes) return { id: sessionId, ok: false, error: "This Attendance changed while removing. Refresh and try again." };
   return { id: sessionId, ok: true, lessonId: String(session.lesson_instance_id) };
