@@ -1041,9 +1041,23 @@ async function reconcileZoomClassSlotsOnce(classId: string, actedByAccountId: st
     try {
       providerRequests += 1;
       await deleteSlotMeeting(stale);
-      await db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=? AND class_slot_id=?")
-        .bind(stale.provider_account_key, stale.zoom_meeting_id, classId, stale.class_slot_id).run();
-      await db.prepare("DELETE FROM audit_logs WHERE id=? AND action=?").bind(overrideKey(String(stale.provider_account_key), String(stale.zoom_meeting_id)), OVERRIDE_ACTION).run();
+      // The meeting is gone from Zoom by our own delete, so forget its ID everywhere.
+      // A row that later returns to Zoom then gets a new meeting; a saved ID without
+      // its mapping (never retired here) still stops for review.
+      const account = String(stale.provider_account_key), meetingId = String(stale.zoom_meeting_id);
+      const saved = (await db.prepare(`SELECT pm.slot_id,pm.external_resource_id FROM class_slot_provider_mappings pm JOIN class_weekly_slots ws ON ws.id=pm.slot_id
+        WHERE ws.class_id=? AND pm.provider='ZOOM' AND pm.provider_account_key=?`).bind(classId, account).all<Row>()).results
+        .filter(row => slotReferencesMeeting(row.external_resource_id, meetingId, row.slot_id) || row.external_resource_id === `zoom-share:${meetingId}:slot:${String(row.slot_id)}`);
+      const receipt = importReceipt ? JSON.parse(String(importReceipt.metadata)) as {providerAccountKey?: string; meetingId?: string} : null;
+      await db.batch([
+        db.prepare("DELETE FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=? AND class_slot_id=?")
+          .bind(stale.provider_account_key, stale.zoom_meeting_id, classId, stale.class_slot_id),
+        db.prepare("DELETE FROM audit_logs WHERE id=? AND action=?").bind(overrideKey(account, meetingId), OVERRIDE_ACTION),
+        ...saved.map(row => db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='DISABLED',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND external_resource_id=?")
+          .bind(`slot:${String(row.slot_id)}`, row.slot_id, row.external_resource_id)),
+        ...(receipt?.providerAccountKey === account && String(receipt.meetingId) === meetingId
+          ? [db.prepare("DELETE FROM audit_logs WHERE id=? AND action='ZOOM_CLASS_IMPORT'").bind(`zoom-class-import:${classId}`)] : []),
+      ]);
     } catch (error) {
       safeLog("retire_slot", classId, error);
       await db.prepare("UPDATE zoom_class_mappings SET reconciliation_state='SCHEDULE_MISMATCH',updated_at=CURRENT_TIMESTAMP WHERE provider_account_key=? AND zoom_meeting_id=?")

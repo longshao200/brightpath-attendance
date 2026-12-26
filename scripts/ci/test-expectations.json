@@ -1801,6 +1801,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-class-leaves-and-returns.test.mjs": {
+      "tests": 6,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-class-provider-lifecycle.test.mjs": {
       "tests": 15,
       "passed": 15,
