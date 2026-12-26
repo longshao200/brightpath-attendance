@@ -20,6 +20,8 @@ async function database() {
     CREATE TABLE attendance_records(id TEXT PRIMARY KEY, attendance_session_id TEXT NOT NULL REFERENCES attendance_sessions(id), student_id TEXT NOT NULL REFERENCES students(id),
       class_id TEXT NOT NULL REFERENCES classes(id), student_name_snapshot TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING', method TEXT, check_in_time TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
+  raw.exec(`CREATE TABLE lesson_qr_credentials(lesson_instance_id TEXT PRIMARY KEY, active_lesson_instance_id TEXT, first_check_in_at TEXT,
+      duration_minutes INTEGER, qr_expires_at TEXT, manual_activated_at TEXT, manual_cutoff_at TEXT);`);
   raw.exec(await read("drizzle/0038_removed_attendance.sql"));
   const statement = (sql, values = []) => ({
     sql, values,
