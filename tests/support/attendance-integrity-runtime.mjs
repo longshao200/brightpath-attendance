@@ -102,6 +102,7 @@ export function fixture(context) {
   const recovery = compile(recoverySource.replace(/^import .*;\n/gm, '').replace(/^export /gm, ''), deps, 'return { createClassRecoverySnapshot, restoreSnapshot, markDeleteFailed };');
   Object.assign(deps, recovery, {
     removeFutureZoomClassBookings: async () => ({ status: 'SKIPPED', removed: 0, failed: 0, failures: [] }),
+    resetZoomToWeeklySchedule: async () => ({ ok: true }), resumeZoomAfterReset: async () => ({ ok: true }),
     removeZoomBookingMeeting: async () => ({}), removeZoomClassMeeting: async () => ({ status: 'SKIPPED' }),
     runBoundedCalendarCleanup: async () => ({ results: [], status: 'NOT_REQUIRED', failed: 0 }), deleteOwnedGoogleEventMapping: async () => ({}),
   });
