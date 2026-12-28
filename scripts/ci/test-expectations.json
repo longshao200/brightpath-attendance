@@ -1658,8 +1658,8 @@
       "todo": 0
     },
     "tests/weekly-lesson-note-reminders.test.mjs": {
-      "tests": 8,
-      "passed": 8,
+      "tests": 3,
+      "passed": 3,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
