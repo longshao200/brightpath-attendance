@@ -47,6 +47,11 @@ the first three.
 
 ## Task B: weekly reminder
 
+> Cancelled by the owner on 2026-12-28. The weekly email code was removed. The
+> monthly reminder is unchanged. Migration 0037 and existing
+> `email_deliveries` rows stay. The text below and QA step 4's weekly part are
+> history only.
+
 - Runs inside `processDueReminders` (the existing 5-minute tick of the
   every-minute cron) and keeps the existing `ENVIRONMENT=staging` +
   PostgreSQL scheduled gate. Window: Sunday 21:00–23:59 Malaysia time, so a

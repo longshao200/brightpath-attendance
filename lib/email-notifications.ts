@@ -138,12 +138,7 @@ export async function processDueReminders(db: ApplicationDatabase, configuration
     }
   }
   const monthly = await processMonthlyNoteReminders(db, configuration, now);
-  // Isolated so a weekly failure (for example, a pending migration) cannot
-  // affect the class reminders or the monthly digest above.
-  let weekly = { sent: 0, failed: 0, unconfirmed: 0 };
-  try { weekly = await processWeeklyNoteReminders(db, configuration, now); }
-  catch { console.error("scheduled_task_failed", { task: "weekly_lesson_note_reminders" }); }
-  return { sent: sent + monthly.sent + weekly.sent, failed: failed + monthly.failed + weekly.failed, unconfirmed: monthly.unconfirmed + weekly.unconfirmed };
+  return { sent: sent + monthly.sent, failed: failed + monthly.failed, unconfirmed: monthly.unconfirmed };
 }
 
 
@@ -173,7 +168,7 @@ export function monthlyNoteMessage(teacherName: string, month: string, lessons: 
 }
 
 type NoteSummary = ReturnType<typeof monthlyNoteMessage>;
-type NoteSummaryDelivery = { key: string; reminderType: string; teacherId: string; email: string; scheduledFor: string; message: NoteSummary; idempotencyKey: string; maxAttempts?: number };
+type NoteSummaryDelivery = { key: string; reminderType: string; teacherId: string; email: string; scheduledFor: string; message: NoteSummary; idempotencyKey: string };
 
 /** Claim one ledger row per Teacher/period and send its immutable snapshot. */
 async function deliverNoteSummary(db: ApplicationDatabase, configuration: EmailConfiguration, now: Date, item: NoteSummaryDelivery): Promise<"sent" | "failed" | "unconfirmed" | "skipped"> {
@@ -183,7 +178,7 @@ async function deliverNoteSummary(db: ApplicationDatabase, configuration: EmailC
     (id,occurrence_key,reminder_type,recipient_email,status,scheduled_for,message_payload,attempt_count,last_attempt_at)
     SELECT ?,?,?,?,'SENDING',?::timestamptz,?::jsonb,1,?::timestamptz FROM teachers t WHERE t.id=? AND t.status='ACTIVE' AND btrim(t.email)=?
     ON CONFLICT (occurrence_key,reminder_type) DO UPDATE SET status='SENDING',attempt_count=email_deliveries.attempt_count+1,last_attempt_at=excluded.last_attempt_at
-    WHERE email_deliveries.status='FAILED' AND email_deliveries.recipient_email=excluded.recipient_email${item.maxAttempts ? ` AND email_deliveries.attempt_count<${Math.trunc(item.maxAttempts)}` : ""}
+    WHERE email_deliveries.status='FAILED' AND email_deliveries.recipient_email=excluded.recipient_email
     RETURNING id,recipient_email,message_payload`)
     .bind(crypto.randomUUID(),item.key,item.reminderType,item.email,item.scheduledFor,JSON.stringify(item.message),now.toISOString(),item.teacherId,item.email)
     .all<{ id: string; recipient_email: string; message_payload: NoteSummary }>();
@@ -238,75 +233,6 @@ export async function processMonthlyNoteReminders(db: ApplicationDatabase, confi
       email: teacher.teacher_email, scheduledFor: period.scheduledFor,
       message: monthlyNoteMessage(teacher.teacher_name, period.month, lessons, configuration.baseUrl),
       idempotencyKey: `missing-lesson-notes/${teacherId}/${period.month}`,
-    });
-    if (outcome !== "skipped") counts[outcome]++;
-  }
-  return counts;
-}
-
-export const WEEKLY_NOTE_REMINDER = "MISSING_LESSON_NOTES_WEEKLY";
-const WEEKLY_REMINDER_HOUR = 21; // Sunday 9:00 PM, Asia/Kuala_Lumpur
-
-/**
- * From Sunday 21:00 until Sunday 23:59 Malaysia time, returns the Monday–Sunday
- * week ending that Sunday. The window lets a missed 5-minute tick catch up; the
- * durable ledger key keeps it to one email per Teacher per week.
- */
-export function weeklyNotePeriod(now: Date) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23", weekday: "short" })
-    .formatToParts(now).map(part => [part.type, part.value]));
-  if (parts.weekday !== "Sun" || Number(parts.hour) < WEEKLY_REMINDER_HOUR) return null;
-  const sunday = `${parts.year}-${parts.month}-${parts.day}`;
-  const day = (offset: number) => new Date(Date.parse(`${sunday}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
-  const start = day(-6);
-  // `end` is exclusive (the following Monday) so the whole Sunday is included.
-  return { start, end: day(1), lastDay: sunday, week: start, scheduledFor: new Date(`${sunday}T${WEEKLY_REMINDER_HOUR}:00:00+08:00`).toISOString() };
-}
-
-export function weeklyNoteMessage(teacherName: string, period: { start: string; lastDay: string }, lessons: MissingNoteLesson[], baseUrl: URL) {
-  const range = `${period.start} to ${period.lastDay}`;
-  const title = `Lesson Notes missing — week of ${period.start}`;
-  const details = lessons.map(row => `${row.class_name} · ${row.lesson_date} · ${row.start_time.slice(0,5)}–${row.end_time.slice(0,5)} (Malaysia time)`);
-  const url = new URL("/", baseUrl).href;
-  return {
-    subject: `BrightPath — ${title}`,
-    text: `Hello ${teacherName},\n\nThese lessons you conducted from ${range} have closed Attendance but no Lesson Note:\n\n${details.join("\n")}\n\nYou can add or edit Lesson Notes in Attendance History without reopening Attendance.\n\nOpen BrightPath: ${url}`,
-    html: shell(title, `<p>Hello ${escapeHtml(teacherName)},</p><p>These lessons you conducted from ${escapeHtml(range)} have closed Attendance but no Lesson Note:</p><ul>${details.map(detail=>`<li>${escapeHtml(detail)}</li>`).join("")}</ul><p>Add or edit Lesson Notes in Attendance History. Attendance stays finalized.</p>`, { label: "Open BrightPath", url }),
-  };
-}
-
-/**
- * Weekly digest on the same cron/transport/ledger as the monthly one. Read-only
- * against Attendance: it never reopens sessions or writes lesson data.
- */
-export async function processWeeklyNoteReminders(db: ApplicationDatabase, configuration: EmailConfiguration, now = new Date()) {
-  const period = weeklyNotePeriod(now);
-  const counts = { sent: 0, failed: 0, unconfirmed: 0 };
-  if (!period) return counts;
-  // Recipient is the Teacher who actually conducted the lesson: the saved
-  // session Teacher, else the exact occurrence Substitute, else the assigned
-  // Teacher. They must still be on the Teaching Team or be that occurrence's
-  // exact Substitute; nobody else on the team is emailed for it.
-  const rows = await db.prepare(`SELECT t.id AS teacher_id,t.english_name AS teacher_name,btrim(t.email) AS teacher_email,
-    c.name AS class_name,li.lesson_date::text,li.start_time::text,li.end_time::text
-    FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id
-    JOIN teachers t ON t.id=COALESCE(s.teacher_id,li.substitute_teacher_id,li.teacher_id,c.teacher_id)
-    WHERE s.status='CLOSED' AND li.status='COMPLETED' AND li.lesson_date>=?::date AND li.lesson_date<?::date
-      AND COALESCE(s.lesson_note,'') !~ '[^[:space:]]'
-      AND t.status='ACTIVE' AND btrim(t.email) ~ '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'
-      AND c.status IN ('ACTIVE','ARCHIVED','REMOVED')
-      AND NOT EXISTS(SELECT 1 FROM recovery_snapshots r WHERE r.entity_type='CLASS' AND r.entity_id=c.id AND r.snapshot_version=3 AND r.restore_status IN ('AVAILABLE','RESTORING') AND c.status='ARCHIVED')
-      AND (c.teacher_id=t.id OR li.substitute_teacher_id=t.id OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=t.id))
-    ORDER BY t.id,li.lesson_date,li.start_time,c.name,li.id`).bind(period.start,period.end).all<MissingNoteLesson>();
-  for (const [teacherId, lessons] of groupByTeacher(rows.results)) {
-    const teacher = lessons[0];
-    const outcome = await deliverNoteSummary(db, configuration, now, {
-      key: `teacher:${teacherId}:missing-notes-weekly:${period.week}`, reminderType: WEEKLY_NOTE_REMINDER, teacherId,
-      email: teacher.teacher_email, scheduledFor: period.scheduledFor,
-      message: weeklyNoteMessage(teacher.teacher_name, period, lessons, configuration.baseUrl),
-      idempotencyKey: `missing-lesson-notes-weekly/${teacherId}/${period.week}`,
-      // Bounded: a definite rejection is retried on later ticks at most twice.
-      maxAttempts: 3,
     });
     if (outcome !== "skipped") counts[outcome]++;
   }
