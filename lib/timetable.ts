@@ -12,9 +12,6 @@ export type TimetableLesson = {
   status: string;
   teacherId: string;
   teacherName: string;
-  substituteTeacherId?: string | null;
-  substituteTeacherName?: string | null;
-  isSubstitute?: boolean;
   isCovered?: boolean;
   attendanceState?: string;
   qrExpiresAt?: string | null;

@@ -117,12 +117,13 @@ for(const pg of [false,true])test(`${pg?'PostgreSQL':'SQLite'} cancel unused Rep
  assert.equal((await h.exec('SELECT lesson_instance_id FROM attendance_sessions')).results[0].lesson_instance_id,'next-replacement');assert.equal(await count(h,'lesson_qr_credentials'),1);
 });
 
-test('Replacement QR download and policy honor exact Substitute; outside Teacher cannot issue the source identity',async t=>{
+test('Replacement QR download and policy ignore a legacy Substitute; outside Teacher cannot issue the source identity',async t=>{
  const h=await qrHarness(t);const token=(await h.issue()).access_code;await replace(h);
  await h.exec("UPDATE lesson_instances SET substitute_teacher_id='sub' WHERE id='replacement'");
  h.actor({role:'TEACHER',teacherId:'outside'});assert.equal((await h.download(['replacement'])).status,403);
- h.actor({role:'TEACHER',teacherId:'sub'});await h.settings(20);const downloaded=await h.download(['replacement']);assert.equal(downloaded.status,200);assert.ok(downloaded.body.exports[0].url.endsWith(token));
+ h.actor({role:'TEACHER',teacherId:'sub'});await h.settings(20);assert.equal((await h.download(['replacement'])).status,403);
+ h.actor({role:'TEACHER',teacherId:'bob'});await h.settings(30);const downloaded=await h.download(['replacement']);assert.equal(downloaded.status,200);assert.ok(downloaded.body.exports[0].url.endsWith(token));
  assert.equal((await h.download(['lesson'])).status,409);
  h.clock('2026-10-20T11:00:00Z');assert.equal((await h.post({token,englishFullName:'Other Person'})).status,201);
- const q=(await h.exec('SELECT * FROM lesson_qr_credentials')).results[0];assert.equal(q.duration_minutes,20);assert.equal((await h.exec('SELECT teacher_id FROM attendance_sessions')).results[0].teacher_id,'sub');
+ const q=(await h.exec('SELECT * FROM lesson_qr_credentials')).results[0];assert.equal(q.duration_minutes,30);assert.equal((await h.exec('SELECT teacher_id FROM attendance_sessions')).results[0].teacher_id,'bob');
 });

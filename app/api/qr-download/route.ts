@@ -5,9 +5,8 @@ import { prepareLessonQrIssuance, qrLessonEligible, qrLessonSql, qrWindow } from
 
 async function classAccess(user: Awaited<ReturnType<typeof requireUser>>, classId: string) {
   const row=await getDb().prepare(`SELECT c.id,c.name FROM classes c WHERE c.id=? AND c.status='ACTIVE' AND
-    (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?)
-      OR EXISTS(SELECT 1 FROM lesson_instances li WHERE li.class_id=c.id AND li.status='ACTIVE' AND li.substitute_teacher_id=?))`)
-    .bind(classId,user.role,user.teacherId,user.teacherId,user.teacherId).first<Record<string,unknown>>();
+    (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))`)
+    .bind(classId,user.role,user.teacherId,user.teacherId).first<Record<string,unknown>>();
   if(!row)throw new Response(JSON.stringify({error:"Class not found or access denied."}),{status:403,headers:{"content-type":"application/json"}});
   return row;
 }
@@ -33,8 +32,8 @@ export async function POST(request:Request){
       return Response.json(await startDownloadQr(user,ids[0]),{headers:{'cache-control':'no-store'}});
     }
     const load=async()=>getDb().prepare(`${qrLessonSql} WHERE li.id IN (${ids.map(()=>'?').join(',')}) AND li.class_id=?
-      AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR li.substitute_teacher_id=?)`)
-      .bind(...ids,body.classId,user.role,user.teacherId,user.teacherId,user.teacherId).all<Record<string,unknown>>();
+      AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))`)
+      .bind(...ids,body.classId,user.role,user.teacherId,user.teacherId).all<Record<string,unknown>>();
     const reject=(rows:Record<string,unknown>[],issued=false)=>ids.flatMap((id,index)=>{
       const row=rows.find(row=>row.id===id);
       return !row||!qrLessonEligible(row)||!qrWindow(row).downloadable||row.qr_deactivated||(issued&&(row.revoked||row.qr_active_lesson_id!==row.id||row.credential_revision!==row.qr_revision||!row.access_code))

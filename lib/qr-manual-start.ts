@@ -14,8 +14,8 @@ export async function startDownloadQr(user:AppUser,occurrenceId:string) {
   // (and any already persisted bound on an existing activation).
   const cutoff=new Date(qrWindow(row).cutoff).toISOString();
   const db=getDb();const sessionId=crypto.randomUUID();
-  // Match existing operational Class-team rights, plus this exact Substitute.
-  const permission=`(?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR li.substitute_teacher_id=?)`;
+  // Match existing operational Class-team rights.
+  const permission=`(?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))`;
   await db.batch([
     db.prepare('SELECT id FROM classes WHERE id=? /* qr-lock */').bind(row.class_id),
     db.prepare('SELECT id FROM lesson_instances WHERE id IN (?,?) ORDER BY id /* attendance-lock */').bind(row.qr_identity_id,row.id),
@@ -29,7 +29,7 @@ export async function startDownloadQr(user:AppUser,occurrenceId:string) {
       AND ? > strftime('%Y-%m-%dT%H:%M:%fZ','now') /* qr-clock */
       ON CONFLICT(lesson_instance_id) DO NOTHING`)
       .bind(sessionId,row.token_hash,row.access_code,cutoff,row.id,row.qr_revision,row.lesson_date,row.start_time,row.end_time,row.token_hash,
-        user.role,user.teacherId,user.teacherId,user.teacherId,cutoff),
+        user.role,user.teacherId,user.teacherId,cutoff),
     db.prepare(`UPDATE lesson_qr_credentials SET manual_activated_at=?,manual_cutoff_at=? WHERE lesson_instance_id=?
       AND manual_activated_at IS NULL AND ?=1 AND EXISTS(SELECT 1 FROM attendance_sessions WHERE id=? AND status='OPEN')`)
       .bind(now,cutoff,row.qr_identity_id,early?1:0,sessionId),

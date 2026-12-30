@@ -25,9 +25,9 @@ for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'} No Limit default, s
  assert.equal(credential.duration_minutes,5);assert.equal((await h.download(['lesson'])).body.exports[0].validityMinutes,5);
  h.clock('2026-10-19T10:05:00Z');assert.equal((await h.get(timed)).status,410);
 });
-for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'} No Limit overnight Extra/Substitute and CLOSED/revocation guards`,async t=>{
- const h=await qrHarness(t,{pg});await h.exec("INSERT INTO lesson_instances(id,class_id,teacher_id,substitute_teacher_id,type,lesson_date,start_time,end_time)VALUES('night','class','alice','sub','EXTRA','2026-10-19','23:30','00:30')");
- h.actor({role:'TEACHER',teacherId:'sub'});await h.settings(0);h.clock('2026-10-19T15:30:00Z');const token=(await h.issue('night')).access_code;
+for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'} No Limit overnight Extra and CLOSED/revocation guards`,async t=>{
+ const h=await qrHarness(t,{pg});await h.exec("INSERT INTO lesson_instances(id,class_id,teacher_id,type,lesson_date,start_time,end_time)VALUES('night','class','alice','EXTRA','2026-10-19','23:30','00:30')");
+ h.actor({role:'TEACHER',teacherId:'alice'});await h.settings(0);h.clock('2026-10-19T15:30:00Z');const token=(await h.issue('night')).access_code;
  const names=(await h.get(token)).body.students;assert.equal((await h.post({token,selection:names[0].selection})).status,201);
  assert.equal((await h.download(['night'])).body.exports[0].validityMinutes,0);
  h.clock('2026-10-19T16:44:59.999Z');assert.equal((await h.get(token)).status,200);

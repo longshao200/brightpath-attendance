@@ -43,15 +43,17 @@ for(const pg of [false,true]){
   h.clock('2027-01-04T10:44:59.999Z');assert.deepEqual(await h.auto(),{finalized:0});
   h.clock('2027-01-04T10:45:00Z');assert.deepEqual(await h.auto(),{finalized:1});assert.deepEqual(await h.auto(),{finalized:0});
  });
- test(`${label}: today direct Start and exact Substitute, Extra and Replacement reuse authoritative credentials`,async t=>{
+ test(`${label}: today direct Start, Extra and Replacement reuse authoritative credentials; legacy Substitute is denied`,async t=>{
   const h=await qrHarness(t,{pg});h.clock('2026-10-19T09:00:00Z');
   assert.equal((await h.start('lesson')).status,200);assert.equal((await query(h,'SELECT status FROM attendance_sessions'))[0].status,'OPEN');
   await h.exec("INSERT INTO lesson_instances(id,class_id,teacher_id,substitute_teacher_id,type,lesson_date,start_time,end_time)VALUES('extra','class','alice','sub','EXTRA','2026-10-21','18:00','18:30'),('original','class','alice',NULL,'REGULAR','2026-10-26','18:00','18:30')");
   const original=await h.issue('original');await h.exec("UPDATE lesson_instances SET status='REPLACED' WHERE id='original'");
   await h.exec("INSERT INTO lesson_instances(id,class_id,teacher_id,substitute_teacher_id,type,lesson_date,start_time,end_time,replaces_lesson_id)VALUES('replacement','class','alice','sub','REPLACEMENT','2026-10-28','19:00','20:00','original')");
   h.actor({id:'teacher-a-account',role:'TEACHER',teacherId:'sub'});
-  assert.deepEqual((await h.list()).body.occurrences.map(r=>r.id),['extra','replacement']);
-  assert.equal((await h.start('extra')).status,200);assert.equal((await h.start('replacement')).status,200);assert.equal((await h.start('lesson')).status,403);
+  assert.equal((await h.list()).status,403);for(const id of ['extra','replacement','lesson'])assert.equal((await h.start(id)).status,403);
+  h.actor({id:'teacher-a-account',role:'TEACHER',teacherId:'bob'});
+  const listed=(await h.list()).body.occurrences.map(r=>r.id);for(const id of ['extra','replacement'])assert.ok(listed.includes(id));
+  assert.equal((await h.start('extra')).status,200);assert.equal((await h.start('replacement')).status,200);
   assert.equal((await h.get(original.access_code)).status,200);
   assert.equal((await query(h,"SELECT lesson_instance_id FROM attendance_sessions WHERE qr_access_code='"+original.access_code+"'"))[0].lesson_instance_id,'replacement');
  });

@@ -18,8 +18,8 @@ for(const type of ['REGULAR','REPLACEMENT','EXTRA'])test(`${type} Dashboard exac
  assert.equal(primaryStatus({...lesson,attendanceState:'CLOSED'},'2026-10-19',1081),'COMPLETED');
  assert.equal(primaryStatus({...lesson,status:'CANCELLED'},'2026-10-19',1081),'CANCELLED');
 });
-test('overnight Substitute uses exact occurrence schedule through next-day grace',()=>{
- const lesson={date:'2026-10-19',startTime:'23:30',endTime:'00:30',status:'ACTIVE',type:'EXTRA',substituteTeacherId:'sub',attendanceState:'OPEN'};
+test('overnight Extra uses exact occurrence schedule through next-day grace',()=>{
+ const lesson={date:'2026-10-19',startTime:'23:30',endTime:'00:30',status:'ACTIVE',type:'EXTRA',attendanceState:'OPEN'};
  assert.equal(primaryStatus(lesson,'2026-10-20',44.999),'NOW');
  assert.equal(primaryStatus(lesson,'2026-10-20',45),'ATTENDANCE REQUIRED');
 });

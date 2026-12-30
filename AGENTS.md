@@ -26,11 +26,11 @@ Applies to every task in this repository, including Codex, Copilot, and other co
 
 - Preserve Class Model V2; stable Weekly Slot IDs; independent weekly-slot Teacher, Platform and provider mapping.
 - Edits to future schedules must not rewrite past lesson instances, completed Attendance, or Lesson Notes.
-- Substitute is occurrence-specific. Replacement references its exact Regular source. Extra has its own date. Cancel affects only the exact occurrence.
+- The Substitute feature is retired (owner decision 2026-10-09): do not add assignment, views or access for it. Keep `lesson_instances.substitute_teacher_id` and saved history readable; it grants no access. Replacement references its exact Regular source. Extra has its own date. Cancel affects only the exact occurrence.
 - Archive and Restore are distinct from Permanent Remove; preserve historical Attendance and authorization.
 - Zoom Import reuses the exact source account + meeting ID; do not silently create duplicate meetings. Follow the **latest approved** occurrence/class Zoom Restore rules from Notion, including when a fresh verified meeting is required; do not assume that every operation reuses the old meeting.
 - Keep Google Calendar ownership and sync behavior unchanged unless explicitly in scope. Cross-view saves must refresh the affected Dashboard, Class Detail, Timetable, Zoom Schedule, Attendance/History without a full-page reload where relevant.
-- Enforce Main Admin vs Teacher vs exact Substitute permissions on the server. Distinguish same-name Students by identity, not text alone.
+- Enforce Main Admin vs Teacher permissions on the server. Distinguish same-name Students by identity, not text alone.
 
 ## Implementation and review gates
 
