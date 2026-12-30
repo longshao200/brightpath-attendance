@@ -12,7 +12,7 @@ function initial() {
   const exact={occurrence_id:'qa-occurrence',occurrence_key:'instance:qa-occurrence',class_id:'qa-class',class_slot_id:'qa-slot',attendance_state:'OPEN',session_id:'qa-session'};
   const sibling={...exact,occurrence_id:'qa-sibling',class_slot_id:'qa-sibling-slot',session_id:'qa-other-session'};
   return {user:{id:'qa-teacher'},classes:[{id:'qa-class'}],removedClasses:[],students:[],teachers:[],sessions:[{id:'qa-session',lesson_instance_id:'qa-occurrence',status:'OPEN',class_name:'QA Class',teacher_id:'qa-actual'}],
-    history:[],historyRecords:[],attendanceLessons:[exact,sibling],upcoming:[exact,sibling],substituteDuties:[{...exact,status:'ACTIVE'}]};
+    history:[],historyRecords:[],attendanceLessons:[exact,sibling],upcoming:[exact,sibling]};
 }
 const completion={session:{id:'qa-session',lesson_instance_id:'qa-occurrence',class_id:'qa-class',status:'CLOSED',lesson_note:'QA completed note',total_count:1},records:[{id:'qa-record',session_id:'qa-session',status:'PRESENT'}]};
 function harness(api) {
@@ -33,7 +33,7 @@ test('Finalize success updates the exact session, completed History, roster and 
   assert.equal(h.data().sessions.length,0);assert.equal(h.data().history[0].id,'qa-session');assert.equal(h.data().history[0].teacher_id,'qa-actual');
   assert.equal(h.data().history[0].class_name,'QA Class');assert.equal(h.data().history[0].lesson_note,'QA completed note');
   assert.deepEqual(h.data().historyRecords,completion.records);assert.equal(h.data().attendanceLessons[0].attendance_state,'CLOSED');
-  assert.equal(h.data().upcoming[0].occurrence_status,'COMPLETED');assert.equal(h.data().substituteDuties[0].attendance_status,'CLOSED');
+  assert.equal(h.data().upcoming[0].occurrence_status,'COMPLETED');
   assert.equal(h.data().attendanceLessons[1],sibling);assert.equal(h.data().upcoming[1],sibling);
 });
 test('a refresh started during Finalize cannot restore OPEN after the server succeeds',async()=>{

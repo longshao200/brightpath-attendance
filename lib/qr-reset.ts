@@ -28,10 +28,10 @@ export async function resetLessonQr(user: AppUser, occurrenceId: string, session
       FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id
       WHERE s.id=? AND li.id=? AND s.status='OPEN' AND li.status='ACTIVE' AND c.status='ACTIVE'
       AND li.qr_revision=? AND li.lesson_date=? AND li.start_time=? AND li.end_time=?
-      AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR li.substitute_teacher_id=?)
+      AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))
       AND NOT EXISTS(SELECT 1 FROM lesson_qr_credentials q WHERE COALESCE(q.active_lesson_instance_id,q.lesson_instance_id)=li.id AND (q.qr_expires_at<=${clock} OR q.manual_cutoff_at<=${clock}))
       AND ?>${clock} AND (s.all_marked_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ',s.all_marked_at,'+5 minutes')>${clock})`)
-      .bind(receipt,user.id,sessionId,occurrenceId,row.qr_revision,row.lesson_date,row.start_time,row.end_time,user.role,user.teacherId,user.teacherId,user.teacherId,cutoff),
+      .bind(receipt,user.id,sessionId,occurrenceId,row.qr_revision,row.lesson_date,row.start_time,row.end_time,user.role,user.teacherId,user.teacherId,cutoff),
     db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
       SELECT lower(hex(randomblob(16))),?,'QR_ROUND_RESET_MARK','ATTENDANCE_RECORD',ar.id,
       CAST(${json}('sessionId',ar.attendance_session_id,'studentId',ar.student_id,'name',ar.student_name_snapshot,'status',ar.status,'method',ar.method,'checkInTime',ar.check_in_time,'createdAt',ar.created_at,'updatedAt',ar.updated_at) AS TEXT)
@@ -48,7 +48,7 @@ export async function resetLessonQr(user: AppUser, occurrenceId: string, session
 }
 
 const conflict = (message: string) => new Response(JSON.stringify({error:message}), {status:409,headers:{'content-type':'application/json'}});
-const permission = `(?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR li.substitute_teacher_id=?)`;
+const permission = `(?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))`;
 const deactivationId = (identity: unknown, revision: unknown) => `qr-deactivated:${String(identity)}:${String(revision)}`;
 
 /**
@@ -78,7 +78,7 @@ export async function deactivateLessonQr(user: AppUser, occurrenceId: string, se
       AND ?>${clock}
       ON CONFLICT(id) DO NOTHING`)
       .bind(id,user.id,JSON.stringify({occurrenceId,qrIdentityId:row.qr_identity_id,revision:row.qr_revision,sessionId:row.session_id??null,operatorTeacherId:user.teacherId??null}),
-        row.qr_identity_id,occurrenceId,row.qr_revision,row.token_hash,row.lesson_date,row.start_time,row.end_time,user.role,user.teacherId,user.teacherId,user.teacherId,
+        row.qr_identity_id,occurrenceId,row.qr_revision,row.token_hash,row.lesson_date,row.start_time,row.end_time,user.role,user.teacherId,user.teacherId,
         sessionId??'',sessionId??'',new Date(qrWindow(row).cutoff).toISOString()),
   ]);
   if (!await db.prepare('SELECT id FROM audit_logs WHERE id=?').bind(id).first()) return reject();
@@ -101,7 +101,7 @@ export async function activateLessonQr(user: AppUser, occurrenceId: string) {
       AND EXISTS(SELECT 1 FROM audit_logs d WHERE d.id=?)
       AND NOT EXISTS(SELECT 1 FROM attendance_sessions s WHERE s.lesson_instance_id=li.id AND s.status IN ('CLOSED','VOID'))`)
       .bind(receipt,user.id,JSON.stringify({occurrenceId,qrIdentityId:row.qr_identity_id,revision:row.qr_revision,operatorTeacherId:user.teacherId??null}),
-        occurrenceId,row.qr_revision,user.role,user.teacherId,user.teacherId,user.teacherId,id),
+        occurrenceId,row.qr_revision,user.role,user.teacherId,user.teacherId,id),
     db.prepare("DELETE FROM audit_logs WHERE id=? AND EXISTS(SELECT 1 FROM audit_logs WHERE id=?)").bind(id,receipt),
   ]);
   if (await db.prepare('SELECT id FROM audit_logs WHERE id=?').bind(id).first()) return reject();

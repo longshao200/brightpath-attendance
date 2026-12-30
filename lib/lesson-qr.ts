@@ -4,9 +4,8 @@ export { qrWindow } from "@/lib/lesson-qr-window";
 
 export const QR_DURATIONS = [0, 5, 10, 15, 20, 30] as const;
 // The selected/scheduled teacher owns the policy, never the teacher who happens
-// to download/open it. An exact legacy Substitute takes precedence.
+// to download/open it.
 export const qrPolicyTeacherSql = `COALESCE(
- (SELECT id FROM teachers WHERE id=li.substitute_teacher_id AND status='ACTIVE'),
  (SELECT id FROM teachers WHERE id=li.teacher_id AND status='ACTIVE'),
  (SELECT id FROM teachers WHERE id=c.teacher_id AND status='ACTIVE'),
  (SELECT ct.teacher_id FROM class_teachers ct JOIN teachers pt ON pt.id=ct.teacher_id AND pt.status='ACTIVE' WHERE ct.class_id=c.id ORDER BY ct.created_at,ct.teacher_id LIMIT 1))`;
@@ -37,8 +36,8 @@ export const qrLessonSql = `SELECT li.*,c.name AS class_name,c.subject,c.status 
 
 export async function authorizedQrLesson(user: AppUser, occurrenceId: string) {
   const row = await getDb().prepare(`${qrLessonSql} WHERE li.id=? AND c.status='ACTIVE'
-    AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR li.substitute_teacher_id=?)`)
-    .bind(occurrenceId,user.role,user.teacherId,user.teacherId,user.teacherId).first<Record<string,unknown>>();
+    AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))`)
+    .bind(occurrenceId,user.role,user.teacherId,user.teacherId).first<Record<string,unknown>>();
   if (!row) throw new Response(JSON.stringify({error:"Lesson not found or access denied."}),{status:403,headers:{"content-type":"application/json"}});
   return row;
 }
@@ -65,7 +64,7 @@ export async function prepareLessonQrIssuance(user:AppUser,row:Record<string,unk
   return getDb().prepare(`INSERT INTO lesson_qr_credentials(lesson_instance_id,active_lesson_instance_id,token_hash,access_code,revision)
     SELECT (${qrIdentityLessonSql}),li.id,?,?,li.qr_revision FROM lesson_instances li JOIN classes c ON c.id=li.class_id
     WHERE li.id=? AND li.qr_revision=? AND li.status='ACTIVE' AND c.status='ACTIVE' AND (${qrIdentityLessonSql})=?
-    AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?) OR li.substitute_teacher_id=?)
+    AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))
     ON CONFLICT(lesson_instance_id) DO UPDATE SET
       token_hash=CASE WHEN COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id)<>excluded.active_lesson_instance_id AND lesson_qr_credentials.revoked=0 THEN lesson_qr_credentials.token_hash ELSE excluded.token_hash END,
       access_code=CASE WHEN COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id)<>excluded.active_lesson_instance_id AND lesson_qr_credentials.revoked=0 THEN lesson_qr_credentials.access_code ELSE excluded.access_code END,
@@ -77,7 +76,7 @@ export async function prepareLessonQrIssuance(user:AppUser,row:Record<string,unk
     OR (COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id)<>excluded.active_lesson_instance_id
       AND lesson_qr_credentials.first_check_in_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=COALESCE(lesson_qr_credentials.active_lesson_instance_id,lesson_qr_credentials.lesson_instance_id)))`)
-    .bind(await sha256(token),token,String(row.id),row.qr_revision,row.qr_identity_id,user.role,user.teacherId,user.teacherId,user.teacherId);
+    .bind(await sha256(token),token,String(row.id),row.qr_revision,row.qr_identity_id,user.role,user.teacherId,user.teacherId);
 }
 
 export async function findQrLesson(token: string) {

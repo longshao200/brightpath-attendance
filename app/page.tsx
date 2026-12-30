@@ -115,7 +115,6 @@ type Data = {
   slotTeachers: Record<string, unknown>[];
   slotProviderMappings: Record<string, unknown>[];
   legacyZoomMappings: Record<string, unknown>[];
-  substituteDuties: Record<string, unknown>[];
 };
 
 type WeeklySlotDraft = { id: string; weekday: number; startDate: string; endDate?: string; endDateFromZoom?: boolean; endDateAuto?: boolean; zoomExpiryDate?: string; startTime: string; endTime: string; platformType: string; platformOtherName: string; meetCode?: string; providerAccountKey: string; status: "ACTIVE" | "DISABLED"; teacherIds: string[]; assignmentMode?: "FIXED" | "TEAM"; legacyMappingSource?: boolean };

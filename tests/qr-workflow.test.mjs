@@ -30,11 +30,17 @@ for(const pg of [false,true])test(`${pg?'PostgreSQL':'SQLite'} rollback, cancell
  await h.exec("UPDATE lesson_instances SET start_time='18:01' WHERE id='lesson'");await h.exec("UPDATE lesson_instances SET start_time='18:00' WHERE id='lesson'");assert.equal((await h.get(token)).status,410);replacement=(await h.issue()).access_code;assert.notEqual(replacement,token);token=replacement;
  await h.exec("UPDATE classes SET status='ARCHIVED' WHERE id='class'");await h.exec("UPDATE classes SET status='ACTIVE' WHERE id='class'");assert.equal((await h.get(token)).status,410);assert.notEqual((await h.issue()).access_code,token);
 });
-test('Teacher A/B, outsider, Main Admin and occurrence-only Substitute scope and settings ownership',async t=>{
+test('Teacher A/B, outsider, Main Admin and retired legacy Substitute scope and settings ownership',async t=>{
  const h=await qrHarness(t);await h.exec("INSERT INTO lesson_instances(id,class_id,teacher_id,type,lesson_date,start_time,end_time,substitute_teacher_id)VALUES('extra','class','alice','EXTRA','2026-10-19','19:00','19:30','sub')");
  h.actor({role:'TEACHER',teacherId:'outside'});assert.equal((await h.download(['lesson'])).status,403);
  h.actor({role:'TEACHER',teacherId:'bob'});assert.equal((await h.download(['lesson'])).status,200);await h.settings(30);assert.equal((await h.issue()).configured_minutes,15);
- h.actor({role:'TEACHER',teacherId:'sub'});assert.deepEqual((await h.list()).body.occurrences.map(row=>row.id),['extra']);assert.equal((await h.download(['lesson'])).status,409);await h.settings(20);assert.equal((await h.issue('extra')).configured_minutes,20);
+ // Owner decision 2026-10-09: the Substitute feature is retired. A saved legacy value grants no QR access or policy.
+ h.actor({role:'TEACHER',teacherId:'alice'});assert.equal((await h.issue('extra')).configured_minutes,15);const legacySession=(await h.start('extra')).body.sessionId;assert.ok(legacySession);
+ h.actor({id:'teacher-a-account',role:'TEACHER',teacherId:'sub'});await h.settings(20);assert.equal((await h.list()).status,403);assert.equal((await h.download(['extra'])).status,403);assert.equal((await h.start('extra')).status,403);
+ assert.deepEqual(await h.deps.upcomingQrLessons({role:'TEACHER',teacherId:'sub'},'class'),[]);
+ const denied=error=>error instanceof Response&&error.status===403,legacy={id:'teacher-a-account',role:'TEACHER',teacherId:'sub'};
+ for(const act of [()=>h.issue('extra'),()=>h.deps.startDownloadQr(legacy,'extra'),()=>h.deps.resetLessonQr(legacy,'extra',legacySession),()=>h.deps.deactivateLessonQr(legacy,'extra'),()=>h.deps.activateLessonQr(legacy,'extra')])await assert.rejects(act,denied);
+ assert.equal((await h.exec('SELECT status FROM attendance_sessions')).results[0].status,'OPEN');
  h.actor({role:'MAIN_ADMIN',teacherId:null});assert.equal((await h.download(['lesson','extra'])).body.exports.length,2);assert.equal((await h.settings(5)).status,403);
 });
 

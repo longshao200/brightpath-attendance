@@ -28,7 +28,7 @@ function initial(platform, multi) {
   const replacement = row('replacement', { platform_type: platform, type: 'REPLACEMENT', replaces_lesson_id: 'original', original_occurrence_date: original.lesson_date, teacher_id: 'bob', teacher_name: 'Teacher B', lesson_date: '2026-10-17', start_time: '14:00', end_time: '15:00' });
   const sibling = row('sibling', { platform_type: platform, class_slot_id: 'slot-b', lesson_date: replacement.lesson_date, start_time: replacement.start_time, end_time: replacement.end_time });
   const rows = [original, replacement, ...(multi ? [sibling] : [])];
-  return { user: { id: 'qa', role: 'TEACHER', zoomSchedulingEnabled: true }, classes: [{ id: 'class', name: 'Original Class', teaching_team_ids: ['alice', 'bob'] }], removedClasses: [], teachers: [], students: [], upcoming: structuredClone(rows), attendanceLessons: structuredClone(rows), history: [], historyRecords: [], sessions: [], substituteDuties: [] };
+  return { user: { id: 'qa', role: 'TEACHER', zoomSchedulingEnabled: true }, classes: [{ id: 'class', name: 'Original Class', teaching_team_ids: ['alice', 'bob'] }], removedClasses: [], teachers: [], students: [], upcoming: structuredClone(rows), attendanceLessons: structuredClone(rows), history: [], historyRecords: [], sessions: [] };
 }
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 const page = read('app/page.tsx');

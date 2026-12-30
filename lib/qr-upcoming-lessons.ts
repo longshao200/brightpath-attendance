@@ -9,20 +9,19 @@ export async function upcomingQrLessons(user: AppUser, classId: string) {
   const membership=await db.prepare(`SELECT c.id FROM classes c WHERE c.id=? AND
     (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))`)
     .bind(classId,user.role,user.teacherId,user.teacherId).first();
+  if(!membership)return [];
   const rows=(await db.prepare(`${qrLessonSql} WHERE li.class_id=? ORDER BY li.lesson_date,li.start_time,li.id`).bind(classId).all<Record<string,unknown>>()).results;
-  const eligible=rows.filter(row=>(membership||row.substitute_teacher_id===user.teacherId)&&qrLessonEligible(row)&&qrWindow(row).downloadable);
-  if(membership){
-    const slots=(await db.prepare(`SELECT s.id,s.assignment_mode,s.weekday AS weekly_day,COALESCE(s.start_date,c.start_date) AS start_date,s.end_date,s.start_time,s.end_time,
-      CASE WHEN s.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),CASE WHEN s.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id
-      FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id WHERE s.class_id=? AND s.status='ACTIVE' ORDER BY s.id`).bind(classId).all<Record<string,unknown>>()).results;
-    const rules:Record<string,unknown>[]=slots.length?slots:[{...classRow,id:null}];
-    for(const rule of rules){
-      const suppressed=new Set(rows.filter(row=>row.type==='REGULAR'&&String(row.class_slot_id??'')===String(rule.id??''))
-        .flatMap(row=>[String(row.lesson_date),String(row.original_occurrence_date??row.lesson_date)]));
-      for(const date of futureRegularDates(rule,currentMalaysiaDate(),30,suppressed)){
-        const id=deterministicRegularLessonId(classId,date,rule.id?String(rule.id):null);
-        eligible.push({id,class_id:classId,class_slot_id:rule.id,teacher_id:rule.teacher_id,lesson_date:date,start_time:rule.start_time,end_time:rule.end_time,type:'REGULAR',status:'ACTIVE',projected:true});
-      }
+  const eligible=rows.filter(row=>qrLessonEligible(row)&&qrWindow(row).downloadable);
+  const slots=(await db.prepare(`SELECT s.id,s.assignment_mode,s.weekday AS weekly_day,COALESCE(s.start_date,c.start_date) AS start_date,s.end_date,s.start_time,s.end_time,
+    CASE WHEN s.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),CASE WHEN s.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id
+    FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id WHERE s.class_id=? AND s.status='ACTIVE' ORDER BY s.id`).bind(classId).all<Record<string,unknown>>()).results;
+  const rules:Record<string,unknown>[]=slots.length?slots:[{...classRow,id:null}];
+  for(const rule of rules){
+    const suppressed=new Set(rows.filter(row=>row.type==='REGULAR'&&String(row.class_slot_id??'')===String(rule.id??''))
+      .flatMap(row=>[String(row.lesson_date),String(row.original_occurrence_date??row.lesson_date)]));
+    for(const date of futureRegularDates(rule,currentMalaysiaDate(),30,suppressed)){
+      const id=deterministicRegularLessonId(classId,date,rule.id?String(rule.id):null);
+      eligible.push({id,class_id:classId,class_slot_id:rule.id,teacher_id:rule.teacher_id,lesson_date:date,start_time:rule.start_time,end_time:rule.end_time,type:'REGULAR',status:'ACTIVE',projected:true});
     }
   }
   return eligible.sort((a,b)=>`${a.lesson_date} ${a.start_time} ${a.id}`.localeCompare(`${b.lesson_date} ${b.start_time} ${b.id}`)).slice(0,30);

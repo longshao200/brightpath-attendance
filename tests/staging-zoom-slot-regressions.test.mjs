@@ -95,7 +95,6 @@ test("confirmed cancellation updates only the exact occurrence and restores its 
   const original = {
     upcoming: [{ occurrence_id: "extra-a", status: "ACTIVE" }, { occurrence_id: "extra-b", status: "ACTIVE" }, { occurrence_id: "regular-a", status: "REPLACED" }],
     attendanceLessons: [{ occurrence_id: "extra-a", attendance_state: "UPCOMING" }, { occurrence_id: "regular-a", attendance_state: "REPLACED" }],
-    substituteDuties: [{ occurrence_id: "extra-a", status: "ACTIVE" }, { occurrence_id: "extra-b", status: "ACTIVE" }],
   };
   const next = applyLessonCancellation(original, {
     cancelledOccurrence: { id: "extra-a" },
@@ -105,7 +104,6 @@ test("confirmed cancellation updates only the exact occurrence and restores its 
   assert.equal(next.upcoming[1].status, "ACTIVE");
   assert.equal(next.upcoming[2].attendance_state, "UPCOMING");
   assert.equal(next.attendanceLessons[0].attendance_state, "CANCELLED");
-  assert.equal(next.substituteDuties[0].status, "CANCELLED");
   assert.equal(original.upcoming[0].status, "ACTIVE");
 });
 

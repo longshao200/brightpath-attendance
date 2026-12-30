@@ -8,6 +8,5 @@ export declare function applyAttendanceFinalization<T extends {
   historyRecords: Record<string, unknown>[];
   attendanceLessons: Record<string, unknown>[];
   upcoming: Record<string, unknown>[];
-  substituteDuties?: Record<string, unknown>[];
 }>(data: T, response: Record<string, unknown>): T;
 export declare function attendanceMethodLabel(row: Record<string, unknown>): string;
