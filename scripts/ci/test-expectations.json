@@ -633,14 +633,6 @@
       "cancelled": 0,
       "todo": 0
     },
-    "tests/monthly-lesson-note-reminders.test.mjs": {
-      "tests": 11,
-      "passed": 11,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
     "tests/monthly-reports-auth-runtime.test.mjs": {
       "tests": 2,
       "passed": 2,

@@ -18,16 +18,16 @@ async function setup(t,fetcher){
 
 test('no weekly missing-note email is sent or recorded on Sunday night',async t=>{
  const h=await setup(t);await h.lesson('missing');await h.lesson('bob',{teacher:'bob'});
- for(const at of ['2026-10-25T13:00:00Z','2026-10-25T13:05:00Z','2026-10-25T15:55:00Z'])assert.deepEqual(await h.run(at),{sent:0,failed:0,unconfirmed:0});
+ for(const at of ['2026-10-25T13:00:00Z','2026-10-25T13:05:00Z','2026-10-25T15:55:00Z'])assert.deepEqual(await h.run(at),{sent:0,failed:0});
  assert.equal(h.messages.length,0);assert.equal((await h.exec('SELECT COUNT(*) n FROM email_deliveries')).results[0].n,0);
 });
 
-test('the monthly digest still sends, alone, when the 1st is a Sunday',async t=>{
- // 2026-11-01 is a Sunday and the first of the month in Malaysia.
- const h=await setup(t);await h.lesson('oct-26',{date:'2026-10-26'});
- assert.deepEqual(await h.run('2026-11-01T13:00:00Z'),{sent:1,failed:0,unconfirmed:0});
- assert.deepEqual((await h.exec('SELECT reminder_type FROM email_deliveries')).results.map(r=>r.reminder_type),['MISSING_LESSON_NOTES_MONTHLY']);
- assert.equal(h.messages[0].init.headers['Idempotency-Key'],'missing-lesson-notes/alice/2026-10');
+// Owner decision 2026-12-31: the monthly missing Lesson Note email is cancelled too.
+// It used to send on the first of the month, Malaysia time (from 16:00Z the day before).
+test('no monthly missing-note email is sent or recorded on the first of the month',async t=>{
+ const h=await setup(t);await h.lesson('october',{date:'2026-10-26'});await h.lesson('december',{date:'2026-12-30',teacher:'bob'});
+ for(const at of ['2026-10-31T16:00:00Z','2026-11-01T13:00:00Z','2026-12-31T16:00:00Z','2026-12-31T16:05:00Z'])assert.deepEqual(await h.run(at),{sent:0,failed:0});
+ assert.equal(h.messages.length,0);assert.equal((await h.exec('SELECT COUNT(*) n FROM email_deliveries')).results[0].n,0);
 });
 
 test('weekly migration only widens the existing ledger constraint',async()=>{

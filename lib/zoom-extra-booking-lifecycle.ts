@@ -542,13 +542,13 @@ export async function cancelUnpublishedExtra(db: ApplicationDatabase, extra: Ext
     if (!await input.authorized()) return blocked('Current lesson permission denied.');
     if (await read(db, receiptKey(booking.id))) return blocked('Zoom work has started for this Extra. Reconcile it before cancelling.');
     const qrRevision = Number((await db.prepare("SELECT qr_revision FROM lesson_instances WHERE id=?").bind(lesson.id).first<Row>())?.qr_revision ?? 0);
-    const guard = `id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND COALESCE(teacher_id,'')=? AND COALESCE(substitute_teacher_id,'')=?
+    const guard = `id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND COALESCE(teacher_id,'')=?
       AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id)
       AND EXISTS(SELECT 1 FROM audit_logs lk WHERE lk.id=? AND lk.metadata=?)
       AND NOT EXISTS(SELECT 1 FROM audit_logs rc WHERE rc.id=?)
       AND EXISTS(SELECT 1 FROM zoom_booking_requests zb WHERE zb.id=? AND zb.approved_lesson_id=lesson_instances.id AND zb.lesson_type='EXTRA'
         AND zb.provider_meeting_kind='RECURRING' AND zb.status='BOOKED' AND zb.provider_status='DISABLED' AND zb.provider_meeting_id IS NULL)`;
-    const values = [lesson.id, lesson.class_id, lesson.teacher_id ?? '', lesson.substitute_teacher_id ?? '',
+    const values = [lesson.id, lesson.class_id, lesson.teacher_id ?? '',
       zoomV3SeriesLockKey(series), JSON.stringify({ owner: owner.key }), receiptKey(booking.id), booking.id];
     const writes = await db.batch([
       db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) SELECT ?,?,'LESSON_CANCELLED','LESSON_INSTANCE',id,? FROM lesson_instances WHERE ${guard}`)

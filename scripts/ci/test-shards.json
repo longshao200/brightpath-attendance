@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     1008377.256672,
-    1001122.6983899998
+    972677.6520129998
   ],
   "timingsMs": {
     "tests/zoom-restore-native-time.test.mjs": 109398.78901,
@@ -27,7 +27,6 @@
     "tests/zoom-copy-and-switch-sync.test.mjs": 30929.283119,
     "tests/zoom-access-name-replacement-runtime.test.mjs": 29843.074145,
     "tests/zoom-cross-account-migration.test.mjs": 28991.653539,
-    "tests/monthly-lesson-note-reminders.test.mjs": 28445.046377,
     "tests/replacement-cancel-after-start.test.mjs": 27199.483604,
     "tests/qr-workflow.test.mjs": 24470.270557,
     "tests/qr-future-start.test.mjs": 24339.257778,
@@ -489,7 +488,6 @@
       "tests/lifecycle-calendar-recovery.test.mjs",
       "tests/live-attendance-timezone-sync.test.mjs",
       "tests/manage-students-roster-flow.test.mjs",
-      "tests/monthly-lesson-note-reminders.test.mjs",
       "tests/monthly-reports-auth-runtime.test.mjs",
       "tests/monthly-reports-runtime.test.mjs",
       "tests/my-classes-cross-view-refresh.test.mjs",

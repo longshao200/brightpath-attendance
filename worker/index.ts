@@ -179,9 +179,8 @@ const worker = {
       await processAutoArchiveEffects(db, {
         cleanup: deleteOwnedFutureGoogleEvent,
         notify: async (classId) => {
-          const teachers = await db.prepare(`SELECT teacher_id FROM lesson_instances WHERE class_id=? AND teacher_id IS NOT NULL
-            UNION SELECT substitute_teacher_id AS teacher_id FROM lesson_instances WHERE class_id=? AND substitute_teacher_id IS NOT NULL`)
-            .bind(classId,classId).all<{teacher_id:string}>();
+          const teachers = await db.prepare(`SELECT DISTINCT teacher_id FROM lesson_instances WHERE class_id=? AND teacher_id IS NOT NULL`)
+            .bind(classId).all<{teacher_id:string}>();
           const body = {action:'remove_class',classId,teacherIds:teachers.results.map(row=>row.teacher_id)};
           const capture = await captureUpdateRecipients(db,'/api/app',body,env.BRIGHTPATH_DATABASE === 'postgres');
           const result = await publishCommittedUpdate(db,env,capture,body,{ok:true},Date.now());

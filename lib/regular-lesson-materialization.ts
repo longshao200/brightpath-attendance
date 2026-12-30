@@ -157,19 +157,5 @@ export async function maintainRegularLessonWindow(db: ApplicationDatabase, fromD
     total.failed += sync.failed + materialized.removalFailures;
     total.skipped += sync.skipped;
   }
-  const legacy = await db.prepare(`SELECT li.id FROM lesson_instances li JOIN classes c ON c.id=li.class_id
-    LEFT JOIN lesson_calendar_policy_transitions p ON p.lesson_instance_id=li.id AND p.policy_version=1
-    WHERE c.status='ACTIVE' AND li.status='ACTIVE' AND li.substitute_teacher_id IS NOT NULL AND li.lesson_date>=?
-      AND p.lesson_instance_id IS NULL
-      AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED'))
-    ORDER BY li.updated_at,li.id LIMIT ?`).bind(fromDate,classLimit).all<Record<string,unknown>>();
-  for (const row of legacy.results) {
-    const result = await syncLessonToGoogle(String(row.id), {operation:"legacy_assignment_transition"});
-    if (result.status === "FAILED") { total.failed += 1; continue; }
-    await db.prepare(`INSERT INTO lesson_calendar_policy_transitions(lesson_instance_id,policy_version) VALUES(?,1)
-      ON CONFLICT(lesson_instance_id) DO UPDATE SET policy_version=excluded.policy_version,reconciled_at=CURRENT_TIMESTAMP`).bind(row.id).run();
-    if (result.status === "SYNCED") total.synced += 1;
-    else total.skipped += 1;
-  }
   return total;
 }
