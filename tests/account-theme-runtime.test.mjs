@@ -68,3 +68,15 @@ test('a delayed previous account response cannot overwrite the current account o
 test('save failure keeps previous appearance and exposes a retryable error',async()=>{
  const runtime=appearanceRuntime();runtime.render().value.identify('teacher');runtime.requests[0].resolve(Response.json({theme:'light'}));await settle();const save=runtime.render().value.save('dark');runtime.requests[1].resolve(Response.json({error:'Storage unavailable'},{status:503}));await save;const value=runtime.render().value;assert.equal(value.theme,'light');assert.equal(value.saving,false);assert.match(value.error,/Storage unavailable/);
 });
+test('Dark Mode is light gray: saved "dark" maps to the soft class and never turns on dark utilities',()=>{
+ const props=appearanceRuntime().render().tree.props;
+ assert.deepEqual(props.value,{light:'light',dark:'soft'});assert.equal(props.enableColorScheme,false);
+ const css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
+ assert.doesNotMatch(css,/html\.dark/);
+ const soft=css.slice(css.indexOf('html.soft {'),css.indexOf('}',css.indexOf('html.soft {')));
+ const token=name=>soft.match(new RegExp(`--${name}: (#[0-9a-f]{6});`))[1];
+ const light=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.03928?c/12.92:((c+.055)/1.055)**2.4).reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],0);
+ const contrast=(a,b)=>{const [hi,lo]=[light(a),light(b)].sort((x,y)=>y-x);return (hi+.05)/(lo+.05);};
+ for(const text of ['foreground','muted-foreground','color-amber-600','color-amber-700','color-orange-700','color-rose-600','color-rose-700','color-red-600','color-red-700'])for(const surface of ['background','card','muted'])assert.ok(contrast(token(text),token(surface))>=4.5,`${text} on ${surface}`);
+ const settings=readFileSync(new URL('../components/account-theme.tsx',import.meta.url),'utf8');assert.match(settings,/"Dark Mode"/);
+});

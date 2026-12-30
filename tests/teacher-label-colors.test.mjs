@@ -282,8 +282,8 @@ test('Classes cards and Class Detail use the two-tone surface; other screens kee
   const tone = css.slice(css.indexOf('.class-tone-card {'));
   assert.match(tone, /\.class-tone-card \{\s*background-color: var\(--tone-body\);\s*border-color: var\(--tone-line\);/);
   assert.match(tone, /\.class-tone-head \{\s*background-color: var\(--tone-head\);/);
-  assert.match(tone, /html\.dark \.class-tone-card \{\s*background-color: var\(--tone-body-dark\);/);
-  assert.match(tone, /html\.dark \.class-tone-head \{\s*background-color: var\(--tone-head-dark\);/);
+  assert.match(tone, /html\.soft :is\(\.class-tone-card, \.class-calm-card\) \{ background-color: color-mix\(in srgb, var\(--class-tint\) 14%, var\(--card\)\);/);
+  assert.match(tone, /html\.soft \.class-tone-head \{ background-color: color-mix\(in srgb, var\(--class-tint\) 28%, var\(--card\)\);/);
   const page = read('app/page.tsx');
   assert.equal((page.match(/class-teacher-surface/g) ?? []).length, 0, 'Classes and Class Detail no longer use the shared 22% surface');
   assert.match(page, /<DialogHeader className="class-tone-head [^"]*" style=\{classToneStyle\(detailColor\)\}>/);
@@ -296,7 +296,6 @@ test('classToneStyle keeps only the hue, so every approved colour gets the same 
     const style = classToneStyle(teacherLabelColorFromHex(hex));
     assert.match(style['--tone-head'], /^hsl\(\d+ (3\d|[4-6]\d|70)% 85%\)$/, hex);
     assert.match(style['--tone-body'], /^hsl\(\d+ (3\d|[4-5]\d|60)% 95%\)$/, hex);
-    assert.match(style['--tone-head-dark'], /% 22%\)$/, hex);
     assert.equal(style['--class-tint'], hex, 'icon keeps the exact approved HEX');
   }
   assert.equal(classToneStyle(teacherLabelColorFromHex('#2E1065'))['--tone-head'], 'hsl(261 70% 85%)', 'very dark purple becomes a clean lavender, not grey');
@@ -324,13 +323,12 @@ test('buildTeacherDisplay lists every active Class Teacher in display order and 
   assert.deepEqual(display.slot('missing'), { team: false, teachers: [] });
 });
 
-test('Class cards and Zoom Schedule share the same 78%-white teacher surface formula in light and dark mode', () => {
+test('Class cards and Zoom Schedule share one teacher surface formula: 22% on white in Light, 30% on the gray card in Dark Mode', () => {
   const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
   const shared = css.slice(css.indexOf('.class-teacher-surface,'), css.indexOf('.class-teacher-icon'));
   assert.match(shared, /background-color:\s*color-mix\(in srgb, var\(--class-tint\) 22%, #ffffff\)/);
   assert.match(shared, /border-color:\s*var\(--class-accent\)/);
-  const dark = css.slice(css.indexOf('html.dark .class-teacher-surface,'));
-  assert.match(dark, /background-color:\s*color-mix\(in srgb, var\(--class-tint\) 22%, #ffffff\)/);
+  assert.match(css, /html\.soft :is\(\.class-teacher-surface, \.zoom-teacher-surface\) \{\s*background-color: color-mix\(in srgb, var\(--class-tint\) 30%, var\(--card\)\);/);
   assert.doesNotMatch(css, /class-teacher-surface \{\s*background-color: color-mix\([^\n]*44%/);
   assert.doesNotMatch(css, /zoom-teacher-surface \{\s*background-color: color-mix\([^\n]*54%/);
 });
