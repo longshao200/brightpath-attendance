@@ -159,8 +159,7 @@ function hue(hex: string) {
 }
 
 const NEUTRAL_TONES = {
-  "--tone-head": "#EEF2F6", "--tone-body": "#F8FAFC", "--tone-line": "#D9E0E8", "--tone-edge": "#E2E8F0", "--tone-edge-dark": "#263244",
-  "--tone-head-dark": "#1B2533", "--tone-body-dark": "#151E2A", "--tone-line-dark": "#2B394C",
+  "--tone-head": "#EEF2F6", "--tone-body": "#F8FAFC", "--tone-line": "#D9E0E8", "--tone-edge": "#E2E8F0",
 };
 
 /**
@@ -178,9 +177,6 @@ export function classToneStyle(color: TeacherLabelColor): import("react").CSSPro
     ...base,
     "--tone-head": `hsl(${h} ${head}% 85%)`,
     "--tone-body": `hsl(${h} ${body}% 95%)`,
-    "--tone-line": `hsl(${h} ${body}% 73%)`, "--tone-edge": `hsl(${h} ${Math.min(body, 42)}% 86%)`, "--tone-edge-dark": `hsl(${h} ${Math.round(body * 0.4)}% 26%)`,
-    "--tone-head-dark": `hsl(${h} ${Math.round(head * 0.5)}% 22%)`,
-    "--tone-body-dark": `hsl(${h} ${Math.round(body * 0.4)}% 15%)`,
-    "--tone-line-dark": `hsl(${h} ${Math.round(body * 0.5)}% 32%)`,
+    "--tone-line": `hsl(${h} ${body}% 73%)`, "--tone-edge": `hsl(${h} ${Math.min(body, 42)}% 86%)`,
   };
 }

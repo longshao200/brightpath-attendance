@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import type { AccountTheme } from "@/lib/account-theme";
 
 type Appearance = { theme: AccountTheme; ready: boolean; saving: boolean; error: string; identify: (id: string | null) => void; retry: () => void; save: (theme: AccountTheme) => Promise<void> };
+// The saved value stays "dark"; Dark Mode now shows light gray surfaces (html.soft).
+const THEME_CLASS = { light: "light", dark: "soft" };
 const AppearanceContext = createContext<Appearance | null>(null);
 
 export function AccountThemeProvider({ children }: { children: React.ReactNode }) {
@@ -39,7 +41,7 @@ export function AccountThemeProvider({ children }: { children: React.ReactNode }
     } catch (reason) { if (generation.current === version) setError(reason instanceof Error ? reason.message : "Unable to save appearance settings."); }
     finally { if (generation.current === version) setSaving(false); }
   }, [apply, ready, saving]);
-  return <ThemeProvider attribute="class" defaultTheme="light" forcedTheme={theme} enableSystem={false}><AppearanceContext.Provider value={{ theme, ready, saving, error, identify, retry: () => identify(account.current), save }}>{children}</AppearanceContext.Provider></ThemeProvider>;
+  return <ThemeProvider attribute="class" defaultTheme="light" forcedTheme={theme} value={THEME_CLASS} enableSystem={false} enableColorScheme={false}><AppearanceContext.Provider value={{ theme, ready, saving, error, identify, retry: () => identify(account.current), save }}>{children}</AppearanceContext.Provider></ThemeProvider>;
 }
 
 
