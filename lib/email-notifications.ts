@@ -100,7 +100,6 @@ export async function processDueReminders(db: ApplicationDatabase, configuration
   // PostgreSQL-only query: this module is invoked solely by the staging Hyperdrive scheduled handler.
   // A Regular occurrence of a Weekly Slot assigned to Teaching Team (TEAM) goes to every
   // active saved Teaching Team member; every other occurrence keeps c.teacher_id as before.
-  // Substitute routing is intentionally unchanged.
   // A Class with no ACTIVE enrolled Student gets no Class Reminder (owner decision 2026-12-25).
   const result = await db.prepare(`WITH dates AS (SELECT generate_series((?::timestamptz AT TIME ZONE 'Asia/Kuala_Lumpur')::date - 1, (?::timestamptz AT TIME ZONE 'Asia/Kuala_Lumpur')::date + 1, interval '1 day')::date AS lesson_date),
   explicit AS (SELECT 'instance:' || li.id AS occurrence_key, c.name AS class_name, li.lesson_date::text, li.start_time::text, li.end_time::text, li.type AS lesson_type, c.teacher_id, c.id AS class_id,
@@ -137,104 +136,5 @@ export async function processDueReminders(db: ApplicationDatabase, configuration
       failed++;
     }
   }
-  const monthly = await processMonthlyNoteReminders(db, configuration, now);
-  return { sent: sent + monthly.sent, failed: failed + monthly.failed, unconfirmed: monthly.unconfirmed };
-}
-
-
-export const MONTHLY_NOTE_REMINDER = "MISSING_LESSON_NOTES_MONTHLY";
-type MissingNoteLesson = {
-  teacher_id: string; teacher_name: string; teacher_email: string;
-  class_name: string; lesson_date: string; start_time: string; end_time: string;
-};
-
-export function monthlyNotePeriod(now: Date) {
-  const local = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
-  if (!local.endsWith("-01")) return null;
-  const [year, month] = local.split("-").map(Number);
-  const start = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 10);
-  return { start, end: local, month: start.slice(0, 7), scheduledFor: new Date(`${local}T00:00:00+08:00`).toISOString() };
-}
-
-export function monthlyNoteMessage(teacherName: string, month: string, lessons: MissingNoteLesson[], baseUrl: URL) {
-  const title = `Lesson Notes missing — ${month}`;
-  const details = lessons.map(row => `${row.class_name} · ${row.lesson_date} · ${row.start_time.slice(0,5)}–${row.end_time.slice(0,5)} (Malaysia time)`);
-  const url = new URL("/", baseUrl).href;
-  return {
-    subject: `BrightPath — ${title}`,
-    text: `Hello ${teacherName},\n\nThese completed lessons from ${month} have no Lesson Note:\n\n${details.join("\n")}\n\nYou can add or edit Lesson Notes in Attendance History without reopening Attendance.\n\nOpen BrightPath: ${url}`,
-    html: shell(title, `<p>Hello ${escapeHtml(teacherName)},</p><p>These completed lessons have no Lesson Note:</p><ul>${details.map(detail=>`<li>${escapeHtml(detail)}</li>`).join("")}</ul><p>Add or edit Lesson Notes in Attendance History. Attendance stays finalized.</p>`, { label: "Open BrightPath", url }),
-  };
-}
-
-type NoteSummary = ReturnType<typeof monthlyNoteMessage>;
-type NoteSummaryDelivery = { key: string; reminderType: string; teacherId: string; email: string; scheduledFor: string; message: NoteSummary; idempotencyKey: string };
-
-/** Claim one ledger row per Teacher/period and send its immutable snapshot. */
-async function deliverNoteSummary(db: ApplicationDatabase, configuration: EmailConfiguration, now: Date, item: NoteSummaryDelivery): Promise<"sent" | "failed" | "unconfirmed" | "skipped"> {
-  // The immutable snapshot makes any definite-rejection retry identical. The
-  // unique ledger key and conditional claim serialize concurrent cron runs.
-  const claim = await db.prepare(`INSERT INTO email_deliveries
-    (id,occurrence_key,reminder_type,recipient_email,status,scheduled_for,message_payload,attempt_count,last_attempt_at)
-    SELECT ?,?,?,?,'SENDING',?::timestamptz,?::jsonb,1,?::timestamptz FROM teachers t WHERE t.id=? AND t.status='ACTIVE' AND btrim(t.email)=?
-    ON CONFLICT (occurrence_key,reminder_type) DO UPDATE SET status='SENDING',attempt_count=email_deliveries.attempt_count+1,last_attempt_at=excluded.last_attempt_at
-    WHERE email_deliveries.status='FAILED' AND email_deliveries.recipient_email=excluded.recipient_email
-    RETURNING id,recipient_email,message_payload`)
-    .bind(crypto.randomUUID(),item.key,item.reminderType,item.email,item.scheduledFor,JSON.stringify(item.message),now.toISOString(),item.teacherId,item.email)
-    .all<{ id: string; recipient_email: string; message_payload: NoteSummary }>();
-  if (!claim.results.length) return "skipped";
-  const delivery = claim.results[0];
-  try {
-    const response = await deliverEmail(configuration, { to: delivery.recipient_email, ...delivery.message_payload }, {
-      idempotencyKey: item.idempotencyKey, signal: AbortSignal.timeout(15_000),
-    });
-    if (!response?.id) throw new Error("Email result unconfirmed");
-    await db.prepare("UPDATE email_deliveries SET status='SENT',provider_message_id=?,sent_at=?::timestamptz,error_message=NULL WHERE id=? AND status='SENDING'")
-      .bind(response.id,now.toISOString(),delivery.id).run();
-    return "sent";
-  } catch (error) {
-    // An accepted email with a lost response/DB acknowledgement must not be
-    // resent, even after the provider's idempotency retention has elapsed.
-    const rejected = error instanceof EmailDeliveryRejectedError && [400,401,403,404,405,413,415,422,429].includes(error.status);
-    await db.prepare("UPDATE email_deliveries SET status=?,error_message=? WHERE id=? AND status='SENDING'")
-      .bind(rejected ? "FAILED" : "SENDING",rejected ? error.message : "Delivery unconfirmed. Verify the provider before any manual retry.",delivery.id).run();
-    return rejected ? "failed" : "unconfirmed";
-  }
-}
-
-const groupByTeacher = (rows: MissingNoteLesson[]) => {
-  const teachers = new Map<string, MissingNoteLesson[]>();
-  for (const row of rows) teachers.set(row.teacher_id, [...(teachers.get(row.teacher_id) ?? []), row]);
-  return teachers;
-};
-
-/** Runs through the existing reminder cron/transport/ledger, never an HTTP action. */
-export async function processMonthlyNoteReminders(db: ApplicationDatabase, configuration: EmailConfiguration, now = new Date()) {
-  const period = monthlyNotePeriod(now);
-  const counts = { sent: 0, failed: 0, unconfirmed: 0 };
-  if (!period) return counts;
-  // Use the saved actual Teacher, with legacy occurrence/class fallback only
-  // when absent. Do not email every current Teaching Team member for one lesson.
-  const rows = await db.prepare(`SELECT t.id AS teacher_id,t.english_name AS teacher_name,btrim(t.email) AS teacher_email,
-    c.name AS class_name,li.lesson_date::text,li.start_time::text,li.end_time::text
-    FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id
-    JOIN teachers t ON t.id=COALESCE(s.teacher_id,li.substitute_teacher_id,li.teacher_id,c.teacher_id)
-    WHERE s.status='CLOSED' AND li.status='COMPLETED' AND li.lesson_date>=?::date AND li.lesson_date<?::date
-      AND COALESCE(s.lesson_note,'') !~ '[^[:space:]]'
-      AND t.status='ACTIVE' AND btrim(t.email) ~ '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'
-      AND c.status IN ('ACTIVE','ARCHIVED','REMOVED')
-      AND NOT EXISTS(SELECT 1 FROM recovery_snapshots r WHERE r.entity_type='CLASS' AND r.entity_id=c.id AND r.snapshot_version=3 AND r.restore_status IN ('AVAILABLE','RESTORING') AND c.status='ARCHIVED')
-      AND (c.teacher_id=t.id OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=t.id))
-    ORDER BY t.id,li.lesson_date,li.start_time,c.name,li.id`).bind(period.start,period.end).all<MissingNoteLesson>();
-  for (const [teacherId, lessons] of groupByTeacher(rows.results)) {
-    const teacher = lessons[0];
-    const outcome = await deliverNoteSummary(db, configuration, now, {
-      key: `teacher:${teacherId}:missing-notes:${period.month}`, reminderType: MONTHLY_NOTE_REMINDER, teacherId,
-      email: teacher.teacher_email, scheduledFor: period.scheduledFor,
-      message: monthlyNoteMessage(teacher.teacher_name, period.month, lessons, configuration.baseUrl),
-      idempotencyKey: `missing-lesson-notes/${teacherId}/${period.month}`,
-    });
-    if (outcome !== "skipped") counts[outcome]++;
-  }
-  return counts;
+  return { sent, failed };
 }

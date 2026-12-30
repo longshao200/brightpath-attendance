@@ -17,7 +17,7 @@ export const noReplacement = `NOT EXISTS (SELECT 1 FROM lesson_instances repl WH
   AND NOT EXISTS (SELECT 1 FROM zoom_booking_requests req WHERE req.lesson_type='REPLACEMENT' AND req.status='PENDING'
     AND (req.original_lesson_id=li.id OR (req.original_lesson_id IS NULL AND req.class_id=li.class_id AND req.original_occurrence_date=li.lesson_date)))
   AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.id='zoom-restored-provider:'||li.id)`;
-export const loanRules = `li.status='ACTIVE' AND li.substitute_teacher_id IS NULL
+export const loanRules = `li.status='ACTIVE'
   AND (li.platform_type IS NULL OR li.platform_type='ZOOM')
   AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id)
   AND ${noReplacement}`;

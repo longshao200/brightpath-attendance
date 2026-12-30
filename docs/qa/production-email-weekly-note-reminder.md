@@ -48,7 +48,9 @@ the first three.
 ## Task B: weekly reminder
 
 > Cancelled by the owner on 2026-12-28. The weekly email code was removed. The
-> monthly reminder is unchanged. Migration 0037 and existing
+> monthly missing Lesson Note email was cancelled by the owner on 2026-12-31 and
+> its code removed too. Class reminders (30 and 5 minutes before class, 5 minutes
+> before the end) are unchanged. Migration 0037 and existing
 > `email_deliveries` rows stay. The text below and QA step 4's weekly part are
 > history only.
 

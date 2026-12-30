@@ -649,9 +649,8 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
         // these dates own their occurrence and block. An Extra and a booked
         // Replacement are moved back after the PATCH (below). A cancelled lesson
         // and a Replacement's original do not block: their day is removed again.
-        // Dates after the last one are not on Zoom and never block. A substitute
-        // changes no Zoom occurrence. Lessons retired by a schedule edit (End
-        // Date, removed slot) do not block.
+        // Dates after the last one are not on Zoom and never block. Lessons
+        // retired by a schedule edit (End Date, removed slot) do not block.
         const placeholders = ids.map(()=>"?").join(",");
         const periodDates = plan.dates as string[], inPeriod = periodDates.map(()=>"?").join(",");
         const exceptions = periodDates.length ? await db.prepare(`SELECT 1 FROM lesson_instances li WHERE li.class_id=? AND li.class_slot_id IN (${placeholders})

@@ -6,7 +6,7 @@ import { lessonPlatformTypeSql } from '@/lib/lesson-platform.mjs';
 const PENDING_LINK_NOTE='The class is saved in BrightPath. The Zoom meeting link will appear in BrightPath once it is ready.';
 
 /** Every ACTIVE Teacher of the booking's Class (main Teacher, Class Teachers and the booked Teacher) who has an
- * ACTIVE Teacher account, one account per Teacher. Substitutes are occurrence-specific and are not included.
+ * ACTIVE Teacher account, one account per Teacher. A saved legacy Substitute is not included.
  * Owner decision 2026-12-09: Zoom approval and rejection notices go to the whole Class, not only the requester. */
 async function classTeacherRecipients(db: ApplicationDatabase, classId: unknown, bookedTeacherId: unknown) {
   const rows=await db.prepare(`SELECT t.id AS teacher_id,t.english_name,t.email,MIN(a.id) AS account_id

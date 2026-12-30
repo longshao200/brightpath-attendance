@@ -117,7 +117,6 @@ function v2RelationshipStatements(db: ReturnType<typeof getDb>, classId: string,
   for (const slot of slots) {
     if (slot.assignmentMode === "TEAM") statements.push(db.prepare(`UPDATE lesson_instances SET teacher_id=NULL,updated_at=CURRENT_TIMESTAMP
       WHERE class_id=? AND class_slot_id=? AND type='REGULAR' AND status='ACTIVE' AND lesson_date>=?
-        AND substitute_teacher_id IS NULL
         AND EXISTS (SELECT 1 FROM class_weekly_slots ws WHERE ws.id=lesson_instances.class_slot_id AND ws.assignment_mode!='TEAM')
         AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))`)
       .bind(classId,slot.id,malaysiaNow().date));
@@ -1914,7 +1913,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
             defer:typeof waitUntil==='function'?(work:Promise<unknown>)=>waitUntil(work):undefined,
           });
         }
-        const requestedOccurrence = occurrenceId ? await db.prepare("SELECT id,class_id,class_slot_id,teacher_id,substitute_teacher_id,type,status,lesson_date,start_time,end_time,replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string,unknown>>() : null;
+        const requestedOccurrence = occurrenceId ? await db.prepare("SELECT id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,replaces_lesson_id FROM lesson_instances WHERE id=? LIMIT 1").bind(occurrenceId).first<Record<string,unknown>>() : null;
         if (occurrenceId) {
           if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user,occurrenceId);
           const occurrence = requestedOccurrence;
@@ -1962,10 +1961,10 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
               if (extraConflict && "error" in extraConflict) return Response.json(extraConflict, { status: 409 });
               const authorized = async () => { try { await ensureClassAccess(user, classId); if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, occurrenceId); return true; } catch { return false; } };
               const commit = recurringExtraCommitGuard(extra);
-              const guard = `id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND COALESCE(teacher_id,'')=? AND COALESCE(substitute_teacher_id,'')=?
+              const guard = `id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND COALESCE(teacher_id,'')=?
                 AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id)
                 AND ${commit.sql}`;
-              const guardValues = [occurrenceId, classId, occurrence.teacher_id ?? "", occurrence.substitute_teacher_id ?? "", ...commit.values];
+              const guardValues = [occurrenceId, classId, occurrence.teacher_id ?? "", ...commit.values];
               let unchanged = false;
               try {
                 // Same account-qualified Zoom series lock, read-only provider verification and commit-time
@@ -2097,10 +2096,10 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           const attendanceConflict = await lessonCancellationConflict(occurrenceId);
           if (attendanceConflict && "error" in attendanceConflict) return Response.json(attendanceConflict, { status: 409 });
           const cancellationStatement = db.prepare(`UPDATE lesson_instances SET status='CANCELLED',reason=?,updated_at=CURRENT_TIMESTAMP
-            WHERE id=? AND status='ACTIVE' AND COALESCE(teacher_id,'')=? AND COALESCE(substitute_teacher_id,'')=?
+            WHERE id=? AND status='ACTIVE' AND COALESCE(teacher_id,'')=?
               AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id AND ats.status IN ('OPEN','CLOSED'))
               AND (?=0 OR (class_id=? AND COALESCE(class_slot_id,'')=? AND COALESCE(replaces_lesson_id,'')=? AND lesson_date=? AND start_time=? AND end_time=?))`)
-            .bind(reason,occurrenceId,occurrence.teacher_id ?? "",occurrence.substitute_teacher_id ?? "",replacementIsZoom?1:0,classId,occurrence.class_slot_id??'',occurrence.replaces_lesson_id??'',occurrence.lesson_date,occurrence.start_time,occurrence.end_time);
+            .bind(reason,occurrenceId,occurrence.teacher_id ?? "",replacementIsZoom?1:0,classId,occurrence.class_slot_id??'',occurrence.replaces_lesson_id??'',occurrence.lesson_date,occurrence.start_time,occurrence.end_time);
           const statements = [cancellationStatement];
           let restoredProviderCleanup;
           try{restoredProviderCleanup=await cancelRestoredZoomProvider(occurrenceId);}catch{return Response.json({error:'The restored Zoom meeting could not be cancelled. The lesson remains active.',code:'ZOOM_OCCURRENCE_CANCEL_FAILED'},{status:502});}
@@ -2447,10 +2446,10 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           ? db.prepare(`INSERT INTO attendance_sessions (id, lesson_instance_id, class_id, teacher_id, qr_token_hash, qr_access_code, status, expires_at)
               SELECT ?,?,?,?,?,?,'OPEN',? FROM lesson_instances li JOIN classes c ON c.id=li.class_id
               WHERE li.id=? AND li.class_id=? AND li.status='ACTIVE' AND c.status='ACTIVE'
-                AND COALESCE(li.teacher_id,'')=? AND COALESCE(li.substitute_teacher_id,'')=?
+                AND COALESCE(li.teacher_id,'')=?
                 AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))
               ON CONFLICT(lesson_instance_id) DO NOTHING`)
-            .bind(sessionId, lessonId, classId, actualTeacherId, await sha256(qrToken), qrToken, expiry, lessonId, classId, classRow.teacher_id ?? "", classRow.substitute_teacher_id ?? "",user.role,user.teacherId,user.teacherId)
+            .bind(sessionId, lessonId, classId, actualTeacherId, await sha256(qrToken), qrToken, expiry, lessonId, classId, classRow.teacher_id ?? "",user.role,user.teacherId,user.teacherId)
           : db.prepare("INSERT INTO attendance_sessions (id, lesson_instance_id, class_id, teacher_id, qr_token_hash, qr_access_code, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?)").bind(sessionId, lessonId, classId, actualTeacherId, await sha256(qrToken), qrToken, expiry);
         const statements = [sessionInsert,
           db.prepare(`INSERT INTO audit_logs (id,account_id,action,entity_type,entity_id,metadata)

@@ -312,14 +312,14 @@ test('two overlapping processors can issue just one outbound PATCH',async t=>{
   assert.equal(h.writes.length,1);assert.equal(h.receipt().loan.status,'ON_LOAN');
 });
 
-test('pending Replacement, substitute, Attendance and cancelled sources are skipped',async t=>{
+test('pending Replacement, Attendance and cancelled sources are skipped; a legacy Substitute value does not matter',async t=>{
   const h=fixture(t);
   for(const day of ['16','17','18','19','20'])h.regular(day);
   h.sql.exec(`
     INSERT INTO zoom_booking_requests(id,lesson_type,status,original_lesson_id) VALUES('pending','REPLACEMENT','PENDING','16-09');
-    UPDATE lesson_instances SET substitute_teacher_id='other' WHERE id='17-09';
-    INSERT INTO attendance_sessions VALUES('18-09','c','OPEN');
+    INSERT INTO attendance_sessions VALUES('17-09','c','OPEN'),('18-09','c','OPEN');
     UPDATE lesson_instances SET status='CANCELLED' WHERE id='19-09';
+    UPDATE lesson_instances SET substitute_teacher_id='other' WHERE id='20-09';
   `);
   await h.approve();await h.process();assert.equal(h.writes[0].occurrenceId,'20-09');
 });
