@@ -1365,12 +1365,18 @@ for (const postgres of [false,true]) test(`Permanent Remove moves the Extra back
   assert.deepEqual(meeting.movedLessons ?? [],[]);
   assert.deepEqual(meeting.weeklySchedules.map(row => row.startTime).sort(),["09:00","14:00"]);
   const draft = constructZoomClassPrefill(meeting,() => crypto.randomUUID());
+  // Exercise both possible import orders regardless of the current weekday.
+  draft.weeklySlots.sort((a,b) => (postgres ? -1 : 1) * a.startTime.localeCompare(b.startTime));
   draft.teacherIds = ["qa-ngck"]; draft.weeklySlots.forEach(slot => { slot.teacherIds = ["qa-ngck"]; });
   const added = await add({action:"add_class",...draft,subject:"Math",startDate:draft.weeklySlots[0].startDate,calendarSyncEnabled:false});
   assert.equal(added.status,201,JSON.stringify(added.body));
   assert.equal(added.body.zoomSync,"MATCHED",JSON.stringify(added.body.zoomSync));
   assert.equal((await h.exec("SELECT id FROM audit_logs WHERE id LIKE 'zoom-extra-occurrence:ZOOM_ACCOUNT_1:5151:%'")).results.length,0);
+  // The non-anchor slot's later occurrences are aligned by the worker after save.
+  await k.runWorker();
   assert.equal(k.at(k.sourceDate,"09:00").length,1);
+  assert.equal(k.at(k.sourceDate,"14:00").length,0);
+  assert.equal(k.at(h.deps.addDays(k.second,7*10),"14:00").length,1);
 });
 
 test("Permanent Remove moves a Replacement back to the lesson it replaced", async t => {
