@@ -278,3 +278,43 @@ for (const type of ['EXTRA','REPLACEMENT']) test(`reported 14 Oct 06:00–07:00 
  assert.deepEqual(h.calls,[]);assert.equal(h.sqlite.prepare('SELECT COUNT(*) AS count FROM zoom_booking_requests').get().count,0);
  assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS count FROM lesson_instances WHERE type IN ('EXTRA','REPLACEMENT')").get().count,0);
 });
+// Two Weekly Slots of one Class can share one Zoom meeting. Only the first is
+// saved on zoom_class_mappings; the second points at it with a zoom-series alias.
+function sharedSecondSlot(h, meetingId = '9202', account = h.account) {
+  h.sqlite.exec(`INSERT INTO class_weekly_slots(id,class_id,weekday,start_date,start_time,end_time,platform_type,assignment_mode,status)
+    SELECT 'qa-slot-2',class_id,2,start_date,'06:25:00','07:25:00','ZOOM',assignment_mode,'ACTIVE' FROM class_weekly_slots WHERE id='qa-slot'`);
+  h.sqlite.prepare("INSERT INTO class_slot_provider_mappings(id,slot_id,provider,status,provider_account_key,external_resource_id) VALUES ('second','qa-slot-2','ZOOM','ACTIVE',?,?)")
+    .run(account, `zoom-series:${meetingId}:slot:qa-slot-2`);
+}
+const slotRows = (items, slot) => items.filter(item => item.type === 'REGULAR' && item.class_slot_id === slot);
+for (const saved of [false, true]) test(`a Weekly Slot sharing its Class meeting lists that meeting ${saved ? 'on a saved lesson' : 'before the lesson is saved'}`, async t => {
+  const h = harness(t); sharedSecondSlot(h);
+  const first = slotRows(await h.items(), 'qa-slot')[0], tuesday = slotRows(await h.items(), 'qa-slot-2')[0].lesson_date;
+  if (saved) h.sqlite.prepare("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time) VALUES('shared-lesson','qa-class','qa-slot-2','alice','REGULAR','ACTIVE',?,'06:25','07:25')").run(tuesday);
+  for (const actor of [h.admin, h.teacher('alice')]) {
+    h.user(actor);
+    const items = await h.items(), second = slotRows(items, 'qa-slot-2');
+    assert.equal(second.length, 1); assert.equal(slotRows(items, 'qa-slot').length, 1);
+    assert.equal(second[0].zoom_meeting_id, '9202'); assert.equal(second[0].provider_account_key, h.account);
+    assert.equal(slotRows(items, 'qa-slot')[0].zoom_meeting_id, first.zoom_meeting_id);
+    assert.equal(second[0].occurrence_id, saved ? 'shared-lesson' : null);
+  }
+  const link = await (await h.post({ action: 'meeting_link', classId: 'qa-class', classSlotId: 'qa-slot-2', occurrenceId: saved ? 'shared-lesson' : null, lessonDate: tuesday, type: 'REGULAR' })).json();
+  assert.equal(link.status, 'AVAILABLE'); assert.match(link.meetingUrl, /\/j\/9202/);
+  assert.ok(h.calls.every(call => call.method === 'GET' || call.path === '/oauth/token'));
+});
+test('a shared Weekly Slot never lists a meeting of another account, another Class or an unlinked mapping', async t => {
+  const h = harness(t); sharedSecondSlot(h, '9202', 'ZOOM_ACCOUNT_1');
+  const listed = async () => { const rows = slotRows(await h.items(), 'qa-slot-2'); assert.equal(rows.length, 1); return rows[0].zoom_meeting_id ?? null; };
+  assert.equal(await listed(), null);
+  h.sqlite.prepare("UPDATE class_slot_provider_mappings SET provider_account_key=? WHERE id='second'").run(h.account);
+  assert.equal(await listed(), '9202');
+  h.sqlite.exec("UPDATE zoom_class_mappings SET class_id='other-class'"); assert.equal(await listed(), null);
+  h.sqlite.exec("UPDATE zoom_class_mappings SET class_id='qa-class',disposition='IGNORED'"); assert.equal(await listed(), null);
+});
+test('a shared Weekly Slot with an older direct mapping still lists once, on the shared meeting', async t => {
+  const h = harness(t); sharedSecondSlot(h);
+  h.sqlite.prepare("INSERT INTO zoom_class_mappings VALUES ('qa-class','qa-slot-2',?,'7777','licensed-fixture-host','LINKED','MATCHED')").run(h.account);
+  const tuesday = slotRows(await h.items(), 'qa-slot-2');
+  assert.equal(tuesday.length, 1); assert.equal(tuesday[0].zoom_meeting_id, '9202');
+});
