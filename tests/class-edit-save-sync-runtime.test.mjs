@@ -128,5 +128,10 @@ for (const calendarSyncEnabled of [true, false]) test(`Edit Class with Calendar 
   assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='old-weekday'").get().status, 'CANCELLED');
   const synced = h.sqlite.prepare("SELECT count(*) AS n FROM lesson_calendar_links WHERE sync_status='SYNCED'").get().n;
   if (calendarSyncEnabled) { assert.ok(cleaned.includes('old-weekday')); assert.equal(synced, 8); }
-  else { assert.equal(cleaned.length, 8); assert.equal(synced, 0); }
+  else {
+    const current = h.sqlite.prepare("SELECT id FROM lesson_instances WHERE class_slot_id='qa-slot' AND type='REGULAR' AND status='ACTIVE' AND lesson_date>=?").all(body.startDate);
+    assert.equal(current.length, 8);
+    assert.deepEqual([...cleaned].sort(), ['old-weekday', ...current.map(row => row.id)].sort());
+    assert.equal(synced, 0);
+  }
 });

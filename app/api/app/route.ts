@@ -1392,7 +1392,10 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         const materialized = await materializeFutureRegularLessons(db, classId, malaysiaNow().date, 8);
         const materializationCompletedAt = performance.now();
         // Calendar is an external projection, not part of the authoritative Class write.
-        deferClassCalendarSync(calendarSyncEnabled ? materialized.lessonIds : [], "edit_class", calendarSyncEnabled ? materialized.removedIds : materialized.lessonIds);
+        const resetIds = calendarSyncEnabled
+          ? materialized.removedIds
+          : [...materialized.removedIds, ...materialized.lessonIds];
+        deferClassCalendarSync(calendarSyncEnabled ? materialized.lessonIds : [], "edit_class", resetIds);
         const savedClass = await db.prepare(`SELECT c.*, t.english_name AS teacher_name,
           EXISTS(SELECT 1 FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE') AS teacher_calendar_connected,
           COALESCE((SELECT tc.calendar_sync_default_enabled FROM teacher_calendar_connections tc WHERE tc.teacher_id=c.teacher_id AND tc.provider='GOOGLE' LIMIT 1),0) AS teacher_calendar_sync_default_enabled,
