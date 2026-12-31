@@ -2,7 +2,7 @@
   "sourceSha": "e10d617721ff4ca16cdc4e4d77ce2b8bcfcff8bc",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    1008377.256672,
+    967951.472704,
     972677.6520129998
   ],
   "timingsMs": {
@@ -16,7 +16,6 @@
     "tests/student-bulk-removal-runtime.test.mjs": 46439.187843,
     "tests/zoom-extra-recurring.test.mjs": 45598.928385,
     "tests/zoom-booking-email.test.mjs": 44213.483085,
-    "tests/zoom-migration-center.test.mjs": 40425.783968,
     "tests/qr-replacement-identity.test.mjs": 39567.48298,
     "tests/zoom-regular-restore-v2-guard.test.mjs": 39347.241842,
     "tests/attendance-all-marked-grace.test.mjs": 37980.203735,
@@ -426,7 +425,6 @@
       "tests/zoom-import-released-meeting.test.mjs",
       "tests/zoom-lifecycle-sync-stabilization.test.mjs",
       "tests/zoom-local-removal-reimport-runtime.test.mjs",
-      "tests/zoom-migration-center.test.mjs",
       "tests/zoom-phase4-schema-foundation.test.mjs",
       "tests/zoom-recovery-deadline-runtime.test.mjs",
       "tests/zoom-regular-restore-v2-guard.test.mjs",

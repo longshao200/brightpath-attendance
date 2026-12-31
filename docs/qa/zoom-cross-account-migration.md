@@ -20,13 +20,13 @@ BrightPath is the source of truth for the schedule.
 
 | Operation | Path | Provider writes |
 | --- | --- | --- |
-| Switch Zoom Account (Class Save, Retry, Migration Center) | One Copy & Switch engine (`migrateZoomClassAccount`). Create or reuse the receipt's target meeting from the saved schedule, verify identity, switch the mapping in one guarded transaction | One POST per receipt, never a PATCH. Schedule differences become `scheduleWarning` |
+| Switch Zoom Account (Class Save, Retry) | One Copy & Switch engine (`migrateZoomClassAccount`). Create or reuse the receipt's target meeting from the saved schedule, verify identity, switch the mapping in one guarded transaction | One POST per receipt, never a PATCH. Schedule differences become `scheduleWarning` |
 | Edit Date/Time | PATCH the linked meeting, read it back, verify identity and schedule (`zoomScheduleIssues`, duration via `resolveZoomMeetingDuration`) | PATCH on the same Meeting ID; a mismatch fails and keeps the mapping |
 | Switch Account + Edit Time | The Class save is written first, so the target is created from the latest saved schedule | One POST, no PATCH |
 | Import from Zoom | Unchanged: reuses the exact account + meeting ID | None |
 | Pilot host recovery (`RECOVER_HOST`) | Unchanged and strict: a schedule difference blocks the commit | Unchanged |
 
-Removed: the Class Save migration mode that PATCHed the new meeting on a schedule mismatch (`update_new_meeting` step) and the separate `identityOnly` Copy & Switch flag. Class Save and Migration Center now run the same path.
+Removed: the Class Save migration mode that PATCHed the new meeting on a schedule mismatch (`update_new_meeting` step) and the separate `identityOnly` Copy & Switch flag. Class Save and Retry run the same path. The temporary Zoom Migration Center that also used it was removed on 2026-12-31.
 
 If a receipt created its target before a later time edit (for example, read-back failed, then the time was edited and saved), the retry reuses that meeting and reports the start time as a warning. It does not create a second meeting or PATCH it. A later Edit Date/Time save updates it through the normal PATCH path.
 
