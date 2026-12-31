@@ -2170,8 +2170,8 @@
       "todo": 0
     },
     "tests/zoom-replacement-original-cleanup.test.mjs": {
-      "tests": 42,
-      "passed": 42,
+      "tests": 45,
+      "passed": 45,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
