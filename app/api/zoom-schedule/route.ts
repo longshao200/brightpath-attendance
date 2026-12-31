@@ -463,7 +463,9 @@ async function handlePost(request: Request) {
       }
       if(occurrenceId){
         const target=await db.prepare("SELECT id,class_id,class_slot_id,type,lesson_date,start_time,end_time FROM lesson_instances WHERE id=? AND class_id=? AND status='ACTIVE' AND type=? AND lesson_date=? AND (?!='REGULAR' OR class_slot_id=? OR (class_slot_id IS NULL AND ? IS NULL))").bind(occurrenceId,classId,type,lessonDate,type,classSlotId||null,classSlotId||null).first<Row>();
-        if(target){const projected=(await restoredZoomLessonProjection([target]))[0];if(projected.zoom_restore_state)resource=projected;}
+        // A recurring Replacement is recognised by its booked account and meeting; its saved pointer holds the verified host.
+        const booked=type==='REPLACEMENT'&&resource?.provider_meeting_kind==='RECURRING'?{provider_account_key:resource.provider_account_key,zoom_meeting_id:resource.zoom_meeting_id}:{};
+        if(target){const projected=(await restoredZoomLessonProjection([{...target,...booked}]))[0];if(projected.zoom_restore_state)resource=projected;}
       }
       if (!resource?.provider_account_key || !/^\d+$/.test(String(resource.zoom_meeting_id ?? ""))) return Response.json({ meetingUrl: null, status: "UNAVAILABLE" });
       try {

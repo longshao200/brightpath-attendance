@@ -159,3 +159,24 @@ test('concurrent Admin direct submissions resume the one registered operation',a
  await Promise.all([book(f),book(f),book(f)]);h.hook(null);
  assert.equal((await retry(f)).body.status,'BOOKED');assert.equal(posts(h).length,1);assert.equal(deletes(h).length,1);assert.equal((await h.exec('SELECT COUNT(*) AS n FROM lesson_instances WHERE replaces_lesson_id=?',[f.originalId])).results[0].n,1);
 });
+
+// Host-verified accounts keep a one-off booking's host in the booking receipt and a
+// recurring Replacement's host in its saved lesson pointer. The link must read the right one.
+const link=(h,f,lessonId,user='ngck')=>h.call(user,'zoom-schedule',{action:'meeting_link',type:'REPLACEMENT',classId:f.classId,classSlotId:f.slotId,bookingId:f.body.bookingId,occurrenceId:lessonId,lessonDate:f.body.lessonDate});
+for(const postgres of [false,true])test(`${postgres?'PostgreSQL':'SQLite'} approved recurring Replacement on a host-verified account opens its Class meeting and still refuses another host`,async t=>{
+ const f=await setup(t,{postgres,source:'imported',account:'ZOOM_ACCOUNT_4'}),{h}=f;f.body.providerAccountKey=f.account;
+ const r=await book(f,true);assert.equal(r.body.status,'BOOKED',JSON.stringify(r));
+ const saved=await state(h,f.body.bookingId);assert.equal(saved.provider_meeting_kind,'RECURRING');assert.equal(String(saved.provider_meeting_id),f.meetingId);
+ const meeting=h.meetings.get(`${f.account}:${f.meetingId}`);h.calls.length=0;
+ for(const user of ['ngck','qa-admin'])assert.deepEqual(await link(h,f,r.body.lessonId,user),{status:200,body:{meetingUrl:meeting.join_url,status:'AVAILABLE'}});
+ assert.equal((await link(h,f,r.body.lessonId,'qa-outsider')).status,404);
+ assert.ok(h.calls.length&&h.calls.every(c=>c.method==='GET'));
+ meeting.host_id='another-host';assert.deepEqual((await link(h,f,r.body.lessonId)).body,{meetingUrl:null,status:'UNAVAILABLE'});
+});
+test('approved one-off Replacement on a host-verified account keeps using its booking receipt',async t=>{
+ const f=await setup(t),{h}=f;f.body.providerAccountKey='ZOOM_ACCOUNT_4';
+ const r=await book(f,true);assert.equal(r.body.status,'BOOKED',JSON.stringify(r));
+ const saved=await state(h,f.body.bookingId),meeting=h.meetings.get(`ZOOM_ACCOUNT_4:${saved.provider_meeting_id}`);assert.notEqual(saved.provider_meeting_kind,'RECURRING');
+ assert.deepEqual((await link(h,f,r.body.lessonId)).body,{meetingUrl:meeting.join_url,status:'AVAILABLE'});
+ meeting.host_id='another-host';assert.deepEqual((await link(h,f,r.body.lessonId)).body,{meetingUrl:null,status:'UNAVAILABLE'});
+});
