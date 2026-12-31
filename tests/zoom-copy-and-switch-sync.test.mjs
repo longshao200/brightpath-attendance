@@ -5,7 +5,7 @@ import { zoomAccountMigrationId } from '../lib/zoom-account-migration.mjs';
 import { classSaveNotice, completeSavedClassZoomSync, zoomSyncNotice } from '../lib/class-save-feedback.mjs';
 
 // Strict Zoom Identity + Simple Schedule Sync. BrightPath owns the schedule.
-// - Switch Zoom Account (Class Save, Retry, Migration Center) is Copy & Switch:
+// - Switch Zoom Account (Class Save, Retry) is Copy & Switch:
 //   create or reuse the target meeting from the saved schedule, verify its
 //   identity (account + resolved host + meeting ID + operation marker), switch
 //   the mapping. Schedule differences are a non-blocking warning, never PATCHed.

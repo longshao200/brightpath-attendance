@@ -1842,8 +1842,8 @@
       "todo": 0
     },
     "tests/zoom-cross-account-migration.test.mjs": {
-      "tests": 19,
-      "passed": 19,
+      "tests": 24,
+      "passed": 24,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2060,14 +2060,6 @@
     "tests/zoom-local-removal-reimport-runtime.test.mjs": {
       "tests": 6,
       "passed": 6,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/zoom-migration-center.test.mjs": {
-      "tests": 29,
-      "passed": 29,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
