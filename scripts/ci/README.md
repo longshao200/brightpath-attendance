@@ -57,6 +57,7 @@ Then raised by hand: `tests/zoom-lifecycle-v3.test.mjs` from 54/54 to 63/63 and 
 `tests/zoom-class-leaves-and-returns.test.mjs` (6/6) was then added by hand to the second shard for a Class that leaves Zoom and returns, measured locally: all pass, no skips; no rebalance or other count changed.
 `tests/attendance-correction-provenance.test.mjs` was then raised by hand from 5/5 to 9/9 (a Teacher confirming a QR check-in), measured locally with Linux Node: all pass, no skips; no rebalance or other count changed.
 `tests/monthly-lesson-note-reminders.test.mjs` (11/11) was then removed from shard 1 with the monthly missing Lesson Note email (owner decision 2026-12-31); `tests/weekly-lesson-note-reminders.test.mjs` checks that neither email is sent; no rebalance or other count/skip changes.
+`tests/class-edit-save-sync-runtime.test.mjs` was then raised by hand from 9/9 to 11/11 (Edit Class cleans up old Google events with a date PostgreSQL accepts), measured locally with Linux Node: all pass, no skips; no rebalance or other count/skip changes.
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
 

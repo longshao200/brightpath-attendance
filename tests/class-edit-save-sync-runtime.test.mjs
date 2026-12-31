@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 import { fixture, route, between } from './support/attendance-integrity-runtime.mjs';
 import { compile } from './support/route-runtime.mjs';
@@ -11,7 +12,7 @@ const materializerSource = await readFile(new URL('../lib/regular-lesson-materia
 const strip = source => source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 const body = { action: 'edit_class', classId: 'qa-class', name: '2026 S1/2/3 高中数学', subject: 'Math', startDate: '2026-10-11', teacherIds: ['alice'], calendarSyncEnabled: true,
   weeklySlots: [{ id: 'qa-slot', weekday: 0, startDate: '2026-10-11', startTime: '10:00', endTime: '11:00', assignmentMode: 'FIXED', teacherIds: ['alice'], platformType: 'ZOOM', providerAccountKey: 'ZOOM_ACCOUNT_2' }] };
-function harness(t, zoomStatus = 'MATCHED', calendarStatus = 'SYNCED', connected = true) {
+function harness(t, zoomStatus = 'MATCHED', calendarStatus = 'SYNCED', connected = true, cleanup = async () => ({status: 'SKIPPED'})) {
   const h = fixture(t); const tasks = []; let zoomCalls = 0; let actor = h.admin;
   h.sqlite.exec(`CREATE TABLE teacher_calendar_connections(teacher_id TEXT,provider TEXT,calendar_sync_default_enabled INTEGER);
     INSERT INTO class_slot_provider_mappings VALUES ('mapping','qa-slot','ZOOM','ZOOM_ACCOUNT_2','12345','ACTIVE',NULL,NULL);
@@ -20,7 +21,7 @@ function harness(t, zoomStatus = 'MATCHED', calendarStatus = 'SYNCED', connected
   if (connected) h.sqlite.exec("INSERT INTO teacher_calendar_connections VALUES ('alice','GOOGLE',1)");
   const deps = { ...h.deps, requireUser: async () => actor, env: {}, weekdayFromCalendarDate, ZOOM_PROVIDER_ACCOUNTS,
     waitUntil: task => tasks.push(task), deterministicRegularLessonId, futureRegularDates,
-    deleteFutureRegularGoogleEvent: async () => ({status: 'SKIPPED'}),
+    deleteFutureRegularGoogleEvent: cleanup,
     syncLessonToGoogle: async lessonId => {
       await h.db.prepare("INSERT INTO lesson_calendar_links(id,lesson_instance_id,teacher_id,provider,sync_status) VALUES (?,?,?,'GOOGLE',?)").bind(`calendar:${lessonId}`, lessonId, 'alice', calendarStatus).run();
       return {status: calendarStatus};
@@ -107,4 +108,25 @@ test('authoritative refresh retains failed Calendar status in Class Detail and s
   assert.equal(refreshed.class, row); assert.equal(refreshed.calendarSync,'FAILED');
   assert.equal(classSaveNotice(refreshed), 'Class saved.');
   assert.equal(reconcileSavedClassRefresh(saved, undefined), saved);
+});
+
+// SQLite accepts any text as a date, so the cleanup's start date is checked by PostgreSQL, as on staging.
+for (const calendarSyncEnabled of [true, false]) test(`Edit Class with Calendar sync ${calendarSyncEnabled ? 'on' : 'off'} cleans up old Google events using a date PostgreSQL accepts`, async t => {
+  const pg = new PGlite(); t.after(() => pg.close());
+  const cleaned = [];
+  const h = harness(t, 'MATCHED', 'SYNCED', true, async (lessonId, fromDate) => {
+    const {rows} = await pg.query("SELECT DATE '2026-10-08' >= $1::date AS included", [fromDate]);
+    assert.equal(rows[0].included, true); cleaned.push(lessonId);
+    return {status: 'SYNCED'};
+  });
+  // A future lesson on the old weekday (Thursday), which this save takes off the schedule.
+  const day = new Date(Date.now() + 7 * 86400000); day.setUTCDate(day.getUTCDate() + (11 - day.getUTCDay()) % 7);
+  h.sqlite.exec(`INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time)
+    VALUES ('old-weekday','qa-class','qa-slot','alice','REGULAR','ACTIVE','${day.toISOString().slice(0, 10)}','10:00','11:00')`);
+  const response = await h.request({...body, calendarSyncEnabled}); assert.equal(response.status, 200);
+  await Promise.all(h.tasks);
+  assert.equal(h.sqlite.prepare("SELECT status FROM lesson_instances WHERE id='old-weekday'").get().status, 'CANCELLED');
+  const synced = h.sqlite.prepare("SELECT count(*) AS n FROM lesson_calendar_links WHERE sync_status='SYNCED'").get().n;
+  if (calendarSyncEnabled) { assert.ok(cleaned.includes('old-weekday')); assert.equal(synced, 8); }
+  else { assert.equal(cleaned.length, 8); assert.equal(synced, 0); }
 });

@@ -199,7 +199,8 @@ function deferClassCalendarSync(lessonIds: string[], operation: "add_class" | "e
   const uniqueResetIds = [...new Set(resetIds)];
   if (!uniqueIds.length && !uniqueResetIds.length) return;
   const startedAt = performance.now();
-  waitUntil(Promise.all(uniqueResetIds.map(async (lessonId) => ({ lessonId, result: await deleteFutureRegularGoogleEvent(lessonId, "0000-01-01") })))
+  // PostgreSQL has no year 0: "0000-01-01" fails the cleanup and stops the sync that follows.
+  waitUntil(Promise.all(uniqueResetIds.map(async (lessonId) => ({ lessonId, result: await deleteFutureRegularGoogleEvent(lessonId, "0001-01-01") })))
     .then(async (cleanupResults) => {
       const failedResetIds = new Set(cleanupResults.filter(({ result }) => result.status === "FAILED").map(({ lessonId }) => lessonId));
       const summary = await syncRegularLessons(uniqueIds.filter((lessonId) => !failedResetIds.has(lessonId)));
