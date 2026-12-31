@@ -19,7 +19,6 @@ The manifest covers all 297 files, including lesson Platform overrides, Student 
 `tests/qr-restart-download.test.mjs` for restarted-lesson downloads and
 `tests/zoom-cross-account-migration.test.mjs` (added by hand from a measured local run: 13/13, no skips; raised by hand to 18/18 for the migrated-Class recovery cases; raised by hand to 19/19 for the Issue #373 Teacher authorization cases),
 `tests/zoom-account-4-migration.test.mjs` (added by hand to shard 1 from a measured local run: 15/15, no skips),
-`tests/zoom-migration-center.test.mjs` (added by hand to shard 0 from a measured local run: 18/18, no skips; updated to 24/24 for the Tarran recovery cases) and
 `tests/zoom-host-routing.test.mjs` (added to shard 1 from a measured local run: 8/8, no skips) and
 `tests/zoom-import-host-routing.test.mjs` (incrementally added to shard 1 from the measured Windows Node 24 run at `1d38d56`: 6/6, no skips, 55,282.958 ms; no full Linux rebalance or other count/skip changes) and
 `tests/qr-activation-cutoff.test.mjs` (incrementally added to shard 0 from the measured Windows Node 24 run at `c9477c8`: 13/13, no skips, 19,598.8903 ms; no full Linux rebalance or other count/skip changes) and
@@ -58,6 +57,7 @@ Then raised by hand: `tests/zoom-lifecycle-v3.test.mjs` from 54/54 to 63/63 and 
 `tests/attendance-correction-provenance.test.mjs` was then raised by hand from 5/5 to 9/9 (a Teacher confirming a QR check-in), measured locally with Linux Node: all pass, no skips; no rebalance or other count changed.
 `tests/monthly-lesson-note-reminders.test.mjs` (11/11) was then removed from shard 1 with the monthly missing Lesson Note email (owner decision 2026-12-31); `tests/weekly-lesson-note-reminders.test.mjs` checks that neither email is sent; no rebalance or other count/skip changes.
 `tests/class-edit-save-sync-runtime.test.mjs` was then raised by hand from 9/9 to 11/11 (Edit Class cleans up old Google events with a date PostgreSQL accepts), measured locally with Linux Node: all pass, no skips; no rebalance or other count/skip changes.
+`tests/zoom-migration-center.test.mjs` (29/29) was then removed from shard 0 with the temporary Zoom Migration Center (owner decision 2026-12-31), and `tests/zoom-cross-account-migration.test.mjs` raised by hand from 19/19 to 24/24 for the shared-engine checks kept from it, measured locally with Linux Node 22: all pass, no skips; no rebalance or other count/skip changes.
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
 

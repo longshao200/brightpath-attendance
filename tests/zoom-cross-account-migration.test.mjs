@@ -348,3 +348,64 @@ test('an existing migrated Class whose linked Account 3 meeting no longer verifi
   assert.deepEqual(await receipt(h, migrationId23), pending);
   assert.ok(h.meetings.has('ZOOM_ACCOUNT_2:6262'));
 });
+
+// Kept from the removed Zoom Migration Center: checks of the shared engine that had no Edit Class case.
+test('read-back with another meeting ID, marker, status or no join link never switches the Class; the same meeting then commits', async t => {
+  const h = await zoomRepairFixture(t);
+  assert.equal((await edit(h, {'qa-fixed-slot':'ZOOM_ACCOUNT_3'})).status, 200);
+  h.fail(call => call.account==='ZOOM_ACCOUNT_3' && call.method==='GET' && /^\/v2\/meetings\/\d+$/.test(call.path));
+  assert.equal((await sync(h, ['qa-fixed-slot'])).status, 502);
+  h.fail(null);
+  const { meetingId } = await receipt(h), key = `ZOOM_ACCOUNT_3:${meetingId}`, target = h.meetings.get(key);
+  for (const change of [{id:999}, {agenda:'another operation'}, {join_url:''}, {status:'deleted'}]) {
+    h.meetings.set(key, {...target, ...change});
+    assert.equal((await retry(h)).status, 502, JSON.stringify(change));
+    assert.equal((await mapping(h)).zoom_meeting_id, '5151');
+    assert.notEqual((await receipt(h)).phase, 'COMMITTED');
+  }
+  assert.equal(posts(h).length, 1); assert.equal(h.calls.some(call => call.method==='PATCH'), false);
+  h.meetings.set(key, target);
+  assert.equal((await retry(h)).status, 200);
+  assert.equal((await mapping(h)).zoom_meeting_id, meetingId); assert.equal(posts(h).length, 1);
+  assert.deepEqual(touchedOriginal(h), []);
+});
+
+for (const [name, match, answer, reason] of [
+  ['listing hosts', call => call.path==='/v2/users', {status:400,code:4711}, /\(step: list hosts on the target Zoom account; HTTP 400, Zoom code 4711\)/],
+  ['creating the meeting', call => call.method==='POST', {status:400,code:4711}, /\(step: create the new meeting; HTTP 400, Zoom code 4711\)/],
+  ['denied access', call => call.path==='/v2/users', {status:401,code:124}, /^Zoom denied access to the target account \(step: list hosts on the target Zoom account; HTTP 401, Zoom code 124\)/],
+]) test(`a Zoom rejection (${name}) names the step and code, leaves READY and creates nothing; Retry then creates one meeting`, async t => {
+  const h = await zoomRepairFixture(t);
+  assert.equal((await edit(h, {'qa-fixed-slot':'ZOOM_ACCOUNT_3'})).status, 200);
+  h.fail(call => call.account==='ZOOM_ACCOUNT_3' && match(call) && answer);
+  const failed = await sync(h, ['qa-fixed-slot']);
+  assert.equal(failed.status, 502);
+  assert.match(failed.body.zoomMigrations[0].failureReason, reason);
+  const state = await receipt(h);
+  assert.deepEqual([state.phase, state.hostId, state.meetingId], ['READY', undefined, undefined]);
+  assert.equal([...h.meetings.keys()].some(key => key.startsWith('ZOOM_ACCOUNT_3:')), false);
+  assert.equal((await mapping(h)).zoom_meeting_id, '5151');
+  h.fail(null);
+  assert.equal((await retry(h)).status, 200);
+  assert.equal([...h.meetings.keys()].filter(key => key.startsWith('ZOOM_ACCOUNT_3:')).length, 1);
+  assert.deepEqual(touchedOriginal(h), []);
+});
+
+test('a Class with two original meetings gets one receipt and one new meeting for each', async t => {
+  const h = await zoomRepairFixture(t);
+  // Two real meetings never share an ID; the fixture's sibling reuses 5151 on Account 2.
+  h.meetings.set('ZOOM_ACCOUNT_2:6262', {...structuredClone(h.meetings.get('ZOOM_ACCOUNT_2:5151')), id:6262, join_url:'https://zoom.us/j/6262?pwd=qa'});
+  h.meetings.delete('ZOOM_ACCOUNT_2:5151');
+  await h.exec("UPDATE zoom_class_mappings SET zoom_meeting_id='6262' WHERE class_slot_id='qa-zoom-sibling-slot'");
+  await h.exec("UPDATE class_slot_provider_mappings SET external_resource_id='6262' WHERE slot_id='qa-zoom-sibling-slot'");
+  const to = 'ZOOM_ACCOUNT_3', slotIds = ['qa-fixed-slot','qa-zoom-sibling-slot'];
+  const saved = await edit(h, Object.fromEntries(slotIds.map(id => [id, to])));
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const synced = await sync(h, slotIds);
+  assert.equal(synced.status, 200, JSON.stringify(synced.body));
+  assert.deepEqual(synced.body.zoomMigrations.map(row => [row.fromAccount,row.fromMeetingId,row.status]).sort(), [['ZOOM_ACCOUNT_1','5151','COMMITTED'],['ZOOM_ACCOUNT_2','6262','COMMITTED']]);
+  const created = [...h.meetings.keys()].filter(key => key.startsWith(`${to}:`));
+  assert.equal(created.length, 2);
+  assert.deepEqual((await Promise.all(slotIds.map(id => mapping(h, id)))).map(row => `${row.provider_account_key}:${row.zoom_meeting_id}`).sort(), created.sort());
+  assert.equal((await retry(h)).status, 200); assert.equal(posts(h).length, 2);
+});
