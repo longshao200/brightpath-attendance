@@ -69,7 +69,7 @@ test("turning Class auto sync off preserves materialized lessons and turning it 
   const editClass = appApi.slice(appApi.indexOf('case "edit_class"'), appApi.indexOf('case "void_empty_class_sessions"'));
   assert.match(editClass, /materializeFutureRegularLessons/);
   assert.match(editClass, /deferClassCalendarSync\(calendarSyncEnabled \? materialized\.lessonIds : \[\]/);
-  assert.match(editClass, /calendarSyncEnabled \? materialized\.removedIds : materialized\.lessonIds/);
+  assert.match(editClass, /calendarSyncEnabled\s*\? materialized\.removedIds\s*: \[\.\.\.materialized\.removedIds, \.\.\.materialized\.lessonIds\]/);
   assert.doesNotMatch(editClass, /UPDATE lesson_instances SET status='CANCELLED'/);
 });
 
