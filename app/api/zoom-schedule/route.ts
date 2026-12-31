@@ -50,6 +50,11 @@ function weekBounds(request: Request) {
   return { start, end: addDays(start, 6) };
 }
 
+/** LINKED Zoom meeting of one Weekly Slot: the meeting its zoom-series alias shares, otherwise its own direct mapping. Never both. */
+const slotMeetingJoin = (slotId: string, direct: string) => `LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND m.disposition='LINKED' AND (
+        (pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||${slotId} AND m.provider_account_key=pm.provider_account_key)
+        OR (${direct} AND COALESCE(pm.external_resource_id,'') NOT LIKE 'zoom-series:%'))`;
+
 async function scheduleRows(start: string, end: string, user: User, calendarMetadata = true) {
   const db = getDb();
   const v3=typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled();
@@ -68,7 +73,7 @@ async function scheduleRows(start: string, end: string, user: User, calendarMeta
       LEFT JOIN class_slot_teachers st ON st.slot_id=ws.id
       LEFT JOIN teachers wt ON wt.id=st.teacher_id
       LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
-      LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND m.class_slot_id=ws.id AND m.disposition='LINKED'
+      ${slotMeetingJoin('ws.id', 'm.class_slot_id=ws.id')}
       WHERE c.status='ACTIVE' AND (ws.id IS NOT NULL OR (c.platform_type='ZOOM' AND NOT EXISTS (SELECT 1 FROM class_weekly_slots any_ws WHERE any_ws.class_id=c.id AND any_ws.status='ACTIVE')))
       ORDER BY c.name,weekly_day,start_time`).bind(user.role,user.teacherId,user.teacherId,user.teacherId).all<Row>(),
     db.prepare(`SELECT li.id,li.id AS occurrence_id,li.class_id,li.class_slot_id,li.teacher_id,li.substitute_teacher_id,li.substitute_reason,li.type,li.status,li.lesson_date,li.start_time,li.end_time,li.original_occurrence_date,li.replaces_lesson_id,li.reason,li.calendar_sync_enabled,li.team_assignment,li.updated_at,li.created_at,
@@ -80,8 +85,8 @@ async function scheduleRows(start: string, end: string, user: User, calendarMeta
       booking.id AS booking_id,booking.status AS booking_status
       FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN teachers t ON t.id=li.teacher_id LEFT JOIN teachers st ON st.id=li.substitute_teacher_id
       LEFT JOIN attendance_sessions ats ON ats.lesson_instance_id=li.id
-      LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND (m.class_slot_id=li.class_slot_id OR (m.class_slot_id IS NULL AND li.class_slot_id IS NULL)) AND m.disposition='LINKED'
       LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=li.class_slot_id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
+      ${slotMeetingJoin('li.class_slot_id', '(m.class_slot_id=li.class_slot_id OR (m.class_slot_id IS NULL AND li.class_slot_id IS NULL))')}
       LEFT JOIN zoom_booking_requests booking ON booking.approved_lesson_id=li.id AND booking.status='BOOKED'
       WHERE c.status='ACTIVE' AND COALESCE(li.platform_type,(SELECT platform_type FROM class_weekly_slots WHERE id=li.class_slot_id AND class_id=c.id),c.platform_type)='ZOOM' AND ((li.lesson_date>=? AND li.lesson_date<=?) ${v3 ? "OR (li.original_occurrence_date>=? AND li.original_occurrence_date<=? AND li.type='REGULAR')" : ''}) ORDER BY li.lesson_date,li.start_time`).bind(...(v3?[start,end,start,end]:[start,end])).all<Row>(),
     db.prepare(`SELECT z.*,c.name AS class_name,c.subject,CASE WHEN z.team_assignment=1 THEN 'Teaching Team' ELSE t.english_name END AS teacher_name

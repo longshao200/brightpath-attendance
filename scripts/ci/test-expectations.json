@@ -1866,8 +1866,8 @@
       "todo": 0
     },
     "tests/zoom-evening-booking-runtime.test.mjs": {
-      "tests": 27,
-      "passed": 27,
+      "tests": 31,
+      "passed": 31,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
