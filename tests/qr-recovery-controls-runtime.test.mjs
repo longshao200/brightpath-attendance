@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -32,7 +33,7 @@ test('picker fits the visual viewport above an overlay keyboard and cleans up li
  globalThis.window={innerHeight:844,visualViewport:{height:340,offsetTop:20,addEventListener:(...v)=>added.push(v),removeEventListener:(...v)=>removed.push(v)},addEventListener:(...v)=>added.push(v),removeEventListener:(...v)=>removed.push(v)};
  try{const cleanup=h.effects.at(-1)();assert.deepEqual(panel.props.ref.current.style,{height:'324px',bottom:'484px'});assert.equal(added.length,3);cleanup();assert.equal(removed.length,3);}finally{globalThis.window=previous;}
 });
-const page=read('../app/page.tsx');
+const page=homePageSource();
 const recoverySource=page.slice(page.indexOf('function RecoveryCenter('),page.indexOf('\nfunction ',page.indexOf('function RecoveryCenter(')+1));
 const item=type=>({id:type,entityType:type,entityId:`qa-${type}`,summary:{name:`QA ${type}`},deletedAt:'2026-10-01',expiresAt:'2026-12-30',deletedBy:'QA Admin',restoreStatus:'AVAILABLE',calendarCleanupStatus:'NOT_REQUIRED'});
 function recovery(api){

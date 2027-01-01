@@ -1,11 +1,12 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { formatMalaysiaDateTime, formatMalaysiaTime } from "../lib/malaysia-date-time.ts";
 
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await homePageSource();
 const qrPage = await readFile(new URL("../app/qr/page.tsx", import.meta.url), "utf8");
-const appApi = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+const appApi = await appRouteSource();
 
 test("Live Attendance waits for and then derives counts from each authoritative roster", () => {
   assert.match(page, /const qrCheckedInCount = roster\.filter/);

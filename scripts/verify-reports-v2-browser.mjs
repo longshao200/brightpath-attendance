@@ -43,6 +43,7 @@ try{
  const server=createServer(async(req,res)=>{try{const url=new URL(req.url,`http://127.0.0.1:${server.address().port}`);
   if(url.pathname==='/bundle.js'){res.setHeader('content-type','application/javascript');res.end(bundle.outputFiles[0].contents);return;}
   if(url.pathname==='/style.css'){res.setHeader('content-type','text/css');res.end(css);return;}
+  if(url.pathname.startsWith('/api/zoom')){res.writeHead(503,{'content-type':'application/json'});res.end('{"error":"Synthetic"}');return;}
   if(url.pathname==='/api/updates'){res.writeHead(503);res.end();return;}
   if(url.pathname==='/api/google-calendar'||url.pathname==='/api/google-calendar/disconnect'||url.pathname==='/api/qr-settings'){
    const chunks=[];for await(const c of req)chunks.push(c);const body=chunks.length?JSON.parse(Buffer.concat(chunks)):{};
@@ -58,15 +59,15 @@ try{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const origin=`http://127.0.0.1:${server.address().port}`,browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--no-sandbox']});t.after(()=>browser.close());
  for(const actor of ['qa-admin','junwei']){
-  const ctx=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});t.after(()=>ctx.close());await ctx.addCookies([{name:'brightpath_session',value:h.cookies[actor].split('=')[1],url:origin}]);await ctx.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  const ctx=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true,reducedMotion:'reduce'});t.after(()=>ctx.close());await ctx.addCookies([{name:'brightpath_session',value:h.cookies[actor].split('=')[1],url:origin}]);await ctx.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
   const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));
-  const sidebar=async()=>{assert.equal(await page.locator('aside').count(),1);await page.locator('aside').waitFor({state:'visible'});assert.match(await page.locator('aside button').filter({hasText:/^Reports$/}).getAttribute('class'),/bg-white/);};
+  const sidebar=async()=>{assert.equal(await page.locator('aside').count(),1);await page.locator('aside').waitFor({state:'visible'});assert.equal(await page.locator('aside button').filter({hasText:/^Reports$/}).getAttribute('aria-current'),'page');};
   const save=async(label,name)=>{const pending=page.waitForEvent('download');await page.getByRole('button',{name:label,exact:true}).click();await(await pending).saveAs(`${out}/${actor}-${name}`);};
-  await page.goto(`${origin}/reports`);await page.getByRole('button',{name:/Student List/}).waitFor();await sidebar();
+  await page.goto(`${origin}/reports`);await page.getByRole('button',{name:/Student List/}).waitFor();await sidebar();assert.equal(await page.getByText('Attendance Health').count(),0);
   await page.getByRole('button',{name:/Student List/}).click();assert.equal(await page.getByLabel('Search Student (optional)').count(),0);assert.equal(await page.getByRole('dialog').locator('input,select').count(),2);await page.getByLabel('Report Month / Year').fill(month);
   await page.getByRole('button',{name:'Cancel',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});
-  for(const title of ['Student List','Class Attendance','Student Attendance',...(actor==='qa-admin'?['Teacher Attendance']:[]),'Attendance Health']){
-   await page.getByRole('button',{name:new RegExp(`^${title}`)}).click();await page.getByLabel('Report Month / Year').fill(month);if(title==='Student Attendance'){assert.equal(await page.getByLabel('Class',{exact:true}).count(),0);assert.equal(await page.getByRole('dialog').locator('input,select').count(),2);await page.getByLabel('Student',{exact:true}).selectOption('qa-student-1');}if(title==='Attendance Health'){assert.equal(await page.getByLabel('Health Status',{exact:true}).count(),0);assert.equal(await page.getByRole('dialog').locator('input,select').count(),2);}
+  for(const title of ['Student List','Class Attendance','Student Attendance',...(actor==='qa-admin'?['Teacher Attendance']:[])]){
+   await page.getByRole('button',{name:new RegExp(`^${title}`)}).click();await page.getByLabel('Report Month / Year').fill(month);if(title==='Student Attendance'){assert.equal(await page.getByLabel('Class',{exact:true}).count(),0);assert.equal(await page.getByRole('dialog').locator('input,select').count(),2);await page.getByLabel('Student',{exact:true}).selectOption('qa-student-1');}
    const sidebarNode=await page.locator('aside').elementHandle();await page.getByRole('button',{name:'Run',exact:true}).click();await page.getByRole('heading',{name:title,exact:true}).waitFor();assert.ok(await sidebarNode.evaluate(el=>el.isConnected),'Run keeps the existing Sidebar mounted');await sidebar();assert.ok(page.url().includes('/reports/results?'));
    if(title==='Student List'){assert.equal(await page.locator('ol').count(),0);assert.equal(await page.locator('section table').count(),2);assert.deepEqual(await page.locator('section table').first().locator('thead th').allTextContents(),['No.','Student Name']);assert.equal(await page.getByText(/historical enrolment snapshot|Current roster/).count(),0);}
    if(title==='Class Attendance'){const table=page.locator('section table').first();assert.deepEqual(await table.locator('thead th').allTextContents(),['Student Name',...Array.from({length:Number(new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate())},(_,i)=>String(i+1))]);assert.equal(await page.getByText('Lesson Times',{exact:true}).count(),0);assert.equal(await table.locator('tbody tr').first().locator('td').first().locator('button > span').count(),23);}
@@ -87,15 +88,13 @@ try{
     await page.getByRole('button',{name:'All Records',exact:true}).click();assert.ok(await page.getByText(/Replacement · Original/).count()>0);assert.doesNotMatch(await tables.first().innerText(),/qa-fixed-report|T00:00:00|session-/);
     await save('Export complete Teacher Attendance PDF','Teacher-Attendance-All.pdf');await page.getByRole('button',{name:'Completed',exact:true}).click();
    }
-   if(title==='Attendance Health'){assert.equal(await page.getByRole('img',{name:/Healthy: 52, Watch: 1, At Risk: 18/}).count(),1);}
-   if(title!=='Attendance Health'){await save(`Export complete ${title} PDF`,`${title.replaceAll(' ','-')}.pdf`);const group=page.getByRole('button',{name:new RegExp(`^Export ${title} PDF — `)}).first();const pending=page.waitForEvent('download');await group.click();assert.equal(await(await pending).failure(),null);}
+   await save(`Export complete ${title} PDF`,`${title.replaceAll(' ','-')}.pdf`);const group=page.getByRole('button',{name:new RegExp(`^Export ${title} PDF — `)}).first();const pending=page.waitForEvent('download');await group.click();assert.equal(await(await pending).failure(),null);
    await page.screenshot({animations:'disabled',path:`${out}/${actor}-${title.replaceAll(' ','-')}-desktop.png`});
    await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.locator('main > header button').first().click();await page.waitForFunction(()=>document.querySelector('aside').getBoundingClientRect().x>=0);await page.getByRole('button',{name:'Reports',exact:true}).click();await page.getByRole('button',{name:/Student List/}).waitFor();await page.setViewportSize({width:1440,height:1000});
-   checks.push({actor,title,sidebar:true,mobile:true,pdf:title!=='Attendance Health'});
+   checks.push({actor,title,sidebar:true,mobile:true,pdf:true});
   }
   // New runs clear removed filters, even when an older bookmark retained them.
   await page.goto(`${origin}/reports?type=student&month=${month}&classId=qa-fixed`);await page.getByRole('button',{name:/Student Attendance/}).click();await page.getByLabel('Student',{exact:true}).selectOption('all');await page.getByRole('button',{name:'Run',exact:true}).click();await page.getByRole('heading',{name:'Student Attendance',exact:true}).waitFor();assert.equal(new URL(page.url()).searchParams.get('classId'),'all');assert.equal(await page.locator('section table').count(),71);assert.ok((await page.locator('section table').first().locator('tbody tr').count())===2);
-  await page.goto(`${origin}/reports?type=health&month=${month}&healthStatus=at-risk`);await page.getByRole('button',{name:/Attendance Health/}).click();await page.getByRole('button',{name:'Run',exact:true}).click();await page.getByRole('heading',{name:'Attendance Health',exact:true}).waitFor();assert.equal(new URL(page.url()).searchParams.get('healthStatus'),'all');assert.equal(await page.getByRole('img',{name:/Healthy: 52, Watch: 1, At Risk: 18/}).count(),1);
   checks.push({actor,allStudentsGroupedAcrossClasses:true,removedFiltersCleared:true});
   // Back preserves the Run configuration, including after a transient result error.
   let attempts=0;await ctx.route('**/api/reports?type=class&*',async route=>{if(attempts++===0)await route.fulfill({status:503,contentType:'application/json',body:'{"error":"Synthetic report failure"}'});else await route.continue();});
@@ -106,10 +105,11 @@ try{
    await page.goto(`${origin}/?view=settings`);await page.getByRole('heading',{name:'QR Expiry',exact:true}).waitFor();await page.getByText('CONNECTED',{exact:true}).waitFor();
    const qr=page.locator('section[aria-labelledby="qr-expiry-heading"]'),cal=page.locator('section[aria-labelledby="google-calendar-heading"]');
    const a=await qr.boundingBox(),b=await cal.boundingBox();assert.ok(Math.abs(a.height-b.height)<1);assert.ok(Math.abs(a.y-b.y)<1);const qf=await qr.locator('footer').boundingBox(),cf=await cal.locator('footer').boundingBox();assert.ok(Math.abs(qf.y-cf.y)<1);
-   await page.getByLabel('QR validity').selectOption('20');await page.getByRole('button',{name:'Save QR Expiry',exact:true}).click();await page.getByText(/QR expiry saved/).waitFor();assert.equal(minutes,20);
+   await page.getByLabel('QR validity').selectOption('20');await page.getByRole('button',{name:'Save QR Expiry',exact:true}).click();await page.getByText("Saved successfully",{exact:true}).waitFor();assert.equal(minutes,20);
    await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/google-calendar')&&r.request().method()==='PATCH'),page.getByRole('checkbox').click()]);assert.equal(syncEnabled,false);
    await page.screenshot({animations:'disabled',path:`${out}/settings-desktop.png`});await page.setViewportSize({width:390,height:844});const mobileA=await qr.boundingBox(),mobileB=await cal.boundingBox();assert.ok(mobileB.y>=mobileA.y+mobileA.height);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({animations:'disabled',path:`${out}/settings-mobile.png`});
    await page.getByRole('button',{name:'Disconnect',exact:true}).click();await page.getByRole('link',{name:'Connect Google Calendar',exact:true}).waitFor();assert.equal(connected,false);
+   await page.setViewportSize({width:1440,height:1000});
    checks.push({actor,settings:true,equalHeights:true,alignedActions:true,mobileStack:true,save:true,autoSync:true,disconnect:true});
   }
   // A slow authentication bootstrap shows only the shared safe shell.

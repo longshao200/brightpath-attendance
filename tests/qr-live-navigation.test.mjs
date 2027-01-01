@@ -1,8 +1,9 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {compile} from './support/qr-workflow-runtime.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=homePageSource();
 test('Download QR routes by exact lesson directly to its existing open Live Attendance',()=>{
  const start=page.indexOf('    const qrLesson =');
  const source=page.slice(start,page.indexOf('  },[data]);',start));
@@ -36,15 +37,15 @@ function returnFlow({results}) {
  const source=between('  const loadLatest = useCallback','  useEffect(() => {\n    const params')
   +between('  function openQrDownload(','  function openClassDetail(')
   +'return {openQrDownload,continueFromQrDownload,refreshReturnedClass};';
- const log=[],versions=[],location={pathname:'/',search:''},listeners=[];
- const window={location,scrollTo(){},addEventListener:(name,fn)=>listeners.push(fn),removeEventListener(){},
-  history:{pushState:(_,__,url)=>{[location.pathname,location.search]=url.split('?');},back(){location.pathname='/';listeners.forEach(fn=>fn());}}};
+ const log=[],versions=[],timers=[],duringBack=[],location={pathname:'/',search:''},listeners=[];
+ const window={location,scrollTo(){},setTimeout:fn=>timers.push(fn),addEventListener:(name,fn)=>listeners.push(fn),removeEventListener(){},
+  history:{pushState:(_,__,url)=>{[location.pathname,location.search]=url.split('?');},back(){location.pathname='/';const before=log.length;listeners.forEach(fn=>fn());duringBack.push(log.length-before);timers.splice(0).forEach(fn=>fn());}}};
  const set=name=>value=>log.push([name,value]);
- const qrDownloadOpen={current:null};
- const flow=compile(source,{window,qrDownloadOpen,dataVersion:{current:0},useCallback:fn=>fn,useEffect:fn=>fn(),
+ const qrDownloadOpen={current:null},qrDownloadSession={current:null};
+ const flow=compile(source,{window,qrDownloadOpen,qrDownloadSession,dataVersion:{current:0},useCallback:fn=>fn,useEffect:fn=>fn(),
   load:async version=>{versions.push(version);return results.shift();},
   setClassRefresh:set('refresh'),setQrDownloadClassId:set('qr'),setReturnClassId:set('return'),setSelectedClass:set('class'),setActiveSession:set('session'),setView:set('view')});
- return {...flow,window,log,versions,qrDownloadOpen};
+ return {...flow,window,log,versions,duringBack,qrDownloadOpen};
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -52,6 +53,7 @@ test('Back from Download QR shows Class Detail first, then reads newer data; a s
  const h=returnFlow({results:[undefined,{sessions:[]}]});
  h.openQrDownload('class 1');assert.equal(h.window.location.pathname,'/qr-download');assert.equal(h.window.location.search,'classId=class%201');
  h.log.length=0;h.window.history.back();
+ assert.deepEqual(h.duringBack,[0],'Class Detail returns after the shared Back handler, which closes open dialogs');
  assert.deepEqual(h.log,[['qr',null],['refresh',{classId:'class 1',state:'loading'}]]);
  await settle();assert.deepEqual(h.versions,[1,1]);assert.deepEqual(h.log.at(-1),['refresh',null]);
  h.window.history.back();await settle();assert.equal(h.versions.length,2,'an unrelated Back does not reload');
@@ -70,7 +72,7 @@ test('Continue Attendance opens only the exact OPEN session from fresh data',asy
  const h=returnFlow({results:[{sessions:[{id:'s1',lesson_instance_id:'l1',status:'OPEN'},open]},{sessions:[]},false]});
  h.openQrDownload('class');h.log.length=0;await h.continueFromQrDownload('l2');
  assert.deepEqual(h.log.find(([name])=>name==='session'),['session',open]);assert.deepEqual(h.log.at(-1),['view','attendance']);
- assert.equal(h.window.location.pathname,'/');assert.equal(h.versions.length,1);
+ assert.equal(h.window.location.pathname,'/');assert.equal(h.versions.length,1);assert.deepEqual(h.duringBack,[0]);
  h.openQrDownload('class');await assert.rejects(h.continueFromQrDownload('l2'),/no longer open/);
  await assert.rejects(h.continueFromQrDownload('l2'),/Please try again/);assert.equal(h.qrDownloadOpen.current,'class');
 });

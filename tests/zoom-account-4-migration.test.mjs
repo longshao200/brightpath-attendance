@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
@@ -8,6 +9,7 @@ import { compile } from './support/route-runtime.mjs';
 import { ZoomTokenCache } from '../lib/zoom-token-cache.mjs';
 import { zoomAccountMigrationId } from '../lib/zoom-account-migration.mjs';
 import { zoomAccountInventory } from '../lib/zoom-account-inventory.mjs';
+import { zoomSlotLines } from '../lib/zoom-slot-lines.mjs';
 import { linkedPlatformLabel } from '../lib/zoom-platform-label.mjs';
 import { initializeTestSchema, loadTestBootstrapPlan, pgliteSession } from '../scripts/bootstrap-test-database.mjs';
 import { inventoryStagingZoomAccountMigration } from '../scripts/inventory-staging-zoom-account-migration.mjs';
@@ -42,10 +44,10 @@ test('registry: Account 4 is "Zoom Account 2" and the legacy Account 2 stays a s
 });
 
 test('Class Detail Zoom line shows the account label, never the internal key', async () => {
-  const page = await read('app/page.tsx');
-  const expression = page.match(/>Zoom · \{WEEKDAYS\[Number\(slot\.weekday\)\]\} · \{([^{}]+)\}/)?.[1];
+  const page = await homePageSource();
+  const expression = page.match(/>Zoom · \{line\.weekdays\.map\(\(weekday\) => WEEKDAYS\[weekday\]\)\.join\(", "\)\} · \{([^{}]+)\}/)?.[1];
   assert.ok(expression);
-  const show = mapping => new Function('mapping', 'zoomProviderAccountLabel', `return ${expression}`)(mapping, zoomProviderAccountLabel);
+  const show = mapping => new Function('line', 'zoomProviderAccountLabel', `return ${expression}`)(zoomSlotLines([{slot:{id:'qa-slot',weekday:4},mapping}], 'QA')[0], zoomProviderAccountLabel);
   assert.equal(show({provider_account_key:'ZOOM_ACCOUNT_4'}), 'Zoom Account 2');
   assert.equal(show({provider_account_key:'ZOOM_ACCOUNT_2'}), 'Zoom Account 2 (Old)');
   assert.equal(show({provider_account_key:'ZOOM_ACCOUNT_1'}), 'Zoom Account 1');

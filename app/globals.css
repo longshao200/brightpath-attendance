@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "../vendor/shadcn-tailwind-4.13.0.css";
+@import "./design.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -131,30 +132,34 @@
 }
 
 :root {
+  --brand-bright: #1b7fd0;
+  --canvas: radial-gradient(70rem 36rem at 100% -10%, #dcecfb 0%, transparent 65%), radial-gradient(50rem 30rem at 0% 110%, #e2f3f1 0%, transparent 60%), #f5f8fc;
+  --ease-glide: cubic-bezier(.22, 1, .36, 1);
+  --ease-spring: cubic-bezier(.34, 1.4, .5, 1);
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #13202e;
   --card: #ffffff;
-  --card-foreground: #171717;
+  --card-foreground: #13202e;
   --popover: #ffffff;
-  --popover-foreground: #171717;
-  --primary: #171717;
-  --primary-foreground: #fafafa;
-  --secondary: #f5f5f5;
-  --secondary-foreground: #171717;
-  --muted: #f5f5f5;
-  --muted-foreground: #737373;
-  --accent: #f5f5f5;
-  --accent-foreground: #171717;
+  --popover-foreground: #13202e;
+  --primary: #0d4f86;
+  --primary-foreground: #ffffff;
+  --secondary: #eef3f9;
+  --secondary-foreground: #13202e;
+  --muted: #f1f5fa;
+  --muted-foreground: #58687a;
+  --accent: #e9f2fb;
+  --accent-foreground: #0b3f6b;
   --destructive: #e7000b;
-  --border: #e5e5e5;
-  --input: #e5e5e5;
-  --ring: #a1a1a1;
+  --border: #dfe7f0;
+  --input: #d3dde8;
+  --ring: #3a94dc;
   --chart-1: #f54900;
   --chart-2: #009689;
   --chart-3: #104e64;
   --chart-4: #ffb900;
   --chart-5: #fe9a00;
-  --radius: 0.625rem;
+  --radius: 0.75rem;
   --sidebar: #fafafa;
   --sidebar-foreground: #171717;
   --sidebar-primary: #171717;
@@ -200,8 +205,10 @@
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: Arial, Helvetica, sans-serif;
+  --radius-xl: calc(var(--radius) + 2px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --shadow-sm: 0 1px 2px rgb(15 52 86 / .05), 0 6px 20px rgb(15 52 86 / .055);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "SF Pro", "BrightPath Fallback", "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
 }
@@ -209,7 +216,7 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--font-sans);
 }
 
 button, input, textarea { touch-action: manipulation; }
@@ -230,6 +237,7 @@ html { color-scheme: light; }
    It is Light Mode with its white surfaces turned gray. No "dark" class is set, so
    dark: utilities stay off; the brand Sidebar and Teacher colours are unchanged. */
 html.soft {
+  --canvas: #dadde1;
   --background: #dadde1; --foreground: #1f2731;
   --card: #e6e8eb; --card-foreground: #1f2731;
   --popover: #e6e8eb; --popover-foreground: #1f2731;
@@ -237,6 +245,7 @@ html.soft {
   --muted: #d2d6db; --muted-foreground: #48525f;
   --accent: #d2d6db; --accent-foreground: #1f2731;
   --border: #bfc5cc; --input: #bfc5cc;
+  --timetable-line: var(--border);
   --account-report-border: var(--border); --report-card: var(--card); --report-muted: var(--muted); --report-accent: var(--muted); --report-surface: var(--background); --report-foreground: var(--foreground); --report-muted-foreground: var(--muted-foreground);
   /* Neutral utilities follow the gray surfaces; small coloured text is deeper to stay readable. */
   --color-slate-50: var(--background); --color-slate-100: var(--muted); --color-slate-200: var(--border); --color-slate-300: var(--border);

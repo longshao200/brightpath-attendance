@@ -1,3 +1,4 @@
+import { appRouteSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
@@ -7,7 +8,7 @@ import { strictZoomOverlap, zoomAccountAvailability } from "../lib/zoom-account-
 
 const sync = fs.readFileSync("lib/zoom-class-sync.ts", "utf8");
 const lifecycle = fs.readFileSync("lib/zoom-class-lifecycle.mjs", "utf8");
-const route = fs.readFileSync("app/api/app/route.ts", "utf8");
+const route = appRouteSource();
 const zoomRoute = fs.readFileSync("app/api/zoom-schedule/route.ts", "utf8");
 const schedule = fs.readFileSync("components/zoom-schedule.tsx", "utf8");
 const archive = route.slice(route.indexOf('case "remove_class"'), route.indexOf('case "restore_class"'));

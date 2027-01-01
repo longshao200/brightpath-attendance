@@ -1,4 +1,5 @@
 // Local actual Home React + authenticated SQL fixture. No staging/provider I/O.
+import { homePageSource } from '../tests/support/app-source.mjs';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {createServer} from 'node:http';
@@ -20,7 +21,7 @@ await h.exec("INSERT INTO auth_sessions(id,account_id,token_hash,session_version
 await h.exec("INSERT INTO auth_sessions(id,account_id,token_hash,session_version,expires_at)VALUES('qa-revoked','qa-outsider',?,1,'2099-01-01')",[await sha256('qa-revoked')]);
 await h.exec("UPDATE accounts SET status='DISABLED' WHERE id='qa-outsider'");
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
-const base=execFileSync('git',['show','9a2553d:app/page.tsx'],{encoding:'utf8',maxBuffer:8*1024*1024}),current=await readFile('app/page.tsx','utf8');
+const base=execFileSync('git',['show','9a2553d:app/page.tsx'],{encoding:'utf8',maxBuffer:8*1024*1024}),current=await homePageSource();
 const bundles={};
 for(const variant of ['before','after','me-first']){
  let source=variant==='before'?base:current;

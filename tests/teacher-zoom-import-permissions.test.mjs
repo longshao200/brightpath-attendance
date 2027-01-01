@@ -1,3 +1,4 @@
+import { appRouteSource } from './support/app-source.mjs';
 import { isZoomProviderAccountSelectable } from '../lib/zoom-provider-accounts.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -32,7 +33,7 @@ test('global Ignore rejects Teachers and Main Admin Teacher View before looking 
   for(const user of [teacher('alice'),{...teacher('alice'),actorRole:'MAIN_ADMIN'}]){const h=harness(user);const response=await h.POST(new Request('https://example.test',{method:'POST',body:JSON.stringify({action:'ignore',providerAccountKey:'ZOOM_ACCOUNT_1',meetingId:'123'})}));assert.equal(response.status,403);h.sqlite.close();}
 });
 test('only the Main Admin sees Import and saves an imported Class; the save stays atomic',async()=>{
-  const route=await readFile(new URL('../app/api/app/route.ts',import.meta.url),'utf8');
+  const route=await appRouteSource();
   assert.match(route,/if \(importSource && user\.role !== "MAIN_ADMIN"\) return Response\.json\(\{ error: "Only the Main Admin can import from Zoom\." \}, \{ status: 403 \}\)/);
   assert.match(route,/await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
   const ui=await readFile(new URL('../components/zoom-schedule.tsx',import.meta.url),'utf8');assert.match(ui,/\{createClassFromZoom && currentUser\?\.role === "MAIN_ADMIN" && <ZoomImport/);

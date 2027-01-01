@@ -2,7 +2,7 @@
   "sourceSha": "e10d617721ff4ca16cdc4e4d77ce2b8bcfcff8bc",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    967951.472704,
+    975227.828729,
     972677.6520129998
   ],
   "timingsMs": {
@@ -62,7 +62,6 @@
     "tests/student-removal-supersession.test.mjs": 9705.382705,
     "tests/zoom-class-detail-copy-link.test.mjs": 9568.484622,
     "tests/teacher-restore-resend-runtime.test.mjs": 9380.044653,
-    "tests/attendance-health.test.mjs": 9377.550518,
     "tests/teacher-last-access-runtime.test.mjs": 9152.070834,
     "tests/zoom-evening-booking-runtime.test.mjs": 8952.447454,
     "tests/zoom-new-restore-runtime.test.mjs": 8709.959026,
@@ -298,13 +297,14 @@
     "tests/attendance-removal.test.mjs": 107.466112,
     "tests/attendance-removal-workflow.test.mjs": 6264.995051,
     "tests/weekly-slot-meet-code.test.mjs": 12428.090054,
-    "tests/class-teacher-filter.test.mjs": 149.121924
+    "tests/class-teacher-filter.test.mjs": 149.121924,
+    "tests/view-history-navigation.test.mjs": 120,
+    "tests/zoom-slot-lines.test.mjs": 7156.356025
   },
   "shards": [
     [
       "tests/app-refresh-performance-runtime.test.mjs",
       "tests/attendance-finalize-freshness.test.mjs",
-      "tests/attendance-health.test.mjs",
       "tests/attendance-history-controls-runtime.test.mjs",
       "tests/attendance-performance-stabilization.test.mjs",
       "tests/attendance-present-components-runtime.test.mjs",
@@ -360,6 +360,7 @@
       "tests/report-period-search-reconcile.test.mjs",
       "tests/reports-readability.test.mjs",
       "tests/reports-v2-runtime.test.mjs",
+      "tests/schedule-teaching-team.test.mjs",
       "tests/scheduling-stability-cleanup.test.mjs",
       "tests/scheduling-ux-performance-stabilization.test.mjs",
       "tests/shared-class-operations-runtime.test.mjs",
@@ -396,9 +397,11 @@
       "tests/test-setup-session-pooler.test.mjs",
       "tests/test-website-release.test.mjs",
       "tests/timetable-substitute-rendering.test.mjs",
+      "tests/view-history-navigation.test.mjs",
       "tests/weekly-lesson-note-reminders.test.mjs",
       "tests/weekly-slot-assignment-migration.test.mjs",
       "tests/weekly-slot-assignment.test.mjs",
+      "tests/weekly-slot-meet-code.test.mjs",
       "tests/wrangler-r2-strict-normalization.test.mjs",
       "tests/wrangler-strict-binding-patch.test.mjs",
       "tests/zoom-account-4-migration.test.mjs",
@@ -444,8 +447,7 @@
       "tests/zoom-two-account-identity.test.mjs",
       "tests/zoom-two-account-phase2-phase3.test.mjs",
       "tests/zoom-ux-cleanup.test.mjs",
-      "tests/schedule-teaching-team.test.mjs",
-      "tests/weekly-slot-meet-code.test.mjs"
+      "tests/zoom-slot-lines.test.mjs"
     ],
     [
       "tests/account-theme-runtime.test.mjs",

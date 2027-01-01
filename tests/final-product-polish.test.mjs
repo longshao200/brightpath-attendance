@@ -1,8 +1,9 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-const api=await readFile(new URL("../app/api/app/route.ts",import.meta.url),"utf8");
-const page=await readFile(new URL("../app/page.tsx",import.meta.url),"utf8");
+const api=await appRouteSource();
+const page=await homePageSource();
 const pdf=await readFile(new URL("../app/api/reports/pdf/route.ts",import.meta.url),"utf8");
 const pdfRenderer=await readFile(new URL("../lib/report-pdf-renderer.mjs",import.meta.url),"utf8");
 const reportDates=await readFile(new URL("../components/report-date-filter.tsx",import.meta.url),"utf8");
@@ -17,6 +18,6 @@ test("Class archive and permanent removal retain OPEN and historical dependencie
   assert.match(remove,/UPDATE classes SET status='ARCHIVED'.*WHERE id=\?/);
   assert.match(remove,/UPDATE recovery_snapshots SET restore_status='AVAILABLE'/);
 });
-test("month-first controls, shared student actions, and polished OPEN state are rendered",()=>{assert.match(page,/AttendanceHistoryControls/);assert.match(reportDates,/"History month"/);assert.match(reportDates,/"Report month"/);assert.match(reportDates,/type="month"/);assert.match(page,/Permanently Remove Student/);assert.match(page,/min-h-7 items-center rounded-lg border/);});
+test("month-first controls, shared student actions, and polished OPEN state are rendered",()=>{assert.match(page,/AttendanceHistoryControls/);assert.match(reportDates,/"History month"/);assert.match(reportDates,/"Report month"/);assert.match(reportDates,/type="month"/);assert.match(page,/Permanently Remove Student/);assert.match(page,/min-h-6 shrink-0 items-center self-start whitespace-nowrap rounded-full/);});
 test("bulk Student membership patches from the authoritative mutation response",()=>{assert.match(page,/payload\.action === "bulk_students" && result\.classId/);assert.match(page,/active_enrolment_count: next\.length/);assert.match(api,/studentBulkOperation\(db, user, body/);});
 test("PDF path reuses one authorized database adapter and emits real PDF bytes",()=>{assert.match(pdf,/const user=await requireUser\(request\); const db=getDb\(\)/);assert.match(pdfRenderer,/%PDF-1\.4/);assert.match(pdf,/"Content-Type":"application\/pdf"/);assert.doesNotMatch(pdf,/getDb\(\)\.prepare/);});

@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -73,7 +74,7 @@ test('foreground tracker ignores background and synthetic events and never polls
 });
 
 // Teacher Management table: Last Access (MYT) is the only access-time column.
-const teacherManagementPage = read('app/page.tsx');
+const teacherManagementPage = homePageSource();
 const TEACHER_HEADER_ANCHOR = '\n                        <TableHead>Teacher</TableHead>\n';
 
 function teacherManagementTable() {
@@ -103,7 +104,7 @@ test('Teacher Management shows Last Access (MYT) as the only access-time column'
 
 test('Removing the Last Login column preserves last_login_at, login writes, and five-minute activity tracking', () => {
   assert.match(read('app/api/auth/login/route.ts'), /last_login_at=CURRENT_TIMESTAMP/);
-  assert.match(read('app/api/app/route.ts'), /t\.last_login_at/);
+  assert.match(appRouteSource(), /t\.last_login_at/);
   const component = read('components/account-activity.tsx');
   assert.match(component, /export function TeacherLastAccess\(/);
   assert.match(component, /export function ForegroundActivityTracker\(/);

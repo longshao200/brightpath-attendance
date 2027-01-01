@@ -1,6 +1,6 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {qrHarness} from './support/qr-workflow-runtime.mjs';
 import {component,hooks,elements,primitives} from './support/component-runtime.mjs';
 import {createLiveNoteDraft} from '../lib/live-note-draft.mjs';
@@ -100,7 +100,7 @@ for(const pg of [false,true])test(`${pg?'PostgreSQL':'SQLite'}: concurrent Deact
 
 const uiText=tree=>Array.isArray(tree)?tree.map(uiText).join(''):tree?.props?uiText(tree.props.children):typeof tree==='string'||typeof tree==='number'?String(tree):'';
 test('Class Detail live session: Deactivate and Activate pause the same QR in place; Reset QR is a separate button',async()=>{
- const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+ const page=homePageSource();
  const source=page.slice(page.indexOf('function LiveSession('),page.indexOf('function HistoryDetail('));
  const state=hooks(),calls=[];let closed=0;
  const render=component(source,{...primitives(source),...state,window:{location:{origin:'https://fake.test'}},formatLessonDate:()=>'',formatMalaysiaDate:()=>'',formatMalaysiaDateTime:()=>'',malaysiaLessonTiming:()=>({active:true}),attendanceMethodLabel,createLiveNoteDraft},'LiveSession');

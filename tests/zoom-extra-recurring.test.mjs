@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -83,7 +84,7 @@ for (const postgres of [false, true]) test(`approved Extra reuses the latest exa
   assert.notEqual(issued.access_code, 'original-code');
   assert.equal((await read(h, 'SELECT access_code FROM lesson_qr_credentials WHERE lesson_instance_id=?', [sourceId])).access_code, 'original-code');
 
-  const attendanceApi = compile(strip(await readFile(new URL('../app/api/app/route.ts', import.meta.url), 'utf8')),
+  const attendanceApi = compile(strip(await appRouteSource()),
     { ...h.routeDeps, __qrLinked: true, ...qr, qrWindow: insideExtra }, 'return {POST};');
   const start = await attendanceApi.POST(h.request('qa-admin', '/api/app', {
     action: 'start_session', classId, occurrenceId: extraId, lessonDate: body.lessonDate, attendanceMode: 'QR',
@@ -228,7 +229,7 @@ test('an approved Extra without a Zoom meeting can be cancelled in BrightPath, a
   const extraId = approved.body.lessonId;
   assert.ok(extraId);
   const calendar = { cleanups: [] };
-  const route = compile(strip(await readFile(new URL('../app/api/app/route.ts', import.meta.url), 'utf8')), {
+  const route = compile(strip(await appRouteSource()), {
     ...h.routeDeps,
     deleteOwnedFutureGoogleEvent: async lessonId => { calendar.cleanups.push(lessonId); return { status: 'SUCCESS' }; },
     syncLessonToGoogle: async () => ({ status: 'SUCCESS' }),
@@ -262,7 +263,7 @@ test('an approved Extra without a Zoom meeting can be cancelled in BrightPath, a
 });
 
 test('Zoom-not-ready Extra offers Manual Attendance instead of Start QR in Class Detail', async () => {
-  const page = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  const page = await homePageSource();
   assert.match(page, /zoomNotReady = row\.type === "EXTRA" && Boolean\(row\.zoom_extra_recurring\) && String\(row\.zoom_provider_status \?\? ""\) !== "BOOKED"/);
   assert.match(page, /zoomNotReady \? <Button[^>]*onClick=\{\(\)=>start\(row,"MANUAL"\)\}>/);
 });
@@ -305,7 +306,7 @@ async function publishedExtra(t, postgres = false) {
   assert.equal(approved.status, 200, JSON.stringify(approved));
   const extraId = approved.body.lessonId;
   assert.ok(extraId);
-  const appSource = strip(await readFile(new URL('../app/api/app/route.ts', import.meta.url), 'utf8'));
+  const appSource = strip(await appRouteSource());
   const calendar = { cleanups: [], syncs: [], cleanup: { status: 'SUCCESS' } };
   const clock = { ended: false };
   const route = compile(appSource, {
@@ -684,7 +685,7 @@ for (const postgres of [false, true]) test(`an Extra borrows the next Regular an
   assert.equal((await h.call('ngck', 'zoom-schedule')).body.extraLoans, undefined);
   const extraId = approved.body.lessonId;
   assert.ok(extraId);
-  const appSource = strip(await readFile(new URL('../app/api/app/route.ts', import.meta.url), 'utf8'));
+  const appSource = strip(await appRouteSource());
   const route = compile(appSource, {
     ...h.routeDeps,
     deleteOwnedFutureGoogleEvent: async () => ({ status: 'SUCCESS' }),

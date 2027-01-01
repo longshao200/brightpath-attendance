@@ -1,3 +1,4 @@
+import { appRouteSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -6,7 +7,7 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("Class Schedule consumes finalized Zoom lessons from the authoritative effective-occurrence model", async () => {
   const [appRoute, extra, replacement] = await Promise.all([
-    read("app/api/app/route.ts"),
+    appRouteSource(),
     read("lib/zoom-extra-booking-lifecycle.ts"),
     read("lib/zoom-replacement-booking-lifecycle.ts"),
   ]);
@@ -55,7 +56,7 @@ test("Class Schedule deduplicates shared projections and marks only Zoom lesson 
 
 test("regular, Extra and Replacement occurrences retain the existing timetable pipeline", async () => {
   const [appRoute, model] = await Promise.all([
-    read("app/api/app/route.ts"),
+    appRouteSource(),
     read("lib/timetable.ts"),
   ]);
 

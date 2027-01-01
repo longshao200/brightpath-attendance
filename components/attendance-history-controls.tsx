@@ -28,7 +28,7 @@ export function AttendanceHistoryControls({ search, classId, classes, today, wee
     onMonthChange(value); onRangeChange(selected.start, selected.end); setMode("month");
   }
   return <div className="flex flex-wrap items-center gap-2">
-    <div className="relative w-full sm:w-auto"><Search className="absolute left-3 top-2.5 size-4 text-slate-400"/>
+    <div className="relative w-full sm:w-auto"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400"/>
       <Input aria-label="History search" className="min-h-11 w-full pl-9 sm:w-52" value={search} onChange={(event) => onSearchChange(event.target.value)} placeholder="Search"/>
     </div>
     <Select value={classId ?? "all"} onValueChange={(value) => onClassChange(value === "all" ? null : value)}>

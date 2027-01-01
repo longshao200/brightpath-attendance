@@ -1,10 +1,11 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
-const api = fs.readFileSync("app/api/app/route.ts", "utf8");
+const api = appRouteSource();
 const calendar = fs.readFileSync("lib/google-calendar-sync.ts", "utf8");
-const page = fs.readFileSync("app/page.tsx", "utf8");
+const page = homePageSource();
 const restoreClass = api.match(/case "restore_class"[\s\S]*?case "set_lesson_calendar_sync"/)?.[0] ?? "";
 const restoreLesson = api.match(/case "restore_lesson"[\s\S]*?case "start_session"/)?.[0] ?? "";
 

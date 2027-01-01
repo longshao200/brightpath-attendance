@@ -1,10 +1,10 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
 
-const page = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8');
+const page = await homePageSource();
 const require = createRequire(import.meta.url);
 function compile(source, dependencies, result) {
   const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;

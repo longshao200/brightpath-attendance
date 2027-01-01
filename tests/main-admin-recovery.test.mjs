@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -23,7 +24,7 @@ test("recovery page collects and confirms the new password without the old passw
 
 test("password fields use a shared accessible visibility toggle", async () => {
   const component = await readFile(new URL("../components/password-input.tsx", import.meta.url), "utf8");
-  const login = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const login = await homePageSource();
   const activation = await readFile(new URL("../app/activate/page.tsx", import.meta.url), "utf8");
 
   assert.match(component, /visible \? "text" : "password"/);

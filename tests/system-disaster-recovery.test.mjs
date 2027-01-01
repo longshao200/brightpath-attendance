@@ -1,10 +1,11 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const core=await readFile(new URL("../lib/system-recovery.ts",import.meta.url),"utf8");
 const api=await readFile(new URL("../app/api/system-recovery/route.ts",import.meta.url),"utf8");
-const page=await readFile(new URL("../app/page.tsx",import.meta.url),"utf8");
+const page=await homePageSource();
 const worker=await readFile(new URL("../worker/index.ts",import.meta.url),"utf8");
 const migration=await readFile(new URL("../drizzle-postgres/0009_system_recovery.sql",import.meta.url),"utf8");
 const config=await readFile(new URL("../wrangler.staging.jsonc",import.meta.url),"utf8");

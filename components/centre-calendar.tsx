@@ -145,9 +145,9 @@ export function CentreCalendar({ teachers, classes, upcoming, attendanceLessons,
       {dates.map(({ day, date }) => {
         const count = lessons.filter((lesson) => lesson.date === date).length; const isToday = date === now.date;
         return <button type="button" key={date} onClick={() => showTeacherDay(date)} aria-label={`${day} ${date}, ${count} lessons, show by teacher`} aria-current={isToday ? "date" : undefined}
-          className={`flex flex-col items-center gap-0.5 border-l border-[#e8eff7] px-2 py-3 hover:bg-sky-50 dark:border-slate-800 dark:hover:bg-slate-800 ${isToday ? "bg-[#e3f1f8] text-[#0e3a5a] dark:bg-slate-800 dark:text-sky-200" : "text-slate-900 dark:text-slate-100"}`}>
+          className={`flex flex-col items-center gap-0.5 border-l border-[#e8eff7] px-2 py-3 hover:bg-sky-50 dark:border-slate-800 dark:hover:bg-slate-800 ${isToday ? "bg-[#e3f1f8] text-primary dark:bg-slate-800 dark:text-sky-200" : "text-slate-900 dark:text-slate-100"}`}>
           <span className="text-xs font-semibold uppercase tracking-wider">{day}</span>
-          <span className={`min-w-9 text-xl font-bold leading-tight ${isToday ? "rounded-full bg-[#0e3a5a] px-2 text-white dark:bg-sky-300 dark:text-slate-900" : ""}`}>{Number(date.slice(8))}</span>
+          <span className={`min-w-9 text-xl font-bold leading-tight ${isToday ? "rounded-full bg-primary px-2 text-white dark:bg-sky-300 dark:text-slate-900" : ""}`}>{Number(date.slice(8))}</span>
           <span className="text-[11.5px] text-slate-500 dark:text-slate-400">{count ? `${count} lesson${count === 1 ? "" : "s"}` : "No lessons"}</span>
         </button>;
       })}
@@ -180,7 +180,7 @@ export function CentreCalendar({ teachers, classes, upcoming, attendanceLessons,
       {dates.map(({ day, date }) => {
         const on = date === activeDay;
         return <button type="button" key={date} aria-pressed={on} onClick={() => setTeacherDay(date)}
-          className={`h-9 rounded-[10px] border px-3 text-[13px] font-semibold ${on ? "border-[#0e3a5a] bg-[#0e3a5a] text-white dark:border-sky-300 dark:bg-sky-300 dark:text-slate-900" : "border-[#dce7f3] bg-white text-slate-800 hover:bg-sky-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"}`}>
+          className={`h-9 rounded-[10px] border px-3 text-[13px] font-semibold ${on ? "border-primary bg-primary text-white dark:border-sky-300 dark:bg-sky-300 dark:text-slate-900" : "border-[#dce7f3] bg-white text-slate-800 hover:bg-sky-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"}`}>
           {day} {Number(date.slice(8))} · {lessons.filter((lesson) => lesson.date === date).length}
         </button>;
       })}
@@ -197,7 +197,7 @@ export function CentreCalendar({ teachers, classes, upcoming, attendanceLessons,
         <div className="relative" style={{ height: gridHeight }}>
           {hours.map((hour, index) => <span key={hour} className="absolute right-2.5 text-xs font-semibold text-slate-500" style={{ top: index * TEACHER_HOUR_HEIGHT + 4 }}>{hourLabel(hour)}</span>)}
         </div>
-        {columns.map(({ teacher, lessons: list }) => <div key={teacher.id} className="relative border-l border-[#e8eff7] dark:border-slate-800" style={{ height: gridHeight, backgroundImage: `repeating-linear-gradient(to bottom, rgb(232 239 247) 0, rgb(232 239 247) 1px, transparent 1px, transparent ${TEACHER_HOUR_HEIGHT}px)` }}>
+        {columns.map(({ teacher, lessons: list }) => <div key={teacher.id} className="relative border-l border-[#e8eff7] dark:border-slate-800" style={{ height: gridHeight, backgroundImage: `repeating-linear-gradient(to bottom, var(--timetable-line, rgb(232 239 247)) 0, var(--timetable-line, rgb(232 239 247)) 1px, transparent 1px, transparent ${TEACHER_HOUR_HEIGHT}px)` }}>
           {activeDay === now.date && now.minutes >= hours[0] && now.minutes < hours[0] + gridHeight / TEACHER_HOUR_HEIGHT * 60 && <div aria-hidden data-centre-now className="absolute inset-x-0 z-0 h-0.5 bg-red-600" style={{ top: (now.minutes - hours[0]) / 60 * TEACHER_HOUR_HEIGHT }} />}
           {list.map((lesson) => {
             const top = (timeToMinutes(lesson.startTime) - hours[0]) / 60 * TEACHER_HOUR_HEIGHT + 2;
@@ -230,10 +230,10 @@ export function CentreCalendar({ teachers, classes, upcoming, attendanceLessons,
               {teacherSummary}<ChevronDown className="size-3.5 text-slate-500" />
             </button></PopoverTrigger>
             <PopoverContent align="end" className="w-72 p-2" aria-label="Choose teachers">
-              <div className="flex items-center justify-between px-2 pb-2 pt-1"><span className="text-xs font-bold tracking-wide text-slate-500">TEACHERS</span><button type="button" onClick={() => setHiddenTeachers(new Set())} className="rounded-md px-2 py-1 text-[12.5px] font-semibold text-[#0e3a5a] hover:bg-sky-50 dark:text-sky-300">Select all</button></div>
+              <div className="flex items-center justify-between px-2 pb-2 pt-1"><span className="text-xs font-bold tracking-wide text-slate-500">TEACHERS</span><button type="button" onClick={() => setHiddenTeachers(new Set())} className="rounded-md px-2 py-1 text-[12.5px] font-semibold text-primary hover:bg-sky-50 dark:text-sky-300">Select all</button></div>
               <div className="max-h-80 overflow-y-auto">
                 {teacherOptions.map((option) => { const on = !hiddenTeachers.has(option.id); return <button type="button" role="checkbox" aria-checked={on} key={option.id} onClick={() => toggleTeacher(option.id)} className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13.5px] hover:bg-slate-50 dark:hover:bg-slate-800">
-                  <span aria-hidden className={`grid size-[18px] place-items-center rounded-[5px] border ${on ? "border-[#0e3a5a] bg-[#0e3a5a] text-white" : "border-slate-300 bg-white"}`}>{on && <Check className="size-3" strokeWidth={3.2} />}</span>
+                  <span aria-hidden className={`grid size-[18px] place-items-center rounded-[5px] border ${on ? "border-primary bg-primary text-white" : "border-slate-300 bg-white"}`}>{on && <Check className="size-3" strokeWidth={3.2} />}</span>
                   <span aria-hidden className="grid size-[26px] place-items-center rounded-full text-[10px] font-bold" style={{ background: option.color.background, color: option.color.text, opacity: on ? 1 : 0.4 }}>{initials(option.name)}</span>
                   <span className="min-w-0 flex-1 truncate">{option.name}</span><span className="text-xs text-slate-500">{option.count}</span>
                 </button>; })}
@@ -243,7 +243,7 @@ export function CentreCalendar({ teachers, classes, upcoming, attendanceLessons,
           <Select value={platformFilter} onValueChange={setPlatformFilter}><SelectTrigger aria-label="Platform" className="h-10 w-36 rounded-[10px] border-[#dce7f3] bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All Platforms</SelectItem><SelectItem value="ZOOM">Zoom</SelectItem><SelectItem value="GOOGLE_MEET">Google Meet</SelectItem><SelectItem value="MICROSOFT_TEAMS">Microsoft Teams</SelectItem><SelectItem value="OTHER">Other</SelectItem></SelectContent></Select>
           <div role="group" aria-label="Calendar view" className="flex rounded-[11px] bg-[#eef3f8] p-[3px] dark:bg-slate-800">
             {([["week", "Week"], ["teacher", "By teacher"]] as const).map(([value, label]) => <button type="button" key={value} aria-pressed={view === value} onClick={() => { setView(value); resetScroll(); }}
-              className={`h-[34px] rounded-[9px] px-4 text-[13px] font-semibold ${view === value ? "bg-white text-[#0e3a5a] shadow-[0_1px_3px_rgba(15,42,64,0.15)] dark:bg-slate-950 dark:text-sky-200" : "text-slate-500 dark:text-slate-400"}`}>{label}</button>)}
+              className={`h-[34px] rounded-[9px] px-4 text-[13px] font-semibold ${view === value ? "bg-white text-primary shadow-[0_1px_3px_rgba(15,42,64,0.15)] dark:bg-slate-950 dark:text-sky-200" : "text-slate-500 dark:text-slate-400"}`}>{label}</button>)}
           </div>
           <ExportFileButton format="png" loading={exporting} onExport={exportPng} />
         </div>
@@ -252,7 +252,7 @@ export function CentreCalendar({ teachers, classes, upcoming, attendanceLessons,
           <div ref={captureSource} data-timetable-capture-source="true" data-centre-view={view} className="bg-white dark:bg-slate-950">{view === "week" ? weekGrid : teacherGrid}</div>
         </div>
       </div>
-      {selected && <aside aria-label="Lesson details" className="fixed bottom-4 right-4 top-20 z-40 flex w-[min(360px,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto rounded-2xl border border-[#dce7f3] bg-white p-5 shadow-[0_16px_40px_rgba(15,42,64,0.18)] dark:border-slate-700 dark:bg-slate-950">
+      {selected && <aside aria-label="Lesson details" className="fixed bottom-24 right-4 top-20 md:bottom-4 z-40 flex w-[min(360px,calc(100vw-2rem))] flex-col gap-4 overflow-y-auto rounded-2xl border border-[#dce7f3] bg-white p-5 shadow-[0_16px_40px_rgba(15,42,64,0.18)] dark:border-slate-700 dark:bg-slate-950">
         <div className="flex items-center justify-between gap-2">
           {STATUS[selected.attendanceState ?? ""] ? <span className={`rounded-full px-3 py-1 text-xs font-bold ${STATUS[selected.attendanceState ?? ""].className}`}>{STATUS[selected.attendanceState ?? ""].detail}</span> : <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-bold text-sky-800">Upcoming</span>}
           <button type="button" aria-label="Close lesson details" onClick={() => setSelectedKey(null)} className="grid size-9 place-items-center rounded-[10px] border border-[#dce7f3] hover:bg-slate-50 dark:border-slate-700"><X className="size-4" /></button>
@@ -265,7 +265,7 @@ export function CentreCalendar({ teachers, classes, upcoming, attendanceLessons,
           <dt className="text-slate-500">Type</dt><dd className="font-medium">{selected.type}{selected.type === "REPLACEMENT" && selected.originalOccurrenceDate ? ` · replaces ${dateLabel(selected.originalOccurrenceDate)}` : ""}</dd>
           <dt className="text-slate-500">Platform</dt><dd className="font-medium">{selected.platform}</dd>
         </dl>
-        {openLesson && <button type="button" onClick={() => openLesson(selected)} className="h-11 rounded-xl bg-[#0e3a5a] px-4 text-sm font-semibold text-white hover:bg-[#0a304b]">Open lesson</button>}
+        {openLesson && <button type="button" onClick={() => openLesson(selected)} className="h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90">Open lesson</button>}
       </aside>}
     </div>
     <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-500">
