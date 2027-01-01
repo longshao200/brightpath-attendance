@@ -9,9 +9,9 @@ import {buildQrDownload,type QrImageLesson} from '@/lib/qr-image-export';
 
 // Inside the app, Class Detail stays loaded underneath: onBack and onContinue return to it
 // without reopening the website. Opened by its own address, the links below load the app.
-type QrDownloadViewProps={onBack?:()=>void;onContinue?:(lessonId:string)=>Promise<void>;onChanged?:()=>void};
+type QrDownloadViewProps={onBack?:()=>void;onContinue?:(lessonId:string)=>Promise<void>;onChanging?:()=>void;onChanged?:()=>void};
 const plainClick=(event:MouseEvent)=>event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey;
-export default function QrDownloadView({onBack,onContinue,onChanged}:QrDownloadViewProps={}){
+export default function QrDownloadView({onBack,onContinue,onChanging,onChanged}:QrDownloadViewProps={}){
   const [classId,setClassId]=useState('');const [className,setClassName]=useState('Class');
   const [rows,setRows]=useState<QrDownloadOccurrence[]>([]);const [selected,setSelected]=useState<Set<string>>(new Set());
   const [startTarget,setStartTarget]=useState<QrDownloadOccurrence|null>(null);
@@ -38,7 +38,7 @@ export default function QrDownloadView({onBack,onContinue,onChanged}:QrDownloadV
   async function startQr(row:QrDownloadOccurrence){
     if(lock.current)return;
     if(row.lesson_date>currentMalaysiaDate()&&startTarget?.id!==row.id){setError('');setStartTarget(row);return;}
-    lock.current=true;setBusy(true);setError('');
+    lock.current=true;setBusy(true);setError('');onChanging?.();
     try{
       const response=await fetch('/api/qr-download',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'start',classId,occurrenceIds:[row.id]})});
       const body=await response.json();if(!response.ok)throw new Error(body.error??'Unable to start QR.');
@@ -54,7 +54,7 @@ export default function QrDownloadView({onBack,onContinue,onChanged}:QrDownloadV
   }
   // Reset QR replaces the QR and restarts the round; the old QR is permanently invalid.
   async function resetQr(row:QrDownloadOccurrence){
-    if(lock.current)return;lock.current=true;setBusy(true);setError('');
+    if(lock.current)return;lock.current=true;setBusy(true);setError('');onChanging?.();
     try {
       const response=await fetch('/api/app',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'reset_qr',occurrenceId:row.id,sessionId:row.sessionId})});
       const body=await response.json();if(!response.ok)throw new Error(body.error??'Unable to reset QR.');
@@ -67,7 +67,7 @@ export default function QrDownloadView({onBack,onContinue,onChanged}:QrDownloadV
   }
   // Deactivate / Activate QR pause and resume the same QR: no new token, same expiry, Attendance untouched.
   async function setQrPaused(row:QrDownloadOccurrence,pause:boolean){
-    if(lock.current)return;lock.current=true;setBusy(true);setError('');
+    if(lock.current)return;lock.current=true;setBusy(true);setError('');onChanging?.();
     try {
       const response=await fetch('/api/app',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:pause?'deactivate_qr':'activate_qr',occurrenceId:row.id,sessionId:row.sessionId})});
       const body=await response.json();if(!response.ok)throw new Error(body.error??(pause?'Unable to deactivate QR.':'Unable to activate QR.'));

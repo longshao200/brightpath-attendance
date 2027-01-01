@@ -172,8 +172,11 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   // Download QR opens over Class Detail, so returning never reloads the website.
   const [qrDownloadClassId, setQrDownloadClassId] = useState<string | null>(null);
   const qrDownloadOpen = useRef<string | null>(null);
+  const qrDownloadVisit = useRef(0);
   const qrDownloadSession = useRef<Record<string, unknown> | null>(null);
-  const [classRefresh, setClassRefresh] = useState<{ classId: string; state: "loading" | "failed" } | null>(null);
+  const qrPendingChanges = useRef(new Map<string, number>());
+  const qrRefreshGeneration = useRef(new Map<string, number>());
+  const [classRefresh, setClassRefresh] = useState<Record<string, "loading" | "failed">>({});
   const loadSequence = useRef(0);
   const loadRequests = useRef(new Map<string, Promise<Data | false | undefined>>());
   const updateContext = useRef({ data, activeSession });
@@ -318,9 +321,32 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     return result || null;
   }, [load]);
   const refreshReturnedClass = useCallback(async (classId: string) => {
-    setClassRefresh({ classId, state: "loading" });
-    setClassRefresh(await loadLatest() ? null : { classId, state: "failed" });
+    const generation = (qrRefreshGeneration.current.get(classId) ?? 0) + 1;
+    qrRefreshGeneration.current.set(classId, generation);
+    setClassRefresh(current => ({ ...current, [classId]: "loading" }));
+    // A read before a pending QR write settles cannot unlock the lesson actions.
+    // Its completion will start a fresh read even if the QR view has unmounted.
+    if (qrPendingChanges.current.has(classId)) return;
+    const latest = await loadLatest();
+    if (qrRefreshGeneration.current.get(classId) !== generation || qrPendingChanges.current.has(classId)) return;
+    setClassRefresh(current => {
+      if (!latest) return { ...current, [classId]: "failed" };
+      const next = { ...current };
+      delete next[classId];
+      return next;
+    });
   }, [loadLatest]);
+  function qrChangeStarted(classId: string) {
+    qrPendingChanges.current.set(classId, (qrPendingChanges.current.get(classId) ?? 0) + 1);
+    qrRefreshGeneration.current.set(classId, (qrRefreshGeneration.current.get(classId) ?? 0) + 1);
+    setClassRefresh(current => ({ ...current, [classId]: "loading" }));
+  }
+  function qrChangeFinished(classId: string) {
+    const remaining = (qrPendingChanges.current.get(classId) ?? 1) - 1;
+    if (remaining > 0) { qrPendingChanges.current.set(classId, remaining); return; }
+    qrPendingChanges.current.delete(classId);
+    if (qrDownloadOpen.current !== classId) void refreshReturnedClass(classId);
+  }
   useEffect(() => {
     // The on-screen Back link and the browser or phone Back button both arrive here.
     const back = () => {
@@ -329,8 +355,10 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
       const session = qrDownloadSession.current;
       qrDownloadOpen.current = null;
       qrDownloadSession.current = null;
+      const visit = ++qrDownloadVisit.current;
       // After every Back handler: useViewHistory closes any dialog that is open during this event.
       window.setTimeout(() => {
+        if (qrDownloadVisit.current !== visit) return;
         setQrDownloadClassId(null);
         if (!session) return void refreshReturnedClass(classId);
         setReturnClassId(null);
@@ -390,23 +418,38 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     if (classRow) setSelectedClass(classRow);
   }
   function openQrDownload(classId: string) {
+    ++qrDownloadVisit.current;
     qrDownloadOpen.current = classId;
+    qrDownloadSession.current = null;
     setQrDownloadClassId(classId);
     window.history.pushState({}, "", `/qr-download?classId=${encodeURIComponent(classId)}`);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
   async function continueFromQrDownload(lessonId: string) {
+    const classId = qrDownloadOpen.current;
+    if (!classId) return;
+    const visit = qrDownloadVisit.current;
+    const generation = qrRefreshGeneration.current.get(classId);
     const latest = await loadLatest();
-    if (!qrDownloadOpen.current) return;
+    // Back and even reopening the same class invalidate the original request.
+    if (qrDownloadVisit.current !== visit || qrDownloadOpen.current !== classId) return;
     if (!latest) throw new Error("Unable to open Live Attendance. Please try again.");
-    const session = latest.sessions.find((row) => String(row.lesson_instance_id) === lessonId && row.status === "OPEN");
+    const session = latest.sessions.find((row) => String(row.class_id) === classId && String(row.lesson_instance_id) === lessonId && row.status === "OPEN");
     if (!session) throw new Error("Attendance for this lesson is no longer open.");
+    if (!qrPendingChanges.current.has(classId) && qrRefreshGeneration.current.get(classId) === generation) {
+      // Continue already completed the fresh read; do not leave a hidden loading lock behind.
+      setClassRefresh(current => {
+        if (!current[classId]) return current;
+        const next = { ...current };
+        delete next[classId];
+        return next;
+      });
+    }
     qrDownloadSession.current = session;
     window.history.back();
   }
   function openClassDetail(classRow: Record<string, unknown>) {
     setQrDownloadClassId(null);
-    setClassRefresh(null);
     setHistoryContextClassId(null);
     setReturnClassId(null);
     setSelectedClass(classRow);
@@ -953,7 +996,8 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     return <QrDownloadView
       onBack={() => window.history.back()}
       onContinue={continueFromQrDownload}
-      onChanged={() => { if (!qrDownloadOpen.current) void refreshReturnedClass(qrDownloadClassId); }}
+      onChanging={() => qrChangeStarted(qrDownloadClassId)}
+      onChanged={() => qrChangeFinished(qrDownloadClassId)}
     />;
   const nav: { id: View; icon: typeof Users; admin?: boolean }[] = [
     { id: "dashboard", icon: LayoutDashboard },
@@ -1551,7 +1595,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         <ClassDetail
           onBulk={handleStudentBulk}
           classRow={selectedClass}
-          refreshState={classRefresh?.classId === String(selectedClass.id) ? classRefresh.state : undefined}
+          refreshState={classRefresh[String(selectedClass.id)]}
           retryRefresh={() => void refreshReturnedClass(String(selectedClass.id))}
           openQrDownload={() => openQrDownload(String(selectedClass.id))}
           teacherDisplay={teacherDisplay}
