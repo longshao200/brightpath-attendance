@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import {qrWindow} from './support/qr-window-runtime.mjs';
 import assert from 'node:assert/strict';
@@ -9,7 +10,7 @@ import { component, hooks, primitives, elements } from './support/component-runt
 import { v2Fixture } from './support/zoom-restore-v2-runtime.mjs';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const page = read('app/page.tsx');
+const page = homePageSource();
 const postSource = page.slice(page.indexOf('  async function post(payload:'), page.indexOf('  async function openReportLesson('));
 const loadStart = page.indexOf('  const load = useCallback(async (version');
 const loadSource = page.slice(loadStart, page.indexOf('  useEffect(', loadStart));

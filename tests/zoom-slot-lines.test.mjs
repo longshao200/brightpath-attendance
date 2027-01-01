@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { homePageSource } from './support/app-source.mjs';
 import { zoomSlotLines } from '../lib/zoom-slot-lines.mjs';
 
 const topic = 'QA Class · Math';
@@ -28,7 +28,7 @@ test('failed, renamed and pending rows are never hidden inside a healthy line', 
 });
 
 test('Class Detail draws its Zoom lines from the grouped rows', async () => {
-  const page = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  const page = await homePageSource();
   assert.match(page, /\{zoomSlotLines\(slotProviderInfo, /);
   assert.match(page, /classSlotId=\{line\.slotId\} meetingId=\{line\.meetingId\}/);
 });

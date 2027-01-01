@@ -1,10 +1,10 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
 import { initialLessonCalendarSync, lessonCalendarSyncRequested } from "../lib/lesson-calendar-preference.mjs";
 
-const api = fs.readFileSync("app/api/app/route.ts", "utf8");
-const page = fs.readFileSync("app/page.tsx", "utf8");
+const api = appRouteSource();
+const page = homePageSource();
 
 test("lesson-level preference accepts browser and JSON values without inheriting Class Auto Sync", () => {
   for (const value of [true, "true", "on"]) assert.equal(lessonCalendarSyncRequested(value), true);

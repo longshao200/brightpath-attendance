@@ -1,9 +1,9 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
 import { compile } from './support/route-runtime.mjs';
 import { component, elements, primitives, text } from './support/component-runtime.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=homePageSource();
 const postSource=page.slice(page.indexOf('  async function post(payload:'),page.indexOf('  async function openReportLesson('));
 const handlerSource=page.slice(page.indexOf('  async function resendActivationEmail('),page.indexOf('  async function resetTeacherPassword('));
 const apiSource=page.slice(page.indexOf('class ApiError'),page.indexOf('function StatusPill'));

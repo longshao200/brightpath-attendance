@@ -43,9 +43,9 @@ export default function ResetTeacherPasswordPage() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center bg-[#eef6fa] p-5">
-      <section className="w-full max-w-md rounded-[1.75rem] bg-white p-8 shadow-[0_24px_70px_rgba(15,57,88,.13)]">
-        <div className="grid size-12 place-items-center rounded-2xl bg-[#0e3a5a] text-white"><GraduationCap /></div>
+    <main className="auth-canvas grid min-h-screen place-items-center p-5">
+      <section className="w-full max-w-md auth-card p-8">
+        <div className="grid size-12 place-items-center rounded-2xl brand-mark text-white"><GraduationCap /></div>
         {done ? (
           <div className="py-8 text-center">
             <CheckCircle2 className="mx-auto size-12 text-emerald-600" />
@@ -61,7 +61,7 @@ export default function ResetTeacherPasswordPage() {
               <label className="block text-sm font-medium">New Password<PasswordInput name="password" autoComplete="new-password" minLength={6} wrapperClassName="mt-2" className="h-11" required /></label>
               <label className="block text-sm font-medium">Confirm New Password<PasswordInput name="confirmation" autoComplete="new-password" minLength={6} wrapperClassName="mt-2" className="h-11" required /></label>
               {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-              <Button type="submit" className="h-11 w-full bg-[#0e3a5a]" disabled={busy}>{busy ? "Resetting…" : "Reset Password"}</Button>
+              <Button type="submit" className="h-11 w-full bg-primary" disabled={busy}>{busy ? "Resetting…" : "Reset Password"}</Button>
             </form>
           </>
         )}

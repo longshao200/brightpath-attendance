@@ -2,8 +2,8 @@
   "sourceSha": "e10d617721ff4ca16cdc4e4d77ce2b8bcfcff8bc",
   "files": {
     "tests/account-theme-runtime.test.mjs": {
-      "tests": 12,
-      "passed": 12,
+      "tests": 13,
+      "passed": 13,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -52,14 +52,6 @@
     "tests/attendance-finalize-freshness.test.mjs": {
       "tests": 8,
       "passed": 8,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/attendance-health.test.mjs": {
-      "tests": 11,
-      "passed": 11,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -372,6 +364,14 @@
     "tests/class-teacher-filter.test.mjs": {
       "tests": 5,
       "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/class-teacher-order.test.mjs": {
+      "tests": 2,
+      "passed": 2,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -730,8 +730,8 @@
       "todo": 0
     },
     "tests/postgres-transaction-roundtrips.test.mjs": {
-      "tests": 2,
-      "passed": 2,
+      "tests": 5,
+      "passed": 5,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1009,6 +1009,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/schedule-teaching-team.test.mjs": {
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/scheduling-stability-cleanup.test.mjs": {
       "tests": 8,
       "passed": 8,
@@ -1034,8 +1042,8 @@
       "todo": 0
     },
     "tests/shared-class-components-runtime.test.mjs": {
-      "tests": 32,
-      "passed": 32,
+      "tests": 36,
+      "passed": 36,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1306,8 +1314,8 @@
       "todo": 0
     },
     "tests/system-read-performance.test.mjs": {
-      "tests": 21,
-      "passed": 21,
+      "tests": 23,
+      "passed": 23,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1649,6 +1657,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/view-history-navigation.test.mjs": {
+      "tests": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/weekly-lesson-note-reminders.test.mjs": {
       "tests": 3,
       "passed": 3,
@@ -1724,6 +1740,14 @@
     "tests/zoom-account-4-migration.test.mjs": {
       "tests": 16,
       "passed": 16,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-account-logins.test.mjs": {
+      "tests": 7,
+      "passed": 7,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2281,6 +2305,14 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-schedule-smooth-cancel.test.mjs": {
+      "tests": 13,
+      "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-scheduling-board.test.mjs": {
       "tests": 17,
       "passed": 17,
@@ -2289,9 +2321,17 @@
       "cancelled": 0,
       "todo": 0
     },
+    "tests/zoom-slot-lines.test.mjs": {
+      "tests": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
     "tests/zoom-slot-reconciliation.test.mjs": {
-      "tests": 89,
-      "passed": 89,
+      "tests": 94,
+      "passed": 94,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2332,38 +2372,6 @@
     "tests/zoom-ux-cleanup.test.mjs": {
       "tests": 6,
       "passed": 6,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/class-teacher-order.test.mjs": {
-      "tests": 2,
-      "passed": 2,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/zoom-schedule-smooth-cancel.test.mjs": {
-      "tests": 13,
-      "passed": 13,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/zoom-account-logins.test.mjs": {
-      "tests": 7,
-      "passed": 7,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
-    "tests/schedule-teaching-team.test.mjs": {
-      "tests": 9,
-      "passed": 9,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

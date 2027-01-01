@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -38,7 +39,7 @@ test("time axis reserves a single-line desktop label column without changing geo
 });
 
 test("Teacher Create defaults self in the team and first schedule while admin stays unassigned", async () => {
-  const page = await read("app/page.tsx");
+  const page = await homePageSource();
   assert.match(page, /data\.user\.role === "TEACHER" && data\.user\.teacherId \? \[data\.user\.teacherId\] : \[\]/);
   assert.match(page, /teacherIds: defaultTeacherIds/);
   assert.match(page, /lockedTeacherId=\{data\.user\.role === "TEACHER" \? data\.user\.teacherId : null\}/);

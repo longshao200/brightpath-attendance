@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -20,15 +21,15 @@ test("Zoom Schedule polling cannot supersede an active load and stalled reads ex
 });
 
 test("authoritative app loads discard older overlapping responses", async () => {
-  const source = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const source = await homePageSource();
   assert.match(source, /const sequence = \+\+loadSequence\.current/);
   assert.match(source, /sequence !== loadSequence\.current/);
   assert.match(source, /setSelectedClass\(\(current\)[\s\S]*?result\.classes/);
 });
 
 test("authoritative refresh reports real phases and parallelizes independent V2 relationship reads", async () => {
-  const source = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-  assert.match(source, /\[accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, accessibleLegacyZoomMappings, teacherZoomAccess, calendarLinks, calendarConnections\] = await Promise\.all/);
+  const source = await appRouteSource();
+  assert.match(source, /\[accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, accessibleLegacyZoomMappings, teacherZoomAccess, calendarLinks, calendarConnections, removedAttendance\] = await Promise\.all/);
   assert.match(source, /"Server-Timing": `base;dur=\$\{Math\.round/);
   assert.match(source, /relationships;dur=/);
   assert.match(source, /projection;dur=/);

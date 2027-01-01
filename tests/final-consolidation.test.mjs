@@ -1,10 +1,11 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const auth = await readFile(new URL("../lib/server-auth.ts", import.meta.url), "utf8");
 const teacherView = await readFile(new URL("../app/api/auth/teacher-view/route.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await homePageSource();
 
 test("Main Admin Teacher View is signed, HttpOnly, and server-enforced", () => {
   assert.match(auth, /sha256\(`\$\{token\}:\$\{teacherId\}:teacher-view`\)/);

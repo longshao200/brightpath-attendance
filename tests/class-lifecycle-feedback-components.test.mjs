@@ -1,12 +1,12 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {compile} from './support/route-runtime.mjs';
 import {component,elements,hooks,primitives,text} from './support/component-runtime.mjs';
 import {classRestoreFailureMessage} from '../lib/class-lifecycle-feedback.mjs';
 import {calendarLifecycleNotice} from '../lib/calendar-lifecycle-feedback.mjs';
 import {resolveClassLifecycle,applyClassLifecycle} from '../lib/class-lifecycle-client.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=homePageSource();
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{promise,resolve,reject};};
 const flush=()=>new Promise(r=>setImmediate(r));
 function storage(){const values=new Map();return{getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};}

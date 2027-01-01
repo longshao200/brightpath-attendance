@@ -1,4 +1,5 @@
 // Synthetic migrated database, cookie authentication and real route code only.
+import { appRouteSource } from './app-source.mjs';
 import {readFile} from 'node:fs/promises';
 import {crossAccountFixture,strip} from './cross-account-runtime.mjs';
 import {compile} from './route-runtime.mjs';
@@ -44,7 +45,7 @@ export async function systemPerformanceFixture(t,{appSource,pdfSource,restoreSou
  const archive=compile(strip(await read('lib/zoom-booking-archive.ts')),h.deps,'return {removeFutureZoomClassBookings};');
  Object.assign(h.deps,lifecycle,archive,feedback);
  const restore=compile(strip(restoreSource??await read('lib/zoom-restore-provider.ts')),{...h.deps,zoomMeetingJoinUrl},'return {restoredZoomLessonProjection};');
- const app=compile(strip(appSource??await read('app/api/app/route.ts')),{...h.deps,...restore},'return {GET,POST};');
+ const app=compile(strip(appSource??await appRouteSource()),{...h.deps,...restore},'return {GET,POST};');
  Object.assign(h.api,app);
  const pdfDeps={...h.deps,...reportDeps,reportMonthWindow,reportSlug,makeReportPdf,buildTeacherReport,buildStudentAttendanceSummary,formatAttendanceRate};
  const pdf=compile(strip(pdfSource??await read('app/api/reports/pdf/route.ts')),pdfDeps,'return GET;');

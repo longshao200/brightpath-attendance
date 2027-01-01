@@ -1,6 +1,7 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {qrHarness,read} from './support/qr-workflow-runtime.mjs';
+import {qrHarness} from './support/qr-workflow-runtime.mjs';
 import {component,hooks,elements,primitives,text} from './support/component-runtime.mjs';
 
 for(const pg of [false,true])for(const lessonNote of [undefined,'',' \n\t '])test(`${pg?'PostgreSQL':'SQLite'} Finalize with ${lessonNote===undefined?'omitted':'blank'} Note retains QR records and finalizes the remaining roster`,async t=>{
@@ -29,7 +30,7 @@ for(const pg of [false,true])test(`${pg?'PostgreSQL':'SQLite'} saved draft survi
 });
 
 test('existing finalized editor saves only the Lesson Note with no Attendance changes or reopening action',async()=>{
- const page=await read('app/page.tsx');const source=page.slice(page.indexOf('function EditClosedAttendanceDialog('),page.indexOf('function TeacherEditDialog('));const state=hooks(),calls=[];
+ const page=await homePageSource();const source=page.slice(page.indexOf('function EditClosedAttendanceDialog('),page.indexOf('function TeacherEditDialog('));const state=hooks(),calls=[];
  const Dialog=component(source,{...primitives(source),...state,formatMalaysiaDate:value=>value,attendanceStatus:value=>value},'EditClosedAttendanceDialog');
  const props={session:{id:'closed',class_name:'Math',lesson_date:'2026-10-19',status:'CLOSED',lesson_note:null},records:[{id:'record',session_id:'closed',student_id:'student',status:'PRESENT',student_name:'A'}],save:async payload=>{calls.push(payload);},close(){}};
  const render=()=>{state.reset();return Dialog(props);};let tree=render();assert.ok(text(tree).includes('Attendance stays finalized'));assert.ok(text(tree).includes('Lesson Note (optional)'));

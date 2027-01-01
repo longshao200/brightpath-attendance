@@ -1,5 +1,6 @@
 // Reproducible local audit. No live providers, staging connection or deployment.
 // node scripts/measure-system-performance.mjs before|after [--browser]
+import { sourceOf } from '../tests/support/app-source.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
@@ -11,7 +12,7 @@ import {reportMonthWindow} from '../lib/report-month.mjs';
 import {zoomMeetingJoinUrl} from '../lib/zoom-schedule-projection.mjs';
 const phase=process.argv[2]??'after',baseline=process.env.PERFORMANCE_BASE_SHA??'14ca86c830363ed9e29cc46f86ab7041db9e85ce';
 assert.ok(['before','after'].includes(phase));assert.match(baseline,/^[a-f0-9]{7,40}$/);
-const source=async path=>phase==='before'?execFileSync('git',['show',`${baseline}:${path}`],{encoding:'utf8'}):readFile(path,'utf8');
+const source=async path=>phase==='before'?execFileSync('git',['show',`${baseline}:${path}`],{encoding:'utf8'}):sourceOf(path);
 const median=values=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
 const cleanups=[],measurements=[];const t={after:fn=>cleanups.push(fn)};
 await mkdir('work/system-performance',{recursive:true});

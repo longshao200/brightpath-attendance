@@ -1,3 +1,4 @@
+import { appRouteSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile, readdir } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { compile } from './support/route-runtime.mjs';
 import { randomToken, sha256 } from '../lib/password-security.mjs';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
-const route = await read('app/api/app/route.ts');
+const route = await appRouteSource();
 const service = await read('lib/teacher-access-email.ts');
 const mail = await read('lib/email-notifications.ts');
 const activateSource = await read('app/api/auth/activate/route.ts');
