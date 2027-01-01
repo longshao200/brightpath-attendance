@@ -3,7 +3,7 @@
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
     975227.828729,
-    972677.6520129998
+    978686.7582959997
   ],
   "timingsMs": {
     "tests/zoom-restore-native-time.test.mjs": 109398.78901,
@@ -299,7 +299,8 @@
     "tests/weekly-slot-meet-code.test.mjs": 12428.090054,
     "tests/class-teacher-filter.test.mjs": 149.121924,
     "tests/view-history-navigation.test.mjs": 120,
-    "tests/zoom-slot-lines.test.mjs": 7156.356025
+    "tests/zoom-slot-lines.test.mjs": 7156.356025,
+    "tests/extra-approval-background.test.mjs": 6009.106283
   },
   "shards": [
     [
@@ -601,7 +602,8 @@
       "tests/attendance-removal.test.mjs",
       "tests/attendance-removal-workflow.test.mjs",
       "tests/zoom-import-mixed-schedules.test.mjs",
-      "tests/zoom-class-leaves-and-returns.test.mjs"
+      "tests/zoom-class-leaves-and-returns.test.mjs",
+      "tests/extra-approval-background.test.mjs"
     ]
   ]
 }

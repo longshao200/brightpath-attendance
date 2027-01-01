@@ -2376,6 +2376,14 @@
       "skipped": 0,
       "cancelled": 0,
       "todo": 0
+    },
+    "tests/extra-approval-background.test.mjs": {
+      "tests": 6,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
     }
   },
   "skips": [
