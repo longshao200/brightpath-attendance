@@ -1,8 +1,9 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await homePageSource();
 const zoom = await readFile(new URL("../components/zoom-schedule.tsx", import.meta.url), "utf8");
 
 test("scheduling mutations use one authoritative dependency-aware refresh path", () => {

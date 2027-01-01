@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -93,7 +94,7 @@ test('hour bands run 8 AM to 10 PM and widen for earlier or later lessons', () =
 });
 
 test('Main Admin opens the Centre calendar; teachers keep the existing timetable', () => {
-  const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  const page = homePageSource();
   assert.match(page, /view === "timetable" && user\.role === "MAIN_ADMIN" && <CentreCalendar /);
   assert.match(page, /view === "timetable" && user\.role !== "MAIN_ADMIN" && <TeacherTimetable /);
 });

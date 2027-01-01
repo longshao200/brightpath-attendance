@@ -1,3 +1,4 @@
+import { appRouteSource } from './support/app-source.mjs';
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -151,7 +152,7 @@ test("bulk ids are cleaned and capped at 100", () => {
 });
 
 test("server: only Main Admin can remove or restore, and the action is audited per lesson", async () => {
-  const route = await read("app/api/app/route.ts");
+  const route = await appRouteSource();
   const block = route.slice(route.indexOf('case "remove_attendance":'), route.indexOf('case "edit_closed_attendance":'));
   assert.match(block, /if \(user\.role !== "MAIN_ADMIN"\) return Response\.json\(\{ error: "Only Main Admin can remove or restore Attendance\." \}, \{ status: 403 \}\);/);
   assert.ok(block.indexOf('user.role !== "MAIN_ADMIN"') < block.indexOf("removeFinalizedAttendance(db"));

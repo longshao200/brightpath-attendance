@@ -1,3 +1,4 @@
+import { appRouteSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -39,7 +40,7 @@ test("Import prefill carries every schedule and stable account without guessing 
 });
 
 test("normal add_class owns imported mapping idempotency and Link Existing Class is gone", async () => {
-  const [appRoute, importRoute, ui] = await Promise.all([read("app/api/app/route.ts"), read("app/api/zoom-import/route.ts"), read("components/zoom-import.tsx")]);
+  const [appRoute, importRoute, ui] = await Promise.all([appRouteSource(), read("app/api/zoom-import/route.ts"), read("components/zoom-import.tsx")]);
   const guard = appRoute.indexOf("${zoomImportOwnershipSelect} WHERE m.provider_account_key=? AND m.zoom_meeting_id=?");
   const write = appRoute.indexOf("INSERT INTO zoom_class_mappings", guard);
   assert.ok(guard >= 0 && write > guard);

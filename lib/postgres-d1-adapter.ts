@@ -1,5 +1,5 @@
 import { timeDatabaseOperation } from '@/lib/database-operation-timing';
-import { Client, types, type QueryResult, type QueryResultRow } from "pg";
+import { Client, types, type QueryConfig, type QueryResult, type QueryResultRow } from "pg";
 import { signTestStatement } from '@/lib/test-database-capability.mjs';
 import { assertTestDatabaseIdentity, TEST_RESOURCES } from '@/lib/test-resource-boundaries.mjs';
 import type {
@@ -78,6 +78,8 @@ export function translateSqlForPostgres(source: string) {
 }
 
 const QUERY_TIMEOUT_MS = 30_000;
+// `pg` honours a per-query timeout that its type declarations omit.
+type TimedQuery = QueryConfig & { query_timeout: number };
 // Bounds unread responses and unsent parameters for very large batches.
 const PIPELINE_WINDOW = 32;
 
@@ -242,7 +244,8 @@ export class PostgresD1Database implements ApplicationDatabase {
   private async pipelineReads(client: Client, statements: PostgresPreparedStatement[]) {
     const begin = timeDatabaseOperation('begin',()=>this.beginTransaction(client));
     const reads = statements.map((statement, index) => this.pipelinedQuery(client, statement, index));
-    const commit = timeDatabaseOperation('commit',()=>client.query({ text: "COMMIT", query_timeout: QUERY_TIMEOUT_MS * (statements.length + 1) }));
+    const end: TimedQuery = { text: "COMMIT", query_timeout: QUERY_TIMEOUT_MS * (statements.length + 1) };
+    const commit = timeDatabaseOperation('commit',()=>client.query(end));
     const [, ...results] = await settleInOrder<unknown>([begin, ...reads, commit]);
     return results.slice(0, statements.length) as DatabaseResult[];
   }
@@ -259,7 +262,7 @@ export class PostgresD1Database implements ApplicationDatabase {
 
   private async pipelinedQuery(client: Client, statement: PostgresPreparedStatement, index: number) {
     // Timers start when a statement is sent, so allow for the ones ahead of it.
-    const query = { text: translateSqlForPostgres(statement.sourceSql), values: statement.values, query_timeout: QUERY_TIMEOUT_MS * (index + 1) };
+    const query: TimedQuery = { text: translateSqlForPostgres(statement.sourceSql), values: statement.values, query_timeout: QUERY_TIMEOUT_MS * (index + 1) };
     return asDatabaseResult(await timeDatabaseOperation('query',()=>client.query(query)));
   }
 

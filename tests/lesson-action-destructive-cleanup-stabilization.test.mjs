@@ -1,8 +1,9 @@
+import { appRouteSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
-const api = fs.readFileSync("app/api/app/route.ts", "utf8");
+const api = appRouteSource();
 const zoom = fs.readFileSync("components/zoom-schedule.tsx", "utf8");
 const cancel = api.slice(api.indexOf('case "cancel_lesson"'), api.indexOf('case "restore_lesson"'));
 const permanentDelete = api.slice(api.indexOf('case "permanent_delete_class"'), api.indexOf('case "enrol_student"'));

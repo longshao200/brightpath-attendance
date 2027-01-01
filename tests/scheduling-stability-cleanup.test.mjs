@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -15,7 +16,7 @@ test("calendar dates derive weekdays deterministically without timezone conversi
 });
 
 test("Create and Edit Class derive read-only Day from each authoritative Start Date", async () => {
-  const page = await read("app/page.tsx");
+  const page = await homePageSource();
   assert.match(page, /readOnly value=\{WEEKDAYS\[slot\.weekday\]\}/);
   assert.match(page, /changeStartDate\(slots, slot\.id, event\.target\.value\)/);
   assert.match(page, /weekday: weekdayFromCalendarDate\(startDate\), startDate/);
@@ -25,7 +26,7 @@ test("Create and Edit Class derive read-only Day from each authoritative Start D
 
 test("server normalizes contradictory V2 weekdays and Zoom prefill carries date-derived schedules", async () => {
   const [route, importer, prefill] = await Promise.all([
-    read("app/api/app/route.ts"), read("lib/zoom-import.mjs"), read("lib/zoom-import-prefill.mjs"),
+    appRouteSource(), read("lib/zoom-import.mjs"), read("lib/zoom-import-prefill.mjs"),
   ]);
   assert.match(route, /const weekday = deriveClassWeekday\(startDate\)/);
   assert.doesNotMatch(route, /const weekday = Number\(source\.weekday\)/);
@@ -74,7 +75,7 @@ test("pending actions and API authorization are separated by reviewer and reques
 });
 
 test("Class Detail uses compact secondary Zoom diagnostics without the oversized status card", async () => {
-  const page = await read("app/page.tsx");
+  const page = await homePageSource();
   const detail = page.match(/function ClassDetail[\s\S]*?function ReportsPanel/)?.[0] ?? "";
   assert.match(detail, /Zoom · \{zoomProviderState/);
   assert.match(detail, /Check Zoom status/);

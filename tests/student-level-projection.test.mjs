@@ -1,10 +1,10 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { fixture } from './support/attendance-integrity-runtime.mjs';
 import { compile } from './support/route-runtime.mjs';
 
-const page=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=await homePageSource();
 const source=page.slice(page.indexOf('function activeRosterForClass('),page.indexOf('const labels:'));
 const roster=compile(source,{},'return activeRosterForClass;');
 test('authoritative Level is projected through the actual roster SQL for Class Detail and Enrolment',async(t)=>{

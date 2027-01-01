@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -166,7 +167,7 @@ test('restore retires the label and pending cleanup, and later expiry creates a 
 });
 
 test('Cron cadence, Test exclusion, Archived label and all dependent refresh scopes are wired',async()=>{
-  const worker=await read('worker/index.ts'),page=await read('app/page.tsx'),route=await read('app/api/app/route.ts');
+  const worker=await read('worker/index.ts'),page=await homePageSource(),route=await appRouteSource();
   assert.ok(worker.indexOf('if (env.ENVIRONMENT === "test") return;')<worker.indexOf('await archiveExpiredClasses(db)'));
   assert.match(worker,/archiveMinute % 5 === 0/);assert.match(worker,/Asia\/Kuala_Lumpur/);
   assert.match(worker,/cleanup: deleteOwnedFutureGoogleEvent/);

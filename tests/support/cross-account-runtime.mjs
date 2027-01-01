@@ -1,3 +1,4 @@
+import { appRouteSource } from './app-source.mjs';
 import {readFile} from 'node:fs/promises';
 import {removalFixture} from './teacher-removal-runtime.mjs';
 import {compile} from './route-runtime.mjs';
@@ -14,7 +15,7 @@ import {weekdayFromCalendarDate} from '../../lib/calendar-date.mjs';
 import {ZOOM_PROVIDER_ACCOUNTS} from '../../lib/zoom-provider-accounts.mjs';
 const read=name=>readFile(new URL(`../../${name}`,import.meta.url),'utf8');
 export const strip=source=>source.replace(/^import .*;\n/gm,'').replace(/^export \{[^\n]*\} from [^\n]*\n/gm,'').replace(/^export /gm,'');
-const route=await read('app/api/app/route.ts');
+const route=await appRouteSource();
 const publication=compile(strip(await read('lib/teacher-update-publication.ts')),{updateScopes,sharedStudentChanges},'return {captureUpdateRecipients,publishCommittedUpdate};');
 const projection=compile(strip(await read('lib/shared-session-projection.ts')),{},'return sharedSessionProjection;');
 const actors=[['qa-junwei','junwei','CHONG JUN WEI','TEACHER'],['qa-ngck','ngck','NG CHUN KIAT','TEACHER'],['qa-outsider','qa-outsider','QA Outsider','TEACHER'],['qa-admin','qa-admin','QA Admin','MAIN_ADMIN']];

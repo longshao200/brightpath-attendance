@@ -1,11 +1,10 @@
+import { sourceOf } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { crossAccountFixture } from './support/cross-account-runtime.mjs';
 import { zoomRepairFixture } from './support/zoom-repair-runtime.mjs';
 import { normalizeGoogleMeetCode, googleMeetUrl } from '../lib/google-meet.mjs';
 
-const read = name => readFile(new URL(`../${name}`, import.meta.url), 'utf8');
 
 test('Google Meet code accepts a code or a meet.google.com link and stores only the code', () => {
   assert.equal(normalizeGoogleMeetCode('abc-defg-hij'), 'abc-defg-hij');
@@ -71,7 +70,7 @@ for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'
 });
 
 test('Class Detail shows Show Passcode beside Copy Zoom URL and a Google Meet line per slot', async () => {
-  const [copy, page, meet] = await Promise.all(['components/zoom-meeting-copy.tsx', 'app/page.tsx', 'components/google-meet-copy.tsx'].map(read));
+  const [copy, page, meet] = await Promise.all(['components/zoom-meeting-copy.tsx', 'app/page.tsx', 'components/google-meet-copy.tsx'].map(sourceOf));
   assert.match(copy, /includePasscode: true/);
   assert.match(copy, /canCopyUrl && passcode === null && <Button[^>]*>.*Show Passcode/);
   assert.match(copy, /const meetingText = passcode \? `\$\{meetingId\}\(\$\{passcode\}\)` : meetingId;/);

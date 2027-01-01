@@ -1,10 +1,11 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { performance } from "node:perf_hooks";
 
-const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const api = await appRouteSource();
+const page = await homePageSource();
 // The cancellation Attendance guard is shared with the worker's original-Regular recovery retry.
 const attendanceGuard = await readFile(new URL("../lib/zoom-replacement-source-recovery.ts", import.meta.url), "utf8");
 const finalization = await readFile(new URL("../lib/attendance-finalization.ts", import.meta.url), "utf8");
