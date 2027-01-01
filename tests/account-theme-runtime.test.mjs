@@ -1,4 +1,5 @@
-﻿import test from 'node:test';
+﻿import { homePageSource } from './support/app-source.mjs';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -19,7 +20,7 @@ function fixture() {
 function route(db,user){return compile('../app/api/account/theme/route.ts',{...helpers,getDb:()=>db,requireUser:async()=>{if(user instanceof Response)throw user;return user;}},'GET,PUT');}
 const put=body=>new Request('https://local.test/api/account/theme',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 function settingsProjection(user){
- const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');const start=page.indexOf('{view === "settings" && (');const end=page.indexOf('{view === "timetable"',start);assert.ok(start>0&&end>start);
+ const page=homePageSource();const start=page.indexOf('{view === "settings" && (');const end=page.indexOf('{view === "timetable"',start);assert.ok(start>0&&end>start);
  const projection=component('function SettingsProjection({user}) { return <>'+page.slice(start,end)+'</>; }',{view:'settings',AppearanceSettings:'AppearanceSettings',QrExpirySettings:'QrExpirySettings',TeacherZoomLogins:'TeacherZoomLogins',AdminZoomLogins:'AdminZoomLogins',Button:'Button',Checkbox:'Checkbox',StatusPill:'StatusPill',calendarConnection:null,calendarBusy:false},'SettingsProjection');return elements(projection({user}));
 }
 

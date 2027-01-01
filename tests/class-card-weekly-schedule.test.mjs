@@ -1,6 +1,6 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { classWeeklySchedule } from '../lib/class-weekly-schedule.mjs';
 import { linkedPlatformLabel } from '../lib/zoom-platform-label.mjs';
 import { component, primitives, text, elements } from './support/component-runtime.mjs';
@@ -34,7 +34,7 @@ test('same-day slots sort by start time; legacy Class without slots keeps its ti
   assert.deepEqual(classWeeklySchedule({ id: 'none' }, []), []);
 });
 
-const page = readFileSync('app/page.tsx', 'utf8'), begin = page.indexOf('shownClasses.map((c) => {');
+const page = homePageSource(), begin = page.indexOf('shownClasses.map((c) => {');
 const source = 'function ClassCard(c: Record<string,unknown>) ' + page.slice(begin + 'shownClasses.map((c) => '.length, page.indexOf('\n                  })}', begin) + 20);
 const data = { weeklySlots: slots, slotProviderMappings: [], legacyZoomMappings: [] };
 

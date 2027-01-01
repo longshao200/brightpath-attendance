@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -8,7 +9,7 @@ const [service, connect, callback, status, disconnect, auth, page, migration] = 
   read("../lib/google-calendar-oauth.ts"), read("../app/api/google-calendar/connect/route.ts"),
   read("../app/api/google-calendar/callback/route.ts"), read("../app/api/google-calendar/route.ts"),
   read("../app/api/google-calendar/disconnect/route.ts"), read("../lib/server-auth.ts"),
-  read("../app/page.tsx"), read("../drizzle-postgres/0004_google_calendar_oauth.sql"),
+  homePageSource(), read("../drizzle-postgres/0004_google_calendar_oauth.sql"),
 ]);
 
 test("Teacher starts an offline Google OAuth flow with narrow scopes and state", () => {

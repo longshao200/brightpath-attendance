@@ -1,10 +1,11 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("Create and Edit Class expose one academic identity, Teaching Team, and independently editable stable Slots", async () => {
-  const page = await read("app/page.tsx");
+  const page = await homePageSource();
   assert.match(page, /function TeacherPicker/);
   assert.match(page, /function WeeklyScheduleEditor/);
   assert.match(page, /Teaching Team/);
@@ -19,7 +20,7 @@ test("Create and Edit Class expose one academic identity, Teaching Team, and ind
 });
 
 test("V2 Slot validation is enforced on the trusted server boundary", async () => {
-  const route = await read("app/api/app/route.ts");
+  const route = await appRouteSource();
   assert.match(route, /must end after it starts/);
   assert.match(route, /supports one Teacher/);
   assert.match(route, /const duplicate = weeklySlotDuplicateError\(slots\);\s*if \(duplicate\) throw new Error\(duplicate\)/);
@@ -30,7 +31,7 @@ test("V2 Slot validation is enforced on the trusted server boundary", async () =
 });
 
 test("slot removal preserves rows and history while stopping future materialization", async () => {
-  const [route, materializer] = await Promise.all([read("app/api/app/route.ts"), read("lib/regular-lesson-materialization.ts")]);
+  const [route, materializer] = await Promise.all([appRouteSource(), read("lib/regular-lesson-materialization.ts")]);
   assert.match(route, /UPDATE class_weekly_slots SET status='DISABLED'/);
   assert.match(materializer, /s\.status='ACTIVE'/);
   assert.match(materializer, /has_finalized_attendance/);

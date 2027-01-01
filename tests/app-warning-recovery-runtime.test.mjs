@@ -1,10 +1,11 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {compile} from './support/route-runtime.mjs';
 import {createUpdateRefresh} from '../lib/teacher-update-client.mjs';
 import {applySharedSessions} from '../lib/shared-session-state.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=homePageSource();
 const loadStart=page.indexOf('  const load = useCallback(async (version');
 const effectStart=page.indexOf('  useEffect(',loadStart);
 const loadSource=page.slice(loadStart,effectStart);

@@ -1,4 +1,5 @@
 // Isolated real-route/SQL measurement. No external provider or business data.
+import { appRouteSource } from '../tests/support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -18,7 +19,7 @@ for(const mode of ['cross-account','same-account'])for(const sample of [1,2,3])f
  const book=compile(strip(await source('lib/zoom-replacement-booking-lifecycle.ts')),{...h.routeDeps,...h.zoom,...h.sync,...lifecycle},'return bookZoomReplacement;');
  const scheduleDeps={...h.routeDeps,...h.zoom,...h.sync,bookZoomReplacement:book,notifyPendingZoomBooking:async()=>{}};delete scheduleDeps.addDays;
  const schedule=compile(strip(await readFile('app/api/zoom-schedule/route.ts','utf8')),scheduleDeps,'return {POST};');
- const app=compile(strip(await readFile('app/api/app/route.ts','utf8')),{...h.routeDeps,...h.zoom,...h.sync,...sync},'return {POST};');
+ const app=compile(strip(await appRouteSource()),{...h.routeDeps,...h.zoom,...h.sync,...sync},'return {POST};');
  const call=async(actor,handler,body)=>{const r=await handler.POST(new Request('https://qa.local/api/app',{method:'POST',headers:{cookie:h.cookies[actor],'content-type':'application/json'},body:JSON.stringify(body)}));const d=await r.json();assert.ok(r.ok,JSON.stringify(d));await h.drain();return d;};
  let scopes=0,queries=0,depth=0;const prepare=h.db.prepare.bind(h.db),batch=h.db.batch.bind(h.db);
  h.db.prepare=sql=>{const s=prepare(sql);for(const name of ['first','all','run']){const run=s[name].bind(s);s[name]=async(...args)=>{queries++;if(!depth){scopes++;if(delay)await new Promise(r=>setTimeout(r,delay));}return run(...args);};}return s;};

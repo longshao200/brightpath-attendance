@@ -1,10 +1,11 @@
+import { appRouteSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { currentMalaysiaDate, deterministicRegularLessonId, futureRegularDates } from "../lib/regular-lesson-dates.mjs";
 
 const materializer = await readFile(new URL("../lib/regular-lesson-materialization.ts", import.meta.url), "utf8");
-const appApi = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+const appApi = await appRouteSource();
 const worker = await readFile(new URL("../worker/index.ts", import.meta.url), "utf8");
 const sync = await readFile(new URL("../lib/google-calendar-sync.ts", import.meta.url), "utf8");
 

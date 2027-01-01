@@ -1,9 +1,10 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
-const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+const page = await homePageSource();
+const api = await appRouteSource();
 const zoom = await readFile(new URL("../app/api/zoom-schedule/route.ts", import.meta.url), "utf8");
 
 test("Teacher Create defaults its Teaching Team and first schedule to the signed-in Teacher", () => {

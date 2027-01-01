@@ -1,11 +1,11 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import { teacherLabelColorFromHex } from '../lib/teacher-label-colors.ts';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
 import { compile } from './support/route-runtime.mjs';
 import { component, elements, hooks, primitives, text } from './support/component-runtime.mjs';
 import { applyTeacherPermanentRemoval } from '../lib/teacher-removal-state.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=homePageSource();
 const source=page.slice(page.indexOf('function PermanentDeleteTeacherDialog('),page.indexOf('function TeacherDetail('));
 const menu=page.slice(page.indexOf('function TeacherPermanentRemovalMenu('),page.indexOf('function PermanentDeleteTeacherDialog('));
 const apiSource=page.slice(page.indexOf('class ApiError'),page.indexOf('function StatusPill'));

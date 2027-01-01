@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -202,7 +203,7 @@ test("initial Zoom Schedule render succeeds and leaves the teacher API load reac
 });
 
 test("Class Detail opens the Schedule Lesson form; Zoom is routed from it to the existing Zoom Slot Request", async () => {
-  const page = await read("app/page.tsx");
+  const page = await homePageSource();
   // Both entry points use the same form for every Class; choosing Zoom hands off to Zoom Schedule.
   assert.match(page, /setScheduleLessonTarget\(\{ classRow: selectedClass, originalLesson: lesson, replacementOnly: true \}\)/);
   assert.match(page, /requestZoomSlot=\{\(handoff\) => \{/);
@@ -216,7 +217,7 @@ test("Class Detail opens the Schedule Lesson form; Zoom is routed from it to the
 });
 
 test("Every page change scrolls to the top, so Request Zoom Slot never opens on a blank, scrolled-down Zoom Schedule", async () => {
-  const page = await read("app/page.tsx");
+  const page = await homePageSource();
   // The handoff switches pages from code, not from the sidebar, so the reset must follow `view` itself.
   const effect = page.match(/useLayoutEffect\(\(\) => \{\n    if \(shownView\.current === view\) return;\n    shownView\.current = view;\n    window\.scrollTo\(\{ top: 0, behavior: "instant" \}\);\n  \}, \[view\]\);/);
   assert.ok(effect, "view changes reset the window scroll before paint");
@@ -225,7 +226,7 @@ test("Every page change scrolls to the top, so Request Zoom Slot never opens on 
 });
 
 test("Create Class, Attendance, Reports and Calendar integrations remain independent", async () => {
-  const [page, appRoute, zoomRoute] = await Promise.all([read("app/page.tsx"), read("app/api/app/route.ts"), read("app/api/zoom-schedule/route.ts")]);
+  const [page, appRoute, zoomRoute] = await Promise.all([homePageSource(), appRouteSource(), read("app/api/zoom-schedule/route.ts")]);
   const createClass = page.slice(page.indexOf('<input type="hidden" name="action" value="add_class"'), page.indexOf('{kind === "enrol"'));
   const orderedFields = ["Class Name *", "Subject *", "Notes", "Teaching Team", "<WeeklyScheduleEditor"];
   let cursor = 0;

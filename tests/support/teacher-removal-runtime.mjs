@@ -1,3 +1,4 @@
+import { appRouteSource } from './app-source.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { PGlite } from '@electric-sql/pglite';
@@ -12,7 +13,7 @@ const read = name => readFile(new URL(`../../${name}`, import.meta.url), 'utf8')
 const strip = source => source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 const loginSource = await read('app/api/auth/login/route.ts');
 const accessSource = await read('lib/teacher-access-email.ts');
-const route = await read('app/api/app/route.ts'), service = await read('lib/teacher-permanent-removal.ts');
+const route = await appRouteSource(), service = await read('lib/teacher-permanent-removal.ts');
 const adapter = await read('lib/postgres-d1-adapter.ts');
 const translate = compile(adapter.slice(adapter.indexOf('function replaceQuestionParameters'),adapter.indexOf('export function normalizePostgresRow')).replace(/^export /gm,''),{},'return translateSqlForPostgres;');
 
