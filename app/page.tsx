@@ -12,7 +12,7 @@ import { QrExpirySettings } from "@/components/qr-expiry-settings";
 import { AdminZoomLogins, TeacherZoomLogins } from "@/components/zoom-account-logins";
 import { qrWindow } from "@/lib/lesson-qr-window";
 import { useSessionPresence } from "@/lib/session-presence";
-import { useViewHistory } from "@/lib/view-history";
+import { closeTopDialog, openDialogCount, useViewHistory } from "@/lib/view-history";
 import { StudentBulkList, type StudentBulkExecutor } from "@/components/student-bulk-list";
 import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertStudentRemovalUnreserved, savedPermanentRemovalRuns, studentBulkVerificationBlocked } from "@/lib/student-bulk-client.mjs";
 import { attendanceReportType, effectiveAttendanceLesson } from "@/lib/monthly-attendance.mjs";
@@ -100,7 +100,9 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   }, [user?.role]);
   const [mobileNav, setMobileNav] = useState(false);
   // Back, Forward and refresh follow the same screens the sidebar offers this account.
+  const qrTraverse = useRef<(() => boolean) | null>(null);
   useViewHistory<View>({
+    intercept: () => qrTraverse.current?.() ?? false,
     view, home: "dashboard", ready: Boolean(user && data?.user),
     allowed: (Object.keys(labels) as View[]).filter((id) => (!["teachers", "recovery"].includes(id) || user?.role === "MAIN_ADMIN") && (id !== "zoom" || user?.role === "MAIN_ADMIN" || Boolean(user?.zoomSchedulingEnabled))),
     onRestore: (id) => { setMobileNav(false); setReturnClassId(null); setHistoryContextClassId(null); if (id === "history") clearHistoryFilters(); setView(id); },
@@ -347,29 +349,54 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     qrPendingChanges.current.delete(classId);
     if (qrDownloadOpen.current !== classId) void refreshReturnedClass(classId);
   }
+  // Same page address, so the router keeps the app mounted on Back and Forward.
+  const qrDownloadAddress = (classId: string) => `/?qrDownload=${encodeURIComponent(classId)}${window.location.hash}`;
+  const showQrDownload = useCallback((classId: string) => {
+    ++qrDownloadVisit.current;
+    qrDownloadOpen.current = classId;
+    qrDownloadSession.current = null;
+    setQrDownloadClassId(classId);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, []);
   useEffect(() => {
-    // The on-screen Back link and the browser or phone Back button both arrive here.
-    const back = () => {
-      const classId = qrDownloadOpen.current;
-      if (!classId || window.location.pathname === "/qr-download") return;
-      const session = qrDownloadSession.current;
-      qrDownloadOpen.current = null;
-      qrDownloadSession.current = null;
-      const visit = ++qrDownloadVisit.current;
-      // After every Back handler: useViewHistory closes any dialog that is open during this event.
-      window.setTimeout(() => {
-        if (qrDownloadVisit.current !== visit) return;
+    // Every Back and Forward: one Back leaves one layer, and Forward reopens the page.
+    qrTraverse.current = () => {
+      const open = qrDownloadOpen.current;
+      const target = new URLSearchParams(window.location.search).get("qrDownload");
+      if (open && openDialogCount()) {
+        // Close only the confirmation; the page, its selection and page number stay.
+        qrDownloadSession.current = null;
+        window.history.pushState({ qrDownload: true }, "", qrDownloadAddress(open));
+        closeTopDialog();
+        return true;
+      }
+      if (open && !target) {
+        const session = qrDownloadSession.current;
+        qrDownloadOpen.current = null;
+        qrDownloadSession.current = null;
+        ++qrDownloadVisit.current;
         setQrDownloadClassId(null);
-        if (!session) return void refreshReturnedClass(classId);
-        setReturnClassId(null);
-        setSelectedClass(null);
-        setActiveSession(session);
-        setView("attendance");
-      }, 0);
+        if (session) {
+          setReturnClassId(null);
+          setSelectedClass(null);
+          setActiveSession(session);
+          setView("attendance");
+        } else void refreshReturnedClass(open);
+        return false; // The address may also name another screen.
+      }
+      if (!target) return false;
+      // A form open above Class Detail closes first, by the normal Back rule.
+      if (openDialogCount() > (selectedClass ? 1 : 0)) { window.history.back(); return true; }
+      return reopenQrDownload(target);
     };
-    window.addEventListener("popstate", back);
-    return () => window.removeEventListener("popstate", back);
-  }, [refreshReturnedClass]);
+  });
+  useEffect(() => {
+    // Refresh while Download QR is open.
+    const target = new URLSearchParams(window.location.search).get("qrDownload");
+    if (!data || !target || qrDownloadOpen.current) return;
+    const timer = window.setTimeout(() => reopenQrDownload(target), 0);
+    return () => window.clearTimeout(timer);
+  });
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const result = params.get("calendar");
@@ -418,12 +445,21 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     if (classRow) setSelectedClass(classRow);
   }
   function openQrDownload(classId: string) {
-    ++qrDownloadVisit.current;
-    qrDownloadOpen.current = classId;
-    qrDownloadSession.current = null;
-    setQrDownloadClassId(classId);
-    window.history.pushState({}, "", `/qr-download?classId=${encodeURIComponent(classId)}`);
-    window.scrollTo({ top: 0, behavior: "instant" });
+    showQrDownload(classId);
+    window.history.pushState({ qrDownload: true }, "", qrDownloadAddress(classId));
+  }
+  function reopenQrDownload(classId: string) {
+    const row = data?.classes.find((item) => String(item.id) === classId);
+    if (!row) { window.history.replaceState({}, "", `/${window.location.hash}`); return false; }
+    setSelectedClass(row);
+    showQrDownload(classId);
+    return true;
+  }
+  function leaveQrDownload() {
+    if (window.history.state?.qrDownload) return window.history.back();
+    // Opened from a pasted address: there is no earlier screen of this app to go back to.
+    window.history.replaceState({}, "", `/${window.location.hash}`);
+    qrTraverse.current?.();
   }
   async function continueFromQrDownload(lessonId: string) {
     const classId = qrDownloadOpen.current;
@@ -446,7 +482,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
       });
     }
     qrDownloadSession.current = session;
-    window.history.back();
+    leaveQrDownload();
   }
   function openClassDetail(classRow: Record<string, unknown>) {
     setQrDownloadClassId(null);
@@ -994,7 +1030,8 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     );
   if (qrDownloadClassId && String(selectedClass?.id) === qrDownloadClassId)
     return <QrDownloadView
-      onBack={() => window.history.back()}
+      classId={qrDownloadClassId}
+      onBack={leaveQrDownload}
       onContinue={continueFromQrDownload}
       onChanging={() => qrChangeStarted(qrDownloadClassId)}
       onChanged={() => qrChangeFinished(qrDownloadClassId)}

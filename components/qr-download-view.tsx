@@ -9,18 +9,18 @@ import {buildQrDownload,type QrImageLesson} from '@/lib/qr-image-export';
 
 // Inside the app, Class Detail stays loaded underneath: onBack and onContinue return to it
 // without reopening the website. Opened by its own address, the links below load the app.
-type QrDownloadViewProps={onBack?:()=>void;onContinue?:(lessonId:string)=>Promise<void>;onChanging?:()=>void;onChanged?:()=>void};
+type QrDownloadViewProps={classId?:string;onBack?:()=>void;onContinue?:(lessonId:string)=>Promise<void>;onChanging?:()=>void;onChanged?:()=>void};
 const plainClick=(event:MouseEvent)=>event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey;
-export default function QrDownloadView({onBack,onContinue,onChanging,onChanged}:QrDownloadViewProps={}){
+export default function QrDownloadView({classId:openClassId,onBack,onContinue,onChanging,onChanged}:QrDownloadViewProps={}){
   const [classId,setClassId]=useState('');const [className,setClassName]=useState('Class');
   const [rows,setRows]=useState<QrDownloadOccurrence[]>([]);const [selected,setSelected]=useState<Set<string>>(new Set());
   const [startTarget,setStartTarget]=useState<QrDownloadOccurrence|null>(null);
   const [page,setPage]=useState(1);const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const lock=useRef(false);
   const [opening,setOpening]=useState('');
-  useEffect(()=>{const controller=new AbortController();const id=new URLSearchParams(window.location.search).get('classId')??'';
+  useEffect(()=>{const controller=new AbortController();const id=openClassId??new URLSearchParams(window.location.search).get('classId')??'';
     queueMicrotask(()=>{if(!controller.signal.aborted)setClassId(id);});
     void fetch(`/api/qr-download?classId=${encodeURIComponent(id)}`,{signal:controller.signal,cache:'no-store'}).then(async response=>{const body=await response.json();if(!response.ok)throw new Error(body.error);setClassId(id);setClassName(String(body.class.name));setRows(body.occurrences);}).catch(err=>{if(!controller.signal.aborted)setError(err.message??'Unable to load lessons.');}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
-    return()=>controller.abort();},[]);
+    return()=>controller.abort();},[openClassId]);
   const totalPages=Math.max(1,Math.ceil(rows.length/QR_PAGE_SIZE));const visible=rows.slice((page-1)*QR_PAGE_SIZE,page*QR_PAGE_SIZE);
   function add(ids:string[]){setSelected(current=>new Set([...current,...ids]));}
   function toggle(id:string){setSelected(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;});}

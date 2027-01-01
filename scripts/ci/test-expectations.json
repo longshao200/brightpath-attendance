@@ -786,8 +786,8 @@
       "todo": 0
     },
     "tests/qr-live-navigation.test.mjs": {
-      "tests": 8,
-      "passed": 8,
+      "tests": 10,
+      "passed": 10,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

@@ -34,30 +34,31 @@ test('Download QR immediately resets the displayed round and returns to Start QR
 });
 
 // Runs the real Home code for returning from Download QR, without a browser.
-function returnFlow({results}) {
+function returnFlow({results,classes=[],selected=null}) {
  const between=(from,to)=>{const start=page.indexOf(from);assert.ok(start>=0,from);return page.slice(start,page.indexOf(to,start));};
  const source=between('  const loadLatest = useCallback','  useEffect(() => {\n    const params')
   +between('  function openQrDownload(','  function openClassDetail(')
-  +'return {openQrDownload,continueFromQrDownload,refreshReturnedClass,qrChangeStarted,qrChangeFinished};';
- const log=[],versions=[],timers=[],duringBack=[],location={pathname:'/',search:''},listeners=[];
- const window={location,scrollTo(){},setTimeout:fn=>timers.push(fn),addEventListener:(name,fn)=>listeners.push(fn),removeEventListener(){},
-  history:{pushState:(_,__,url)=>{[location.pathname,location.search]=url.split('?');},back(){location.pathname='/';const before=log.length;listeners.forEach(fn=>fn());duringBack.push(log.length-before);timers.splice(0).forEach(fn=>fn());}}};
+  +'return {leaveQrDownload,openQrDownload,continueFromQrDownload,refreshReturnedClass,qrChangeStarted,qrChangeFinished};';
+ const log=[],versions=[],keys=[],location={pathname:'/',search:'',hash:'#classes'},qrTraverse={current:null};
+ const screen={dialogs:0};
+ const go=url=>{const at=new URL(url,'https://app.test');location.pathname=at.pathname;location.search=at.search;location.hash=at.hash;};
+ const window={location,scrollTo(){},setTimeout(){},clearTimeout(){},history:{state:null,pushState(state,_,url){this.state=state;go(url);},replaceState(state,_,url){this.state=state;go(url);},back(){this.state=null;go('/#classes');return qrTraverse.current();}}};
+ const forward=url=>{go(url);return qrTraverse.current();};
  const set=name=>value=>log.push([name,value]);
  const qrDownloadOpen={current:null},qrDownloadSession={current:null},qrDownloadVisit={current:0};
  const qrPendingChanges={current:new Map()},qrRefreshGeneration={current:new Map()};
  let classRefresh={};
- const flow=compile(source,{window,qrDownloadOpen,qrDownloadSession,qrDownloadVisit,qrPendingChanges,qrRefreshGeneration,dataVersion:{current:0},useCallback:fn=>fn,useEffect:fn=>fn(),
+ const flow=compile(source,{window,URLSearchParams,qrTraverse,openDialogCount:()=>screen.dialogs,closeTopDialog:()=>keys.push('Escape'),data:{classes},selectedClass:selected,qrDownloadOpen,qrDownloadSession,qrDownloadVisit,qrPendingChanges,qrRefreshGeneration,dataVersion:{current:0},useCallback:fn=>fn,useEffect:fn=>fn(),
   load:async version=>{versions.push(version);return results.shift();},
   setClassRefresh:updater=>{const next=updater(classRefresh);if(next!==classRefresh){classRefresh=next;log.push(['refresh',classRefresh]);}},setQrDownloadClassId:set('qr'),setReturnClassId:set('return'),setSelectedClass:set('class'),setActiveSession:set('session'),setView:set('view')});
- return {...flow,window,log,versions,duringBack,qrDownloadOpen,refreshState:id=>classRefresh[id]};
+ return {...flow,window,screen,keys,forward,log,versions,qrDownloadOpen,refreshState:id=>classRefresh[id]};
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 
 test('Back from Download QR shows Class Detail first, then reads newer data; a superseded read is repeated',async()=>{
  const h=returnFlow({results:[undefined,{sessions:[]}]});
- h.openQrDownload('class 1');assert.equal(h.window.location.pathname,'/qr-download');assert.equal(h.window.location.search,'classId=class%201');
+ h.openQrDownload('class 1');assert.equal(h.window.location.pathname,'/');assert.equal(h.window.location.search,'?qrDownload=class%201');
  h.log.length=0;h.window.history.back();
- assert.deepEqual(h.duringBack,[0],'Class Detail returns after the shared Back handler, which closes open dialogs');
  assert.deepEqual(h.log,[['qr',null],['refresh',{'class 1':'loading'}]]);
  await settle();assert.deepEqual(h.versions,[1,1]);assert.deepEqual(h.log.at(-1),['refresh',{}]);
  h.window.history.back();await settle();assert.equal(h.versions.length,2,'an unrelated Back does not reload');
@@ -76,7 +77,7 @@ test('Continue Attendance opens only the exact OPEN session from fresh data',asy
  const h=returnFlow({results:[{sessions:[{id:'s1',lesson_instance_id:'l1',status:'OPEN',class_id:'class'},open]},{sessions:[{...open,class_id:'another-class'}]},false]});
  h.openQrDownload('class');h.log.length=0;await h.continueFromQrDownload('l2');
  assert.deepEqual(h.log.find(([name])=>name==='session'),['session',open]);assert.deepEqual(h.log.at(-1),['view','attendance']);
- assert.equal(h.window.location.pathname,'/');assert.equal(h.versions.length,1);assert.deepEqual(h.duringBack,[0]);
+ assert.equal(h.window.location.pathname,'/');assert.equal(h.versions.length,1);assert.equal(h.window.location.search,'');
  h.openQrDownload('class');await assert.rejects(h.continueFromQrDownload('l2'),/no longer open/);
  await assert.rejects(h.continueFromQrDownload('l2'),/Please try again/);assert.equal(h.qrDownloadOpen.current,'class');
 });
@@ -110,7 +111,7 @@ test('a Continue Attendance request cannot navigate after Back and reopening any
   complete({sessions:[{id:'sA',class_id:'A',lesson_instance_id:'lesson-A',status:'OPEN'}]});
   await previous;
   assert.equal(h.qrDownloadOpen.current,reopenedClass);
-  assert.equal(h.window.location.pathname,'/qr-download');
+  assert.equal(h.window.location.search,`?qrDownload=${reopenedClass}`);
   assert.deepEqual(h.log,[],'the abandoned visit cannot open an attendance session or close the replacement view');
  }
 });
@@ -159,4 +160,26 @@ test('return keeps actions locked until every QR write settles and the newest pe
  await h3.continueFromQrDownload('lesson-A');
  assert.equal(h3.refreshState('A'),undefined,'Continue has already loaded fresh data and clears the hidden lock');
  assert.deepEqual(h3.log.find(([name])=>name==='session'),['session',open]);
+});
+
+test('browser Back with the future lesson confirmation open closes only the confirmation',()=>{
+ const h=returnFlow({results:[]});h.openQrDownload('class');h.log.length=0;h.screen.dialogs=1;
+ h.window.history.back();
+ assert.deepEqual(h.keys,['Escape']);assert.deepEqual(h.log,[],'the page stays mounted, so its selection and page number stay');
+ assert.equal(h.window.location.search,'?qrDownload=class');assert.equal(h.window.location.hash,'#classes');assert.equal(h.qrDownloadOpen.current,'class');assert.equal(h.versions.length,0);
+});
+
+test('browser Forward reopens Download QR inside the app for a class this account still has',()=>{
+ const row={id:'class'},h=returnFlow({results:[{sessions:[]}],classes:[row],selected:row});
+ h.openQrDownload('class');h.window.history.back();h.log.length=0;h.screen.dialogs=1;
+ assert.equal(h.forward('/?qrDownload=class#classes'),true,'the general Back rule does not close Class Detail');
+ assert.deepEqual(h.log,[['class',row],['qr','class']]);assert.equal(h.qrDownloadOpen.current,'class');
+ const pasted=returnFlow({results:[{sessions:[]}],classes:[row]});pasted.forward('/?qrDownload=class#classes');pasted.window.history.back=()=>assert.fail('would leave the app');
+ pasted.leaveQrDownload();assert.equal(pasted.window.location.search,'');assert.equal(pasted.qrDownloadOpen.current,null);
+ const other=returnFlow({results:[],classes:[row]});
+ assert.equal(other.forward('/?qrDownload=gone#classes'),false);assert.equal(other.window.location.search,'');assert.deepEqual(other.log,[]);
+ const form=returnFlow({results:[],classes:[row],selected:row});form.screen.dialogs=2;
+ form.forward('/?qrDownload=class#classes');assert.deepEqual(form.log,[]);assert.equal(form.window.location.search,'','an open form is not replaced');
+ const history=readFileSync(new URL('../lib/view-history.ts',import.meta.url),'utf8');
+ assert.match(history,/if \(current\.intercept\?\.\(\)\) return;\n[^\n]*\n\s+if \(openDialogCount\(\)\)/,'Download QR answers before the rule that closes dialogs');
 });
