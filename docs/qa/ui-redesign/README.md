@@ -32,7 +32,7 @@ On a real iPhone, an Android phone, a tablet and a desktop: sign in, open every 
 Take Attendance with a real QR, Reports with real data, Recovery Center, Zoom Account Logins, and timetable PNG export.
 
 ## Evidence (local, synthetic data)
-- Full test suite: 3,187 tests, 3,186 pass, 0 fail, 1 expected skip. Build and lint pass. Type check: 44 errors, same as before.
+- Full test suite on the merged code: 3,196 tests, 3,195 pass, 0 fail, 1 expected skip. Build and lint pass. Type check: 44 errors, same as before.
 - Every screen at 1440, 820 and 390 px for Main Admin and Teacher: no sideways overflow.
 - 15 navigation checks (Back, Forward, refresh, links, drawer, tab bar) on the vinext dev server with synthetic API data.
 - `scripts/verify-reports-v2-browser.mjs` passes. It was already out of date (Settings text, a missing Zoom reply) and was repaired here.
