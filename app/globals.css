@@ -245,6 +245,7 @@ html.soft {
   --muted: #d2d6db; --muted-foreground: #48525f;
   --accent: #d2d6db; --accent-foreground: #1f2731;
   --border: #bfc5cc; --input: #bfc5cc;
+  --timetable-line: var(--border);
   --account-report-border: var(--border); --report-card: var(--card); --report-muted: var(--muted); --report-accent: var(--muted); --report-surface: var(--background); --report-foreground: var(--foreground); --report-muted-foreground: var(--muted-foreground);
   /* Neutral utilities follow the gray surfaces; small coloured text is deeper to stay readable. */
   --color-slate-50: var(--background); --color-slate-100: var(--muted); --color-slate-200: var(--border); --color-slate-300: var(--border);
