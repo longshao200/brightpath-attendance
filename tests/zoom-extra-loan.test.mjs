@@ -50,12 +50,14 @@ function fixture(t, {oneOff = false} = {}) {
         first() { return statement.get(...params) ?? null; },
         all() { return {results: statement.all(...params)}; },
         run() { return {meta: statement.run(...params)}; },
+        batched() { return statement.columns().length ? {...this.all(), meta: {changes: 0}} : {results: [], ...this.run()}; },
       };
     },
     batch(statements) {
       sql.exec('BEGIN');
       try {
-        const result = statements.map(s => s.run());
+        // Like the real adapter, a batch returns the rows of its reads.
+        const result = statements.map(s => s.batched());
         sql.exec('COMMIT');
         return result;
       } catch (error) { sql.exec('ROLLBACK'); throw error; }

@@ -31,6 +31,15 @@ export async function ensureLessonAttendanceAccess(user: Awaited<ReturnType<type
   return row;
 }
 
+/** The access checks of a lesson action, run together. A Teacher also needs every named lesson. */
+export async function lessonActionAuthorized(user: Awaited<ReturnType<typeof requireUser>>, classId: string, lessonIds: unknown[]) {
+  const lessons = user.role === "TEACHER" ? lessonIds.filter(Boolean).map(String) : [];
+  try {
+    await Promise.all([ensureClassAccess(user, classId), ...lessons.map(lessonId => ensureLessonAttendanceAccess(user, lessonId))]);
+    return true;
+  } catch { return false; }
+}
+
 export async function ensureClassLifecycleAccess(user: Awaited<ReturnType<typeof requireUser>>, classId: string) {
   const row = await getDb().prepare(`SELECT * FROM classes c WHERE c.id=? AND c.status IN ('ACTIVE','REMOVED','ARCHIVED')
     AND NOT EXISTS (SELECT 1 FROM recovery_snapshots r WHERE r.entity_type='CLASS' AND r.entity_id=c.id

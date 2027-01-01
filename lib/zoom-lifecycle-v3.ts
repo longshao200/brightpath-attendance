@@ -1,6 +1,7 @@
 import { lessonPlatformTypeSql } from '@/lib/lesson-platform.mjs';
 import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import { getDb } from '@/lib/server-auth';
+import type { DatabasePreparedStatement } from '@/lib/database';
 import { createFreshZoomRestoreMeeting } from '@/lib/zoom-restore-provider';
 import { captureZoomOccurrence, locateZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
 import { zoomLifecycleV3Enabled, getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, deleteZoomMeetingOccurrence, updateZoomMeeting, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey } from '@/lib/zoom-api';
@@ -16,7 +17,8 @@ type Receipt = {
 };
 const same = (a: unknown,b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const blocked = (reason: string): never => { throw new ZoomV3Blocked(reason); };
-const read = async (key: string) => getDb().prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(key).first<Row>();
+const receiptRow = (key: string) => getDb().prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(key);
+const read = async (key: string) => receiptRow(key).first<Row>();
 const pointerKey = (lessonId: unknown) => `zoom-v3-resource:${String(lessonId)}`;
 const decode = <T>(row: Row | null): T | null => row ? JSON.parse(String(row.metadata)) as T : null;
 
@@ -95,16 +97,26 @@ async function currentMapping(resource: Resource,lesson: Row) {
 // Edit Class gives a Regular its new weekly time in lesson_instances and in Zoom, not in its saved Zoom record. The lesson
 // row holds the time; Zoom must still show the lesson exactly there before anything changes.
 const followsWeekly=(lesson: Row,resource: Resource)=>lesson.type==='REGULAR'&&lesson.status!=='CANCELLED'&&resource.meetingType!==2;
-async function resolve(lesson: Row, allowRestored=false): Promise<Pointer> {
-  const pointer=decode<Pointer>(await read(pointerKey(lesson.id)));
+// What BrightPath has saved about the lesson's Zoom occurrence, in one transaction.
+async function savedIdentity(lesson: Row) {
+  const db=getDb();
+  const [pointer,restored,slot]=await db.batch([
+    receiptRow(pointerKey(lesson.id)),
+    db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(`zoom-restored-provider:${String(lesson.id)}`),
+    ...(lesson.class_slot_id?[db.prepare("SELECT * FROM class_slot_provider_mappings WHERE slot_id=? AND provider='ZOOM' AND status='ACTIVE'").bind(lesson.class_slot_id)]:[]),
+  ]);
+  return {pointer:pointer.results[0]??null,restored:restored.results[0]??null,slot:slot?.results[0]??null};
+}
+async function resolve(lesson: Row, allowRestored: boolean, saved: Awaited<ReturnType<typeof savedIdentity>>): Promise<Pointer> {
+  const pointer=decode<Pointer>(saved.pointer);
   if(pointer){if(!await currentMapping(pointer.resource,lesson))return blocked('The current Class mapping no longer owns this original occurrence.');
     return !pointer.cancelled&&followsWeekly(lesson,pointer.resource)?{...pointer,schedule:zoomV3Schedule(lesson)}:pointer;}
   if(lesson.type!=='REGULAR')return blocked('This legacy Replacement has no verified V3 occurrence receipt.');
-  const restoredRow=await getDb().prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(`zoom-restored-provider:${String(lesson.id)}`).first<Row>();
+  const restoredRow=saved.restored;
   if(restoredRow&&!allowRestored)return blocked('A legacy restored one-off cannot preserve an original recurring occurrence.');
   let mappings: Row[];
   if(lesson.class_slot_id){
-    const slot=await getDb().prepare("SELECT * FROM class_slot_provider_mappings WHERE slot_id=? AND provider='ZOOM' AND status='ACTIVE'").bind(lesson.class_slot_id).first<Row>();
+    const slot=saved.slot;
     if(!slot)return blocked('Exact slot mapping is missing.');
     const rows=await getDb().prepare("SELECT * FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND (zoom_meeting_id=? OR ?='zoom-series:'||zoom_meeting_id||':slot:'||?) AND disposition='LINKED'").bind(lesson.class_id,slot.provider_account_key,slot.external_resource_id,slot.external_resource_id,lesson.class_slot_id).all<Row>();
     mappings=rows.results;
@@ -205,9 +217,18 @@ function targetTimeBusy(lesson: Row,target: Row,resource: Resource) {
   return recoveryTimeBusy({kind:'EDIT',lesson:{...lesson,lesson_date:target.lesson_date,start_time:target.start_time,end_time:target.end_time},resource});
 }
 async function guard(state: Receipt, authorized: ()=>Promise<boolean>) {
-  if(!await authorized())return false;
-  if((state.kind==='SOFT_RESTORE'||(state.kind==='CANCEL_REPLACEMENT'&&!state.keepSource))&&await recoveryTimeBusy(state))return blocked('The original Regular time is now booked on this Zoom account. Resolve the conflicting BrightPath booking before restoring it.');
-  if(state.lesson.type==='REGULAR'&&state.kind!=='REPLACE'&&await pendingReplacementForSource(state.lesson))return false;
+  // Independent checks run together; their answers keep the order below.
+  const [allowed,busy,pending,unchanged]=await Promise.all([
+    authorized(),
+    (state.kind==='SOFT_RESTORE'||(state.kind==='CANCEL_REPLACEMENT'&&!state.keepSource))&&recoveryTimeBusy(state),
+    state.lesson.type==='REGULAR'&&state.kind!=='REPLACE'&&pendingReplacementForSource(state.lesson),
+    frozenStateUnchanged(state),
+  ]);
+  if(!allowed)return false;
+  if(busy)return blocked('The original Regular time is now booked on this Zoom account. Resolve the conflicting BrightPath booking before restoring it.');
+  return !pending&&unchanged;
+}
+async function frozenStateUnchanged(state: Receipt) {
   const predicates=[mappingPredicate(state.resource,state.lesson),...state.frames.map(framePredicate)];
   if(state.lesson.type==='REGULAR')predicates.push({sql:"NOT EXISTS(SELECT 1 FROM lesson_instances WHERE replaces_lesson_id=? AND type='REPLACEMENT' AND status!='CANCELLED')",values:[state.lesson.id]});
   for(const target of [state.lesson,state.original].filter(Boolean) as Row[])
@@ -221,13 +242,16 @@ const save=async(before: Receipt,after: Receipt)=>{
 };
 // The account-qualified parent lock also serializes changes to imported siblings.
 export const lockKey=(resource: Pick<Resource,'account'|'meetingId'>)=>`zoom-v3-lock:${resource.account}:${resource.meetingId}`;
-export async function lock(state: Pick<Receipt,'key'|'resource'>,actorId: string, db=getDb()) {
+/** Takes the series lock. `reads` run after it in the same transaction; their results are returned. */
+export async function lock(state: Pick<Receipt,'key'|'resource'>,actorId: string, db=getDb(), reads: DatabasePreparedStatement[]=[]) {
   const key=lockKey(state.resource),value=JSON.stringify({owner:state.key});
-  const [,claim]=await db.batch([
+  const [,claim,...results]=await db.batch([
     db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_LIFECYCLE_V3','ZOOM_SERIES',?,?) ON CONFLICT(id) DO NOTHING").bind(key,actorId,state.resource.meetingId,value),
     db.prepare("UPDATE audit_logs SET metadata=? WHERE id=? AND (metadata=? OR metadata=?)").bind(value,key,value,JSON.stringify({owner:null})),
+    ...reads,
   ]);
   if(Number(claim.meta.changes)!==1)blocked('Another operation owns this recurring meeting. Reconcile it before continuing.');
+  return results;
 }
 function pointerStatement(lessonId: unknown,pointer: Pointer,actorId: string) {
   return getDb().prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_LIFECYCLE_V3','LESSON_INSTANCE',?,?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata").bind(pointerKey(lessonId),actorId,lessonId,JSON.stringify(pointer));
@@ -314,12 +338,15 @@ export async function executeZoomLifecycleV3(options: {kind: string; operationId
   const payload={kind,lessonId:lesson.id,classId:lesson.class_id,target:{lesson_date:target.lesson_date,start_time:target.start_time,end_time:target.end_time},bookingId:options.booking?.id??null,originalId:options.original?.id??null,...(['SOFT_CANCEL','SOFT_RESTORE'].includes(kind)?{reason:target.reason??null}:{}),...(options.replacementReschedule?{reschedule:'REPLACEMENT'}:{})};
   // Replacement Reschedule (Cancel dialog): the exact ACTIVE Replacement may move after its own start.
   const reschedule=payload.reschedule==='REPLACEMENT';
-  let state=decode<Receipt>(await read(key));
+  const [receipts,candidates]=await getDb().batch([
+    receiptRow(key),
+    getDb().prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_LIFECYCLE_V3' AND entity_type='LESSON_INSTANCE' AND entity_id=? AND id LIKE 'zoom-v3:%' ORDER BY created_at,id").bind(lesson.id),
+  ]);
+  let state=decode<Receipt>(receipts.results[0]??null);
   if(!state){
     // Reloaded clients may lose their request UUID. Resume only an identical
     // durable intent owned by this series lock, before trying to rediscover a
     // provider occurrence that may already have moved.
-    const candidates=await getDb().prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_LIFECYCLE_V3' AND entity_type='LESSON_INSTANCE' AND entity_id=? AND id LIKE 'zoom-v3:%' ORDER BY created_at,id").bind(lesson.id).all<Row>();
     for(const row of candidates.results){
       const pending=decode<Receipt>(row);
       if(!pending||pending.phase==='PUBLISHED'||!same(pending.payload,payload))continue;
@@ -333,8 +360,9 @@ export async function executeZoomLifecycleV3(options: {kind: string; operationId
   if(state?.phase==='PREPARED'&&['REPLACE','SOFT_CANCEL','CANCEL','EDIT'].includes(kind)&&followsWeekly(state.lesson,state.resource)&&!same(state.before,zoomV3Schedule(state.lesson)))
     state=await save(state,{...state,before:zoomV3Schedule(state.lesson)});
   if(!state){
-    if(!await authorized())return blocked('Current lesson permission denied.');
-    const pointer=await resolve(lesson,kind==='SOFT_CANCEL'),before=pointer.schedule,after=zoomV3Schedule(target);
+    const [allowed,identity]=await Promise.all([authorized(),savedIdentity(lesson)]);
+    if(!allowed)return blocked('Current lesson permission denied.');
+    const pointer=await resolve(lesson,kind==='SOFT_CANCEL',identity),before=pointer.schedule,after=zoomV3Schedule(target);
     if(['EDIT','REPLACE','CANCEL','SOFT_CANCEL'].includes(kind)&&lesson.status!=='ACTIVE')return blocked('The exact lesson is no longer ACTIVE.');
     if(!['REGULAR','REPLACEMENT'].includes(String(lesson.type)))return blocked('Extra lessons retain their existing workflow.');
     if(kind==='REPLACE'&&(lesson.type!=='REGULAR'||!options.booking||options.booking.provider_account_key!==pointer.resource.account))return blocked('Same-account Replacement requires an eligible Regular source.');
@@ -357,8 +385,11 @@ export async function executeZoomLifecycleV3(options: {kind: string; operationId
     if(reschedule&&await targetTimeBusy(lesson,target,pointer.resource))return blocked('The new time is already booked on this Zoom account.');
     const frames=await framesFor(lesson,actorId,options.booking,options.original,kind==='RESTORE'?undefined:pointer.resource);
     const initial: Receipt={key,generation:crypto.randomUUID(),phase:'PREPARED',kind,payload,lesson,original:options.original,booking:options.booking,lessonId:kind==='REPLACE'?crypto.randomUUID():String(lesson.id),source:pointer.source,resource:pointer.resource,before,after,frames,...(keepSource?{keepSource:true}:{})};
-    await getDb().prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_LIFECYCLE_V3','LESSON_INSTANCE',?,?) ON CONFLICT(id) DO NOTHING").bind(key,actorId,lesson.id,JSON.stringify(initial)).run();
-    state=decode<Receipt>(await read(key));
+    const [,stored]=await getDb().batch([
+      getDb().prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_LIFECYCLE_V3','LESSON_INSTANCE',?,?) ON CONFLICT(id) DO NOTHING").bind(key,actorId,lesson.id,JSON.stringify(initial)),
+      receiptRow(key),
+    ]);
+    state=decode<Receipt>(stored.results[0]??null);
     if(!state||!same(state.payload,payload))return blocked('Concurrent operation identity changed.');
   }
   const preparedAt=performance.now();
@@ -462,12 +493,13 @@ export async function bookSameAccountZoomV3(booking: Row,actorId: string,getOrig
 }
 
 export async function zoomV3LessonAction(kind: string,lesson: Row,body: Row,actorId: string,authorized: ()=>Promise<boolean>,options: {replacementReschedule?: boolean}={}) {
-  let original: Row|undefined;
-  if(kind==='CANCEL_REPLACEMENT'){
-    original=await getDb().prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=? AND type='REGULAR'").bind(lesson.replaces_lesson_id,lesson.class_id).first<Row>()??undefined;
-    if(!original)return blocked('Exact original Regular linkage is missing.');
-  }
-  const pointer=decode<Pointer>(await read(pointerKey(lesson.id)));
+  const [saved,originals]=await getDb().batch([
+    receiptRow(pointerKey(lesson.id)),
+    ...(kind==='CANCEL_REPLACEMENT'?[getDb().prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=? AND type='REGULAR'").bind(lesson.replaces_lesson_id,lesson.class_id)]:[]),
+  ]);
+  const original=originals?.results[0];
+  if(kind==='CANCEL_REPLACEMENT'&&!original)return blocked('Exact original Regular linkage is missing.');
+  const pointer=decode<Pointer>(saved.results[0]??null);
   if(pointer?.receiptKey){
     const completed=decode<Receipt>(await read(pointer.receiptKey));
     if(completed?.phase==='PUBLISHED'&&completed.kind===kind&&((['CANCEL','CANCEL_REPLACEMENT','SOFT_CANCEL'].includes(kind)&&lesson.status==='CANCELLED')||(['RESTORE','SOFT_RESTORE'].includes(kind)&&lesson.status==='ACTIVE')))return result(completed,true);
@@ -571,7 +603,7 @@ export async function zoomSoftReplacementFor(lesson: Row) {
 
 /** Read-only identity check: the exact original occurrence still exists on its saved account and series. */
 async function verifyZoomRegularOccurrence(lesson: Row) {
-  const pointer=await resolve(lesson,true);
+  const pointer=await resolve(lesson,true,await savedIdentity(lesson));
   if(pointer.cancelled)return blocked('The original Zoom occurrence was cancelled. It cannot be preserved for a Replacement.');
   const schedule=zoomV3Schedule(lesson);
   if(!same(pointer.schedule,schedule))return blocked('The original Regular schedule no longer matches its Zoom occurrence.');

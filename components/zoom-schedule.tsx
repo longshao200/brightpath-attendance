@@ -118,6 +118,24 @@ async function request(url: string, init?: RequestInit) {
   } finally { clearTimeout(timer); mutation?.done(); }
 }
 
+const EXTRA_ATTACHING = "Extra approved. Its Zoom link will follow shortly.";
+/** An approved Extra gets its Zoom meeting after the response. Look for it, then ask once what blocks it. */
+async function followExtraMeeting(bookingId: string, report: (message: string, ready: boolean) => void, pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))) {
+  const ready = () => report("The Zoom meeting for the Extra is ready.", true);
+  try {
+    for (const wait of [4_000, 6_000]) {
+      await pause(wait);
+      const saved = await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action: "booking_status", bookingId }) });
+      // Cancelled or changed meanwhile: nothing left to follow.
+      if (saved.ok !== true) return;
+      if (!saved.awaitingOccurrence) return ready();
+    }
+    const retry = await request("/api/zoom-schedule", { method: "POST", body: JSON.stringify({ action: "approve", bookingId }) });
+    if (!retry.awaitingOccurrence) return ready();
+    report(String(retry.providerWarning || "The Extra is approved, but its Zoom meeting is not ready yet. BrightPath keeps trying."), false);
+  } catch { /* The approval is saved and the scheduled processor continues. */ }
+}
+
 const SCHEDULE_LOAD_LIMIT_MS = 20_000;
 async function loadSchedule(url: string, signal?: AbortSignal) {
   const controller = new AbortController();
@@ -197,9 +215,12 @@ export function ZoomSchedule({ lessonTeachers, teacherColor = () => TEACHER_LABE
     });
   }
   const scheduleRead = useRef<{ week: string; version: number; promise: Promise<void> } | null>(null);
+  // The load of the week on screen. An action that started on another week refreshes through it.
+  const latestLoad = useRef<{ week: string; load: (silent?: boolean, afterMutation?: boolean, signal?: AbortSignal) => Promise<void> } | null>(null);
   const liveUpdatesConnected = useRef(false);
   const load = useCallback((silent = false, afterMutation = false, signal?: AbortSignal): Promise<void> => {
     if (!permissions.canRequest) return Promise.resolve();
+    if (latestLoad.current && latestLoad.current.week !== weekStart) return latestLoad.current.load(silent, afterMutation, signal);
     const active=scheduleRead.current;
     if(!afterMutation&&active?.week===weekStart&&active.version===loadVersion.current)return active.promise;
     // Passive refreshes share a read for this week; mutations and authoritative
@@ -232,6 +253,7 @@ export function ZoomSchedule({ lessonTeachers, teacherColor = () => TEACHER_LABE
     scheduleRead.current={week:weekStart,version,promise};
     return promise;
   }, [weekStart, permissions.canRequest]);
+  useEffect(() => { latestLoad.current = { week: weekStart, load }; }, [weekStart, load]);
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const initialDraft = normalizeZoomRescheduleDraft(initialContext);
@@ -399,6 +421,10 @@ export function ZoomSchedule({ lessonTeachers, teacherColor = () => TEACHER_LABE
     }catch(error){notify(error instanceof Error?error.message:"Recovery verification failed; evidence is retained.","error");}
     finally{mutationInFlight.current=false;setBusy(false);}
   }
+  function followExtra(result: Row) {
+    if (!result?.attachingMeeting) return;
+    void followExtraMeeting(String(result.id), (message, ready) => { notify(message, ready ? "success" : "error"); if (ready) void load(true, true); });
+  }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (mutationInFlight.current || (form.type === "REPLACEMENT" && !selectedAccountKey)) return;
@@ -413,7 +439,8 @@ export function ZoomSchedule({ lessonTeachers, teacherColor = () => TEACHER_LABE
         ...(selectedTeacherId===TEAM_TEACHER_CHOICE?{teamAssignment:true}:{teacherId:selectedTeacherId}),
         providerAccountKey: selectedAccountKey }) });
       signalMutation("zoom-submit"); setDrawer(false); clearContext(); setForm((current) => ({ ...clearZoomReplacementSource(current), type: "EXTRA", teacherId: "", notes: "" }));
-      notify(result?.awaitingOccurrence ? String(result.providerWarning || "Extra approved. Waiting for a completed Regular lesson.") : canApprove ? "Zoom lesson scheduled." : "Zoom slot request submitted for approval.");
+      notify(result?.awaitingOccurrence ? String(result.providerWarning || EXTRA_ATTACHING) : canApprove ? "Zoom lesson scheduled." : "Zoom slot request submitted for approval.");
+      followExtra(result);
       await load(false,true);
     }
     catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to submit booking.", "error"); }
@@ -427,7 +454,8 @@ export function ZoomSchedule({ lessonTeachers, teacherColor = () => TEACHER_LABE
         ...(action === "approve" && selected.booking_type !== "EXTRA" ? { providerAccountKey: approvalAccountKey } : {}) }) });
       try { signalMutation(`zoom-${action}`); } catch { /* Saved approval still refreshes without browser storage. */ }
       setDrawer(false);
-      notify(result?.awaitingOccurrence ? String(result.providerWarning || "Extra approved. Waiting for a completed Regular lesson.") : action === "approve" ? "Zoom booking approved." : "Zoom booking rejected.");
+      notify(result?.awaitingOccurrence ? String(result.providerWarning || EXTRA_ATTACHING) : action === "approve" ? "Zoom booking approved." : "Zoom booking rejected.");
+      followExtra(result);
       await load(false,true);
     }
     catch (cause) { notify(cause instanceof Error ? cause.message : "Unable to review booking.", "error"); }

@@ -76,7 +76,7 @@ test('schedule-only success leaves failed app data visible; later app success le
  const start=zoom.indexOf('  const load = useCallback('),end=zoom.indexOf('  }, [weekStart, permissions.canRequest]);',start)+'  }, [weekStart, permissions.canRequest]);'.length;
  let appFails=true,scheduleFails=false,scheduleError='previous schedule read failure';
  const h=harness(async()=>{if(appFails)throw new Error('offline app');return snapshot();});
- const load=compile(zoom.slice(start,end),{useCallback:fn=>fn,permissions:{canRequest:true},scheduleRead:{current:null},loadVersion:{current:0},weekStart:'2026-10-19',setLoading(){},setData(){},setSelected(){},setError:value=>{scheduleError=value;},loadSchedule:async()=>{if(scheduleFails)throw new Error('offline schedule');return{items:[]};}},'return load;');
+ const load=compile(zoom.slice(start,end),{useCallback:fn=>fn,permissions:{canRequest:true},scheduleRead:{current:null},latestLoad:{current:null},loadVersion:{current:0},weekStart:'2026-10-19',setLoading(){},setData(){},setSelected(){},setError:value=>{scheduleError=value;},loadSchedule:async()=>{if(scheduleFails)throw new Error('offline schedule');return{items:[]};}},'return load;');
  await h.load();await load(true);assert.equal(scheduleError,'');assert.equal(h.state.appError,true);
  scheduleFails=true;await load(true);assert.equal(scheduleError,'offline schedule');appFails=false;await h.load();assert.equal(h.state.appError,false);assert.equal(scheduleError,'offline schedule');h.dispose();
 });

@@ -4,6 +4,7 @@
   "main": "dist/server/index.js",
   "compatibility_date": "2026-05-15",
   "compatibility_flags": ["nodejs_compat"],
+  "placement": { "region": "aws:ap-southeast-1" },
   "workers_dev": true,
   "preview_urls": true,
   "no_bundle": true,

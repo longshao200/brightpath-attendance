@@ -74,6 +74,7 @@ export function fixture(context) {
       ('qa-record2','qa-session','qa-untouched','qa-class','QA Untouched snapshot','PRESENT','QR','2026-10-08T12:02:00Z');
   `);
   const queries = [];
+  let batches = Promise.resolve();
   const db = {
     prepare(sql) {
       // This fixture represents a lesson in progress, independent of host time.
@@ -88,10 +89,15 @@ export function fixture(context) {
       return { bind(...values) { bindings = values.map(v => v === undefined ? null : v); return this; },
         async first() { return execute().results[0] ?? null; }, async all() { return execute(); }, async run() { return execute(); } };
     },
+    // One in-memory connection: batches started together take turns, as their own connections would allow.
     async batch(statements) {
-      sqlite.exec('BEGIN');
-      try { const results = []; for (const s of statements) results.push(await s.run()); sqlite.exec('COMMIT'); return results; }
-      catch (error) { sqlite.exec('ROLLBACK'); throw error; }
+      const turn = batches.then(async () => {
+        sqlite.exec('BEGIN');
+        try { const results = []; for (const s of statements) results.push(await s.run()); sqlite.exec('COMMIT'); return results; }
+        catch (error) { sqlite.exec('ROLLBACK'); throw error; }
+      });
+      batches = turn.catch(() => {});
+      return turn;
     },
   };
   sqlite.exec(qrMigration);
@@ -99,7 +105,7 @@ export function fixture(context) {
   const deps = { ...classFeedback,zoomMeetingJoinUrl, getDb: () => db, db, required, text: v => String(v ?? '').trim(), id: () => `qa-generated-${++count}`, Response, normalizePlatform };
   Object.assign(deps,compile(restoredSource,deps,'return {cancelRestoredZoomProvider,archiveRestoredZoomClassOccurrences,restoreArchivedZoomClassOverrides,restoredZoomLessonProjection};'));
   Object.assign(deps, compile(between(route, 'async function ensureClassAccess(', 'function malaysiaNow('), deps,
-    'return {ensureClassAccess,ensureClassLifecycleAccess,ensureLessonAttendanceAccess,loadActiveClassRoster,studentMembershipStatement,sessionRosterStatement,projectSessionRoster,attendanceCorrectionAudit,closedAttendanceProjection,classDeletionMemberships};'));
+    'return {ensureClassAccess,ensureClassLifecycleAccess,ensureLessonAttendanceAccess,lessonActionAuthorized,loadActiveClassRoster,studentMembershipStatement,sessionRosterStatement,projectSessionRoster,attendanceCorrectionAudit,closedAttendanceProjection,classDeletionMemberships};'));
   const recovery = compile(recoverySource.replace(/^import .*;\n/gm, '').replace(/^export /gm, ''), deps, 'return { createClassRecoverySnapshot, restoreSnapshot, markDeleteFailed };');
   Object.assign(deps, recovery, {
     removeFutureZoomClassBookings: async () => ({ status: 'SKIPPED', removed: 0, failed: 0, failures: [] }),

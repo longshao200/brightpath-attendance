@@ -203,7 +203,8 @@ const worker = {
       const body = { action: "approve", bookingId: result.bookingId, classId: result.classId };
       await Promise.allSettled([
         syncLessonToGoogle(result.lessonId, { operation: "zoom_booking_approved" }),
-        notifyApprovedZoomBooking(db, env as unknown as Record<string, unknown>, result.bookingId, result.joinUrl),
+        // Recovery attempt only: the existing approval key prevents a second email after successful delivery.
+        notifyApprovedZoomBooking(db, env as unknown as Record<string, unknown>, result.bookingId),
         captureUpdateRecipients(db, "/api/zoom-schedule", body, env.BRIGHTPATH_DATABASE === "postgres")
           .then(capture => publishCommittedUpdate(db, env, capture, body, { ok: true, lessonId: result.lessonId }, Date.now())),
       ]);

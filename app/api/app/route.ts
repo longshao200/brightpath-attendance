@@ -40,7 +40,7 @@ import { planZoomAccountMigrations, ZOOM_ACCOUNT_MIGRATION_ACTION } from "@/lib/
 import { type Payload, text, required, id } from "@/lib/app-api/request-values";
 import { stringIds, weeklySlotInputs, v2RelationshipStatements, validateTeachingTeam } from "@/lib/app-api/class-relationships";
 import { zoomSyncDetail, calendarSyncFeedback, calendarCleanupFeedback, runBoundedCalendarCleanup, deferClassCalendarSync, deferLifecycleCalendarSync, lifecycleCalendarFeedback } from "@/lib/app-api/calendar-feedback";
-import { deriveClassWeekday, operationAudit, ensureClassAccess, ensureLessonAttendanceAccess, ensureClassLifecycleAccess, ensureStudentAccess, studentMembershipStatement } from "@/lib/app-api/access";
+import { deriveClassWeekday, operationAudit, ensureClassAccess, ensureLessonAttendanceAccess, lessonActionAuthorized, ensureClassLifecycleAccess, ensureStudentAccess, studentMembershipStatement } from "@/lib/app-api/access";
 import { loadActiveClassRoster, loadAuthorizedOccurrenceRoster, sessionRosterStatement, projectSessionRoster, attendanceCorrectionAudit, closedAttendanceProjection, classDeletionMemberships } from "@/lib/app-api/rosters";
 import { malaysiaNow, buildEffectiveOccurrences, buildAttendanceLessons } from "@/lib/app-api/occurrences";
 
@@ -1020,7 +1020,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);
           const occurrence=await db.prepare(`SELECT li.* FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND li.class_id=? AND ${lessonPlatformTypeSql()}='ZOOM'`).bind(occurrenceId,classId).first<Record<string,unknown>>();
           if(!occurrence)return Response.json({error:'Exact Zoom lesson not found.',code:'ZOOM_V3_BLOCKED'},{status:409});
-          const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
+          const authorized=()=>lessonActionAuthorized(user,classId,[occurrenceId]);
           try{
             const result=await zoomV3LessonAction('EDIT',occurrence,body,user.id,authorized);
             waitUntil(syncLessonToGoogle(occurrenceId,{operation:'edit_scheduled_lesson'}).then(()=>undefined));
@@ -1042,7 +1042,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           return Response.json({error:'This lesson changed. Refresh before rescheduling.',code:'ZOOM_V3_BLOCKED'},{status:409});
         const protectedAttendance=await lessonCancellationConflict(occurrenceId);
         if(protectedAttendance&&'error' in protectedAttendance)return Response.json(protectedAttendance,{status:409});
-        const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER'){await ensureLessonAttendanceAccess(user,occurrenceId);if(occurrence.replaces_lesson_id)await ensureLessonAttendanceAccess(user,String(occurrence.replaces_lesson_id));}return true;}catch{return false;}};
+        const authorized=()=>lessonActionAuthorized(user,classId,[occurrenceId,occurrence.replaces_lesson_id]);
         try{
           const result=await zoomV3LessonAction('EDIT',occurrence,{operationId:required(body.operationId,'Operation ID'),expected:occurrence,lessonDate:required(body.lessonDate,'Lesson Date'),startTime:required(body.startTime,'Start Time'),endTime:required(body.endTime,'End Time')},user.id,authorized,{replacementReschedule:true});
           waitUntil(syncLessonToGoogle(occurrenceId,{operation:'edit_scheduled_lesson'}).then(()=>undefined));
@@ -1138,7 +1138,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
               if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Lesson has ended and can no longer be cancelled. Record or finalize Attendance instead.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
               const pendingConflict = await lessonCancellationConflict(occurrenceId);
               if (pendingConflict && "error" in pendingConflict) return Response.json(pendingConflict, { status: 409 });
-              const authorizedPending = async () => { try { await ensureClassAccess(user, classId); if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, occurrenceId); return true; } catch { return false; } };
+              const authorizedPending = () => lessonActionAuthorized(user, classId, [occurrenceId]);
               let unchangedPending = false;
               try {
                 unchangedPending = (await cancelUnpublishedExtra(db, extra, occurrence, user.id, { reason, operatorTeacherId: user.teacherId ?? null, authorized: authorizedPending })).unchanged;
@@ -1167,7 +1167,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
               if (malaysiaLessonTiming(String(occurrence.lesson_date), String(occurrence.start_time), String(occurrence.end_time)).ended) return Response.json({ error: "This Lesson has ended and can no longer be cancelled. Record or finalize Attendance instead.", code: "LESSON_ALREADY_ENDED" }, { status: 409 });
               const extraConflict = await lessonCancellationConflict(occurrenceId);
               if (extraConflict && "error" in extraConflict) return Response.json(extraConflict, { status: 409 });
-              const authorized = async () => { try { await ensureClassAccess(user, classId); if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, occurrenceId); return true; } catch { return false; } };
+              const authorized=()=>lessonActionAuthorized(user,classId,[occurrenceId]);
               const commit = recurringExtraCommitGuard(extra);
               const guard = `id=? AND class_id=? AND type='EXTRA' AND status='ACTIVE' AND COALESCE(teacher_id,'')=?
                 AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=lesson_instances.id)
@@ -1217,7 +1217,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
               const protectedAttendance=await lessonCancellationConflict(occurrenceId);
               if(protectedAttendance&&'error' in protectedAttendance)return Response.json(protectedAttendance,{status:409});
             }
-            const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER'){await ensureLessonAttendanceAccess(user,occurrenceId);if(occurrence.replaces_lesson_id)await ensureLessonAttendanceAccess(user,String(occurrence.replaces_lesson_id));}return true;}catch{return false;}};
+            const authorized=()=>lessonActionAuthorized(user,classId,[occurrenceId,occurrence.replaces_lesson_id]);
             try{
               const result=await removeZoomSoftReplacement(occurrenceId,user.id,authorized,{cancelReason:reason,operatorTeacherId:user.teacherId??null});
               const cleanup = result?.cancellationStatus === 'CANCELLED' ? await deleteOwnedFutureGoogleEvent(occurrenceId,malaysiaNow().date) : {status:'SKIPPED' as const};
@@ -1233,7 +1233,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
             }
           }
           if(occurrence.type==='REGULAR'&&(await db.prepare("SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND COALESCE(ws.platform_type,c.platform_type)='ZOOM'").bind(occurrenceId).first()||await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first())){
-            const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
+            const authorized=()=>lessonActionAuthorized(user,classId,[occurrenceId]);
             try{
               const lifecycleStarted=performance.now();
               const work=zoomRegularSoftAction('CANCEL',occurrence,{...body,reason},user.id,authorized);
@@ -1248,7 +1248,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           if(occurrence.type!=='EXTRA'&&((typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled())||(replacementIsZoom&&await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first()))){
             const zoom=occurrence.type==='REPLACEMENT'?false:await db.prepare(`SELECT 1 FROM lesson_instances li JOIN classes c ON c.id=li.class_id LEFT JOIN class_weekly_slots ws ON ws.id=li.class_slot_id WHERE li.id=? AND ${lessonPlatformTypeSql()}='ZOOM'`).bind(occurrenceId).first();
             if(zoom||replacementIsZoom){
-              const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER'){await ensureLessonAttendanceAccess(user,occurrenceId);if(occurrence.replaces_lesson_id)await ensureLessonAttendanceAccess(user,String(occurrence.replaces_lesson_id));}return true;}catch{return false;}};
+              const authorized=()=>lessonActionAuthorized(user,classId,[occurrenceId,occurrence.replaces_lesson_id]);
               if(occurrence.type==='REPLACEMENT'&&occurrence.status==='ACTIVE'){
                 const protectedAttendance=await lessonCancellationConflict(occurrenceId);
                 if(protectedAttendance&&'error' in protectedAttendance)return Response.json(protectedAttendance,{status:409});
@@ -1372,7 +1372,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         if (softReplacement && occurrence.type === "REPLACEMENT") return Response.json({ error: "A removed Replacement cannot be restored. Create a new Replacement from the original Regular lesson.", code: "SOFT_REPLACEMENT_RESTORE_UNSUPPORTED" }, { status: 409 });
         if (softReplacement && occurrence.status === "REPLACED" && softReplacement.phase === "REPLACEMENT_CANCELLED" && String(softReplacement.originalLessonId) === occurrenceId) {
           // Resume the exact original's recovery after a blocked Remove Replacement. Same Zoom mapping; no provider write.
-          const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER'){await ensureLessonAttendanceAccess(user,occurrenceId);await ensureLessonAttendanceAccess(user,String(softReplacement.replacementId));}return true;}catch{return false;}};
+          const authorized=()=>lessonActionAuthorized(user,classId,[occurrenceId,softReplacement.replacementId]);
           try {
             const result = await removeZoomSoftReplacement(String(softReplacement.replacementId), user.id, authorized, { operatorTeacherId: user.teacherId ?? null });
             if (result?.originalRestoreStatus !== "RESTORED") return Response.json({ ...result, error: result?.originalRestoreWarning ?? "The original Regular could not be restored.", code: "ZOOM_SOFT_REPLACEMENT_SOURCE_BLOCKED" }, { status: 409 });
@@ -1388,7 +1388,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
         if (occurrence.class_slot_id && !platform?.class_slot_id) return Response.json({error:"The lesson slot does not belong to this Class.",code:"LESSON_SLOT_MISMATCH"},{status:409});
         const isZoom = platform?.platform_type === "ZOOM"||Boolean(occurrence.type==='REPLACEMENT'&&await db.prepare("SELECT 1 FROM zoom_booking_requests WHERE approved_lesson_id=? AND class_id=? AND provider_account_key IS NOT NULL").bind(occurrenceId,classId).first());
         if(occurrence.type==='REGULAR'&&(isZoom||await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first())){
-          const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
+          const authorized=()=>lessonActionAuthorized(user,classId,[occurrenceId]);
           try{
             const work=zoomRegularSoftAction('RESTORE',occurrence,body,user.id,authorized);
             waitUntil(work.then(()=>undefined,()=>undefined));
@@ -1397,7 +1397,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           }catch(error){return Response.json({error:error instanceof Error?error.message:'Original Zoom occurrence verification failed.',code:'ZOOM_SOFT_RESTORE_BLOCKED'},{status:409});}
         }
         if(isZoom&&typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled()&&occurrence.type==='REGULAR'&&await db.prepare("SELECT 1 FROM audit_logs WHERE id=? AND action='ZOOM_LIFECYCLE_V3'").bind(`zoom-v3-resource:${occurrenceId}`).first()){
-          const authorized=async()=>{try{await ensureClassAccess(user,classId);if(user.role==='TEACHER')await ensureLessonAttendanceAccess(user,occurrenceId);return true;}catch{return false;}};
+          const authorized=()=>lessonActionAuthorized(user,classId,[occurrenceId]);
           try{
             const result=await zoomV3LessonAction('RESTORE',occurrence,body,user.id,authorized);
             deferLifecycleCalendarSync([occurrenceId],'restore_lesson');
@@ -1417,7 +1417,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
             if (extraConflict && "error" in extraConflict) return Response.json(extraConflict, { status: 409 });
             const reactivated = (row: Record<string, unknown>, unchanged: boolean, calendarSync = "SKIPPED") => Response.json({ ok: true, restored: true, ...(unchanged ? { unchanged: true } : {}), reactivatedOccurrence: { ...row, occurrence_id: occurrenceId, status: "ACTIVE", reason: extra.booking.notes ?? null, zoom_soft_cancelled: false }, calendarSync });
             if (occurrence.status === "ACTIVE") return reactivated(occurrence, true);
-            const authorized = async () => { try { await ensureClassAccess(user, classId); if (user.role === "TEACHER") await ensureLessonAttendanceAccess(user, occurrenceId); return true; } catch { return false; } };
+            const authorized=()=>lessonActionAuthorized(user,classId,[occurrenceId]);
             const commit = recurringExtraCommitGuard(extra, db);
             const guard = `id=? AND class_id=? AND type='EXTRA' AND status='CANCELLED' AND COALESCE(teacher_id,'')=? AND COALESCE(class_slot_id,'')=? AND lesson_date=? AND start_time=? AND end_time=?
               AND EXISTS(SELECT 1 FROM classes c WHERE c.id=lesson_instances.class_id AND c.status='ACTIVE')

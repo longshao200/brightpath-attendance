@@ -3,7 +3,7 @@ import type { ApplicationDatabase } from '@/lib/database';
 import { deliverZoomNotification, usableNotificationEmail } from '@/lib/zoom-notification-delivery';
 import { lessonPlatformTypeSql } from '@/lib/lesson-platform.mjs';
 
-const PENDING_LINK_NOTE='The class is saved in BrightPath. The Zoom meeting link will appear in BrightPath once it is ready.';
+const EXTRA_APPROVAL_NOTE='The class is saved in BrightPath. Sign in to BrightPath to view the class and its Zoom meeting link when available.';
 
 /** Every ACTIVE Teacher of the booking's Class (main Teacher, Class Teachers and the booked Teacher) who has an
  * ACTIVE Teacher account, one account per Teacher. A saved legacy Substitute is not included.
@@ -20,7 +20,7 @@ async function classTeacherRecipients(db: ApplicationDatabase, classId: unknown,
 const escapeHtml=(value:string)=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
 const bookingDate=(value:unknown)=>value instanceof Date?value.toISOString().slice(0,10):String(value).slice(0,10);
 
-/** Reads only durable, confirmed publication; never creates/rebooks a meeting.
+/** Reads only durable approval; never creates/rebooks a meeting. Recurring Extra approval does not require Zoom.
  * A lesson whose Attendance has since closed (COMPLETED) is still a valid
  * approved booking; CANCELLED/REPLACED lessons remain ineligible. */
 export async function notifyApprovedZoomBooking(db: ApplicationDatabase, runtime: Record<string,unknown>, bookingId:string, confirmedJoinUrl:unknown=null) {
@@ -34,22 +34,16 @@ export async function notifyApprovedZoomBooking(db: ApplicationDatabase, runtime
       LIMIT 1`).bind(bookingId).first<Record<string,unknown>>();
     if(!row)return;
     const date=bookingDate(row.lesson_date);
-    const joinUrl=zoomMeetingJoinUrl(confirmedJoinUrl);
-    // Zoom is an external provider and never gates approval. Until a verified meeting exists the email only
-    // confirms the approval; a later, separate notice (own ledger key) announces the ready meeting.
-    const ready=row.provider_status==='BOOKED'&&Boolean(row.provider_meeting_id);
+    // Keep the Extra approval content independent of provider state. Retries use the same approval key,
+    // whether Zoom is attached or not. Replacement retains its existing confirmed-meeting wording.
+    const extra=row.lesson_type==='EXTRA';
+    const joinUrl=extra?null:zoomMeetingJoinUrl(confirmedJoinUrl);
     const details=`Class: ${row.class_name}\nTeacher: ${row.booked_teacher_name??''}\nType: ${row.lesson_type}\nDate: ${date}\nTime (Malaysia): ${String(row.start_time).slice(0,5)}–${String(row.end_time).slice(0,5)}`;
     for(const teacher of await classTeacherRecipients(db,row.class_id,row.teacher_id)){
-      // Only a Teacher whose earlier approval said the link was still to come is followed by a ready notice.
-      const ready_notice=ready&&Boolean(await db.prepare("SELECT 1 FROM zoom_notification_deliveries WHERE request_id=? AND account_id=? AND event_type='approved' AND delivery_key NOT LIKE '%/ready' AND delivery_key NOT LIKE '%/rejected' AND delivery_key NOT LIKE '%/cancelled%' AND message_payload LIKE ?").bind(bookingId,String(teacher.account_id),`%${PENDING_LINK_NOTE}%`).first());
-      const text=!ready
-        ?`Hello ${teacher.english_name},\n\nThe ${row.lesson_type==='EXTRA'?'Extra class':'Zoom'} request for your class is approved.\n${details}\nStatus: Approved\n\n${PENDING_LINK_NOTE}`
-        :ready_notice
-          ?`Hello ${teacher.english_name},\n\nThe Zoom meeting for your approved class is now ready.\n${details}\n\nSign in to BrightPath to open your confirmed Zoom meeting.${joinUrl?`\nConfirmed Zoom link: ${joinUrl}`:''}`
-          :`Hello ${teacher.english_name},\n\nThe Zoom request for your class is approved.\n${details}\nStatus: Approved\n\nSign in to BrightPath to open your confirmed Zoom meeting.${joinUrl?`\nConfirmed Zoom link: ${joinUrl}`:''}`;
-      const subject=ready_notice?'BrightPath — Zoom meeting ready':'BrightPath — Zoom request approved';
-      // Each Teacher has an independent ledger key, so one failed or ambiguous send never blocks the others.
-      await deliverZoomNotification(db,runtime,'approved',bookingId,String(teacher.account_id),teacher.recipient,{subject,text,html:`<h1>${ready_notice?'Zoom meeting ready':'Zoom request approved'}</h1><p>${escapeHtml(text).replace(/\n/g,'<br>')}</p>`},ready_notice?'ready':'');
+      const text=`Hello ${teacher.english_name},\n\nThe ${extra?'Extra class':'Zoom'} request for your class is approved.\n${details}\nStatus: Approved\n\n${extra?EXTRA_APPROVAL_NOTE:`Sign in to BrightPath to open your confirmed Zoom meeting.${joinUrl?`\nConfirmed Zoom link: ${joinUrl}`:''}`}`;
+      const subject='BrightPath — Zoom request approved';
+      // Each Teacher has an independent ledger key, so a failure cannot block the others.
+      await deliverZoomNotification(db,runtime,'approved',bookingId,String(teacher.account_id),teacher.recipient,{subject,text,html:`<h1>Zoom request approved</h1><p>${escapeHtml(text).replace(/\n/g,'<br>')}</p>`});
     }
   } catch { console.error('brightpath_zoom_approval_notification',{requestId:bookingId,outcome:'UNCONFIRMED'}); }
 }

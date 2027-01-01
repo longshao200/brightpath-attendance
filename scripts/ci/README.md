@@ -15,7 +15,7 @@ Only the exact existing Windows-only helper skip is approved on Ubuntu.
 
 ## Inventory updates, including PR307
 
-The manifest covers all 297 files, including lesson Platform overrides, Student QR page revalidation,
+The manifest covers all 298 files, including lesson Platform overrides, Student QR page revalidation,
 `tests/qr-restart-download.test.mjs` for restarted-lesson downloads and
 `tests/zoom-cross-account-migration.test.mjs` (added by hand from a measured local run: 13/13, no skips; raised by hand to 18/18 for the migrated-Class recovery cases; raised by hand to 19/19 for the Issue #373 Teacher authorization cases),
 `tests/zoom-account-4-migration.test.mjs` (added by hand to shard 1 from a measured local run: 15/15, no skips),
@@ -58,6 +58,8 @@ Then raised by hand: `tests/zoom-lifecycle-v3.test.mjs` from 54/54 to 63/63 and 
 `tests/zoom-lifecycle-v3.test.mjs` was then raised by hand from 63/63 to 67/67 (a lesson whose weekly time Edit Class changed), measured locally with Linux Node: all pass, no skips; no rebalance or other count/skip changes.
 `tests/zoom-import-mixed-schedules.test.mjs` (9/9) was then added by hand to the second shard for reading mixed schedules in Import from Zoom, measured locally: all pass, no skips; no rebalance or other count changed.
 `tests/zoom-class-leaves-and-returns.test.mjs` (6/6) was then added by hand to the second shard for a Class that leaves Zoom and returns, measured locally: all pass, no skips; no rebalance or other count changed.
+`tests/extra-approval-background.test.mjs` (6/6, 6009 ms) was then added by hand to shard 1 for the Extra approval that answers before Zoom, measured locally: all pass, no skips; no rebalance or other count changed.
+`tests/zoom-schedule-read-races-runtime.test.mjs` was then raised by hand from 3/3 to 6/6 for an action that finishes after a week switch, measured locally: all pass, no skips; no rebalance or other count changed.
 `tests/attendance-correction-provenance.test.mjs` was then raised by hand from 5/5 to 9/9 (a Teacher confirming a QR check-in), measured locally with Linux Node: all pass, no skips; no rebalance or other count changed.
 `tests/monthly-lesson-note-reminders.test.mjs` (11/11) was then removed from shard 1 with the monthly missing Lesson Note email (owner decision 2026-12-31); `tests/weekly-lesson-note-reminders.test.mjs` checks that neither email is sent; no rebalance or other count/skip changes.
 `tests/zoom-slot-reconciliation.test.mjs` was then raised by hand from 89/89 to 94/94 (a Start Date moved earlier puts the new lessons on Zoom, two of the cases also on PostgreSQL), measured locally with Linux Node: all pass, no skips; no rebalance or other count/skip changes.

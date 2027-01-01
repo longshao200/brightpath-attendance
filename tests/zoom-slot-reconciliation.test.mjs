@@ -1048,6 +1048,8 @@ async function withKept(t, type, {slot = "qa-fixed-slot", slotTime = "09:00", we
   if (type === "EXTRA") {
     const approved = await h.call("qa-admin","zoom-schedule",{action:"approve",bookingId});
     assert.equal(approved.status,200,JSON.stringify(approved.body));
+    // The Zoom meeting is attached after the response. Until then the series is locked for other changes.
+    await h.drain();
     await h.extra.processApprovedZoomExtras(h.db, async () => {});
   }
   const lesson = (await h.exec("SELECT * FROM lesson_instances WHERE class_id='qa-fixed' AND type=? AND status='ACTIVE'",[type])).results[0];

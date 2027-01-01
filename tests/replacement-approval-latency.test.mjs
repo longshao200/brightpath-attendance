@@ -55,7 +55,7 @@ test('approval database instrumentation separates phases, overlapping requests, 
 test('confirmed/reconciled approval refreshes once even when browser storage fails; duplicate clicks share the mutation guard',async()=>{
  const source=component.slice(component.indexOf('  async function review('),component.indexOf('  async function beginEdit('));
  const calls=[],mutationInFlight={current:false};let finish;
- const review=compile(source,{selected:{booking_id:'exact'},mutationInFlight,approvalAccountKey:'ZOOM_ACCOUNT_2',setBusy:v=>calls.push(['busy',v]),request:async()=>{calls.push(['approve']);await new Promise(resolve=>{finish=resolve;});return{ok:true,status:'BOOKED'};},signalMutation:()=>{throw new Error('storage denied');},setDrawer:v=>calls.push(['drawer',v]),notify:(...v)=>calls.push(['notice',...v]),load:async(...v)=>calls.push(['load',...v])},'return review;');
+ const review=compile(source,{selected:{booking_id:'exact'},followExtra:()=>{},mutationInFlight,approvalAccountKey:'ZOOM_ACCOUNT_2',setBusy:v=>calls.push(['busy',v]),request:async()=>{calls.push(['approve']);await new Promise(resolve=>{finish=resolve;});return{ok:true,status:'BOOKED'};},signalMutation:()=>{throw new Error('storage denied');},setDrawer:v=>calls.push(['drawer',v]),notify:(...v)=>calls.push(['notice',...v]),load:async(...v)=>calls.push(['load',...v])},'return review;');
  const first=review('approve');await review('approve');finish();await first;
  assert.equal(calls.filter(c=>c[0]==='approve').length,1);assert.deepEqual(calls.find(c=>c[0]==='load'),['load',false,true]);assert.ok(calls.some(c=>c[0]==='drawer'&&c[1]===false));assert.equal(mutationInFlight.current,false);
 });
@@ -68,6 +68,6 @@ test('new same-account approval stays within database round-trip budget and keep
  h.db.prepare=sql=>{const st=prepare(sql);for(const method of ['first','all','run']){const run=st[method].bind(st);st[method]=(...args)=>{queries++;if(!depth)scopes++;return run(...args);};}return st;};
  h.db.batch=async entries=>{scopes++;depth++;try{return await batch(entries);}finally{depth--;}};
  const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId,providerAccountKey:'ZOOM_ACCOUNT_1'});
- assert.equal(approved.status,200,JSON.stringify(approved));assert.ok(scopes<=34,`connection scopes: ${scopes}`);assert.ok(queries<=70,`application queries: ${queries}`);
+ assert.equal(approved.status,200,JSON.stringify(approved));assert.ok(scopes<=28,`connection scopes: ${scopes}`);assert.ok(queries<=68,`application queries: ${queries}`);
  assert.deepEqual(h.calls.map(c=>c.method),['GET','GET','PATCH','GET']);
 });

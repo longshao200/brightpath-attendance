@@ -31,7 +31,7 @@ for(const pg of [false,true])test(`confirmed approval sends once; failures prese
  assert.equal(deliveries.length,1);assert.deepEqual(deliveries[0].to,['qa-ngck@example.test']);assert.match(deliveries[0].text,/Status: Approved/);
  assert.equal(colleague.length,1,'the other Class Teacher is told too');assert.match(colleague[0].text,/Status: Approved/);assert.match(colleague[0].text,/Teacher: /);
  const saved=(await h.exec('SELECT status,provider_status FROM zoom_booking_requests WHERE id=?',[request.bookingId])).results[0];assert.deepEqual([saved.status,saved.provider_status],['BOOKED','BOOKED']);
- assert.match(deliveries[0].text,/Confirmed Zoom link: https:\/\//);
+ assert.match(deliveries[0].text,/Zoom meeting link when available/);assert.doesNotMatch(deliveries[0].text,/Confirmed Zoom link|https:\/\//);
  const providerCalls=h.calls.length;reject=false;
  await h.exec("UPDATE teachers SET email='changed@example.test' WHERE id='qa-ngck'");await service(h.db,runtime,request.bookingId);assert.equal(deliveries.length,1,'cannot retry to a changed recipient');
  await h.exec("UPDATE teachers SET email='qa-ngck@example.test',english_name='Changed name' WHERE id='qa-ngck'");
@@ -46,7 +46,7 @@ for(const pg of [false,true])test(`confirmed approval sends once; failures prese
  const waiting=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:failed.bookingId});
  assert.equal(waiting.status,200);assert.equal(waiting.body.awaitingOccurrence,true);await h.drain();
  // Zoom never gates approval: the Teacher is told at once, and the email makes no Zoom-ready claim.
- assert.equal(deliveries.length,3);assert.match(deliveries[2].text,/Status: Approved/);assert.match(deliveries[2].text,/link will appear in BrightPath/);assert.doesNotMatch(deliveries[2].text,/Confirmed Zoom link|https:\/\//);
+ assert.equal(deliveries.length,3);assert.match(deliveries[2].text,/Status: Approved/);assert.match(deliveries[2].text,/Zoom meeting link when available/);assert.doesNotMatch(deliveries[2].text,/Confirmed Zoom link|https:\/\//);
  const waitingLesson=(await h.exec('SELECT approved_lesson_id FROM zoom_booking_requests WHERE id=?',[failed.bookingId])).results[0].approved_lesson_id;assert.ok(waitingLesson,'approved Extra is already a lesson');
  const replacement={...body(),type:'REPLACEMENT',lessonDate:h.date,originalLessonId:'qa-zoom-source',classSlotId:'qa-fixed-slot',originalProviderAccountKey:'ZOOM_ACCOUNT_1',originalMeetingId:'5151'};
  assert.equal((await h.call('ngck','zoom-schedule',replacement)).status,201);ambiguous=true;
@@ -64,7 +64,7 @@ for(const pg of [false,true])test(`confirmed approval sends once; failures prese
  const registration=await zoomRepairFixture(t,pg,false,{notifyApprovedZoomBooking:()=>{if(failure==='registration')throw Error('synthetic notification registration failure');return Promise.reject(Error('synthetic asynchronous delivery failure'));}});
  await addCompletedRegular(registration);
  const another=body();assert.equal((await registration.call('ngck','zoom-schedule',another)).status,201);
- const retained=await registration.call('qa-admin','zoom-schedule',{action:'approve',bookingId:another.bookingId});assert.equal(retained.status,200,JSON.stringify(retained));
+ const retained=await registration.call('qa-admin','zoom-schedule',{action:'approve',bookingId:another.bookingId});assert.equal(retained.status,200,JSON.stringify(retained));await registration.drain();
  const durable=(await registration.exec('SELECT status,provider_status FROM zoom_booking_requests WHERE id=?',[another.bookingId])).results[0];assert.deepEqual([durable.status,durable.provider_status],['BOOKED','BOOKED']);await registration.drain();
  const calls=registration.calls.length;await service(registration.db,runtime,another.bookingId);assert.equal(registration.calls.length,calls,'notification retry never rebooks');
  }
@@ -96,9 +96,9 @@ for(const pg of [false,true])test(`approval email still sends after the approved
  await h.exec("UPDATE lesson_instances SET status='COMPLETED',teacher_id='qa-junwei' WHERE id=?",[cancelledLesson]);await service(h.db,runtime,cancelled);assert.equal(deliveries.length,3);
 });
 
-// Zoom never gates approval: the Teacher is told at approval, and once a verified meeting is attached a separate
-// ready notice goes out exactly once. The approval is never re-sent and the ready notice never precedes it.
-for(const pg of [false,true])test(`approval email is sent without Zoom, then one ready notice follows the verified meeting (${pg?'Postgres':'SQLite'})`,async t=>{
+// Zoom never gates approval. Provider publication, concurrent retry, and later Admin retry all use
+// the original approval key and must never send a meeting-ready notice.
+for(const pg of [false,true])test(`one approval email is sent without Zoom and never repeated after publication (${pg?'Postgres':'SQLite'})`,async t=>{
  const deliveries=[],colleague=[];const record=route(deliveries,colleague);
  const runtime={ENVIRONMENT:'staging',RESEND_API_KEY:'fake',NOTIFICATION_FROM_EMAIL:'qa@example.test',APP_BASE_URL:'https://qa.example.test'};
  const transport=compile(strip(mail),{fetch:async(_url,init)=>{record(JSON.parse(init.body));return Response.json({id:`receipt-${crypto.randomUUID()}`});}},'return {deliverEmail,EmailDeliveryRejectedError,emailConfigurationIssue,stagingEmailConfiguration};');
@@ -109,17 +109,18 @@ for(const pg of [false,true])test(`approval email is sent without Zoom, then one
  const approved=await h.call('qa-admin','zoom-schedule',{action:'approve',bookingId:request.bookingId});assert.equal(approved.status,200,JSON.stringify(approved));await h.drain();
  assert.equal(approved.body.awaitingOccurrence,true);assert.ok(approved.body.lessonId,'the approved Extra is already a lesson');
  assert.equal(deliveries.length,1);assert.deepEqual(deliveries[0].to,['qa-ngck@example.test']);
- assert.match(deliveries[0].text,/Status: Approved/);assert.match(deliveries[0].text,/link will appear in BrightPath/);assert.doesNotMatch(deliveries[0].text,/Confirmed Zoom link|https:\/\//);
+ assert.match(deliveries[0].text,/Status: Approved/);assert.match(deliveries[0].text,/Zoom meeting link when available/);assert.doesNotMatch(deliveries[0].text,/Confirmed Zoom link|https:\/\//);
  assert.equal(h.calls.filter(call=>['PATCH','POST','DELETE'].includes(call.method)).length,0,'no Zoom write while no source exists');
  await service(h.db,runtime,request.bookingId);assert.equal(deliveries.length,1,'the approval is never re-sent');
 
  await addCompletedRegular(h);
  const publish=async()=>h.extra.processApprovedZoomExtras(h.db,async result=>{await service(h.db,runtime,result.bookingId,result.joinUrl);});
- await publish();
- assert.equal(deliveries.length,2,'one ready notice');assert.match(deliveries[1].subject,/Zoom meeting ready/);assert.match(deliveries[1].text,/now ready/);assert.match(deliveries[1].text,/Confirmed Zoom link: https:\/\//);
- await publish();await service(h.db,runtime,request.bookingId);assert.equal(deliveries.length,2,'the ready notice is sent once');
- assert.equal(colleague.length,2,'the other Class Teacher gets the same approval and ready notice');assert.match(colleague[1].subject,/Zoom meeting ready/);
- const keys=(await h.exec("SELECT delivery_key,event_type FROM zoom_notification_deliveries WHERE request_id=? AND account_id='qa-ngck' ORDER BY delivery_key",[request.bookingId])).results;assert.deepEqual(keys.map(row=>row.event_type),['approved','approved']);assert.deepEqual(keys.map(row=>row.delivery_key.endsWith('/ready')),[false,true]);
+ await Promise.all([publish(),service(h.db,runtime,request.bookingId)]);
+ const published=(await h.exec('SELECT provider_status,provider_meeting_id FROM zoom_booking_requests WHERE id=?',[request.bookingId])).results[0];assert.equal(published.provider_status,'BOOKED');assert.ok(published.provider_meeting_id);
+ await publish();await service(h.db,runtime,request.bookingId,'https://zoom.us/j/5151');
+ assert.equal(deliveries.length,1,'Zoom publication and retry cannot send another email');
+ assert.equal(colleague.length,1,'the other Class Teacher also gets exactly one approval');
+ const keys=(await h.exec("SELECT delivery_key,event_type FROM zoom_notification_deliveries WHERE request_id=? AND account_id='qa-ngck' ORDER BY delivery_key",[request.bookingId])).results;assert.deepEqual(keys.map(row=>[row.delivery_key,row.event_type]),[[`zoom/approved/${request.bookingId}/qa-ngck`,'approved']]);
 });
 
 // A Main Admin rejection is final for the request: every ACTIVE Teacher of the Class is told once, no lesson or

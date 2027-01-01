@@ -1,5 +1,5 @@
 import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
-import type { ApplicationDatabase } from '@/lib/database';
+import type { ApplicationDatabase, DatabaseResult } from '@/lib/database';
 import { unchangedZoomReturn, captureZoomOccurrence, locateZoomOccurrence, runZoomOccurrenceV3, zoomOccurrenceRows, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
 import { currentMalaysiaDate } from '@/lib/regular-lesson-dates.mjs';
 import { workWindow } from '@/lib/zoom-shared-meeting.mjs';
@@ -55,19 +55,25 @@ const stamp = (row: Row) => ({
   endTime: String(row.end_time).slice(0, 5),
 });
 
+/** Several audit receipts in one statement, so a check does not open one connection for each. */
+const metadataRows = (db: ApplicationDatabase, ids: string[]) =>
+  db.prepare(`SELECT id,metadata FROM audit_logs WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids);
+const metadataById = ({ results }: DatabaseResult) => new Map(results.map(row => [String(row.id), String(row.metadata)]));
+const parsed = <T>(metadata?: string | null) => metadata ? JSON.parse(metadata) as T : null;
+
 async function read<T>(db: ApplicationDatabase, id: string): Promise<T | null> {
   const row = await db.prepare("SELECT metadata FROM audit_logs WHERE id=?").bind(id).first<Row>();
   return row ? JSON.parse(String(row.metadata)) as T : null;
 }
 
-async function slotMeeting(db: ApplicationDatabase, classId: string, slotId: string) {
-  const { results } = await db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id
+function slotMeetingRows(db: ApplicationDatabase, classId: string, slotId: string) {
+  return db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id
     FROM class_slot_provider_mappings pm JOIN zoom_class_mappings m ON m.class_id=? AND m.provider_account_key=pm.provider_account_key
     AND ((m.class_slot_id=pm.slot_id AND m.zoom_meeting_id=pm.external_resource_id)
       OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||pm.slot_id)
-    WHERE pm.slot_id=? AND pm.provider='ZOOM' AND pm.status='ACTIVE' AND m.disposition='LINKED'`).bind(classId, slotId).all<Row>();
-  return results;
+    WHERE pm.slot_id=? AND pm.provider='ZOOM' AND pm.status='ACTIVE' AND m.disposition='LINKED'`).bind(classId, slotId);
 }
+const slotMeeting = async (db: ApplicationDatabase, classId: string, slotId: string) => (await slotMeetingRows(db, classId, slotId).all<Row>()).results;
 
 // Several Zoom slots on one meeting: the Extra belongs to the slot of the lesson it borrows.
 async function lastLoanSlot(db: ApplicationDatabase, classId: string, account: string, slotIds: string[], target?: Row) {
@@ -80,7 +86,11 @@ async function lastLoanSlot(db: ApplicationDatabase, classId: string, account: s
 }
 
 export async function resolveExtraZoomSeries(db: ApplicationDatabase, classId: string, selectedSlotId?: string, target?: Row): Promise<Series> {
-  const { results: slots } = await db.prepare("SELECT id,platform_type FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' ORDER BY id").bind(classId).all<Row>();
+  // A named slot needs only these two reads, so they share one transaction.
+  const [{ results: slots }, selected] = await db.batch([
+    db.prepare("SELECT id,platform_type FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' ORDER BY id").bind(classId),
+    ...(selectedSlotId ? [slotMeetingRows(db, classId, selectedSlotId)] : []),
+  ]);
   const zoomSlots = slots.filter(slot => slot.platform_type === 'ZOOM' && (!selectedSlotId || slot.id === selectedSlotId));
   if (selectedSlotId ? zoomSlots.length !== 1 : slots.length > 0 && !zoomSlots.length) {
     return blocked('Select one active Zoom Weekly Slot for the Extra lesson.');
@@ -99,7 +109,7 @@ export async function resolveExtraZoomSeries(db: ApplicationDatabase, classId: s
     }
     slotId = ids.length === 1 ? ids[0] : await lastLoanSlot(db, classId, String(linked[0][0].provider_account_key), ids, target);
   }
-  const mappings = slotId
+  const mappings = selected ? selected.results : slotId
     ? await slotMeeting(db, classId, slotId)
     : (await db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id FROM zoom_class_mappings m
         JOIN classes c ON c.id=m.class_id AND c.platform_type='ZOOM'
@@ -120,7 +130,7 @@ export async function approveExtraZoomBooking(db: ApplicationDatabase, booking: 
   // The approved Extra becomes a BrightPath lesson in the same transaction, so Class Detail, Timetable and the
   // Zoom board show it at once. The Zoom meeting is attached later by the processor; it never gates approval.
   const lessonId = crypto.randomUUID();
-  await db.batch([
+  const results = await db.batch([
     db.prepare(`UPDATE zoom_booking_requests SET status='BOOKED',provider_status='DISABLED',provider_meeting_kind='RECURRING',
       provider_account_key=?,reviewed_by_account_id=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
       WHERE id=? AND status='PENDING' AND lesson_type='EXTRA' AND provider_meeting_id IS NULL AND provider_status='DISABLED'`).bind(series.account, actorId, booking.id),
@@ -136,12 +146,16 @@ export async function approveExtraZoomBooking(db: ApplicationDatabase, booking: 
     db.prepare(`UPDATE zoom_booking_requests SET approved_lesson_id=?,updated_at=CURRENT_TIMESTAMP
       WHERE id=? AND ${activeApproval} AND approved_lesson_id IS NULL AND EXISTS(SELECT 1 FROM lesson_instances WHERE id=? AND type='EXTRA')`)
       .bind(lessonId, booking.id, lessonId),
+    metadataRows(db, [approvalKey(booking.id)]),
+    db.prepare("SELECT approved_lesson_id FROM zoom_booking_requests WHERE id=?").bind(booking.id),
   ]);
-  const approval = await read<Approval>(db, approvalKey(booking.id));
+  const [saved, linked] = results.slice(-2);
+  const approval = parsed<Approval>(metadataById(saved).get(approvalKey(booking.id)));
   if (!approval) return blocked('This request changed, or has a legacy one-off meeting that needs reconciliation.');
-  if (approval.lessonId && !await db.prepare("SELECT 1 FROM zoom_booking_requests WHERE id=? AND approved_lesson_id=?").bind(booking.id, approval.lessonId).first()) {
+  if (approval.lessonId && linked.results[0]?.approved_lesson_id !== approval.lessonId) {
     return blocked('The approved Extra lesson could not be saved. Refresh and retry the same request.');
   }
+  return { lessonId: String(linked.results[0]?.approved_lesson_id ?? '') || null };
 }
 
 const completedSource = `li.status='COMPLETED'
@@ -189,14 +203,10 @@ const today = () => currentMalaysiaDate(new Date(Date.now()));
 const canBorrow = (before: Schedule, after: Schedule) => before.startTime.slice(0, 10) > today()
   && Date.parse(before.startTime) > endOf(after) && Date.parse(after.startTime) > Date.now();
 const pointerKeyFor = (id: unknown) => `zoom-v3-resource:${String(id)}`;
-async function pointerSnapshot(db: ApplicationDatabase, id: unknown) {
-  const row = await db.prepare('SELECT metadata FROM audit_logs WHERE id=?').bind(pointerKeyFor(id)).first<Row>();
-  return row ? String(row.metadata) : null;
-}
 
 /** The one-by-one moves after a weekly change have not reached this day yet. */
-async function waitsForWorker(db: ApplicationDatabase, series: Series, day: string) {
-  const state = await read<{ done?: string[]; skipped?: string[] }>(db, `zoom-occurrence-override:${series.account}:${series.meetingId}`);
+const overrideKeyFor = (series: Series) => `zoom-occurrence-override:${series.account}:${series.meetingId}`;
+function waitsForWorker(state: { done?: string[]; skipped?: string[] } | null, day: string) {
   return Boolean(state) && (workWindow(state, Date.now(), Infinity) as string[]).includes(day)
     && ![...(state?.done ?? []), ...(state?.skipped ?? [])].includes(day);
 }
@@ -214,13 +224,15 @@ async function findSource(db: ApplicationDatabase, booking: Row, series: Series,
   const meetingType = provider.type === 2 ? 2 : provider.type === 8 ? undefined
     : blocked('This Class Zoom meeting has no fixed lesson time to lend. Create a Zoom meeting for this Extra manually.');
   if (future) assertDestinationFree(provider, schedule(booking));
+  // Read once for every candidate. `stillEligible` checks the chosen one again before Zoom changes.
+  const records = metadataById(await metadataRows(db, [...results.map(source => pointerKeyFor(source.id)), overrideKeyFor(series)]).all());
   for (const source of results) {
     const before = schedule(source);
     if (future && !canBorrow(before, schedule(booking))) continue;
     if (results.some(other => other.id !== source.id && same(schedule(other), before))) {
       return blocked('Multiple Regular lessons share this exact Weekly Slot and time. Review their lesson identities.');
     }
-    const pointer = await pointerSnapshot(db, source.id);
+    const pointer = records.get(pointerKeyFor(source.id)) ?? null;
     // A one-off is lent only while no lifecycle pointer has been recorded for its Regular.
     if (meetingType === 2 && pointer) continue;
     const previous = pointer ? JSON.parse(pointer) : null;
@@ -234,7 +246,7 @@ async function findSource(db: ApplicationDatabase, booking: Row, series: Series,
       // The last lesson still waits for the worker to move it to its own time: borrow it a few minutes later,
       // not an earlier lesson. An Extra that starts within the hour takes what is ready.
       if (future && Date.parse(schedule(booking).startTime) - Date.now() > 60 * 60_000
-        && await waitsForWorker(db, series, before.startTime.slice(0, 10))) return 'WAIT' as const;
+        && waitsForWorker(parsed(records.get(overrideKeyFor(series))), before.startTime.slice(0, 10))) return 'WAIT' as const;
       continue;
     }
     if (future && exact.length !== 1) return blocked('Multiple Zoom occurrences match the same Regular lesson.');
@@ -266,36 +278,50 @@ async function save(db: ApplicationDatabase, before: Receipt, after: Receipt) {
 
 async function stillEligible(db: ApplicationDatabase, booking: Row, state: Receipt) {
   const { resource } = state;
-  const current = await resolveExtraZoomSeries(db, String(booking.class_id), resource.slotId ?? undefined);
+  const pointerKey = pointerKeyFor(state.sourceId), sourceClaim = claimKey(state.sourceId), occurrenceClaim = occurrenceClaimKey(resource);
+  // Independent reads: the Zoom mapping, and everything else in one transaction.
+  const [current, [sources, bookings, extras, records]] = await Promise.all([
+    resolveExtraZoomSeries(db, String(booking.class_id), resource.slotId ?? undefined),
+    db.batch([
+      db.prepare(`SELECT li.* FROM lesson_instances li WHERE li.id=? AND ${state.loan ? loanSource : eligibleSource}`)
+        .bind(state.sourceId, ...sourceParams(booking, resource)),
+      db.prepare(`SELECT b.* FROM zoom_booking_requests b
+        WHERE id=? AND ${activeApproval}
+        AND EXISTS(SELECT 1 FROM classes c WHERE c.id=b.class_id AND c.status='ACTIVE')
+        AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id AND t.status='ACTIVE'
+          WHERE ct.class_id=b.class_id AND (ct.teacher_id=b.teacher_id OR b.team_assignment=1))`).bind(booking.id),
+      loanLessonRow(db, state, booking),
+      metadataRows(db, [pointerKey, sourceClaim, occurrenceClaim]),
+    ]),
+  ]);
+  const source = sources.results[0], currentBooking = bookings.results[0], saved = metadataById(records);
   if (!same(current, { slotId: resource.slotId, account: resource.account, meetingId: resource.meetingId, hostId: resource.hostId })) return false;
-  const source = await db.prepare(`SELECT li.* FROM lesson_instances li WHERE li.id=? AND ${state.loan ? loanSource : eligibleSource}`)
-    .bind(state.sourceId, ...sourceParams(booking, resource)).first<Row>();
-  const currentBooking = await db.prepare(`SELECT b.* FROM zoom_booking_requests b
-    WHERE id=? AND ${activeApproval}
-    AND EXISTS(SELECT 1 FROM classes c WHERE c.id=b.class_id AND c.status='ACTIVE')
-    AND EXISTS(SELECT 1 FROM class_teachers ct JOIN teachers t ON t.id=ct.teacher_id AND t.status='ACTIVE'
-      WHERE ct.class_id=b.class_id AND (ct.teacher_id=b.teacher_id OR b.team_assignment=1))`).bind(booking.id).first<Row>();
   if (state.loan && (!source || state.loan.teacher !== source.teacher_id
-    || await pointerSnapshot(db, state.sourceId) !== state.loan.pointer
-    || !await approvedLoanLesson(db, state, booking))) return false;
+    || (saved.get(pointerKey) ?? null) !== state.loan.pointer
+    || !matchesLoanLesson(extras.results[0], state, booking))) return false;
   return Boolean(source && same(schedule(source), state.before) && currentBooking
     && currentBooking.class_id === booking.class_id && currentBooking.teacher_id === booking.teacher_id
     && currentBooking.provider_account_key === resource.account && same(schedule(currentBooking), state.after)
-    && await read(db, claimKey(state.sourceId)) === state.key
-    && await read(db, occurrenceClaimKey(resource)) === state.key);
+    && parsed(saved.get(sourceClaim)) === state.key
+    && parsed(saved.get(occurrenceClaim)) === state.key);
 }
 
 export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId: string) {
-  const booking = await db.prepare(`SELECT * FROM zoom_booking_requests WHERE id=? AND ${activeApproval}`).bind(bookingId).first<Row>();
-  if (!booking) return null;
   const key = receiptKey(bookingId);
-  const approval = await read<Approval>(db, approvalKey(bookingId));
+  const [bookings, records] = await db.batch([
+    db.prepare(`SELECT * FROM zoom_booking_requests WHERE id=? AND ${activeApproval}`).bind(bookingId),
+    metadataRows(db, [approvalKey(bookingId), key]),
+  ]);
+  const booking = bookings.results[0];
+  if (!booking) return null;
+  const receipts = metadataById(records);
+  const approval = parsed<Approval>(receipts.get(approvalKey(bookingId)));
   const after = schedule(booking);
   if (!approval || approval.classId !== booking.class_id || approval.teacherId !== booking.teacher_id || !same(approval.target, after)) {
     return blocked('The Extra approval receipt is missing or does not match the current booking.');
   }
   const { series } = approval;
-  let state = await read<Receipt>(db, key);
+  let state = parsed<Receipt>(receipts.get(key));
   if (state?.loan?.status === 'NEEDS_REVIEW') return blocked('This occurrence needs Main Admin review.');
   if ((!state || state.phase === 'PREPARED') && Date.parse(after.startTime) <= Date.now()) {
     return blocked('The approved Extra time has passed. Schedule a new Extra for a future time.');
@@ -317,7 +343,7 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
     if (future) {
       initial.loan = { status: 'BORROWING', classId: String(booking.class_id), teacher: selected.source.teacher_id,
         pointer: selected.pointer, takenAt: Date.now() };
-      if (!await approvedLoanLesson(db, initial, booking)) return blocked('The approved Extra lesson has changed.');
+      if (!matchesLoanLesson(await loanLessonRow(db, initial, booking).first<Row>(), initial, booking)) return blocked('The approved Extra lesson has changed.');
     }
     const actor = String(booking.reviewed_by_account_id);
     await lockZoomV3Series(initial, actor, db);
@@ -327,7 +353,7 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
       const reserve = (id: string, entityType: string, entityId: string) => db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
         SELECT ?,?,'ZOOM_EXTRA_SOURCE',?,?,? WHERE EXISTS(SELECT 1 FROM audit_logs WHERE id=? AND metadata=?)
         ON CONFLICT(id) DO NOTHING`).bind(id, actor, entityType, entityId, JSON.stringify(key), key, initialMetadata);
-      await db.batch([
+      const reserved = await db.batch([
         lockRow(db, initial),
         ...saveSource(db, selected.source),
         db.prepare(`INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata)
@@ -336,8 +362,9 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
           .bind(key, actor, bookingId, initialMetadata, sourceClaim, occurrenceClaim, zoomV3SeriesLockKey(initial.resource), JSON.stringify({ owner: key })),
         reserve(sourceClaim, 'LESSON_INSTANCE', initial.sourceId),
         reserve(occurrenceClaim, 'ZOOM_OCCURRENCE', initial.sourceId),
+        metadataRows(db, [key]),
       ]);
-      state = await read<Receipt>(db, key);
+      state = parsed<Receipt>(metadataById(reserved[reserved.length - 1]).get(key));
     } catch (error) {
       await releasePreparedLock(db, initial);
       throw error;
@@ -349,9 +376,10 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
   }
 
   if (state.phase === 'PUBLISHED') return null;
-  await lockZoomV3Series(state, String(booking.reviewed_by_account_id), db);
   const locked = state;
-  state = await read<Receipt>(db, key);
+  // The receipt is read again in the transaction that takes the lock.
+  const [relocked] = await lockZoomV3Series(state, String(booking.reviewed_by_account_id), db, [metadataRows(db, [key])]);
+  state = parsed<Receipt>(metadataById(relocked).get(key));
   if (!state) { await unlockLoan(db, locked).run(); return null; }
   if (state.phase === 'PUBLISHED' || state.loan?.status === 'NEEDS_REVIEW') {
     await releasePreparedLock(db, state);
@@ -381,8 +409,10 @@ export async function processExtraZoomBooking(db: ApplicationDatabase, bookingId
         }
         return save(db, before, after);
       },
-      guard: async () => await stillEligible(db, booking, prepared)
-        && !await zoomV3ExtraTimeBusy(db, booking, prepared.resource.account),
+      guard: async () => {
+        const [eligible, busy] = await Promise.all([stillEligible(db, booking, prepared), zoomV3ExtraTimeBusy(db, booking, prepared.resource.account)]);
+        return eligible && !busy;
+      },
       mutate: async (resource: Resource, target: Schedule) => {
         const token = loanToken ?? await getZoomAccessToken(resource.account);
         if (future && !canBorrow(prepared.before, prepared.after)) {
@@ -665,11 +695,13 @@ export async function processApprovedZoomExtras(
   }
 }
 
-async function approvedLoanLesson(db: ApplicationDatabase, state: Receipt, booking: Row) {
-  const extra = await db.prepare(`SELECT * FROM lesson_instances WHERE id=? AND class_id=? AND COALESCE(teacher_id,'')=?
+function loanLessonRow(db: ApplicationDatabase, state: Receipt, booking: Row) {
+  return db.prepare(`SELECT * FROM lesson_instances WHERE id=? AND class_id=? AND COALESCE(teacher_id,'')=?
     AND type='EXTRA' AND status='ACTIVE' AND platform_type='ZOOM'
     AND NOT EXISTS(SELECT 1 FROM attendance_sessions WHERE lesson_instance_id=?)`)
-    .bind(state.lessonId, booking.class_id, booking.teacher_id ?? '', state.lessonId).first<Row>();
+    .bind(state.lessonId, booking.class_id, booking.teacher_id ?? '', state.lessonId);
+}
+function matchesLoanLesson(extra: Row | null | undefined, state: Receipt, booking: Row) {
   return extra && booking.approved_lesson_id === extra.id && extra.class_slot_id === state.resource.slotId
     && same(schedule(extra), state.after);
 }
@@ -705,14 +737,22 @@ async function abandonPrepared(db: ApplicationDatabase, state: Receipt) {
 async function returnEligible(db: ApplicationDatabase, state: Receipt) {
   const { account, meetingId, hostId, slotId } = state.resource;
   const loan = state.loan!;
-  if (!same(await resolveExtraZoomSeries(db, loan.classId, slotId ?? undefined), { slotId, account, meetingId, hostId })) return false;
-  const source = await db.prepare(`SELECT li.* FROM lesson_instances li WHERE li.id=? AND ${loanSource}
-    AND EXISTS(SELECT 1 FROM classes c WHERE c.id=li.class_id AND c.status='ACTIVE')`)
-    .bind(state.sourceId, loan.classId, slotId, slotId).first<Row>();
+  const pointerKey = pointerKeyFor(state.sourceId), sourceClaim = claimKey(state.sourceId), occurrenceClaim = occurrenceClaimKey(state.resource);
+  const [current, [sources, records]] = await Promise.all([
+    resolveExtraZoomSeries(db, loan.classId, slotId ?? undefined),
+    db.batch([
+      db.prepare(`SELECT li.* FROM lesson_instances li WHERE li.id=? AND ${loanSource}
+        AND EXISTS(SELECT 1 FROM classes c WHERE c.id=li.class_id AND c.status='ACTIVE')`)
+        .bind(state.sourceId, loan.classId, slotId, slotId),
+      metadataRows(db, [pointerKey, sourceClaim, occurrenceClaim]),
+    ]),
+  ]);
+  if (!same(current, { slotId, account, meetingId, hostId })) return false;
+  const source = sources.results[0], saved = metadataById(records);
   return Boolean(source && source.teacher_id === loan.teacher && same(schedule(source), state.before)
-    && await pointerSnapshot(db, state.sourceId) === loan.pointer
-    && await read(db, claimKey(state.sourceId)) === state.key
-    && await read(db, occurrenceClaimKey(state.resource)) === state.key);
+    && (saved.get(pointerKey) ?? null) === loan.pointer
+    && parsed(saved.get(sourceClaim)) === state.key
+    && parsed(saved.get(occurrenceClaim)) === state.key);
 }
 
 async function publishReturn(db: ApplicationDatabase, state: Receipt, actor: string) {

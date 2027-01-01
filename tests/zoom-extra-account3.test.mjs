@@ -29,7 +29,14 @@ async function setup(t) {
     startTime: '15:00', endTime: '16:30', notes: 'Extra lesson', calendarSyncEnabled: false,
   };
   const submit = overrides => h.call('ngck', 'zoom-schedule', { ...body, ...overrides });
-  const approve = (id = body.bookingId) => h.call('qa-admin', 'zoom-schedule', { action: 'approve', bookingId: id });
+  // The approval answers before Zoom; the saved status after the background work is what the admin sees next.
+  const approve = async (id = body.bookingId) => {
+    const response = await h.call('qa-admin', 'zoom-schedule', { action: 'approve', bookingId: id });
+    if (!response.body.attachingMeeting) return response;
+    await h.drain();
+    const saved = await h.call('qa-admin', 'zoom-schedule', { action: 'booking_status', bookingId: id });
+    return { ...response, body: { ...response.body, ...saved.body } };
+  };
   const process = () => h.extra.processApprovedZoomExtras(h.db, async () => {});
   const booking = id => read(h, 'SELECT * FROM zoom_booking_requests WHERE id=?', [id ?? body.bookingId]);
   const receipt = async id => JSON.parse((await read(h, 'SELECT metadata FROM audit_logs WHERE id=?', [`zoom-extra-move:${id ?? body.bookingId}`])).metadata);
@@ -119,7 +126,7 @@ test('Account 3 provider timeout leaves a MUTATING receipt: no second write, no 
   const approved = await approve();
   assert.equal(approved.status, 200);
   assert.equal(approved.body.awaitingOccurrence, true);
-  assert.match(approved.body.providerWarning, /unverified/);
+  assert.match((await approve()).body.providerWarning, /unverified/);
   const stuck = await booking();
   assert.equal(stuck.status, 'BOOKED');
   assert.equal(stuck.provider_status, 'DISABLED');
@@ -157,7 +164,7 @@ test('a MUTATING receipt keeps the Account 3 series locked: a second Extra with 
   assert.equal((await submit({ bookingId: second, lessonDate: h.deps.addDays(body.lessonDate, 7) })).status, 201);
   const waiting = await approve(second);
   assert.equal(waiting.body.awaitingOccurrence, true);
-  assert.match(waiting.body.providerWarning, /Another operation owns this recurring meeting/);
+  assert.match((await approve(second)).body.providerWarning, /Another operation owns this recurring meeting/);
   await process();
   assert.equal(writes(h).length, 1);
   const other = await booking(second);
@@ -211,6 +218,8 @@ test('Account 1 Extra behaviour is unchanged by the Account 3 mapping', async t 
   const created = await h.call('ngck', 'zoom-schedule', { action: 'submit', bookingId, classId, classSlotId: 'qa-fixed-slot', type: 'EXTRA', teacherId: 'qa-ngck', lessonDate: h.deps.addDays(h.date, 1), startTime: '15:00', endTime: '16:30', notes: '', calendarSyncEnabled: false });
   assert.equal(created.status, 201);
   const approved = await h.call('qa-admin', 'zoom-schedule', { action: 'approve', bookingId });
-  assert.equal(approved.body.providerMeetingId, '5151');
+  assert.equal(approved.body.attachingMeeting, true);
+  await h.drain();
+  assert.equal((await read(h, 'SELECT provider_meeting_id FROM zoom_booking_requests WHERE id=?', [bookingId])).provider_meeting_id, '5151');
   assert.deepEqual(writes(h).map(call => [call.method, call.account]), [['PATCH', 'ZOOM_ACCOUNT_1']]);
 });
