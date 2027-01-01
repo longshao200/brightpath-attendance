@@ -287,29 +287,20 @@ function deferRejectionEmail(db: ReturnType<typeof getDb>, bookingId: string) {
   catch { console.error('brightpath_zoom_rejection_notification',{requestId:bookingId,outcome:'registration_failed'}); }
 }
 
-// Zoom normally answers within a few seconds. After this the approval email goes out without the link, and the
-// existing "meeting ready" notice follows.
-const EXTRA_EMAIL_WAIT_MS = 15_000;
 /** Attaches the Zoom meeting of an approved Extra. Resolves to true when it is published. */
 async function attachExtraMeeting(db: ReturnType<typeof getDb>, bookingId: string) {
   const result = await processExtraZoomBooking(db, bookingId);
   if (!result) return false;
   waitUntil(syncLessonToGoogle(result.lessonId, { operation: "zoom_booking_approved" }).then(() => undefined));
-  deferApprovalEmail(db, result.bookingId, result.joinUrl);
   return true;
 }
 /** Runs after the response. Nothing here can undo the saved approval; the scheduled processor retries what is left. */
 async function attachExtraMeetingLater(db: ReturnType<typeof getDb>, bookingId: string) {
   const started = performance.now();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const work = attachExtraMeeting(db, bookingId).catch(error => {
+  const attached = await attachExtraMeeting(db, bookingId).catch(error => {
     console.warn("brightpath_zoom_extra_pending", { bookingId, reason: error instanceof Error && "code" in error && error.code === "ZOOM_V3_BLOCKED" ? error.message : "Provider or database verification failed." });
     return false;
   });
-  const published = await Promise.race([work, new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), EXTRA_EMAIL_WAIT_MS); })]);
-  clearTimeout(timer);
-  if (!published) deferApprovalEmail(db, bookingId);
-  const attached = await work;
   console.info("brightpath_zoom_extra_attach_timing", { duration_ms: Math.round(performance.now() - started), attached });
 }
 
@@ -321,7 +312,8 @@ async function finishExtraBooking(booking: Row, user: User, submittedSlotId?: st
     try {
       const series = await resolveExtraZoomSeries(db, String(booking.class_id), slotId || undefined, booking);
       const { lessonId } = await approveExtraZoomBooking(db, booking, user.id, series);
-      // The approval and its lesson are saved, and Zoom never gates them: answer now and attach the meeting after.
+      // The approval is durable. Schedule its one email independently of the Zoom attachment.
+      withoutDatabaseTimings(() => deferApprovalEmail(db, String(booking.id)));
       waitUntil(withoutDatabaseTimings(() => attachExtraMeetingLater(db, String(booking.id))));
       return Response.json({ ok: true, id: booking.id, status: "BOOKED", lessonId, providerStatus: "DISABLED",
         providerAccountKey: series.account, providerMeetingId: null, awaitingOccurrence: true, attachingMeeting: true }, { status });

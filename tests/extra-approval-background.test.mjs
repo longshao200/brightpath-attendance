@@ -65,35 +65,48 @@ test('Extra approval answers before Zoom, the meeting follows, and Replacement C
   assert.equal(h.calls.filter(call => call.method === 'PATCH').length, 1);
 });
 
-function later(process, now = () => {}) {
-  const emails = [];
-  const run = compile(between(route, 'const EXTRA_EMAIL_WAIT_MS', 'async function finishExtraBooking('), {
-    processExtraZoomBooking: process, waitUntil() {}, syncLessonToGoogle: async () => ({}),
-    deferApprovalEmail: (_db, id, joinUrl) => emails.push([id, joinUrl]),
-    setTimeout: fn => { now(fn); return 1; }, clearTimeout() {}, console: { info() {}, warn() {} },
-  }, 'return attachExtraMeetingLater;');
-  return { run, emails };
+function extraApproval(process, save = async () => ({ lessonId: 'lesson' })) {
+  const events = [], tasks = [];
+  const db = { prepare: () => ({ bind: () => ({ first: async () => null }) }) };
+  const run = compile(between(route, 'function deferApprovalEmail(', '/** `checkedOriginal`'), {
+    getDb: () => db, env: {}, clean: x => x, resolveExtraZoomSeries: async () => ({ account: 'ZOOM_ACCOUNT_1' }),
+    approveExtraZoomBooking: async () => { events.push('save'); return save(); },
+    processExtraZoomBooking: async (...args) => { events.push('zoom'); return process(...args); },
+    notifyApprovedZoomBooking: async (_db, _env, id) => { events.push(['approval', id]); },
+    waitUntil: task => tasks.push(task), syncLessonToGoogle: async () => ({}),
+    console: { info() {}, warn() {}, error() {} },
+  }, 'return finishExtraBooking;');
+  const approve = () => run({ id: 'booking', status: 'PENDING', class_id: 'class' }, { id: 'admin' }, 'slot');
+  const drain = async () => { while (tasks.length) await Promise.all(tasks.splice(0)); };
+  return { approve, drain, events };
 }
 const attached = { lessonId: 'lesson', bookingId: 'booking', joinUrl: 'https://zoom.us/j/5151' };
 
-test('the approval email carries the link when Zoom is quick, and is sent without it when Zoom fails or is slow', async () => {
-  const quick = later(async () => attached);
-  await quick.run({}, 'booking');
-  assert.deepEqual(quick.emails, [['booking', attached.joinUrl]]);
+test('one approval email is scheduled after save regardless of Zoom timing or failure; no ready email', async () => {
+  const quick = extraApproval(async () => attached);
+  assert.equal((await quick.approve()).status, 200);
+  await quick.drain();
+  assert.deepEqual(quick.events, ['save', ['approval', 'booking'], 'zoom']);
 
-  const failed = later(async () => { throw new Error('Zoom refused'); });
-  await failed.run({}, 'booking');
-  assert.deepEqual(failed.emails, [['booking', undefined]]);
+  const failed = extraApproval(async () => { throw new Error('Zoom refused'); });
+  assert.equal((await failed.approve()).status, 200);
+  await failed.drain();
+  assert.deepEqual(failed.events, ['save', ['approval', 'booking'], 'zoom']);
 
   let finish;
-  const slow = later(() => new Promise(resolve => { finish = resolve; }), fire => queueMicrotask(fire));
-  const running = slow.run({}, 'booking');
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(slow.emails, [['booking', undefined]], 'the Teacher is told without waiting for Zoom');
+  const slow = extraApproval(() => new Promise(resolve => { finish = resolve; }));
+  const response = await slow.approve();
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).attachingMeeting, true);
+  assert.deepEqual(slow.events, ['save', ['approval', 'booking'], 'zoom'], 'the Teacher is told without waiting for Zoom');
   finish(attached);
-  await running;
-  // The second call is the existing "meeting ready" notice.
-  assert.deepEqual(slow.emails, [['booking', undefined], ['booking', attached.joinUrl]]);
+  await slow.drain();
+  assert.deepEqual(slow.events, ['save', ['approval', 'booking'], 'zoom']);
+
+  const notSaved = extraApproval(async () => attached, async () => { throw new Error('Save failed'); });
+  assert.equal((await notSaved.approve()).status, 409);
+  await notSaved.drain();
+  assert.deepEqual(notSaved.events, ['save'], 'failed approval cannot send an email or start Zoom');
 });
 
 async function follow(answers) {
