@@ -440,12 +440,25 @@ function malaysiaNow() {
   };
 }
 
+/** Index rows once instead of rescanning the whole list for every lesson or Class. */
+function groupRows(rows: Record<string, unknown>[], key: (row: Record<string, unknown>) => unknown) {
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const row of rows) {
+    const value = String(key(row));
+    const group = groups.get(value);
+    if (group) group.push(row); else groups.set(value, [row]);
+  }
+  return groups;
+}
+
 function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanceRows: Record<string, unknown>[], slotRows: Record<string, unknown>[], today: string, selectedWeekStart: string, selectedWeekEnd: string) {
   const rangeStart = selectedWeekStart < addDays(today, -14) ? selectedWeekStart : addDays(today, -14);
   const rangeEnd = selectedWeekEnd > addDays(today, 70) ? selectedWeekEnd : addDays(today, 70);
+  const instancesByClass = groupRows(instanceRows, (row) => row.class_id);
+  const slotsByClass = groupRows(slotRows, (slot) => slot.class_id);
   const generated = classRows.flatMap((classRow) => {
     const classId = String(classRow.id);
-    const classInstances = instanceRows.filter((row) => String(row.class_id) === classId);
+    const classInstances = instancesByClass.get(classId) ?? [];
     const instances = classInstances.filter((row) => String(row.lesson_date) >= rangeStart && String(row.lesson_date) <= rangeEnd);
     const regularKeys = new Set(instances.filter((row) => row.type === "REGULAR").map((row) => `${String(row.class_slot_id ?? "legacy")}:${String(row.lesson_date)}`));
     if(typeof zoomLifecycleV3Enabled==='function'&&zoomLifecycleV3Enabled())for(const row of classInstances)if(row.type==='REGULAR'&&row.original_occurrence_date)regularKeys.add(`${String(row.class_slot_id??'legacy')}:${String(row.original_occurrence_date)}`);
@@ -460,7 +473,7 @@ function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanc
       occurrence_key: `instance:${row.id}`,
       occurrence_status: row.status,
     }));
-    const activeSlots = slotRows.filter((slot) => String(slot.class_id) === classId && slot.status === "ACTIVE");
+    const activeSlots = (slotsByClass.get(classId) ?? []).filter((slot) => slot.status === "ACTIVE");
     const rules = activeSlots.length ? activeSlots : [{ id: null, weekday: classRow.weekly_day, start_time: classRow.start_time, end_time: classRow.end_time, teacher_id: classRow.teacher_id, teacher_name: classRow.teacher_name }];
     for (const rule of rules) for (let date = rangeStart; date <= rangeEnd; date = addDays(date, 1)) {
       const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
@@ -495,16 +508,17 @@ function buildEffectiveOccurrences(classRows: Record<string, unknown>[], instanc
 }
 
 function buildAttendanceLessons(effectiveOccurrences: Record<string, unknown>[], today: string, now: number, sessionRows: Record<string, unknown>[], historyRows: Record<string, unknown>[], selectedWeekStart: string, selectedWeekEnd: string) {
-  const allSessions = [...sessionRows, ...historyRows];
+  const sessionsByLesson = groupRows([...sessionRows, ...historyRows], (row) => row.lesson_instance_id ?? "");
+  const sessionFor = (row: Record<string, unknown>) => attendanceSessionForOccurrence(row, sessionsByLesson.get(String(row.occurrence_id ?? row.id ?? "")) ?? []);
   const rangeStart = selectedWeekStart < addDays(today, -14) ? selectedWeekStart : addDays(today, -14);
   const rangeEnd = selectedWeekEnd > today ? selectedWeekEnd : today;
   return effectiveOccurrences
     .filter((row) => (String(row.lesson_date) >= rangeStart && String(row.lesson_date) <= rangeEnd)
-      || (String(row.lesson_date) >= today && Boolean(attendanceSessionForOccurrence(row, allSessions))))
+      || (String(row.lesson_date) >= today && Boolean(sessionFor(row))))
     .map((row): Record<string, unknown> => {
       const occurrenceStatus = String(row.occurrence_status ?? row.status ?? "ACTIVE");
       if (occurrenceStatus === "CANCELLED" || occurrenceStatus === "REPLACED") return { ...row, attendance_state: occurrenceStatus, attendance_started: false, session_id: null, session: null };
-      const session = attendanceSessionForOccurrence(row, allSessions);
+      const session = sessionFor(row);
       const timing = malaysiaLessonTiming(String(row.lesson_date), String(row.start_time), String(row.end_time), now);
       const attendanceState = session?.status === "CLOSED" ? "CLOSED" : timing.ended ? "NOT_RECORDED" : session?.status === "OPEN" ? "OPEN" : timing.active ? "AVAILABLE" : "UPCOMING";
       return { ...row, attendance_state: attendanceState, attendance_started: !timing.before, crosses_midnight: timing.crossesMidnight, session_id: session?.id ?? null, session };
@@ -749,7 +763,7 @@ export async function GET(request: Request) {
     const authorizedClassIds = (classes.results as Record<string, unknown>[]).map((row) => String(row.id));
     // Calendar metadata depends on the authorized Classes, not on the other
     // relationship reads. Keep all existing queries in one read-only phase.
-    const [accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, accessibleLegacyZoomMappings, teacherZoomAccess, calendarLinks, calendarConnections] = await Promise.all([
+    const [accessibleSlots, accessibleClassTeachers, accessibleSlotTeachers, accessibleSlotProviderMappings, accessibleLegacyZoomMappings, teacherZoomAccess, calendarLinks, calendarConnections, removedAttendance] = await Promise.all([
       db.prepare(`SELECT s.*,
       CASE WHEN s.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),CASE WHEN s.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id,
       CASE WHEN s.assignment_mode='TEAM' THEN 'Teaching Team' ELSE COALESCE((SELECT t.english_name FROM class_slot_teachers st JOIN teachers t ON t.id=st.teacher_id WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),CASE WHEN s.assignment_mode='LEGACY' THEN ct.english_name END) END AS teacher_name
@@ -789,13 +803,21 @@ export async function GET(request: Request) {
         FROM lesson_calendar_links l JOIN lesson_instances li ON li.id=l.lesson_instance_id WHERE li.class_id IN (${authorizedClassIds.map(()=>"?").join(",")})`)
         .bind(...authorizedClassIds).all<Record<string,unknown>>() : Promise.resolve({results:[]}),
       db.prepare("SELECT teacher_id,calendar_id,calendar_sync_default_enabled FROM teacher_calendar_connections WHERE provider='GOOGLE'").all<Record<string,unknown>>(),
+      user.role === "MAIN_ADMIN" ? listRemovedAttendance(db) : Promise.resolve([]),
     ]);
     const relationshipQueriesCompletedAt = performance.now();
     const rawOccurrences = buildEffectiveOccurrences(classes.results as Record<string, unknown>[], upcomingInstances.results as Record<string, unknown>[], accessibleSlots.results, today, selectedWeekStart, selectedWeekEnd);
+    const classById = new Map((classes.results as Record<string,unknown>[]).map((row) => [row.id, row]));
+    const slotById = new Map(accessibleSlots.results.map((row) => [row.id, row]));
+    const teamByClass = groupRows(accessibleClassTeachers.results, (row) => row.class_id);
+    const linksByLesson = groupRows(calendarLinks.results, (row) => row.lesson_instance_id);
+    // Calendar state reads a lesson's own links and, for a Replacement, its original's.
+    const lessonLinks = (lesson: Record<string,unknown>) => [...new Set([String(lesson.id ?? lesson.occurrence_id), String(lesson.replaces_lesson_id)])].flatMap((id) => linksByLesson.get(id) ?? []);
     const effectiveOccurrences: Record<string,unknown>[] = (await restoredZoomLessonProjection(rawOccurrences)).map((lesson) => ({...lesson, ...lessonCalendarState(lesson,
-      (classes.results as Record<string,unknown>[]).find((row)=>row.id===lesson.class_id) ?? {},
-      accessibleSlots.results.find((row)=>row.id===lesson.class_slot_id), accessibleClassTeachers.results,
-      calendarConnections.results, calendarLinks.results)}));
+      classById.get(lesson.class_id) ?? {},
+      slotById.get(lesson.class_slot_id), teamByClass.get(String(lesson.class_id)) ?? [],
+      calendarConnections.results, lessonLinks(lesson))}));
+    const occurrencesByClass = groupRows(effectiveOccurrences, (lesson) => lesson.class_id);
     const upcoming = effectiveOccurrences.filter((row) => String(row.lesson_date) >= today);
     const attendanceLessons = buildAttendanceLessons(effectiveOccurrences, today, now, sessionRows, history.results as Record<string, unknown>[], selectedWeekStart, selectedWeekEnd);
     const zoomAccess = user.role === "MAIN_ADMIN" ? true : Boolean(user.teacherId && (Number(teacherZoomAccess?.zoom_scheduling_enabled) === 1));
@@ -811,7 +833,7 @@ export async function GET(request: Request) {
         teachers: (teachers.results as Record<string, unknown>[]).map(({ label_username, ...row }) => withTeacherLabelColor(row, label_username ?? row.username)),
         students: students.results,
         classes: syncActiveRosterCount(classes.results as Record<string, unknown>[]).map((row) => ({...row,
-          calendar_sync_status: classCalendarStatus(row.calendar_sync_enabled,effectiveOccurrences.filter((lesson)=>lesson.class_id===row.id && String(lesson.lesson_date)>=today)), shared_teacher_view: user.role === "TEACHER", teaching_team_ids: accessibleClassTeachers.results.filter((member) => member.class_id === row.id).map((member) => String(member.teacher_id))})),
+          calendar_sync_status: classCalendarStatus(row.calendar_sync_enabled,(occurrencesByClass.get(String(row.id)) ?? []).filter((lesson)=>String(lesson.lesson_date)>=today)), shared_teacher_view: user.role === "TEACHER", teaching_team_ids: accessibleClassTeachers.results.filter((member) => member.class_id === row.id).map((member) => String(member.teacher_id))})),
         removedClasses: syncActiveRosterCount(removedClasses.results as Record<string, unknown>[]),
         classStudents: classStudentRows,
         classTeachers: accessibleClassTeachers.results,
@@ -824,7 +846,7 @@ export async function GET(request: Request) {
         sessions: sessionRows,
         history: history.results,
         historyRecords: historyRecords.results,
-        removedAttendance: user.role === "MAIN_ADMIN" ? await listRemovedAttendance(db) : [],
+        removedAttendance,
       },
       { headers: {
         "Cache-Control": "private, no-store, max-age=0",

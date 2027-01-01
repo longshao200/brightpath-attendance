@@ -77,6 +77,22 @@ export function translateSqlForPostgres(source: string) {
   return replaceQuestionParameters(portableAggregates);
 }
 
+const QUERY_TIMEOUT_MS = 30_000;
+// Bounds unread responses and unsent parameters for very large batches.
+const PIPELINE_WINDOW = 32;
+
+/** Plain reads only. Anything else, including WITH, takes the guarded write path. */
+const isRead = (statement: PostgresPreparedStatement) => /^\s*SELECT\b/i.test(statement.sourceSql);
+
+/** Wait for every pipelined reply, then report the first failure in wire order. */
+async function settleInOrder<T>(replies: Promise<T>[]): Promise<T[]> {
+  const settled = await Promise.allSettled(replies);
+  return settled.map((reply) => {
+    if (reply.status === "rejected") throw reply.reason;
+    return reply.value;
+  });
+}
+
 export function normalizePostgresRow<T extends QueryResultRow>(row: T) {
   const dateOnlyColumns = new Set(["start_date", "end_date", "lesson_date", "original_occurrence_date"]);
   return Object.fromEntries(
@@ -158,11 +174,18 @@ export class PostgresD1Database implements ApplicationDatabase {
   }
 
   private createClient() {
-    return new Client({
+    // Signed Test statements embed the live transaction ID, so they stay serial.
+    const pipeline = !this.testSigningKey;
+    const client = new Client({
       connectionString: this.connectionString,
       connectionTimeoutMillis: 10_000,
-      query_timeout: 30_000,
+      query_timeout: QUERY_TIMEOUT_MS,
+      pipeline,
     });
+    // A pipelined timeout destroys the socket, which also emits 'error'. Every
+    // pending query already rejects with the cause, so the event adds nothing.
+    if (pipeline) client.on("error", () => undefined);
+    return client;
   }
 
   private async beginTransaction(client: Client) {
@@ -211,11 +234,44 @@ export class PostgresD1Database implements ApplicationDatabase {
     return asDatabaseResult<T>(result);
   }
 
+  /**
+   * Send BEGIN, the reads and COMMIT without waiting between them: one network
+   * round trip instead of N+2. Only safe for reads. A pooler that rejected BEGIN
+   * alone could run the following statements outside the transaction.
+   */
+  private async pipelineReads(client: Client, statements: PostgresPreparedStatement[]) {
+    const begin = timeDatabaseOperation('begin',()=>this.beginTransaction(client));
+    const reads = statements.map((statement, index) => this.pipelinedQuery(client, statement, index));
+    const commit = timeDatabaseOperation('commit',()=>client.query({ text: "COMMIT", query_timeout: QUERY_TIMEOUT_MS * (statements.length + 1) }));
+    const [, ...results] = await settleInOrder<unknown>([begin, ...reads, commit]);
+    return results.slice(0, statements.length) as DatabaseResult[];
+  }
+
+  /** Inside an open transaction: a failed statement makes PostgreSQL refuse the rest. */
+  private async pipelineStatements(client: Client, statements: PostgresPreparedStatement[]) {
+    const results: DatabaseResult[] = [];
+    for (let offset = 0; offset < statements.length; offset += PIPELINE_WINDOW) {
+      results.push(...await settleInOrder(statements.slice(offset, offset + PIPELINE_WINDOW)
+        .map((statement, index) => this.pipelinedQuery(client, statement, index))));
+    }
+    return results;
+  }
+
+  private async pipelinedQuery(client: Client, statement: PostgresPreparedStatement, index: number) {
+    // Timers start when a statement is sent, so allow for the ones ahead of it.
+    const query = { text: translateSqlForPostgres(statement.sourceSql), values: statement.values, query_timeout: QUERY_TIMEOUT_MS * (index + 1) };
+    return asDatabaseResult(await timeDatabaseOperation('query',()=>client.query(query)));
+  }
+
   async execute<T extends DatabaseRow = DatabaseRow>(statement: PostgresPreparedStatement) {
     const client = this.createClient();
     let transactionStarted = false;
     try {
       await timeDatabaseOperation('connect',()=>client.connect());
+      if (!this.testSigningKey && isRead(statement)) {
+        transactionStarted = true;
+        return (await this.pipelineReads(client, [statement]))[0] as DatabaseResult<T>;
+      }
       const transaction = await timeDatabaseOperation('begin',()=>this.beginTransaction(client));
       transactionStarted = true;
       const result = await this.query<T>(client, statement, transaction);
@@ -230,19 +286,25 @@ export class PostgresD1Database implements ApplicationDatabase {
   }
 
   async batch(statements: DatabasePreparedStatement[]) {
+    const owned = statements.map((statement) => {
+      if (!(statement instanceof PostgresPreparedStatement)) {
+        throw new Error("A PostgreSQL batch received a statement from another database adapter.");
+      }
+      return statement;
+    });
     const client = this.createClient();
     let transactionStarted = false;
     try {
       await timeDatabaseOperation('connect',()=>client.connect());
+      if (!this.testSigningKey && owned.every(isRead)) {
+        transactionStarted = true;
+        return await this.pipelineReads(client, owned);
+      }
       const transaction = await timeDatabaseOperation('begin',()=>this.beginTransaction(client));
       transactionStarted = true;
-      const results: DatabaseResult[] = [];
-      for (const statement of statements) {
-        if (!(statement instanceof PostgresPreparedStatement)) {
-          throw new Error("A PostgreSQL batch received a statement from another database adapter.");
-        }
-        results.push(await this.query(client, statement, transaction));
-      }
+      let results: DatabaseResult[] = [];
+      if (this.testSigningKey) for (const statement of owned) results.push(await this.query(client, statement, transaction));
+      else results = await this.pipelineStatements(client, owned);
       await timeDatabaseOperation('commit',()=>client.query("COMMIT"));
       return results;
     } catch (error) {

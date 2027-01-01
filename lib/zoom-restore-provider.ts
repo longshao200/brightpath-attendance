@@ -107,25 +107,23 @@ export async function cancelRestoredZoomProvider(occurrenceId:string,guard?:()=>
 export async function restoredZoomLessonProjection<T extends Row>(rows:T[]):Promise<T[]>{
   const states=new Map<string,Row>();
   const pointers=new Map<string,Row>();
+  // Generated lessons have no saved identity yet, so no receipt can name them.
+  const identities=rows.filter(row=>(row.occurrence_id??row.id)!=null).map(row=>String(row.occurrence_id??row.id));
   // Retain the 64-identity query size and input order, with at most three
-  // independent receipt reads at once. Never turn a failed read into a partial
-  // meeting projection or an unbounded database request burst.
-  for(let offset=0;offset<rows.length;offset+=64*3){
-    const reads:Promise<{results:Row[]}>[]=[];
-    for(let batch=offset;batch<Math.min(offset+64*3,rows.length);batch+=64){
-      const ids=rows.slice(batch,batch+64).map(row=>String(row.occurrence_id??row.id));
+  // receipt reads and three pointer reads at once. Never turn a failed read into
+  // a partial meeting projection or an unbounded database request burst.
+  for(let offset=0;offset<identities.length;offset+=64*3){
+    const reads:Promise<{results:Row[]}>[]=[],pointerReads:Promise<{results:Row[]}>[]=[];
+    for(let batch=offset;batch<Math.min(offset+64*3,identities.length);batch+=64){
+      const ids=identities.slice(batch,batch+64);
       reads.push(getDb().prepare(`SELECT entity_id,metadata FROM audit_logs WHERE action='ZOOM_RESTORE_PROVIDER' AND entity_type='LESSON_INSTANCE' AND entity_id IN (${ids.map(()=>"?").join(",")})`).bind(...ids).all<Row>());
+      // Saved occurrence receipts remain authoritative outside the V3 rollout.
+      const pointerIds=ids.map(id=>`zoom-v3-resource:${id}`);
+      pointerReads.push(getDb().prepare(`SELECT entity_id,metadata FROM audit_logs WHERE action='ZOOM_LIFECYCLE_V3' AND id IN (${pointerIds.map(()=>'?').join(',')})`).bind(...pointerIds).all<Row>());
     }
-    for(const result of await Promise.all(reads))for(const row of result.results)states.set(String(row.entity_id),JSON.parse(String(row.metadata)) as Row);
-    { // Saved occurrence receipts remain authoritative outside the V3 rollout.
-      const ids=rows.slice(offset,offset+64*3).map(row=>`zoom-v3-resource:${String(row.occurrence_id??row.id)}`);
-      // Keep the existing bounded query size for D1 as well as PostgreSQL.
-      for(let index=0;index<ids.length;index+=64){
-        const batch=ids.slice(index,index+64);
-        const result=await getDb().prepare(`SELECT entity_id,metadata FROM audit_logs WHERE action='ZOOM_LIFECYCLE_V3' AND id IN (${batch.map(()=>'?').join(',')})`).bind(...batch).all<Row>();
-        for(const row of result.results)pointers.set(String(row.entity_id),JSON.parse(String(row.metadata)) as Row);
-      }
-    }
+    const [receipts,saved]=await Promise.all([Promise.all(reads),Promise.all(pointerReads)]);
+    for(const result of receipts)for(const row of result.results)states.set(String(row.entity_id),JSON.parse(String(row.metadata)) as Row);
+    for(const result of saved)for(const row of result.results)pointers.set(String(row.entity_id),JSON.parse(String(row.metadata)) as Row);
   }
   return rows.map(row=>{
     const state=states.get(String(row.occurrence_id??row.id));
