@@ -27,7 +27,14 @@ async function setup(t, postgres = false) {
     startTime: '15:00', endTime: '16:30', notes: 'Extra lesson', calendarSyncEnabled: true,
   };
   const submit = overrides => h.call('ngck', 'zoom-schedule', { ...body, ...overrides });
-  const approve = (id = body.bookingId) => h.call('qa-admin', 'zoom-schedule', { action: 'approve', bookingId: id });
+  // The approval answers before Zoom; the saved status after the background work is what the admin sees next.
+  const approve = async (id = body.bookingId) => {
+    const response = await h.call('qa-admin', 'zoom-schedule', { action: 'approve', bookingId: id });
+    if (!response.body.attachingMeeting) return response;
+    await h.drain();
+    const saved = await h.call('qa-admin', 'zoom-schedule', { action: 'booking_status', bookingId: id });
+    return { ...response, body: { ...response.body, ...saved.body } };
+  };
   const process = published => h.extra.processApprovedZoomExtras(h.db, published ?? (async () => {}));
   return { h, meeting, body, submit, approve, process };
 }
@@ -150,7 +157,7 @@ test('uncertain PATCH reconciles by GET, and a failed PATCH is never repeated', 
   h.fail(call => call.method === 'PATCH');
   const approved = await approve();
   assert.equal(approved.body.awaitingOccurrence, true);
-  assert.match(approved.body.providerWarning, /unverified/);
+  assert.match((await approve()).body.providerWarning, /unverified/);
   h.fail(null);
   await process();
   assert.equal(writes(h).length, 1);
@@ -275,6 +282,7 @@ test('ambiguous Weekly Slot is refused and the parent meeting is never deleted',
   await closedSource(h);
   assert.equal((await submit()).status, 201);
   meeting.occurrences.push({ ...meeting.occurrences[0], occurrence_id: 'ambiguous' });
+  assert.equal((await approve()).body.awaitingOccurrence, true);
   const waiting = await approve();
   assert.match(waiting.body.providerWarning, /missing or ambiguous/);
   assert.deepEqual(writes(h), []);

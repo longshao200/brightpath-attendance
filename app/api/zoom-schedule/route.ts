@@ -287,46 +287,67 @@ function deferRejectionEmail(db: ReturnType<typeof getDb>, bookingId: string) {
   catch { console.error('brightpath_zoom_rejection_notification',{requestId:bookingId,outcome:'registration_failed'}); }
 }
 
+// Zoom normally answers within a few seconds. After this the approval email goes out without the link, and the
+// existing "meeting ready" notice follows.
+const EXTRA_EMAIL_WAIT_MS = 15_000;
+/** Attaches the Zoom meeting of an approved Extra. Resolves to true when it is published. */
+async function attachExtraMeeting(db: ReturnType<typeof getDb>, bookingId: string) {
+  const result = await processExtraZoomBooking(db, bookingId);
+  if (!result) return false;
+  waitUntil(syncLessonToGoogle(result.lessonId, { operation: "zoom_booking_approved" }).then(() => undefined));
+  deferApprovalEmail(db, result.bookingId, result.joinUrl);
+  return true;
+}
+/** Runs after the response. Nothing here can undo the saved approval; the scheduled processor retries what is left. */
+async function attachExtraMeetingLater(db: ReturnType<typeof getDb>, bookingId: string) {
+  const started = performance.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const work = attachExtraMeeting(db, bookingId).catch(error => {
+    console.warn("brightpath_zoom_extra_pending", { bookingId, reason: error instanceof Error && "code" in error && error.code === "ZOOM_V3_BLOCKED" ? error.message : "Provider or database verification failed." });
+    return false;
+  });
+  const published = await Promise.race([work, new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), EXTRA_EMAIL_WAIT_MS); })]);
+  clearTimeout(timer);
+  if (!published) deferApprovalEmail(db, bookingId);
+  const attached = await work;
+  console.info("brightpath_zoom_extra_attach_timing", { duration_ms: Math.round(performance.now() - started), attached });
+}
+
 async function finishExtraBooking(booking: Row, user: User, submittedSlotId?: string, status = 200) {
   const db = getDb();
-  let justApproved = false;
   if (booking.status === "PENDING") {
     const source = await db.prepare("SELECT metadata FROM audit_logs WHERE action='ZOOM_BOOKING_SOURCE' AND entity_id=? ORDER BY created_at DESC LIMIT 1").bind(booking.id).first<Row>();
     const slotId = submittedSlotId || (source ? clean(JSON.parse(String(source.metadata)).classSlotId) : "");
     try {
       const series = await resolveExtraZoomSeries(db, String(booking.class_id), slotId || undefined, booking);
-      await approveExtraZoomBooking(db, booking, user.id, series);
-      justApproved = true;
+      const { lessonId } = await approveExtraZoomBooking(db, booking, user.id, series);
+      // The approval and its lesson are saved, and Zoom never gates them: answer now and attach the meeting after.
+      waitUntil(withoutDatabaseTimings(() => attachExtraMeetingLater(db, String(booking.id))));
+      return Response.json({ ok: true, id: booking.id, status: "BOOKED", lessonId, providerStatus: "DISABLED",
+        providerAccountKey: series.account, providerMeetingId: null, awaitingOccurrence: true, attachingMeeting: true }, { status });
     } catch (error) {
       return Response.json({ error: error instanceof Error ? error.message : "Extra approval could not be saved.", code: "ZOOM_EXTRA_BLOCKED" }, { status: 409 });
     }
   }
 
+  // Already approved: an explicit retry waits for Zoom and reports what blocks it.
   let providerWarning: string | undefined;
-  let published = false;
   try {
-    const result = await processExtraZoomBooking(db, String(booking.id));
-    if (result) {
-      published = true;
-      waitUntil(syncLessonToGoogle(result.lessonId, { operation: "zoom_booking_approved" }).then(() => undefined));
-      deferApprovalEmail(db, result.bookingId, result.joinUrl);
-    }
+    await attachExtraMeeting(db, String(booking.id));
   } catch (error) {
     providerWarning = error instanceof Error && 'code' in error && error.code === 'ZOOM_V3_BLOCKED'
       ? error.message : "Zoom verification is pending. The scheduled processor will retry verification.";
   }
-  // Approval is durable and the lesson is visible. Zoom never gates the Teacher's approval email: when no meeting
-  // could be attached in this request, send the approval now; a later notice announces the verified meeting.
-  if (justApproved && !published) deferApprovalEmail(db, String(booking.id));
   const current = await db.prepare("SELECT * FROM zoom_booking_requests WHERE id=?").bind(booking.id).first<Row>();
   return Response.json({ ok: true, id: booking.id, status: "BOOKED", lessonId: current?.approved_lesson_id,
     providerStatus: current?.provider_status, providerAccountKey: current?.provider_account_key, providerMeetingId: current?.provider_meeting_id,
     awaitingOccurrence: !current?.provider_meeting_id, providerWarning }, { status });
 }
 
-async function finishReplacementBooking(booking: Row,user: User,status=200) {
+/** `checkedOriginal` is the source the caller has just read; it serves the first read only, later ones are fresh. */
+async function finishReplacementBooking(booking: Row,user: User,status=200,checkedOriginal: Row|null=null) {
   try{
-    const result=await bookZoomReplacement(booking,user.id,()=>approvalOriginalLesson(booking),()=>selectedBookingTeacherAuthorized(String(booking.class_id),booking.teacher_id==null?null:String(booking.teacher_id),booking.team_assignment));
+    const result=await bookZoomReplacement(booking,user.id,async()=>{const checked=checkedOriginal;checkedOriginal=null;return checked??approvalOriginalLesson(booking);},()=>selectedBookingTeacherAuthorized(String(booking.class_id),booking.teacher_id==null?null:String(booking.teacher_id),booking.team_assignment));
     if(!result.retried)waitUntil(withoutDatabaseTimings(async()=>{
       const started=performance.now();
       try{await syncLessonToGoogle(String(result.lessonId),{operation:'zoom_booking_approved'});}
@@ -675,15 +696,18 @@ async function handlePost(request: Request) {
       if (booking.lesson_type === "EXTRA") return finish(await finishExtraBooking(booking, user));
       const providerAccountKey = requestedAccount(body.providerAccountKey ?? booking.provider_account_key);
       const occupancyStarted=performance.now();
-      const schedule = await scheduleRows(String(booking.lesson_date), String(booking.lesson_date), user, false);
+      const [schedule,original] = await Promise.all([
+        scheduleRows(String(booking.lesson_date), String(booking.lesson_date), user, false),
+        approvalOriginalLesson(booking),
+      ]);
       timings.occupancy=performance.now()-occupancyStarted;
       const conflicts = accountConflicts([...schedule.items,...schedule.providerReservations], { date: String(booking.lesson_date), start: String(booking.start_time), end: String(booking.end_time) }, providerAccountKey, bookingId);
       if (conflicts.length) return Response.json({ error: "The selected Zoom account is now busy. Select an available account explicitly.", code: "ZOOM_ACCOUNT_BUSY", providerAccountKey }, { status: 409 });
       if (booking.provider_meeting_id && booking.provider_account_key !== providerAccountKey) return Response.json({ error: "A persisted Zoom meeting cannot be moved to another provider account." }, { status: 409 });
-      if (!await approvalOriginalLesson(booking)) return Response.json({ error: "The original lesson is no longer eligible for replacement." }, { status: 409 });
+      if (!original) return Response.json({ error: "The original lesson is no longer eligible for replacement." }, { status: 409 });
       timings.preflight=performance.now()-approvalStarted-timings.occupancy-timings.auth;
       const started = performance.now();
-      const response = await finishReplacementBooking({...booking,provider_account_key:providerAccountKey},user);
+      const response = await finishReplacementBooking({...booking,provider_account_key:providerAccountKey},user,200,original);
       timings.booking=performance.now()-started;
       return finish(response);
     }

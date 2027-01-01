@@ -46,6 +46,7 @@ for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_
  assert.equal(sql.filter(s=>s.includes('SELECT l.* FROM lesson_calendar_links')||s.includes('SELECT ct.class_id,ct.teacher_id,t.english_name AS teacher_name')).length,0,'approval does not load calendar display metadata');
  assert.ok(sql.some(s=>s.includes('LIMIT 0')&&s.includes('lesson_instances')),'calendar schema gate stays before provider work');
  assert.equal(body.awaitingOccurrence,true);
+ await h.drain(); // Zoom is read after the response.
  // A future Regular exists, so approval reads the meeting once to try lending it. It has no exact occurrence and
  // the new class has no completed one, so nothing is written to Zoom.
  assert.deepEqual(h.calls.map(c=>c.method),['GET'],'lending reads Zoom once and never writes');

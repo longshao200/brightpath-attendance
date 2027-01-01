@@ -23,12 +23,12 @@ export const loanRules = `li.status='ACTIVE'
   AND ${noReplacement}`;
 
 /** The saved Regular rows of one weekly row after `today`, with what they allow. */
-async function savedLessons(db: ApplicationDatabase, classId: unknown, slotId: unknown, today: string) {
-  return (await db.prepare(`SELECT li.*,CASE WHEN ${loanRules} THEN 1 ELSE 0 END AS free,
+function savedLessons(db: ApplicationDatabase, classId: unknown, slotId: unknown, today: string) {
+  return db.prepare(`SELECT li.*,CASE WHEN ${loanRules} THEN 1 ELSE 0 END AS free,
       CASE WHEN EXISTS(SELECT 1 FROM audit_logs a WHERE a.id='zoom-extra-source:'||li.id) THEN 1 ELSE 0 END AS lent,
       CASE WHEN li.status='CANCELLED' AND li.reason='Class schedule changed' AND EXISTS(SELECT 1 FROM audit_logs a WHERE a.action='CLASS_SCHEDULE_RETIREMENT' AND a.entity_type='LESSON' AND a.entity_id=li.id)
         AND NOT EXISTS(SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id) THEN 1 ELSE 0 END AS retired
-    FROM lesson_instances li WHERE ${matchingSlot} AND li.lesson_date>?`).bind(classId, slotId, slotId, today).all<Row>()).results;
+    FROM lesson_instances li WHERE ${matchingSlot} AND li.lesson_date>?`).bind(classId, slotId, slotId, today);
 }
 
 /** A lesson of the weekly schedule without a usable row: new, or retired
@@ -39,20 +39,23 @@ const planned = (classId: unknown, slot: Row, date: string, saved?: Row): Row =>
 /** Regular lessons after today that may be lent, latest first. `slotId` null
  * means every weekly row on the account. */
 export async function loanSources(db: ApplicationDatabase, classId: unknown, account: string, slotId: string | null, today: string): Promise<Row[]> {
-  const { results: slots } = await db.prepare(`SELECT s.id,s.weekday,COALESCE(s.start_date,c.start_date) AS start_date,s.end_date,s.start_time,s.end_time,
+  const slotRows = db.prepare(`SELECT s.id,s.weekday,COALESCE(s.start_date,c.start_date) AS start_date,s.end_date,s.start_time,s.end_time,
       CASE WHEN s.assignment_mode='TEAM' THEN NULL ELSE COALESCE((SELECT st.teacher_id FROM class_slot_teachers st WHERE st.slot_id=s.id ORDER BY st.created_at,st.teacher_id LIMIT 1),
         CASE WHEN s.assignment_mode='LEGACY' THEN c.teacher_id END) END AS teacher_id
     FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id JOIN class_slot_provider_mappings pm ON pm.slot_id=s.id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
-    WHERE s.class_id=? AND s.status='ACTIVE' AND s.platform_type='ZOOM' AND pm.provider_account_key=? ORDER BY s.id`).bind(classId, account).all<Row>();
+    WHERE s.class_id=? AND s.status='ACTIVE' AND s.platform_type='ZOOM' AND pm.provider_account_key=? ORDER BY s.id`).bind(classId, account);
+  // One weekly row: its lessons are read with the rows in the same transaction.
+  const [{ results: slots }, only] = await db.batch([slotRows, ...(slotId ? [savedLessons(db, classId, slotId, today)] : [])]);
   const wanted = slots.filter(slot => !slotId || slot.id === slotId), sources: Row[] = [], known = new Map<string, Row>();
-  for (const slot of wanted) for (const row of await savedLessons(db, classId, slot.id, today)) {
+  const saved = slotId ? [only] : wanted.length ? await db.batch(wanted.map(slot => savedLessons(db, classId, slot.id, today))) : [];
+  for (const [index, slot] of wanted.entries()) for (const row of saved[index].results) {
     known.set(`${String(slot.id)}:${day(row.lesson_date)}`, row);
     if (Number(row.free) === 1 && Number(row.lent) !== 1) sources.push(row);
   }
   const specs = slots.map(slot => slotSpec({ ...slot, slotId: String(slot.id) }));
   for (const date of seriesDates(specs, today) as string[]) {
-    const slot = wanted.find(row => row.id === ownerOn(specs, date)?.slotId), saved = slot && known.get(`${String(slot.id)}:${date}`);
-    if (slot && date > today && (!saved || Number(saved.retired) === 1)) sources.push(planned(classId, slot, date, saved));
+    const slot = wanted.find(row => row.id === ownerOn(specs, date)?.slotId), row = slot && known.get(`${String(slot.id)}:${date}`);
+    if (slot && date > today && (!row || Number(row.retired) === 1)) sources.push(planned(classId, slot, date, row));
   }
   return sources.sort((a, b) => day(b.lesson_date).localeCompare(day(a.lesson_date)) || String(b.start_time).localeCompare(String(a.start_time)));
 }
@@ -62,7 +65,7 @@ export async function loanSources(db: ApplicationDatabase, classId: unknown, acc
  * hold already. */
 export async function lendableDates(db: ApplicationDatabase, classId: string, slots: Array<{ slotId?: string }>, dates: string[], own: string[], today: string) {
   const known = new Map<string, Row>(), result: Array<{ date: string; slotId: string; sourceId: string; pointer: string | null }> = [];
-  for (const slot of slots) for (const row of await savedLessons(db, classId, slot.slotId, today)) known.set(`${slot.slotId}:${day(row.lesson_date)}`, row);
+  for (const slot of slots) for (const row of (await savedLessons(db, classId, slot.slotId, today).all<Row>()).results) known.set(`${slot.slotId}:${day(row.lesson_date)}`, row);
   for (const date of [...dates].sort().reverse()) {
     const slotId = (ownerOn(slots, date) as { slotId?: string } | null)?.slotId, row = known.get(`${slotId}:${date}`);
     if (!slotId || date <= today || (row && (Number(row.lent) === 1 ? !own.includes(String(row.id)) : Number(row.free) !== 1 && Number(row.retired) !== 1))) continue;
