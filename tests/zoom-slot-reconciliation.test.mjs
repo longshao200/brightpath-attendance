@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource, sourceOf } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -44,8 +45,8 @@ test("changed, missing, unhealthy, or remapped slots still reconcile", () => {
 
 test("Class mutation calls and timings distinguish database, Zoom, Calendar, response, and authoritative refresh", async () => {
   const [route, client] = await Promise.all([
-    readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8"),
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    appRouteSource(),
+    homePageSource(),
   ]);
   const edit = route.slice(route.indexOf('case "edit_class"'), route.indexOf('case "sync_saved_class_zoom"'));
   const projection = route.slice(route.indexOf('case "sync_saved_class_zoom"'), route.indexOf('case "retry_zoom_class_setup"'));
@@ -59,7 +60,7 @@ test("Class mutation calls and timings distinguish database, Zoom, Calendar, res
 });
 
 test("Edit Class blocks Weekly Schedule changes only while a shared Zoom PATCH is unconfirmed", async () => {
-  const route=await readFile(new URL("../app/api/app/route.ts",import.meta.url),"utf8");
+  const route=await appRouteSource();
   assert.doesNotMatch(route,/Retry the pending shared Zoom setup before changing Weekly Schedules/);
   assert.match(route,/zoom-share-plan:\$\{String\(previous\.provider_account_key\)\}:\$\{share\[1\]\}/);
   assert.match(route,/if \(slots && uncertainShare && \(/);
@@ -426,7 +427,7 @@ test("a save waits for the worker's short lock instead of failing", async t => {
 
 test("source wiring: route marks every Zoom End Date change, the reconciler never retires a shared meeting, the worker runs", async () => {
   const [route,sync,worker,overrides]=await Promise.all(["../app/api/app/route.ts","../lib/zoom-class-sync.ts","../worker/index.ts","../lib/zoom-occurrence-overrides.ts"]
-    .map(path=>readFile(new URL(path,import.meta.url),"utf8")));
+    .map(sourceOf));
   assert.match(route,/\|\| String\(previous\.end_date \?\? ""\)\.slice\(0, 10\) !== String\(slot\.endDate \?\? ""\)/);
   assert.match(route,/sharedAdditions\.set\(slot\.id, `zoom-share:\$\{meetingId\}:slot:\$\{slot\.id\}`\)/);
   assert.doesNotMatch(sync,/reconcileSharedZoomSlots|reconcileAddedZoomSlots/);
@@ -1339,7 +1340,7 @@ const removal = async (h, classId = "qa-fixed") => {
   const recovery = compile(strip(recoverySource),h.routeDeps,"return {createClassRecoverySnapshot,restoreSnapshot,markDeleteFailed};");
   const read = path => readFile(new URL(`../${path}`, import.meta.url), "utf8");
   const deps = {...h.routeDeps,...recovery,deleteOwnedGoogleEventMapping:async () => ({status:"SKIPPED"})};
-  const app = compile(strip(await read("app/api/app/route.ts")),deps,"return {POST,GET};");
+  const app = compile(strip(await appRouteSource()),deps,"return {POST,GET};");
   const center = compile(strip(await read("app/api/recovery/route.ts")),{...deps,parseSnapshot:JSON.parse,syncLessonToGoogle:async () => {},waitUntil:() => {}},"return {POST};");
   const post = async (route, body) => {
     const response = await route.POST(new Request("https://qa.local/api",{method:"POST",headers:{cookie:h.cookies["qa-admin"],"content-type":"application/json",origin:"https://qa.local"},body:JSON.stringify(body)}));

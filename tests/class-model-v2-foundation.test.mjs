@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -24,7 +25,7 @@ test("V2 migrations are additive, constrained, provider-neutral, and equivalent"
 });
 
 test("projection centralizes V2 authority and stable Slot occurrence identity", async () => {
-  const [materializer, route, dates] = await Promise.all([read("lib/regular-lesson-materialization.ts"), read("app/api/app/route.ts"), read("lib/regular-lesson-dates.mjs")]);
+  const [materializer, route, dates] = await Promise.all([read("lib/regular-lesson-materialization.ts"), appRouteSource(), read("lib/regular-lesson-dates.mjs")]);
   assert.match(materializer, /slotRows\.results\.length \? slotRows\.results :/);
   assert.match(materializer, /class_slot_id/);
   assert.match(route, /activeSlots\.length \? activeSlots :/);
@@ -33,7 +34,7 @@ test("projection centralizes V2 authority and stable Slot occurrence identity", 
 });
 
 test("V2 Class writes save metadata, team, Slots and Slot Teachers in one batch", async () => {
-  const route = await read("app/api/app/route.ts");
+  const route = await appRouteSource();
   assert.match(route, /const relationshipWrites = slots \? v2RelationshipStatements/);
   assert.match(route, /await db\.batch\(\[insertClass, \.\.\.relationshipWrites, \.\.\.importWrites\]\)/);
   assert.match(route, /await db\.batch\(\[updateClass, \.\.\.relationshipWrites\]\)/);
@@ -71,7 +72,7 @@ test("SQLite migration enforces relationship integrity while preserving stable S
 });
 
 test("V2 replacement, cancellation, and Attendance paths require exact occurrence identity", async () => {
-  const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
+  const [route, page] = await Promise.all([appRouteSource(), homePageSource()]);
   assert.match(route, /Select the exact Regular lesson occurrence being replaced/);
   assert.match(route, /SELECT id FROM lesson_instances WHERE replaces_lesson_id=\?/);
   assert.match(route, /Select the exact Weekly Slot occurrence to cancel/);

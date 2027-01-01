@@ -1,8 +1,9 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await homePageSource();
 const qrApi = await readFile(new URL("../app/api/qr/route.ts", import.meta.url), "utf8");
 
 test("Live Attendance enlarges the same Session QR instead of copying a raw link", () => {

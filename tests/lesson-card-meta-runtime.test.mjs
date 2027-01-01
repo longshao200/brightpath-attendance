@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import {buildTeacherDisplay, classTeacherStyle, classToneStyle, teacherLabelColorFromHex} from '../lib/teacher-label-colors.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -21,7 +22,7 @@ test('Synced uses a small Calendar check, never a retry action; Teacher is a sin
 });
 
 import {linkedPlatformLabel} from '../lib/zoom-platform-label.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=homePageSource();
 const begin=page.indexOf('visibleLessons.map((row) => {');
 const cardSource='function LessonCard(row: Record<string,unknown>) '+page.slice(begin+'visibleLessons.map((row) => '.length,page.indexOf('; }) :',begin)+3);
 for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_2'])for(const allowed of [true,false])test(`actual Class Detail ${account} card uses one Teacher badge and exact existing retry target; access ${allowed}`,()=>{

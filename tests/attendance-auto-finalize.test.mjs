@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {qrHarness,read,compile} from './support/qr-workflow-runtime.mjs';
@@ -51,7 +52,7 @@ for(const pg of [false,true]) {
 test('Manual Finalize opens the existing confirmation; cancel has no writes and accept invokes close_session',async()=>{
  const {component,hooks,primitives,elements,text}=await import('./support/component-runtime.mjs');
  const {createLiveNoteDraft}=await import('../lib/live-note-draft.mjs');
- const page=await read('app/page.tsx');const source=page.slice(page.indexOf('function LiveSession('),page.indexOf('function HistoryDetail('));const state=hooks(),calls=[];
+ const page=await homePageSource();const source=page.slice(page.indexOf('function LiveSession('),page.indexOf('function HistoryDetail('));const state=hooks(),calls=[];
  const session={id:'session',status:'OPEN',roster:[]};
  const drawComponent=component(source,{...primitives(source),...state,window:{location:{origin:'https://qa.test'}},formatLessonDate:()=>'',formatMalaysiaDate:()=>'',createLiveNoteDraft,CheckCircle2:'icon'},'LiveSession');
  const draw=()=>{state.reset();return drawComponent({session,post:async payload=>calls.push(payload),close:()=>calls.push('closed')});};

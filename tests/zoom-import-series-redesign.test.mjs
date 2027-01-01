@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -37,14 +38,14 @@ test("stable meeting-derived mutation identity makes import retries idempotent",
 });
 
 test("Import prefill leaves Teaching Team ownership to the normal Class editor", async () => {
-  const [ui, page, prefill] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx"), read("lib/zoom-import-prefill.mjs")]);
+  const [ui, page, prefill] = await Promise.all([read("components/zoom-import.tsx"), homePageSource(), read("lib/zoom-import-prefill.mjs")]);
   assert.match(prefill, /teacherIds: \[\]/);
   assert.doesNotMatch(ui, /teacherId: meeting\.hostId|bulkTeacherId/);
   assert.match(page, /<TeacherPicker label="Teaching Team"/);
 });
 
 test("normal save maps the existing meeting before materialization without duplicate provider creation", async () => {
-  const [ui, appRoute] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
+  const [ui, appRoute] = await Promise.all([read("components/zoom-import.tsx"), appRouteSource()]);
   assert.match(ui, /importSource:/);
   assert.doesNotMatch(ui, /createZoomMeeting|skipZoomProviderSetup/);
   assert.match(appRoute, /const importingExistingZoomMeeting = usesImportedMeeting/);
@@ -54,7 +55,7 @@ test("normal save maps the existing meeting before materialization without dupli
 });
 
 test("legacy creation resolves the provider host while V2 uses schedule-level accounts", async () => {
-  const [sync, page, hosts] = await Promise.all([read("lib/zoom-class-sync.ts"), read("app/page.tsx"), read("app/api/zoom-hosts/route.ts")]);
+  const [sync, page, hosts] = await Promise.all([read("lib/zoom-class-sync.ts"), homePageSource(), read("app/api/zoom-hosts/route.ts")]);
   const legacy = sync.slice(sync.indexOf("export async function reconcileZoomClassMeeting"), sync.indexOf("export async function safeReconcileZoomClassMeeting"));
   assert.match(legacy, /getZoomAccessToken\(providerAccountKey\)[\s\S]*?resolveZoomMeetingHost\(providerAccountKey, token, \{ savedHostId \}\)[\s\S]*?createZoomMeeting\(providerAccountKey, token, host\.id/);
   assert.match(hosts, /resolveZoomMeetingHost\(ZOOM_ACCOUNT_1, await getZoomAccessToken\(ZOOM_ACCOUNT_1\)\)/);

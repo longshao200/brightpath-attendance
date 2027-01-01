@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import {classRosterReport} from "./support/report-runtime.mjs";
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -10,7 +11,7 @@ import { compile } from './support/route-runtime.mjs';
 import { fixture, action, route, between } from './support/attendance-integrity-runtime.mjs';
 import { timetablePdfBands } from '../lib/timetable-pdf-pages.mjs';
 
-const page = await readFile(new URL('../app/page.tsx', import.meta.url), 'utf8');
+const page = await homePageSource();
 const timetable = await readFile(new URL('../components/teacher-timetable.tsx', import.meta.url), 'utf8');
 
 test('actual Class status SQL prioritizes Google connection over pending/failed lesson links', t => {

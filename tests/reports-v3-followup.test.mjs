@@ -1,8 +1,9 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-const page=await readFile(new URL("../app/page.tsx",import.meta.url),"utf8");
-const api=await readFile(new URL("../app/api/app/route.ts",import.meta.url),"utf8");
+const page=await homePageSource();
+const api=await appRouteSource();
 const pdf=await readFile(new URL("../app/api/reports/pdf/route.ts",import.meta.url),"utf8");
 const renderer=await readFile(new URL("../lib/report-pdf-renderer.mjs",import.meta.url),"utf8");
 test("all optional Student edit fields round trip",()=>{for(const field of ["phone","preferred_name","guardian_name","guardian_contact","school","level","notes"])assert.match(page,new RegExp(`student\\.${field}`));assert.match(api,/preferred_name=\?, phone=\?/);for(const field of ["guardian_name","guardian_contact","father_phone","mother_phone"])assert.match(api,new RegExp(`${field}=CASE WHEN \\?=1 THEN \\? ELSE ${field} END`))});

@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
@@ -95,7 +96,7 @@ test('derived End Date message, cancellation count and manual-conflict warning',
 });
 
 test('Edit Class wires auto-fill into the draft only; the old "(no End Date)" warning is gone', async () => {
-  const page = await read('app/page.tsx');
+  const page = await homePageSource();
   assert.doesNotMatch(page, /before this schedule&apos;s End Date \(\{endDate \|\| "no End Date"\}\)/);
   const dialog = page.slice(page.indexOf('function ClassEditDialog'), page.indexOf('function RemoveClassDialog'));
   // Auto-fill happens only in the inspection callback (explicit Main Admin edit flow), never via a save/post.

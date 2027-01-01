@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -55,7 +56,7 @@ test('empty Teacher keeps every Class in its original order', () => {
 });
 
 test('Classes page shows the Teacher avatar row to Main Admin and Teacher whenever a Class has a Teacher', () => {
-  const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+  const page = homePageSource();
   assert.match(page, /const classTeacherOptions = classTeacherFilterOptions\(data\.classes, teacherDisplay\.members, user\.role === "TEACHER" \? user\.teacherId : null\);/);
   assert.match(page, /\{classTeacherOptions\.length > 0 && <ClassTeacherAvatarFilter options=\{classTeacherOptions\} total=\{data\.classes\.length\} selected=\{activeClassTeacherFilter\} onSelect=\{setClassTeacherFilter\} \/>/);
   const row = readFileSync(new URL('../components/class-teacher-avatar-filter.tsx', import.meta.url), 'utf8');

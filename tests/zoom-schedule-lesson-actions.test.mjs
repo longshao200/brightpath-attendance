@@ -1,9 +1,10 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
-const app = fs.readFileSync("app/page.tsx", "utf8");
-const api = fs.readFileSync("app/api/app/route.ts", "utf8");
+const app = homePageSource();
+const api = appRouteSource();
 const zoomApi = fs.readFileSync("app/api/zoom-schedule/route.ts", "utf8");
 // The cancellation Attendance guard is shared with the worker's original-Regular recovery retry.
 const attendanceGuard = fs.readFileSync("lib/zoom-replacement-source-recovery.ts", "utf8");

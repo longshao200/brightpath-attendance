@@ -1,9 +1,10 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
-const api = fs.readFileSync("app/api/app/route.ts", "utf8");
-const page = fs.readFileSync("app/page.tsx", "utf8");
+const api = appRouteSource();
+const page = homePageSource();
 const sync = fs.readFileSync("lib/zoom-class-sync.ts", "utf8");
 const lifecycle = fs.readFileSync("lib/zoom-class-lifecycle.mjs", "utf8");
 const archive = api.slice(api.indexOf('case "remove_class"'), api.indexOf('case "restore_class"'));
