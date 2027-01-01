@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { compile } from './support/route-runtime.mjs';
 import { strip } from './support/cross-account-runtime.mjs';
 import { zoomRepairFixture } from './support/zoom-repair-runtime.mjs';
+import { withoutDatabaseTimings } from '../lib/database-operation-timing.ts';
 
 const between = (source, start, end) => strip(source.slice(source.indexOf(start), source.indexOf(end)));
 const route = readFileSync('app/api/zoom-schedule/route.ts', 'utf8');
@@ -73,7 +74,7 @@ function extraApproval(process, save = async () => ({ lessonId: 'lesson' })) {
     approveExtraZoomBooking: async () => { events.push('save'); return save(); },
     processExtraZoomBooking: async (...args) => { events.push('zoom'); return process(...args); },
     notifyApprovedZoomBooking: async (_db, _env, id) => { events.push(['approval', id]); },
-    waitUntil: task => tasks.push(task), syncLessonToGoogle: async () => ({}),
+    withoutDatabaseTimings, waitUntil: task => tasks.push(task), syncLessonToGoogle: async () => ({}),
     console: { info() {}, warn() {}, error() {} },
   }, 'return finishExtraBooking;');
   const approve = () => run({ id: 'booking', status: 'PENDING', class_id: 'class' }, { id: 'admin' }, 'slot');

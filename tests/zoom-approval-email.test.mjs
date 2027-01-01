@@ -120,7 +120,7 @@ for(const pg of [false,true])test(`one approval email is sent without Zoom and n
  await publish();await service(h.db,runtime,request.bookingId,'https://zoom.us/j/5151');
  assert.equal(deliveries.length,1,'Zoom publication and retry cannot send another email');
  assert.equal(colleague.length,1,'the other Class Teacher also gets exactly one approval');
- const keys=(await h.exec("SELECT delivery_key,event_type FROM zoom_notification_deliveries WHERE request_id=? AND account_id='qa-ngck' ORDER BY delivery_key",[request.bookingId])).results;assert.deepEqual(keys,[{delivery_key:`zoom/approved/${request.bookingId}/qa-ngck`,event_type:'approved'}]);
+ const keys=(await h.exec("SELECT delivery_key,event_type FROM zoom_notification_deliveries WHERE request_id=? AND account_id='qa-ngck' ORDER BY delivery_key",[request.bookingId])).results;assert.deepEqual(keys.map(row=>[row.delivery_key,row.event_type]),[[`zoom/approved/${request.bookingId}/qa-ngck`,'approved']]);
 });
 
 // A Main Admin rejection is final for the request: every ACTIVE Teacher of the Class is told once, no lesson or
