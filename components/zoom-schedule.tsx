@@ -215,9 +215,12 @@ export function ZoomSchedule({ lessonTeachers, teacherColor = () => TEACHER_LABE
     });
   }
   const scheduleRead = useRef<{ week: string; version: number; promise: Promise<void> } | null>(null);
+  // The load of the week on screen. An action that started on another week refreshes through it.
+  const latestLoad = useRef<{ week: string; load: (silent?: boolean, afterMutation?: boolean, signal?: AbortSignal) => Promise<void> } | null>(null);
   const liveUpdatesConnected = useRef(false);
   const load = useCallback((silent = false, afterMutation = false, signal?: AbortSignal): Promise<void> => {
     if (!permissions.canRequest) return Promise.resolve();
+    if (latestLoad.current && latestLoad.current.week !== weekStart) return latestLoad.current.load(silent, afterMutation, signal);
     const active=scheduleRead.current;
     if(!afterMutation&&active?.week===weekStart&&active.version===loadVersion.current)return active.promise;
     // Passive refreshes share a read for this week; mutations and authoritative
@@ -250,6 +253,7 @@ export function ZoomSchedule({ lessonTeachers, teacherColor = () => TEACHER_LABE
     scheduleRead.current={week:weekStart,version,promise};
     return promise;
   }, [weekStart, permissions.canRequest]);
+  useEffect(() => { latestLoad.current = { week: weekStart, load }; }, [weekStart, load]);
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const initialDraft = normalizeZoomRescheduleDraft(initialContext);
