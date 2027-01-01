@@ -1,4 +1,5 @@
 "use client";
+import QrDownloadView from "@/components/qr-download-view";
 import { OnlineUsers, StaffActivityTracker } from "@/components/online-users";
 import {ForegroundActivityTracker, TeacherLastAccess} from '@/components/account-activity';
 import {ApplicationSidebar} from '@/components/application-sidebar';
@@ -2527,7 +2528,7 @@ function ReplacedLessonDialog({ classRow, original, replacement, post, close, vi
   return <AlertDialog open onOpenChange={(open) => !open && !busy && close()}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>This lesson already has a Replacement Lesson.</AlertDialogTitle><AlertDialogDescription><strong>{formatLessonDate(original.lesson_date)}</strong><br />Replacement: {formatLessonDate(replacement.lesson_date)} · {String(replacement.start_time)}–{String(replacement.end_time)}</AlertDialogDescription></AlertDialogHeader>{error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Close</AlertDialogCancel><Button type="button" variant="outline" onClick={viewReplacement}><Eye /> View Replacement</Button><Button type="button" variant="destructive" disabled={busy} onClick={() => void removeReplacement()}><CalendarX /> {busy ? "Removing…" : "Remove Replacement"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>;
 }
 
-function ClassDetail({ classRow, teacherDisplay, teacherColor, data, post, refresh, close, schedule, scheduleReplacement, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent, onBulk }: { classRow: Record<string, unknown>; teacherDisplay: ReturnType<typeof buildTeacherDisplay>; teacherColor: TeacherLabelColor; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; refresh: () => Promise<boolean>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void; onBulk?: StudentBulkExecutor }) {
+function ClassDetail({ classRow, refreshState, retryRefresh, openQrDownload, teacherDisplay, teacherColor, data, post, refresh, close, schedule, scheduleReplacement, edit, remove, permanentDelete, manage, viewHistory, viewAllHistory, openLive, editAttendance, viewStudent, editStudent, onBulk }: { classRow: Record<string, unknown>; refreshState?: "loading" | "failed"; retryRefresh?: () => void; openQrDownload?: () => void; teacherDisplay: ReturnType<typeof buildTeacherDisplay>; teacherColor: TeacherLabelColor; data: Data; post: (payload: Record<string, unknown>, refresh?: boolean) => Promise<Record<string, unknown>>; refresh: () => Promise<boolean>; close: () => void; schedule: () => void; scheduleReplacement: (lesson: Record<string, unknown>, reason: string) => void; edit: () => void; remove: () => void; permanentDelete: () => void; manage: () => void; viewHistory: (session: Record<string, unknown>) => void; viewAllHistory: () => void; openLive: (session: Record<string, unknown>) => void; editAttendance: (session: Record<string, unknown>) => void; viewStudent: (student: Record<string, unknown>) => void; editStudent: (student: Record<string, unknown>) => void; onBulk?: StudentBulkExecutor }) {
   const detailTeam = displayTeam(data.classTeachers, classRow.id)
     .filter((row, index, rows) => row.teacher_id && row.teacher_status !== "DISABLED" && rows.findIndex(other => other.teacher_id === row.teacher_id) === index);
   const detailTeacher = detailTeam[0];
@@ -2738,14 +2739,16 @@ function ClassDetail({ classRow, teacherDisplay, teacherColor, data, post, refre
     {meetSlots.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500">{meetSlots.map((slot) => <span key={String(slot.id)} className={slot.meet_code ? "text-emerald-700" : "text-amber-700"}>Google Meet · {WEEKDAYS[Number(slot.weekday)]}{" · "}{slot.meet_code ? <GoogleMeetCopy meetCode={String(slot.meet_code)}/> : "Meeting ID not set"}</span>)}</div>}
     {classRow.platform_type === "ZOOM" && slotProviderInfo.length === 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-500"><span className={`font-semibold ${zoomSyncFailed ? "text-rose-700" : "text-emerald-700"}`}>Zoom · {zoomProviderState === "MISSING" ? "Meeting missing" : zoomProviderState === "FAILED" ? "Select Zoom host to create meeting" : "Connected"}</span>{zoomMeetingId && <ZoomMeetingCopy key={zoomMeetingId} classId={String(classRow.id)} meetingId={zoomMeetingId} canCopyUrl={canCopyZoomUrl}/>}{!removed && zoomProviderState === "HEALTHY" && <Button size="sm" variant="ghost" disabled={busy === "zoom-check"} onClick={() => void checkZoomMeeting()}>{busy === "zoom-check" ? "Checking…" : "Check Zoom status"}</Button>}{!removed && zoomSyncFailed && <><select aria-label="Zoom Host" className="h-8 rounded-md border bg-white px-2 text-xs" value={retryZoomHostId} onChange={(event)=>setRetryZoomHostId(event.target.value)}><option value="">Select Zoom host</option>{retryZoomHosts.map((host)=><option key={String(host.id)} value={String(host.id)}>{String(host.name)}</option>)}</select><Button size="sm" variant="ghost" disabled={Boolean(busy) || !retryZoomHostId} onClick={() => void retryZoomSetup()}>{busy === "zoom-setup" ? "Recreating…" : zoomProviderState === "MISSING" ? "Recreate Zoom Meeting" : "Retry Zoom setup"}</Button></>}</div>}
     {zoomRetryFeedback && <p role={zoomRetryFeedback.failed ? "alert" : "status"} aria-live="polite" className={`rounded-lg p-3 text-sm ${zoomRetryFeedback.failed ? "bg-rose-50 text-rose-700" : "bg-sky-50 text-sky-800"}`}>{zoomRetryFeedback.message}</p>}
-    {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Archived Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" asChild><a aria-label="Download QR" href={`/qr-download?classId=${encodeURIComponent(String(classRow.id))}`}><Download/> Download QR</a></Button><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
+    {removed ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span>Archived Class. History and Reports remain available.</span><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div> : <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" asChild><a aria-label="Download QR" href={`/qr-download?classId=${encodeURIComponent(String(classRow.id))}`} aria-disabled={refreshState === "loading" || undefined} className={refreshState === "loading" ? "opacity-50" : undefined} onClick={(event) => { if (refreshState === "loading") { event.preventDefault(); return; } if (!openQrDownload || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); openQrDownload(); }}><Download/> Download QR</a></Button><Button variant="outline" onClick={edit} aria-label="Edit Class"><Pencil /> Edit Class</Button><Button variant="outline" className="text-amber-700" onClick={remove} aria-label="Archive Class"><Archive /> Archive Class</Button><Button variant="outline" className="text-rose-700" onClick={permanentDelete}><Trash2 /> Permanent Delete</Button></div>}
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(320px,1fr)]">
       <section className="min-w-0"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-sky-700" /> Lessons & Attendance</h3><div className="flex flex-wrap gap-2">{!removed && <Button size="sm" variant="outline" onClick={schedule}><Plus /> Add Schedule</Button>}</div></div>
         {lessons.some(row=>row.zoom_soft_cancelled&&lessonAccess(row).inMyLessons)&&<label className="mb-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={showCancelledLessons} onChange={event=>setShowCancelledLessons(event.target.checked)}/>Show cancelled lessons</label>}
+        {refreshState === "loading" && <p role="status" className="mb-3 text-sm text-slate-600">Updating lesson status… Lesson buttons unlock when it finishes.</p>}
+        {refreshState === "failed" && <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-700"><span>The latest lesson status could not be loaded.</span><Button size="sm" variant="outline" onClick={retryRefresh}>Retry</Button></div>}
         <div className="space-y-2">{visibleLessons.length ? visibleLessons.map((row) => {
           const members = teacherDisplay.lesson(row).slice(0, 1);
           const primary = members[0];
-          const state=String(row.attendance_state); const session=row.session as Record<string,unknown>|undefined; return <article id={`lesson-${String(row.occurrence_key)}`} key={String(row.occurrence_key)} style={classToneStyle(primary.color)} className={`${state==="UPCOMING" || state==="AVAILABLE" ? "class-tone-card" : ""} grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto] sm:items-center ${state==="NOT_RECORDED"?"border-rose-200 bg-rose-50/70":state==="OPEN"?"border-emerald-200 bg-emerald-50/60":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{lessonLabel(row.lesson_date)}</span><StatusPill value={row.type}/><StatusPill value={state}/></div><p className="mt-1 text-sm text-slate-600">{String(row.start_time)}–{String(row.end_time)}{Boolean(row.reason)?` · ${String(row.reason)}`:""}</p>{row.type==="REPLACEMENT"&&Boolean(row.original_occurrence_date)&&<p className="mt-1 text-xs text-slate-500">Replaces: {lessonLabel(row.original_occurrence_date)}</p>}<div className="mt-2 flex flex-wrap items-center gap-2"><LessonTeacherBadge name={primary.name} color={primary.color}/><span className="text-xs text-slate-500">{linkedPlatformLabel({...classRow,...row}, data)}</span></div>{state==="NOT_RECORDED"&&<p className="mt-2 text-sm font-medium text-rose-700">Attendance still needs to be completed.</p>}</div><div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 sm:border-t-0 sm:pt-0 sm:justify-end">{lessonActions(row,state,session)}{!removed && ["UPCOMING","AVAILABLE"].includes(String(row.lesson_action_state)) && lessonAccess(row).canOperate && Boolean(row.occurrence_id) && <label className="flex items-center gap-1 text-xs"><input type="checkbox" aria-label="Lesson Calendar sync" checked={Boolean(row.calendar_sync_enabled)} disabled={busy==="calendar-sync"} onChange={(event)=>void setLessonCalendar(row,event.target.checked)}/>Calendar</label>}<LessonCalendarIndicator status={row.calendar_sync_status} canRetry={!removed && ["UPCOMING","AVAILABLE"].includes(String(row.lesson_action_state)) && lessonAccess(row).canOperate && Boolean(row.occurrence_id)} disabled={busy === "calendar-sync"} processing={calendarRetryOccurrence === String(row.occurrence_id)} onRetry={()=>void retryCalendarSync(row.occurrence_id)} recipients={Array.isArray(row.calendar_recipients) ? (row.calendar_recipients as Array<{teacherId:string;status:string}>).map(recipient=>({name:String(data.teachers.find(teacher=>teacher.id===recipient.teacherId)?.english_name ?? "Teacher"),status:recipient.status})) : []}/></div></article>; }) : <EmptyState icon={CalendarDays} title="No lessons found" detail="Effective Regular, Replacement and Extra lessons will appear here."/>}</div>
+          const state=String(row.attendance_state); const session=row.session as Record<string,unknown>|undefined; return <article id={`lesson-${String(row.occurrence_key)}`} key={String(row.occurrence_key)} style={classToneStyle(primary.color)} className={`${state==="UPCOMING" || state==="AVAILABLE" ? "class-tone-card" : ""} grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto] sm:items-center ${state==="NOT_RECORDED"?"border-rose-200 bg-rose-50/70":state==="OPEN"?"border-emerald-200 bg-emerald-50/60":state==="CANCELLED"||state==="REPLACED"?"border-slate-200 bg-slate-50":"border-slate-200 bg-white"}`}><div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{lessonLabel(row.lesson_date)}</span><StatusPill value={row.type}/><StatusPill value={state}/></div><p className="mt-1 text-sm text-slate-600">{String(row.start_time)}–{String(row.end_time)}{Boolean(row.reason)?` · ${String(row.reason)}`:""}</p>{row.type==="REPLACEMENT"&&Boolean(row.original_occurrence_date)&&<p className="mt-1 text-xs text-slate-500">Replaces: {lessonLabel(row.original_occurrence_date)}</p>}<div className="mt-2 flex flex-wrap items-center gap-2"><LessonTeacherBadge name={primary.name} color={primary.color}/><span className="text-xs text-slate-500">{linkedPlatformLabel({...classRow,...row}, data)}</span></div>{state==="NOT_RECORDED"&&<p className="mt-2 text-sm font-medium text-rose-700">Attendance still needs to be completed.</p>}</div><fieldset disabled={Boolean(refreshState)} className="flex min-w-0 flex-wrap items-center gap-2 border-t border-slate-100 pt-3 sm:border-t-0 sm:pt-0 sm:justify-end">{lessonActions(row,state,session)}{!removed && ["UPCOMING","AVAILABLE"].includes(String(row.lesson_action_state)) && lessonAccess(row).canOperate && Boolean(row.occurrence_id) && <label className="flex items-center gap-1 text-xs"><input type="checkbox" aria-label="Lesson Calendar sync" checked={Boolean(row.calendar_sync_enabled)} disabled={busy==="calendar-sync"} onChange={(event)=>void setLessonCalendar(row,event.target.checked)}/>Calendar</label>}<LessonCalendarIndicator status={row.calendar_sync_status} canRetry={!removed && ["UPCOMING","AVAILABLE"].includes(String(row.lesson_action_state)) && lessonAccess(row).canOperate && Boolean(row.occurrence_id)} disabled={busy === "calendar-sync"} processing={calendarRetryOccurrence === String(row.occurrence_id)} onRetry={()=>void retryCalendarSync(row.occurrence_id)} recipients={Array.isArray(row.calendar_recipients) ? (row.calendar_recipients as Array<{teacherId:string;status:string}>).map(recipient=>({name:String(data.teachers.find(teacher=>teacher.id===recipient.teacherId)?.english_name ?? "Teacher"),status:recipient.status})) : []}/></fieldset></article>; }) : <EmptyState icon={CalendarDays} title="No lessons found" detail="Effective Regular, Replacement and Extra lessons will appear here."/>}</div>
       </section>
       <section className="min-w-0 rounded-2xl bg-slate-50/70 p-4"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-semibold"><Users className="size-4 text-sky-700"/> {removed ? <>Student History ({students.length})</> : <>Current Students ({students.length})</>}</h3>{!removed && <Button size="sm" variant="outline" onClick={manage}><UserRoundPlus/> Enrol Student</Button>}</div>
         <div className="space-y-2">{studentPreview.isEmpty ? <p className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-sm text-slate-500">{removed?"No student history":EMPTY_CLASS_STUDENTS_MESSAGE}</p> : <>{studentPreview.preview.map((row)=>{const student=studentProfile(row.student_id);return <article key={String(row.student_id)} className="rounded-xl border border-slate-200 bg-white p-3"><p className="truncate font-medium">{String(row.english_full_name)}</p><div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500"><span>{String(row.level??"No level")}</span><StatusPill value={student?.status??"ACTIVE"}/></div></article>;})}<Button className="w-full" size="sm" variant="ghost" onClick={()=>setStudentsOpen(true)}>{studentPreview.actionLabel}</Button></>}</div>{error&&<p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
@@ -2859,6 +2862,10 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const [signInError, setSignInError] = useState("");
   const hasAuthenticated = useRef(false);
   const dataVersion = useRef(0);
+  // Download QR opens over Class Detail, so returning never reloads the website.
+  const [qrDownloadClassId, setQrDownloadClassId] = useState<string | null>(null);
+  const qrDownloadOpen = useRef<string | null>(null);
+  const [classRefresh, setClassRefresh] = useState<{ classId: string; state: "loading" | "failed" } | null>(null);
   const loadSequence = useRef(0);
   const loadRequests = useRef(new Map<string, Promise<Data | false | undefined>>());
   const updateContext = useRef({ data, activeSession });
@@ -2996,6 +3003,28 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     },0);
     return () => window.clearTimeout(timer);
   },[data]);
+  // Reads data newer than any QR change. A read replaced by a live update is read again.
+  const loadLatest = useCallback(async () => {
+    let result = await load(++dataVersion.current);
+    for (let attempt = 0; result === undefined && attempt < 4; attempt++) result = await load(dataVersion.current);
+    return result || null;
+  }, [load]);
+  const refreshReturnedClass = useCallback(async (classId: string) => {
+    setClassRefresh({ classId, state: "loading" });
+    setClassRefresh(await loadLatest() ? null : { classId, state: "failed" });
+  }, [loadLatest]);
+  useEffect(() => {
+    // The on-screen Back link and the browser or phone Back button both arrive here.
+    const back = () => {
+      const classId = qrDownloadOpen.current;
+      if (!classId || window.location.pathname === "/qr-download") return;
+      qrDownloadOpen.current = null;
+      setQrDownloadClassId(null);
+      void refreshReturnedClass(classId);
+    };
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, [refreshReturnedClass]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const result = params.get("calendar");
@@ -3043,7 +3072,29 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     setReturnClassId(null);
     if (classRow) setSelectedClass(classRow);
   }
+  function openQrDownload(classId: string) {
+    qrDownloadOpen.current = classId;
+    setQrDownloadClassId(classId);
+    window.history.pushState({}, "", `/qr-download?classId=${encodeURIComponent(classId)}`);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  async function continueFromQrDownload(lessonId: string) {
+    const latest = await loadLatest();
+    if (!qrDownloadOpen.current) return;
+    if (!latest) throw new Error("Unable to open Live Attendance. Please try again.");
+    const session = latest.sessions.find((row) => String(row.lesson_instance_id) === lessonId && row.status === "OPEN");
+    if (!session) throw new Error("Attendance for this lesson is no longer open.");
+    qrDownloadOpen.current = null;
+    setQrDownloadClassId(null);
+    setReturnClassId(null);
+    setSelectedClass(null);
+    setActiveSession(session);
+    setView("attendance");
+    window.history.back();
+  }
   function openClassDetail(classRow: Record<string, unknown>) {
+    setQrDownloadClassId(null);
+    setClassRefresh(null);
     setHistoryContextClassId(null);
     setReturnClassId(null);
     setSelectedClass(classRow);
@@ -3586,6 +3637,12 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         }}
       />
     );
+  if (qrDownloadClassId && String(selectedClass?.id) === qrDownloadClassId)
+    return <QrDownloadView
+      onBack={() => window.history.back()}
+      onContinue={continueFromQrDownload}
+      onChanged={() => { if (!qrDownloadOpen.current) void refreshReturnedClass(qrDownloadClassId); }}
+    />;
   const nav: { id: View; icon: typeof Users; admin?: boolean }[] = [
     { id: "dashboard", icon: LayoutDashboard },
     { id: "timetable", icon: CalendarDays },
@@ -4168,6 +4225,9 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         <ClassDetail
           onBulk={handleStudentBulk}
           classRow={selectedClass}
+          refreshState={classRefresh?.classId === String(selectedClass.id) ? classRefresh.state : undefined}
+          retryRefresh={() => void refreshReturnedClass(String(selectedClass.id))}
+          openQrDownload={() => openQrDownload(String(selectedClass.id))}
           teacherDisplay={teacherDisplay}
           teacherColor={teacherColorFor(selectedClass.teacher_id)}
           data={data}

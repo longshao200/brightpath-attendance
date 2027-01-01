@@ -60,6 +60,7 @@ Then raised by hand: `tests/zoom-lifecycle-v3.test.mjs` from 54/54 to 63/63 and 
 `tests/monthly-lesson-note-reminders.test.mjs` (11/11) was then removed from shard 1 with the monthly missing Lesson Note email (owner decision 2026-12-31); `tests/weekly-lesson-note-reminders.test.mjs` checks that neither email is sent; no rebalance or other count/skip changes.
 `tests/class-edit-save-sync-runtime.test.mjs` was then raised by hand from 9/9 to 11/11 (Edit Class cleans up old Google events with a date PostgreSQL accepts), measured locally with Linux Node: all pass, no skips; no rebalance or other count/skip changes.
 `tests/zoom-migration-center.test.mjs` (29/29) was then removed from shard 0 with the temporary Zoom Migration Center (owner decision 2026-12-31), and `tests/zoom-cross-account-migration.test.mjs` raised by hand from 19/19 to 24/24 for the shared-engine checks kept from it, measured locally with Linux Node 22: all pass, no skips; no rebalance or other count/skip changes.
+`tests/qr-live-navigation.test.mjs` was then raised by hand from 2/2 to 6/6 (Download QR opens over Class Detail and returns without reloading the website), measured locally with Linux Node 22: all pass, no skips; no rebalance or other count/skip changes.
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
 

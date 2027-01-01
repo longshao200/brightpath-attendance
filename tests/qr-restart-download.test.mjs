@@ -33,7 +33,7 @@ for(const pg of [false,true])test(`${pg?'Postgres':'SQLite'}: new download after
  assert.equal((await h.get(otherToken)).status,200);
  h.actor({id:'outsider',role:'TEACHER',teacherId:'outside'});assert.equal((await h.download(['lesson'])).status,403);
 });
-const source=readFileSync(new URL('../app/qr-download/page.tsx',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace('export default function','function');
+const source=readFileSync(new URL('../components/qr-download-view.tsx',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace('export default function','function');
 function ui(rows,fetch){
  const state=hooks(),files=[],clicks=[],selection=new Set(['sibling']);
  state.values.push('class','Class',rows,selection,null,1,false,false,'');
@@ -41,7 +41,7 @@ function ui(rows,fetch){
   buildQrDownload:async rows=>{files.push(rows);return {bytes:new Uint8Array([1]),type:'image/png',filename:'lesson.png'};},
   document:{createElement:()=>({click(){clicks.push(this.download);},remove(){}}),body:{appendChild(){}}},
   URL:{createObjectURL:()=> 'blob:png',revokeObjectURL(){}},window:{setTimeout(){}},
- },'QrDownloadPage');
+ },'QrDownloadView');
  const draw=()=>{state.reset();return render();};
  const button=name=>elements(draw()).find(e=>e.type==='Button'&&text(e)===name);
  return{state,files,clicks,selection,draw,button};
