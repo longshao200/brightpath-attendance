@@ -150,6 +150,10 @@ export async function exportTimetablePng({ source, weekStart, onDiagnostic }: Ti
       [...row.children].forEach((child) => { (child as HTMLElement).style.height = `${Math.max(86, Number(row.dataset.lanes) * laneHeight)}px`; });
       row.dataset.exportLaneHeight = String(laneHeight);
     }
+    // An auto margin is copied into the image as an exact pixel width that fills its row, so a
+    // sub-pixel rounding difference can wrap the next badge on top of the lesson name. Leave slack.
+    const spacers = [...exportNode.querySelectorAll<HTMLElement>(".mr-auto")].map((element) => ({ element, used: parseFloat(getComputedStyle(element).marginRight) || 0 }));
+    spacers.forEach(({ element, used }) => { element.style.marginRight = `${Math.max(0, Math.floor(used) - 2)}px`; });
     await nextPaint();
     const cloneRect = exportNode.getBoundingClientRect();
     const clone = { width: Math.ceil(cloneRect.width), height: Math.ceil(Math.max(cloneRect.height, exportNode.scrollHeight)) };
