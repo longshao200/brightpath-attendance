@@ -1050,8 +1050,8 @@
       "todo": 0
     },
     "tests/shared-class-components-runtime.test.mjs": {
-      "tests": 32,
-      "passed": 32,
+      "tests": 36,
+      "passed": 36,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2330,8 +2330,8 @@
       "todo": 0
     },
     "tests/zoom-slot-reconciliation.test.mjs": {
-      "tests": 89,
-      "passed": 89,
+      "tests": 94,
+      "passed": 94,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
