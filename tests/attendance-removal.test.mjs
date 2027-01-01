@@ -157,7 +157,7 @@ test("server: only Main Admin can remove or restore, and the action is audited p
   assert.match(block, /if \(user\.role !== "MAIN_ADMIN"\) return Response\.json\(\{ error: "Only Main Admin can remove or restore Attendance\." \}, \{ status: 403 \}\);/);
   assert.ok(block.indexOf('user.role !== "MAIN_ADMIN"') < block.indexOf("removeFinalizedAttendance(db"));
   assert.match(block, /operationAudit\(db, user, removing \? "ATTENDANCE_REMOVED" : "ATTENDANCE_RESTORED", String\(outcome\.lessonId\)/);
-  assert.match(route, /removedAttendance: user\.role === "MAIN_ADMIN" \? await listRemovedAttendance\(db\) : \[\]/);
+  assert.match(route, /user\.role === "MAIN_ADMIN" \? listRemovedAttendance\(db\) : Promise\.resolve\(\[\]\)/);
 });
 
 test("migrations exist for both databases with locked-down PostgreSQL access", async () => {

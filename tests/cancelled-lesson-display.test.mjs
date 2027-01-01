@@ -18,7 +18,7 @@ const strip = source => source.replace(/^import .*;\n/gm, '').replace(/^export /
 const model = compile(strip(read('lib/timetable.ts')), geometry, 'return {buildTimetableDataset,addTimetableDays,formatClock,isActionRequiredLesson,timetableClassColorIndex,timetableWeekStart,timeToMinutes,positionTimetableOverlaps,TIMETABLE_DAYS,visibleTimetableRange};');
 const time = compile(strip(read('lib/lesson-time.ts')), {}, 'return {addIsoDays,malaysiaLessonTiming};');
 const apiSource = appRouteSource();
-const projection = compile(apiSource.slice(apiSource.indexOf('function buildEffectiveOccurrences'), apiSource.indexOf('export async function GET')), { addDays: time.addIsoDays, malaysiaLessonTiming: time.malaysiaLessonTiming, attendanceSessionForOccurrence }, 'return {buildEffectiveOccurrences,buildAttendanceLessons};');
+const projection = compile(apiSource.slice(apiSource.indexOf('function groupRows'), apiSource.indexOf('export async function GET')), { addDays: time.addIsoDays, malaysiaLessonTiming: time.malaysiaLessonTiming, attendanceSessionForOccurrence }, 'return {buildEffectiveOccurrences,buildAttendanceLessons};');
 const boardSource = strip(read('components/teacher-weekly-board.tsx'));
 const timetableSource = strip(read('components/teacher-timetable.tsx'));
 const control = ({ children }) => createElement(Fragment, null, children);

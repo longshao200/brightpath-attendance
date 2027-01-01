@@ -96,7 +96,7 @@ for(const pg of [false,true]){
 test('future persisted sessions enter the authoritative Class Detail projection outside the selected week',async t=>{
  const h=await qrHarness(t);await h.exec("UPDATE lesson_instances SET lesson_date='2027-01-04' WHERE id='lesson'");assert.equal((await h.start('lesson')).status,200);
  const time=compile(await read('lib/lesson-time.ts'),{},'return {malaysiaLessonTiming,addIsoDays};');
- const api=await appRouteSource();const project=compile(api.slice(api.indexOf('function buildAttendanceLessons'),api.indexOf('export async function GET')),{...h.deps,...time,addDays:time.addIsoDays,attendanceSessionForOccurrence},'return buildAttendanceLessons;');
+ const api=await appRouteSource();const project=compile(api.slice(api.indexOf('function groupRows'),api.indexOf('export async function GET')),{...h.deps,...time,addDays:time.addIsoDays,attendanceSessionForOccurrence},'return buildAttendanceLessons;');
  const rows=await query(h,'SELECT * FROM lesson_instances');const sessions=await query(h,'SELECT * FROM attendance_sessions');
  let result=project(rows,'2026-10-19',Date.parse('2026-10-19T10:00:00Z'),sessions,[],'2026-10-19','2026-10-25');
  assert.equal(result.length,1);assert.equal(result[0].attendance_state,'OPEN');assert.equal(result[0].session_id,sessions[0].id);assert.equal(result[0].lesson_date,'2027-01-04');
