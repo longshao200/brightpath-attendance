@@ -207,7 +207,7 @@ export function RecordDialog({ kind, open, onClose, data, submit, initialClassId
             <Button type="button" variant="outline" disabled={busy} onClick={() => onClose(false)}>
               Cancel
             </Button>
-            <Button disabled={busy} className="bg-[#0e3a5a] hover:bg-[#0a304b]">
+            <Button disabled={busy} className="bg-primary hover:bg-primary/90">
               {kind === "class" ? (busy ? "Saving…" : classPrefill && reviewPosition < reviewTotal ? "Save & Next" : "Save") : <>{busy ? "Saving…" : "Save"}</>}
             </Button>
           </div>
