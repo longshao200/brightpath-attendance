@@ -43,6 +43,7 @@ try{
  const server=createServer(async(req,res)=>{try{const url=new URL(req.url,`http://127.0.0.1:${server.address().port}`);
   if(url.pathname==='/bundle.js'){res.setHeader('content-type','application/javascript');res.end(bundle.outputFiles[0].contents);return;}
   if(url.pathname==='/style.css'){res.setHeader('content-type','text/css');res.end(css);return;}
+  if(url.pathname.startsWith('/api/zoom')){res.writeHead(503,{'content-type':'application/json'});res.end('{"error":"Synthetic"}');return;}
   if(url.pathname==='/api/updates'){res.writeHead(503);res.end();return;}
   if(url.pathname==='/api/google-calendar'||url.pathname==='/api/google-calendar/disconnect'||url.pathname==='/api/qr-settings'){
    const chunks=[];for await(const c of req)chunks.push(c);const body=chunks.length?JSON.parse(Buffer.concat(chunks)):{};
@@ -58,9 +59,9 @@ try{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const origin=`http://127.0.0.1:${server.address().port}`,browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--no-sandbox']});t.after(()=>browser.close());
  for(const actor of ['qa-admin','junwei']){
-  const ctx=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});t.after(()=>ctx.close());await ctx.addCookies([{name:'brightpath_session',value:h.cookies[actor].split('=')[1],url:origin}]);await ctx.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  const ctx=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true,reducedMotion:'reduce'});t.after(()=>ctx.close());await ctx.addCookies([{name:'brightpath_session',value:h.cookies[actor].split('=')[1],url:origin}]);await ctx.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
   const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));
-  const sidebar=async()=>{assert.equal(await page.locator('aside').count(),1);await page.locator('aside').waitFor({state:'visible'});assert.match(await page.locator('aside button').filter({hasText:/^Reports$/}).getAttribute('class'),/bg-white/);};
+  const sidebar=async()=>{assert.equal(await page.locator('aside').count(),1);await page.locator('aside').waitFor({state:'visible'});assert.equal(await page.locator('aside button').filter({hasText:/^Reports$/}).getAttribute('aria-current'),'page');};
   const save=async(label,name)=>{const pending=page.waitForEvent('download');await page.getByRole('button',{name:label,exact:true}).click();await(await pending).saveAs(`${out}/${actor}-${name}`);};
   await page.goto(`${origin}/reports`);await page.getByRole('button',{name:/Student List/}).waitFor();await sidebar();
   await page.getByRole('button',{name:/Student List/}).click();assert.equal(await page.getByLabel('Search Student (optional)').count(),0);assert.equal(await page.getByRole('dialog').locator('input,select').count(),2);await page.getByLabel('Report Month / Year').fill(month);
@@ -106,10 +107,11 @@ try{
    await page.goto(`${origin}/?view=settings`);await page.getByRole('heading',{name:'QR Expiry',exact:true}).waitFor();await page.getByText('CONNECTED',{exact:true}).waitFor();
    const qr=page.locator('section[aria-labelledby="qr-expiry-heading"]'),cal=page.locator('section[aria-labelledby="google-calendar-heading"]');
    const a=await qr.boundingBox(),b=await cal.boundingBox();assert.ok(Math.abs(a.height-b.height)<1);assert.ok(Math.abs(a.y-b.y)<1);const qf=await qr.locator('footer').boundingBox(),cf=await cal.locator('footer').boundingBox();assert.ok(Math.abs(qf.y-cf.y)<1);
-   await page.getByLabel('QR validity').selectOption('20');await page.getByRole('button',{name:'Save QR Expiry',exact:true}).click();await page.getByText(/QR expiry saved/).waitFor();assert.equal(minutes,20);
+   await page.getByLabel('QR validity').selectOption('20');await page.getByRole('button',{name:'Save QR Expiry',exact:true}).click();await page.getByText("Saved successfully",{exact:true}).waitFor();assert.equal(minutes,20);
    await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/google-calendar')&&r.request().method()==='PATCH'),page.getByRole('checkbox').click()]);assert.equal(syncEnabled,false);
    await page.screenshot({animations:'disabled',path:`${out}/settings-desktop.png`});await page.setViewportSize({width:390,height:844});const mobileA=await qr.boundingBox(),mobileB=await cal.boundingBox();assert.ok(mobileB.y>=mobileA.y+mobileA.height);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({animations:'disabled',path:`${out}/settings-mobile.png`});
    await page.getByRole('button',{name:'Disconnect',exact:true}).click();await page.getByRole('link',{name:'Connect Google Calendar',exact:true}).waitFor();assert.equal(connected,false);
+   await page.setViewportSize({width:1440,height:1000});
    checks.push({actor,settings:true,equalHeights:true,alignedActions:true,mobileStack:true,save:true,autoSync:true,disconnect:true});
   }
   // A slow authentication bootstrap shows only the shared safe shell.

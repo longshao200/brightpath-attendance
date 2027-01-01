@@ -107,8 +107,8 @@ export function AttendanceHistoryTable({ rows, removedRows, isAdmin, onView, onE
   return <>
     {isAdmin && <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div className="flex rounded-xl border border-slate-200 bg-white p-1" role="tablist" aria-label="Attendance History view">
-        <button role="tab" aria-selected={!removedView} onClick={() => switchView(false)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${!removedView ? "bg-[#0e3a5a] text-white" : "text-slate-600"}`}>Finalized</button>
-        <button role="tab" aria-selected={removedView} onClick={() => switchView(true)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${removedView ? "bg-[#0e3a5a] text-white" : "text-slate-600"}`}>Removed ({removedRows.length})</button>
+        <button role="tab" aria-selected={!removedView} onClick={() => switchView(false)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${!removedView ? "bg-primary text-white" : "text-slate-600"}`}>Finalized</button>
+        <button role="tab" aria-selected={removedView} onClick={() => switchView(true)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${removedView ? "bg-primary text-white" : "text-slate-600"}`}>Removed ({removedRows.length})</button>
       </div>
       {chosen.length > 0 && <div className="flex items-center gap-2 rounded-xl bg-sky-50 px-3 py-1.5" role="toolbar" aria-label="Selected Attendance actions">
         <span className="text-sm font-semibold text-sky-900">{chosen.length} selected</span>
@@ -118,17 +118,17 @@ export function AttendanceHistoryTable({ rows, removedRows, isAdmin, onView, onE
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setSelected([])}>Clear</Button>
       </div>}
     </div>}
-    {list.length ? <div className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow>
+    {list.length ? <div data-sticky-actions className="overflow-x-auto rounded-2xl border bg-white"><Table><TableHeader><TableRow>
       {isAdmin && <TableHead className="w-10"><Checkbox aria-label="Select all shown" checked={allChosen} disabled={!selectable.length || busy} onCheckedChange={(on) => setSelected(current => on === true ? [...new Set([...current, ...selectable.map(row => String(row.id))])] : current.filter(id => !visibleIds.has(id)))}/></TableHead>}
       <TableHead>Date</TableHead><TableHead>Class</TableHead><TableHead>Lesson Type</TableHead><TableHead>Time</TableHead><TableHead>Present</TableHead><TableHead>Absent</TableHead><TableHead>{removedView ? "Removed" : "Status"}</TableHead>{!removedView && <TableHead>Recording</TableHead>}<TableHead className="text-right">Actions</TableHead>
     </TableRow></TableHeader><TableBody>{list.map((row) => {
       const id = String(row.id), again = removedView && Number(row.recorded_again) === 1;
       return <TableRow key={id} data-state={chosen.includes(id) ? "selected" : undefined}>
-        {isAdmin && <TableCell><Checkbox aria-label={`Select ${lessonLine(row)}`} checked={chosen.includes(id)} disabled={again || busy} onCheckedChange={(on) => toggle(id, on === true)}/></TableCell>}
-        <TableCell>{String(row.lesson_date ?? "—")}</TableCell><TableCell className="font-medium">{String(row.class_name ?? "—")}</TableCell><TableCell><StatusPill value={attendanceReportType(row.type)}/></TableCell>
-        <TableCell className="whitespace-nowrap">{String(row.start_time ?? "")}–{String(row.end_time ?? "")}</TableCell><TableCell>{String(row.present_count)}</TableCell><TableCell>{String(row.absent_count)}</TableCell>
-        <TableCell>{removedView ? <span className="whitespace-nowrap text-sm text-slate-600">{formatMalaysiaDateTime(row.removed_at)}</span> : <StatusPill value="COMPLETED"/>}</TableCell>
-        {!removedView && <TableCell><RecordingCell row={row} open={onRecording}/></TableCell>}
+        {isAdmin && <TableCell data-row-select><Checkbox aria-label={`Select ${lessonLine(row)}`} checked={chosen.includes(id)} disabled={again || busy} onCheckedChange={(on) => toggle(id, on === true)}/></TableCell>}
+        <TableCell data-label="Date">{String(row.lesson_date ?? "—")}</TableCell><TableCell data-row-title className="order-first min-w-40 whitespace-normal font-medium">{String(row.class_name ?? "—")}</TableCell><TableCell data-label="Lesson Type"><StatusPill value={attendanceReportType(row.type)}/></TableCell>
+        <TableCell data-label="Time" className="whitespace-nowrap">{String(row.start_time ?? "")}–{String(row.end_time ?? "")}</TableCell><TableCell data-label="Present">{String(row.present_count)}</TableCell><TableCell data-label="Absent">{String(row.absent_count)}</TableCell>
+        <TableCell data-label={removedView ? "Removed" : "Status"}>{removedView ? <span className="whitespace-nowrap text-sm text-slate-600">{formatMalaysiaDateTime(row.removed_at)}</span> : <StatusPill value="COMPLETED"/>}</TableCell>
+        {!removedView && <TableCell data-label="Recording"><RecordingCell row={row} open={onRecording}/></TableCell>}
         <TableCell><div className="flex justify-end gap-1">{removedView
           ? (again ? <span className="px-2 text-xs text-slate-500" title="This lesson was recorded again, so this Attendance cannot come back.">Recorded again</span>
             : <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(onRestore, [id])}><RotateCcw/> Restore</Button>)
