@@ -85,7 +85,7 @@ for(const allowed of [true,false])test(`actual Zoom drawer Open Class Detail fol
 
 for(const platform of ['ZOOM','GOOGLE_MEET','MICROSOFT_TEAMS','OTHER'])for(const type of ['REGULAR','EXTRA','REPLACEMENT'])test(`actual Class Detail ${platform}/${type}: Restore offered only for allowed cancelled lessons`,async()=>{
  let restored;const row={...lesson,type,platform_type:platform};
- const actions=component(actionsSource,{...primitives(actionsSource),lessonAccess:()=>({canOperate:true}),busy:'',restoreLesson:async target=>{restored=target;}},'lessonActions');
+ const actions=component(actionsSource,{...primitives(actionsSource),rowsByOccurrence:new Map(),lessonAccess:()=>({canOperate:true}),busy:'',restoreLesson:async target=>{restored=target;}},'lessonActions');
  const tree=actions(row,'CANCELLED');const button=elements(tree).find(node=>node.type==='Button'&&text(node).includes('Restore Lesson'));
  assert.equal(Boolean(button),type==='REGULAR'||platform!=='ZOOM');if(button){await button.props.onClick();assert.equal(restored,row);}
 });
@@ -137,8 +137,19 @@ test('actual Class Detail links same-date Replacement by source identity and doe
  assert.equal(find({...lesson,occurrence_id:'source-a',class_slot_id:'slot-a'}),replacement);assert.equal(find({...lesson,occurrence_id:'source-b',class_slot_id:'slot-b'}),undefined);
 });
 
-test('actual Class Detail cancelled Zoom Replacement offers source retry and refuses Replacement Restore',async()=>{
- const calls=[],row={...lesson,type:'REPLACEMENT',platform_type:'ZOOM',status:'CANCELLED'};
- const actions=component(actionsSource,{...primitives(actionsSource),lessonAccess:()=>({canOperate:true}),busy:'',restoreLesson:async(...args)=>calls.push(args)},'lessonActions');const buttons=elements(actions(row,'CANCELLED')).filter(node=>node.type==='Button');
- await buttons.find(button=>text(button).includes('Retry original Regular recovery')).props.onClick();assert.deepEqual(calls[0],[row,true]);assert.ok(!buttons.some(button=>text(button).includes('Restore Lesson')));assert.equal(calls.length,1);
+// The retry action belongs to an original that is still waiting for recovery, never to one that is already back.
+const linkedSource=page.slice(page.indexOf('  function linkedReplacement('),page.indexOf('  return (',page.indexOf('  function lessonActions(')));
+const cancelledReplacement={...lesson,occurrence_id:'replacement',occurrence_key:'instance:replacement',type:'REPLACEMENT',platform_type:'ZOOM',replaces_lesson_id:'original',occurrence_status:'CANCELLED'};
+const originalRegular=status=>({...lesson,occurrence_id:'original',occurrence_key:'instance:original',occurrence_status:status});
+function replacementActions(rows,calls=[]){
+ const actions=component(linkedSource,{...primitives(linkedSource),rowsByOccurrence:new Map(rows.map(row=>[row.occurrence_key,row])),lessonAccess:()=>({canOperate:true}),busy:'',restoreLesson:async(...args)=>calls.push(args)},'lessonActions');
+ return actions(cancelledReplacement,'CANCELLED');
+}
+for(const [name,rows] of [['is still replaced',[cancelledReplacement,originalRegular('REPLACED')]],['is outside the loaded lessons',[cancelledReplacement]]])test(`actual Class Detail cancelled Zoom Replacement offers source retry and refuses Replacement Restore while the original ${name}`,async()=>{
+ const calls=[],buttons=elements(replacementActions(rows,calls)).filter(node=>node.type==='Button');
+ await buttons.find(button=>text(button).includes('Retry original Regular recovery')).props.onClick();assert.deepEqual(calls,[[cancelledReplacement,true]]);assert.ok(!buttons.some(button=>text(button).includes('Restore Lesson')));
+});
+const newerReplacement={...cancelledReplacement,occurrence_id:'newer',occurrence_key:'instance:newer',occurrence_status:'ACTIVE'};
+for(const [name,rows] of [['is restored',[cancelledReplacement,originalRegular('ACTIVE')]],['was cancelled after recovery',[cancelledReplacement,originalRegular('CANCELLED')]],['has a newer Replacement',[cancelledReplacement,originalRegular('REPLACED'),newerReplacement]]])test(`actual Class Detail cancelled Zoom Replacement hides source retry once the original ${name}`,()=>{
+ const tree=replacementActions(rows);assert.equal(elements(tree).some(node=>node.type==='Button'),false);assert.equal(text(tree),'No Attendance action');
 });

@@ -2708,7 +2708,12 @@ function ClassDetail({ classRow, teacherDisplay, teacherColor, data, post, refre
       const original=[...rowsByOccurrence.values()].find((candidate)=>String(candidate.occurrence_id ?? candidate.id)===String(row.replaces_lesson_id));
       return String(original?.occurrence_status ?? original?.status)==='REPLACED' ? <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row,true)}><RotateCcw/>{busy===String(row.occurrence_key)?'Recovering…':'Retry original Regular recovery'}</Button> : <span className="px-2 py-1 text-sm text-slate-500">No Attendance action</span>;
     }
-    if(state==='CANCELLED'&&row.type==='REPLACEMENT'&&row.platform_type==='ZOOM')return <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row,true)}><RotateCcw/>{busy===String(row.occurrence_key)?'Recovering…':'Retry original Regular recovery'}</Button></div>;
+    if(state==='CANCELLED'&&row.type==='REPLACEMENT'&&row.platform_type==='ZOOM'){
+      // Retry only while the original still waits for recovery. An original outside the loaded lessons keeps the action.
+      const original=[...rowsByOccurrence.values()].find((candidate)=>row.replaces_lesson_id&&String(candidate.occurrence_id ?? candidate.id)===String(row.replaces_lesson_id));
+      if(original&&(String(original.occurrence_status ?? original.status)!=='REPLACED'||linkedReplacement(original)))return <span className="px-2 py-1 text-sm text-slate-500">No Attendance action</span>;
+      return <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row,true)}><RotateCcw/>{busy===String(row.occurrence_key)?'Recovering…':'Retry original Regular recovery'}</Button></div>;
+    }
     // Approved recurring Zoom Extra only: BrightPath-only Restore of the exact lesson. Legacy one-off Zoom Extras stay terminal.
     if (state === "CANCELLED" && row.type === "EXTRA" && Boolean(row.zoom_extra_recurring)) return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
     if ((state === "CANCELLED" || (state === "REPLACED" && !linkedReplacement(row))) && (row.type === "REGULAR" || row.platform_type !== "ZOOM")) return <Button size="sm" variant="outline" disabled={busy===String(row.occurrence_key)} onClick={()=>void restoreLesson(row)}><RotateCcw/> {busy===String(row.occurrence_key)?"Restoring…":"Restore Lesson"}</Button>;
