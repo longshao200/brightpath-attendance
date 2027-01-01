@@ -63,6 +63,7 @@ Then raised by hand: `tests/zoom-lifecycle-v3.test.mjs` from 54/54 to 63/63 and 
 `tests/zoom-slot-reconciliation.test.mjs` was then raised by hand from 89/89 to 94/94 (a Start Date moved earlier puts the new lessons on Zoom, two of the cases also on PostgreSQL), measured locally with Linux Node: all pass, no skips; no rebalance or other count/skip changes.
 `tests/class-edit-save-sync-runtime.test.mjs` was then raised by hand from 9/9 to 11/11 (Edit Class cleans up old Google events with a date PostgreSQL accepts), measured locally with Linux Node: all pass, no skips; no rebalance or other count/skip changes.
 `tests/zoom-migration-center.test.mjs` (29/29) was then removed from shard 0 with the temporary Zoom Migration Center (owner decision 2026-12-31), and `tests/zoom-cross-account-migration.test.mjs` raised by hand from 19/19 to 24/24 for the shared-engine checks kept from it, measured locally with Linux Node 22: all pass, no skips; no rebalance or other count/skip changes.
+`tests/zoom-slot-lines.test.mjs` (9/9) was then added by hand to shard 0 for one Class Detail line per Zoom Meeting ID, measured locally with Linux Node 22: all pass, no skips; no rebalance or other count/skip changes.
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
 

@@ -2,7 +2,7 @@
   "sourceSha": "e10d617721ff4ca16cdc4e4d77ce2b8bcfcff8bc",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    968071.472704,
+    975227.828729,
     972677.6520129998
   ],
   "timingsMs": {
@@ -298,7 +298,8 @@
     "tests/attendance-removal-workflow.test.mjs": 6264.995051,
     "tests/weekly-slot-meet-code.test.mjs": 12428.090054,
     "tests/class-teacher-filter.test.mjs": 149.121924,
-    "tests/view-history-navigation.test.mjs": 120
+    "tests/view-history-navigation.test.mjs": 120,
+    "tests/zoom-slot-lines.test.mjs": 7156.356025
   },
   "shards": [
     [
@@ -445,7 +446,8 @@
       "tests/zoom-soft-restore-qr.test.mjs",
       "tests/zoom-two-account-identity.test.mjs",
       "tests/zoom-two-account-phase2-phase3.test.mjs",
-      "tests/zoom-ux-cleanup.test.mjs"
+      "tests/zoom-ux-cleanup.test.mjs",
+      "tests/zoom-slot-lines.test.mjs"
     ],
     [
       "tests/account-theme-runtime.test.mjs",
