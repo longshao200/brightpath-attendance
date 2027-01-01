@@ -197,7 +197,7 @@ export function CentreCalendar({ teachers, classes, upcoming, attendanceLessons,
         <div className="relative" style={{ height: gridHeight }}>
           {hours.map((hour, index) => <span key={hour} className="absolute right-2.5 text-xs font-semibold text-slate-500" style={{ top: index * TEACHER_HOUR_HEIGHT + 4 }}>{hourLabel(hour)}</span>)}
         </div>
-        {columns.map(({ teacher, lessons: list }) => <div key={teacher.id} className="relative border-l border-[#e8eff7] dark:border-slate-800" style={{ height: gridHeight, backgroundImage: `repeating-linear-gradient(to bottom, rgb(232 239 247) 0, rgb(232 239 247) 1px, transparent 1px, transparent ${TEACHER_HOUR_HEIGHT}px)` }}>
+        {columns.map(({ teacher, lessons: list }) => <div key={teacher.id} className="relative border-l border-[#e8eff7] dark:border-slate-800" style={{ height: gridHeight, backgroundImage: `repeating-linear-gradient(to bottom, var(--timetable-line, rgb(232 239 247)) 0, var(--timetable-line, rgb(232 239 247)) 1px, transparent 1px, transparent ${TEACHER_HOUR_HEIGHT}px)` }}>
           {activeDay === now.date && now.minutes >= hours[0] && now.minutes < hours[0] + gridHeight / TEACHER_HOUR_HEIGHT * 60 && <div aria-hidden data-centre-now className="absolute inset-x-0 z-0 h-0.5 bg-red-600" style={{ top: (now.minutes - hours[0]) / 60 * TEACHER_HOUR_HEIGHT }} />}
           {list.map((lesson) => {
             const top = (timeToMinutes(lesson.startTime) - hours[0]) / 60 * TEACHER_HOUR_HEIGHT + 2;
