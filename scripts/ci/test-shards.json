@@ -62,7 +62,6 @@
     "tests/student-removal-supersession.test.mjs": 9705.382705,
     "tests/zoom-class-detail-copy-link.test.mjs": 9568.484622,
     "tests/teacher-restore-resend-runtime.test.mjs": 9380.044653,
-    "tests/attendance-health.test.mjs": 9377.550518,
     "tests/teacher-last-access-runtime.test.mjs": 9152.070834,
     "tests/zoom-evening-booking-runtime.test.mjs": 8952.447454,
     "tests/zoom-new-restore-runtime.test.mjs": 8709.959026,
@@ -304,7 +303,6 @@
     [
       "tests/app-refresh-performance-runtime.test.mjs",
       "tests/attendance-finalize-freshness.test.mjs",
-      "tests/attendance-health.test.mjs",
       "tests/attendance-history-controls-runtime.test.mjs",
       "tests/attendance-performance-stabilization.test.mjs",
       "tests/attendance-present-components-runtime.test.mjs",

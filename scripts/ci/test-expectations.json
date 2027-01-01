@@ -57,14 +57,6 @@
       "cancelled": 0,
       "todo": 0
     },
-    "tests/attendance-health.test.mjs": {
-      "tests": 11,
-      "passed": 11,
-      "failed": 0,
-      "skipped": 0,
-      "cancelled": 0,
-      "todo": 0
-    },
     "tests/attendance-history-controls-runtime.test.mjs": {
       "tests": 6,
       "passed": 6,
