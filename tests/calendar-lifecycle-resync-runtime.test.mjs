@@ -1,6 +1,6 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
 import { calendarHarness, routeSource } from './support/calendar-lifecycle-runtime.mjs';
 import { calendarLifecycleNotice } from '../lib/calendar-lifecycle-feedback.mjs';
 const remove = {action:'cancel_lesson',classId:'class',occurrenceId:'replacement',lessonDate:'2026-10-12'};
@@ -74,7 +74,7 @@ test('lifecycle failures are visible in the existing authoritative Class status 
   assert.equal(state(),'SYNC_FAILED');h.sqlite.exec('DELETE FROM teacher_calendar_connections');assert.equal(state(),'NOT_CONNECTED');h.sqlite.exec('UPDATE classes SET calendar_sync_enabled=0');assert.equal(state(),'CALENDAR_OFF');
 });
 test('UI exposes Calendar-only Class and precise lesson retry and separates preference from connection',async()=>{
-  const page=await readFile(new URL('../app/page.tsx',import.meta.url),'utf8');
+  const page=await homePageSource();
   assert.match(page,/Retry Calendar sync/);assert.match(page,/LessonCalendarIndicator/);assert.match(page,/occurrenceId \? \{ occurrenceId \}/);
   assert.match(calendarLifecycleNotice('restore_class',{calendarSync:'NOT_CONNECTED',calendarNotConnected:true}),/Class restored\.[\s\S]*Auto Sync On does not connect/);
   const retrySource=routeSource.slice(routeSource.indexOf('case "retry_calendar_sync"'),routeSource.indexOf('case "permanent_delete_class"'));

@@ -1,6 +1,7 @@
 // Local synthetic benchmark only: no staging, external database, or live Zoom calls.
 // Run from the repository root: node scripts/measure-zoom-schedule.mjs before [base-ref]
 // Then: node scripts/measure-zoom-schedule.mjs after
+import { appRouteSource } from '../tests/support/app-source.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
@@ -28,7 +29,7 @@ try{
  const sdk={...h.zoom,getZoomMeeting:async(...args)=>{const result=await h.zoom.getZoomMeeting(...args),meeting=result.data;return {...result,data:{...meeting,join_url:meeting.join_url??`https://zoom.us/j/${meeting.id}`,start_time:meeting.start_time&&!/(?:Z|[+-]\d\d:\d\d)$/.test(meeting.start_time)?meeting.start_time+'+08:00':meeting.start_time}};}};
  const providerTimes=[];for(const [name,fn] of Object.entries(sdk)){if(typeof fn==='function'&&name!=='ZoomApiError')sdk[name]=async(...args)=>{const start=performance.now();try{return await fn(...args);}finally{providerTimes.push({name,ms:performance.now()-start});}};}
  const restoreSync=compile((await readFile('lib/zoom-class-sync.ts','utf8')).replace(/^import .*;\n/gm,'').replace(/^export /gm,''),{...h.deps,...sdk,...lifecycle,...feedback},'return {restoreZoomClassOccurrence};');
- const app=compile((await readFile('app/api/app/route.ts','utf8')).replace(/^import .*;\n/gm,'').replace(/^export /gm,''),{...h.deps,...h.auth,...sdk,...feedback,...restoreSync},'return {POST};');
+ const app=compile((await appRouteSource()).replace(/^import .*;\n/gm,'').replace(/^export /gm,''),{...h.deps,...h.auth,...sdk,...feedback,...restoreSync},'return {POST};');
  const source=label==='before'?execFileSync('git',['show',`${process.argv[3]??'c1bee36'}:app/api/zoom-schedule/route.ts`],{encoding:'utf8'}):await readFile('app/api/zoom-schedule/route.ts','utf8');
  const oneOff=compile((await readFile('lib/zoom-one-off-booking.ts','utf8')).replace(/^import .*;\n/gm,'').replace(/^export /gm,''),{...h.deps,...sdk},'return {createOrVerifyZoomBookingMeeting};');
  const scheduleDeps={...h.deps,...sdk,...h.sync,...oneOff,...permissions,...scheduling,...replacement,...occupancy,...accounts,...projection,requireUser:h.auth.requireUser,env:{}};delete scheduleDeps.addDays;

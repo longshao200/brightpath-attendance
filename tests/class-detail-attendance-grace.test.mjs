@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {read, compile, qrHarness} from './support/qr-workflow-runtime.mjs';
@@ -55,7 +56,7 @@ test('clock schedules an automatic render at end+15 and cleans up on unmount', (
   cleanup();assert.ok(cleared&&removed);
 });
 test('Class Detail uses projected actions but leaves Calendar and cancellation availability on existing lesson state', async () => {
-  const page=await read('app/page.tsx');
+  const page=await homePageSource();
   const detail=page.slice(page.indexOf('function ClassDetail('),page.indexOf('function ClassDetail(')+35000);
   assert.match(detail,/classDetailAttendanceState\(row, attendanceNow\)/);
   assert.match(detail,/useClassDetailAttendanceClock\(data.attendanceLessons\)/);
@@ -87,7 +88,7 @@ for(const type of ['REGULAR','REPLACEMENT','EXTRA']) test(`${type}: Start QR API
 });
 
 test('actual Class Detail buttons transition QR → Manual and continue an existing OPEN session', async () => {
-  const page=await read('app/page.tsx');
+  const page=await homePageSource();
   const start=page.indexOf('  function lessonActions(');
   const source=page.slice(start,page.indexOf('  return (',start));
   const calls=[];

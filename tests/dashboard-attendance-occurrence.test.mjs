@@ -1,9 +1,9 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { compile } from './support/route-runtime.mjs';
 
-const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
+const page = homePageSource();
 const classStart = page.slice(page.indexOf('  async function start(row:'), page.indexOf('  async function restoreLesson('));
 const resolverStart = page.indexOf('  async function resolveDashboardAttendanceOccurrence(');
 const dashboardStart = page.indexOf('  async function openDashboardAttendance(');

@@ -1,12 +1,13 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { malaysiaLessonTiming, malaysiaLessonWindow } from "../lib/lesson-time.ts";
 
 const helper = readFileSync(new URL("../lib/lesson-time.ts", import.meta.url), "utf8");
-const appApi = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+const appApi = appRouteSource();
 const qrApi = readFileSync(new URL("../app/api/qr/route.ts", import.meta.url), "utf8");
-const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = homePageSource();
 
 test("lesson window crosses midnight only when saved end time is earlier", () => {
   assert.match(helper, /timeMinutes\(endTime\) < timeMinutes\(startTime\)/);

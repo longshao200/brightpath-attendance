@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
@@ -41,7 +42,7 @@ test("recurring detail hydration is bounded and an individual failure falls back
 });
 
 test("Zoom import remains on-demand and unrelated views do not load providers", async () => {
-  const [page, importUi, appRoute] = await Promise.all([read("app/page.tsx"), read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
+  const [page, importUi, appRoute] = await Promise.all([homePageSource(), read("components/zoom-import.tsx"), appRouteSource()]);
   assert.match(importUi, /onClick=\{\(\) => \{ setOpen\(true\); void load\(\); \}\}/);
   assert.doesNotMatch(page, /api\/zoom-import/);
   assert.doesNotMatch(appRoute.slice(appRoute.indexOf("export async function GET"), appRoute.indexOf("export async function POST")), /getZoomAccessToken|listZoomUsers|listZoomMeetings|getZoomMeeting/);
@@ -128,7 +129,7 @@ test("Import excludes legacy credentials before OAuth and records failed and suc
     providerAccountKey: "ZOOM_ACCOUNT_2", action: "ignore", hostId: "host", meetingId: "123",
   }) }));
   assert.equal(res.status, 400);
-  const app = await read("app/api/app/route.ts");
+  const app = await appRouteSource();
   const guard = app.slice(app.indexOf("if (importSource && (!importedSlot"), app.indexOf("const usesImportedMeeting"));
   const validate = new Function("ZOOM_PROVIDER_ACCOUNTS", "importedProviderAccountKey",
     "const importSource = {}, importedSlot = {}, importedMeetingId = '123';" + guard);

@@ -1,3 +1,4 @@
+import { homePageSource, sourceOf } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -41,14 +42,14 @@ test('server validation still accepts old Account 2 for existing data', async ()
   assert.match(importer, /ZOOM_SELECTABLE_PROVIDER_ACCOUNTS\.map/);
   assert.match(importer, /isZoomProviderAccountSelectable\(value\)/);
   for (const path of ['app/api/app/route.ts', 'app/api/zoom-schedule/route.ts']) {
-    const source = await read(path);
+    const source = sourceOf(path);
     assert.doesNotMatch(source, /ZOOM_SELECTABLE_PROVIDER_ACCOUNTS|isZoomProviderAccountSelectable/, `${path} must not narrow backend identity`);
     assert.match(source, /ZOOM_PROVIDER_ACCOUNTS/);
   }
 });
 
 test('Edit Class Weekly Schedule offers only selectable accounts, with no loaded-slot exception', async () => {
-  const page = await read('app/page.tsx');
+  const page = await homePageSource();
   assert.match(page, /Zoom Account \*<Select value=\{slot\.providerAccountKey\}[\s\S]*?\{ZOOM_SELECTABLE_PROVIDER_ACCOUNTS\.map\(\(account\) => <SelectItem/);
   assert.doesNotMatch(page, /ZOOM_PROVIDER_ACCOUNTS\.map|loadedAccounts/);
 });

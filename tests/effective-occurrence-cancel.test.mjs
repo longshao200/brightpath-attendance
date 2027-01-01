@@ -1,9 +1,10 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const api = await appRouteSource();
+const page = await homePageSource();
 // The Attendance protection check is shared with the worker's original-Regular recovery retry.
 const attendanceGuard = await readFile(new URL("../lib/zoom-replacement-source-recovery.ts", import.meta.url), "utf8");
 const schema = await readFile(new URL("../db/schema.ts", import.meta.url), "utf8");

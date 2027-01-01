@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import {qrWindow} from './support/qr-window-runtime.mjs';
 import assert from 'node:assert/strict';
@@ -10,7 +11,7 @@ import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh
 import { createUpdateClient, createUpdateRefresh } from '../lib/teacher-update-client.mjs';
 import * as geometry from '../lib/timetable-geometry.mjs';
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const page = read('app/page.tsx');
+const page = homePageSource();
 const postSource = page.slice(page.indexOf('  async function post(payload:'), page.indexOf('  async function openReportLesson('));
 const start = page.indexOf('  const load = useCallback(async (version');
 const loadSource = page.slice(start, page.indexOf('  useEffect(', start));

@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -68,7 +69,7 @@ test("draft storage failure prevents cancellation from being invoked", async () 
   );
   assert.equal(cancelCalls, 0);
 
-  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const page = await homePageSource();
   assert.doesNotMatch(page, /booking remains unchanged/);
 });
 

@@ -1,10 +1,11 @@
+import { appRouteSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {crossAccountFixture,strip} from './support/cross-account-runtime.mjs';
 import {compile} from './support/route-runtime.mjs';
 import {classRestoreFailureMessage} from '../lib/class-lifecycle-feedback.mjs';
-const route=await readFile(new URL('../app/api/app/route.ts',import.meta.url),'utf8');
+const route=await appRouteSource();
 const recoverySource=await readFile(new URL('../lib/recovery.ts',import.meta.url),'utf8');
 async function harness(t,postgres){
  const h=await crossAccountFixture(t,postgres);

@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -165,7 +166,7 @@ test("a link pasted while still waiting for Zoom stops the checks", async () => 
 });
 
 test("History asks for a link once Zoom stops checking, and allows one while waiting", async () => {
-  const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const page = homePageSource();
   const cell = page.slice(page.indexOf("function RecordingCell"), page.indexOf("function RecordingLinkDialog"));
   assert.match(cell, /status === "PENDING"[\s\S]*?Waiting for Zoom[\s\S]*?Add link/);
   assert.match(cell, /status === "NOT_FOUND"[\s\S]*?Please attach link/);

@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
@@ -149,7 +150,7 @@ test('getZoomMeeting keeps its default request and only adds previous occurrence
 });
 
 test('UI shows the expiry notice beside the Zoom Account and never changes Zoom', async () => {
-  const page = await read('app/page.tsx');
+  const page = await homePageSource();
   const editor = page.slice(page.indexOf('function WeeklyScheduleEditor'), page.indexOf('type View ='));
   assert.ok(editor.indexOf('Zoom Account *') < editor.indexOf('<ZoomExpiryNotice'));
   assert.ok(editor.indexOf('Start Date *') < editor.indexOf('End Date<Input type="date"'));

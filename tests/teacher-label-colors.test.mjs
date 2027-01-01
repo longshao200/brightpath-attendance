@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -80,7 +81,7 @@ test('client-reachable sources hold no Teacher usernames and never import the se
   assert.doesNotMatch(read('lib/teacher-label-colors.ts'), usernamePattern);
   const walk = dir => readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(`${dir}/${entry.name}`) : /\.(ts|tsx|mjs|js)$/.test(entry.name) ? [`${dir}/${entry.name}`] : []);
   const importers = ['app', 'components', 'lib', 'hooks'].flatMap(walk).filter(file => /(from|import\()\s*["'][^"']*teacher-label-colors\.server/.test(read(file)) && file !== 'lib/teacher-label-colors.server.ts');
-  assert.deepEqual(importers, ['app/api/app/route.ts'], 'only server API code imports the username map');
+  assert.deepEqual(importers, ['lib/app-api/bootstrap.ts'], 'only server API code imports the username map');
 });
 
 test('emitted production client assets contain none of the mapped usernames', () => {
@@ -226,7 +227,7 @@ test('Zoom Schedule: accent bar and Teacher label use Teacher color; status tone
 });
 
 test('Teachers Management, Classes, Timetable and Zoom pages share one teacher_id resolver', () => {
-  const page = read('app/page.tsx');
+  const page = homePageSource();
   assert.match(page, /const teacherLabelIndex = buildTeacherLabelColorIndex\(data\.teachers\);/);
   const teachersView = page.slice(page.indexOf('{view === "teachers" && ('), page.indexOf('{view === "classes" && ('));
   assert.match(teachersView, /<TeacherColorLabel color=\{teacherColorFor\(t\.id\)\}>\{String\(t\.english_name\)\}<\/TeacherColorLabel>/);
@@ -247,7 +248,7 @@ test('Teachers Management, Classes, Timetable and Zoom pages share one teacher_i
 });
 
 test('app API sends label_color to Teacher sessions without exposing other Teachers\' usernames', () => {
-  const route = read('app/api/app/route.ts');
+  const route = appRouteSource();
   assert.match(route, /\(SELECT a\.username FROM accounts a WHERE a\.teacher_id=teachers\.id LIMIT 1\) AS label_username/);
   assert.match(route, /teachers: \(teachers\.results as Record<string, unknown>\[\]\)\.map\(\(\{ label_username, \.\.\.row \}\) => withTeacherLabelColor\(row, label_username \?\? row\.username\)\)/);
   assert.match(route, /SELECT ct\.class_id,ct\.teacher_id,t\.english_name AS teacher_name,t\.status AS teacher_status[\s\S]*ORDER BY ct\.class_id,ct\.created_at,ct\.teacher_id/);
@@ -259,7 +260,7 @@ for (const postgres of [false, true]) test(`${postgres ? 'PostgreSQL' : 'SQLite'
   const { crossAccountFixture, strip } = await import('./support/cross-account-runtime.mjs');
   const { compile } = await import('./support/route-runtime.mjs');
   const h = await crossAccountFixture(t, postgres);
-  const api = compile(strip(read('app/api/app/route.ts')), { ...h.deps, removeZoomClassMeeting: async () => ({ status: 'SKIPPED' }), removeFutureZoomClassBookings: async () => ({ status: 'SKIPPED' }) }, 'return {GET};');
+  const api = compile(strip(appRouteSource()), { ...h.deps, removeZoomClassMeeting: async () => ({ status: 'SKIPPED' }), removeFutureZoomClassBookings: async () => ({ status: 'SKIPPED' }) }, 'return {GET};');
   const load = async actor => { const response = await api.GET(h.request(actor, `/api/app?weekStart=${h.today}`)); assert.equal(response.status, 200); return (await response.json()).teachers; };
   const admin = await load('qa-admin');
   const teacher = await load('qa-outsider');
@@ -284,7 +285,7 @@ test('Classes cards and Class Detail use the two-tone surface; other screens kee
   assert.match(tone, /\.class-tone-head \{\s*background-color: var\(--tone-head\);/);
   assert.match(tone, /html\.soft :is\(\.class-tone-card, \.class-calm-card\) \{ background-color: color-mix\(in srgb, var\(--class-tint\) 14%, var\(--card\)\);/);
   assert.match(tone, /html\.soft \.class-tone-head \{ background-color: color-mix\(in srgb, var\(--class-tint\) 28%, var\(--card\)\);/);
-  const page = read('app/page.tsx');
+  const page = homePageSource();
   assert.equal((page.match(/class-teacher-surface/g) ?? []).length, 0, 'Classes and Class Detail no longer use the shared 22% surface');
   assert.match(page, /<DialogHeader className="class-tone-head [^"]*" style=\{classToneStyle\(detailColor\)\}>/);
   assert.match(page, /style=\{classToneStyle\(primary\.color\)\} className=\{`\$\{state==="UPCOMING" \|\| state==="AVAILABLE" \? "class-tone-card" : ""\}/);

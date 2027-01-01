@@ -1,8 +1,9 @@
+import { appRouteSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
-const api = fs.readFileSync("app/api/app/route.ts", "utf8");
+const api = appRouteSource();
 const calendar = fs.readFileSync("lib/google-calendar-sync.ts", "utf8");
 
 const archive = api.match(/case "remove_class"[\s\S]*?case "restore_class"/)?.[0] ?? "";
