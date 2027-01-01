@@ -1,3 +1,4 @@
+import { appRouteSource } from './app-source.mjs';
 import { lessonCalendarState } from '../../lib/lesson-calendar-state.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile, readdir } from 'node:fs/promises';
@@ -10,7 +11,7 @@ import { GoogleRequestError } from '../../lib/google-calendar-http.mjs';
 import { malaysiaLessonTiming, malaysiaLessonWindow } from '../../lib/lesson-time.ts';
 import { normalizePlatform } from '../../lib/platform.mjs';
 import { randomToken, sha256 } from '../../lib/password-security.mjs';
-export const routeSource = await readFile(new URL('../../app/api/app/route.ts', import.meta.url),'utf8');
+export const routeSource = await appRouteSource();
 const syncSource = await readFile(new URL('../../lib/google-calendar-sync.ts', import.meta.url),'utf8');
 const materializerSource = await readFile(new URL('../../lib/regular-lesson-materialization.ts', import.meta.url),'utf8');
 const migrationRoot = new URL('../../drizzle/', import.meta.url);

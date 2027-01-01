@@ -1,12 +1,11 @@
+import { sourceOf } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {zoomRepairFixture} from './support/zoom-repair-runtime.mjs';
 import {compile} from './support/route-runtime.mjs';
 import {strip} from './support/cross-account-runtime.mjs';
 import {constructZoomClassPrefill} from '../lib/zoom-import-prefill.mjs';
-const read=path=>readFile(new URL(`../${path}`,import.meta.url),'utf8');
-const [appSource,recoverySource]=await Promise.all(['app/api/app/route.ts','lib/recovery.ts'].map(read));
+const [appSource,recoverySource]=await Promise.all(['app/api/app/route.ts','lib/recovery.ts'].map(sourceOf));
 
 for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4','ZOOM_ACCOUNT_3'])test(`${postgres?'PostgreSQL':'SQLite'} ${account}: archive blocks duplicate; Permanent Remove permits a new Class with the same recurring meeting`,async t=>{
  const h=await zoomRepairFixture(t,postgres);

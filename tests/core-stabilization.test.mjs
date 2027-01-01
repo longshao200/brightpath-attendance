@@ -1,10 +1,11 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
 
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
-const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+const page = await homePageSource();
+const api = await appRouteSource();
 const publicQr = await readFile(new URL("../app/qr/page.tsx", import.meta.url), "utf8");
 const malaysiaFormatting = await readFile(new URL("../lib/malaysia-date-time.ts", import.meta.url), "utf8");
 const lessonTimeSource = await readFile(new URL("../lib/lesson-time.ts", import.meta.url), "utf8");

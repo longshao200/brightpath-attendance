@@ -1,9 +1,9 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const api = await appRouteSource();
+const page = await homePageSource();
 
 test("Teacher daily lifecycle uses Remove wording and a non-destructive backend action", () => {
   const remove = api.match(/case "delete_teacher"[\s\S]*?case "permanent_delete_teacher"/)?.[0] ?? "";

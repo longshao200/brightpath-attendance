@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -10,8 +11,8 @@ const regular = {
 const extra = { ...regular, id: "lesson-2", type: "EXTRA", class_name: "S1C", subject: "English" };
 const syncSource = await readFile(new URL("../lib/google-calendar-sync.ts", import.meta.url), "utf8");
 const reconcileSource = await readFile(new URL("../lib/google-calendar-reconcile.mjs", import.meta.url), "utf8");
-const apiSource = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-const pageSource = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const apiSource = await appRouteSource();
+const pageSource = await homePageSource();
 const migration = await readFile(new URL("../drizzle-postgres/0005_google_calendar_lesson_links.sql", import.meta.url), "utf8");
 
 test("REGULAR, EXTRA and REPLACEMENT build one-event payloads while cancelled lessons do not sync", () => {

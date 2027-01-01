@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -138,7 +139,7 @@ test("routes check permissions on the server and never cache responses", () => {
   for (const source of [list, reveal]) assert.match(source, /"Cache-Control": "private, no-store"/);
   const removal = read("lib/teacher-permanent-removal.ts");
   assert.match(removal, /DELETE FROM zoom_account_login_viewers WHERE teacher_id=\$teacher/);
-  const page = read("app/page.tsx");
+  const page = homePageSource();
   assert.match(page, /user\.role === "TEACHER" && user\.teacherId && <TeacherZoomLogins key=\{user\.teacherId\}\/>/);
   assert.match(page, /user\.role === "MAIN_ADMIN" && user\.actorRole === "MAIN_ADMIN" && <AdminZoomLogins\/>/);
   const ui = read("components/zoom-account-logins.tsx");

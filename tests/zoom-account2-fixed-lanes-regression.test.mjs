@@ -1,3 +1,4 @@
+import { appRouteSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -56,7 +57,7 @@ test("full-width cards prioritize class, time, teacher and type without account 
 
 test("Zoom cancellation stays scoped, terminal and exact", async () => {
   const [ui, schedule, app, lifecycle] = await Promise.all([
-    read("components/zoom-schedule.tsx"), read("app/api/zoom-schedule/route.ts"), read("app/api/app/route.ts"), read("lib/zoom-one-off-booking.ts"),
+    read("components/zoom-schedule.tsx"), read("app/api/zoom-schedule/route.ts"), appRouteSource(), read("lib/zoom-one-off-booking.ts"),
   ]);
   assert.match(ui, /Cancel Lesson/);
   assert.doesNotMatch(ui, /Cancel Zoom Lesson/);

@@ -1,11 +1,11 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import {fixture} from './support/attendance-integrity-runtime.mjs';
 import {pdfRoute} from './support/report-runtime.mjs';
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
-const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+const page = await homePageSource();
+const api = await appRouteSource();
 
 test("Attendance History remains Session-oriented and filterable", () => {
   assert.match(api, /WHERE s\.status='CLOSED'/);

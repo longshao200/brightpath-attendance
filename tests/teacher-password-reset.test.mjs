@@ -1,10 +1,11 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const api = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+const api = await appRouteSource();
 const resetApi = await readFile(new URL("../app/api/auth/reset-teacher/route.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await homePageSource();
 const resetPage = await readFile(new URL("../app/reset-teacher/page.tsx", import.meta.url), "utf8");
 
 test("Main Admin creates a short-lived reset link only for an Active Teacher account", () => {

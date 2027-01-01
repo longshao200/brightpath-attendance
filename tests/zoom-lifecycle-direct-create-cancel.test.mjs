@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -32,7 +33,7 @@ test("role-aware Zoom UI uses create wording for Admin and request wording for T
 });
 
 test("cancelled Zoom Extra/Replacement are terminal; only Regular restores and cancellation releases capacity", async () => {
-  const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
+  const [route, page] = await Promise.all([appRouteSource(), homePageSource()]);
   const cancel = route.slice(route.indexOf('case "cancel_lesson"'), route.indexOf('case "restore_lesson"'));
   const restore = route.slice(route.indexOf('case "restore_lesson"'), route.indexOf('case "start_session"'));
   assert.match(cancel, /UPDATE zoom_booking_requests SET status='CANCELLED'/);
@@ -42,7 +43,7 @@ test("cancelled Zoom Extra/Replacement are terminal; only Regular restores and c
 });
 
 test("cancelling a future Replacement reactivates the same exact Regular identity only", async () => {
-  const route = await read("app/api/app/route.ts");
+  const route = await appRouteSource();
   const cancel = route.slice(route.indexOf('case "cancel_lesson"'), route.indexOf('case "restore_lesson"'));
   assert.match(cancel, /SELECT id,lesson_date,start_time,end_time FROM lesson_instances WHERE id=\? AND class_id=\? AND type='REGULAR'/);
   assert.match(cancel, /malaysiaLessonTiming[\s\S]*\.ended/);

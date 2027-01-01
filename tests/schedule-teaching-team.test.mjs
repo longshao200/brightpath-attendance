@@ -1,6 +1,7 @@
 // Teaching Team option for one-off Extra / Replacement lessons (owner decision 2026-12-23).
 // The whole saved Teaching Team is responsible: no single scheduled Teacher is stored, the
 // lesson shows "Teaching Team", and Calendar goes to every active team member.
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile, readdir } from 'node:fs/promises';
@@ -143,7 +144,7 @@ test('Zoom Slot Request: Teaching Team is stored as the team, authorized against
 });
 
 test('Schedule Lesson dialog and Zoom request form offer Teaching Team and default it for a Teaching Team Regular', async () => {
-  const page = await read('app/page.tsx');
+  const page = await homePageSource();
   const zoom = await read('components/zoom-schedule.tsx');
   assert.match(page, /<SelectItem value=\{TEAM_TEACHER_CHOICE\}>Teaching Team<\/SelectItem>/);
   assert.match(page, /const teacherId = teacherChoice \?\? \(originalIsTeam && eligibleTeachers\.length \? TEAM_TEACHER_CHOICE : ""\);/);

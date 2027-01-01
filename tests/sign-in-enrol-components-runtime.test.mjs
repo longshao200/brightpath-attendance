@@ -1,10 +1,10 @@
+import { homePageSource } from './support/app-source.mjs';
 import {compareStudentsByEnglishName} from "../lib/student-order.mjs";
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFileSync} from 'node:fs';
 import {component,hooks,elements,text,primitives} from './support/component-runtime.mjs';
 import {compile} from './support/route-runtime.mjs';
-const page=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+const page=homePageSource();
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return{promise,resolve,reject};};
 const apiSource=page.slice(page.indexOf('class ApiError'),page.indexOf('function StatusPill'));
 const user={id:'bob',username:'BOB',role:'TEACHER',teacherId:'bob',actorRole:'TEACHER',viewingAsTeacher:null};

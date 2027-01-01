@@ -1,3 +1,4 @@
+import { appRouteSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -57,7 +58,7 @@ test("approval and direct create recheck the selected account and book only afte
 });
 
 test("one-off cancellation deletes only persisted qualified identity and preserves exact Replacement restoration", async () => {
-  const [lifecycle, app] = await Promise.all([read("lib/zoom-one-off-booking.ts"), read("app/api/app/route.ts")]);
+  const [lifecycle, app] = await Promise.all([read("lib/zoom-one-off-booking.ts"), appRouteSource()]);
   assert.match(lifecycle, /if \(!meetingId\) return \{ status: "SKIPPED"/);
   assert.match(lifecycle, /deleteZoomMeeting\(providerAccountKey, token, Number\(meetingId\)\)/);
   assert.match(lifecycle, /provider_status='CANCELLED'/);

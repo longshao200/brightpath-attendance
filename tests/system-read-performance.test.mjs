@@ -81,3 +81,24 @@ for(const failure of ['database','corrupt receipt'])test(`restore projection rej
  const project=compile(restoreSource,{getDb:()=>({prepare(){let ids;return{bind(...values){ids=values;return this;},async all(){if(ids.includes('lesson-64')){if(failure==='database')throw new Error('Synthetic receipt read failed');return{results:[{entity_id:'lesson-64',metadata:'invalid JSON'}]};}return{results:[]};}};}})},'return restoredZoomLessonProjection;');
  await assert.rejects(()=>project(rows));
 });
+
+test('restore projection reads receipts and occurrence pointers together and skips lessons without a saved identity',async()=>{
+ const queries=[];let release;const gate=new Promise(resolve=>{release=resolve;});
+ const project=compile(restoreSource,{zoomMeetingJoinUrl,getDb:()=>({prepare(sql){let ids;return{bind(...values){ids=values;return this;},async all(){queries.push({kind:sql.includes("'ZOOM_LIFECYCLE_V3'")?'pointer':'receipt',ids});if(queries.length===4)release();await gate;return{results:[]};}};}})},'return restoredZoomLessonProjection;');
+ const saved=Array.from({length:65},(_,i)=>({occurrence_id:`lesson-${i}`})),generated={occurrence_id:null,occurrence_key:'regular:class:slot:2026-10-20'};
+ const rows=[generated,...saved,generated];
+ let timedOut=false;const timer=setTimeout(()=>{timedOut=true;release();},500);const projected=await project(rows);clearTimeout(timer);
+ assert.equal(timedOut,false,'both kinds must start before either is answered');assert.deepEqual(projected,rows);
+ assert.deepEqual(queries.map(query=>query.kind).sort(),['pointer','pointer','receipt','receipt']);
+ assert.ok(queries.every(query=>query.ids.every(id=>/lesson-\d+$/.test(id))));
+});
+
+test('removed Attendance is read for a Main Admin only, together with the relationship reads',async t=>{
+ for(const [actor,expected] of [['qa-admin',1],['ngck',0]]){
+  const h=await systemPerformanceFixture(t,{seed:false}),prepare=h.db.prepare.bind(h.db);let reads=0,release,timedOut=false;
+  const gate=new Promise(resolve=>{release=resolve;}),timer=setTimeout(()=>{timedOut=true;release();},500);
+  if(!expected)release();
+  h.db.prepare=sql=>{const statement=prepare(sql),removed=sql.includes('FROM removed_attendance');if(removed||metadataKind(sql)==='connections'){const all=statement.all.bind(statement);statement.all=async()=>{if(removed){reads++;release();}await gate;return all();};}return statement;};
+  const result=await h.get(actor);clearTimeout(timer);assert.equal(result.status,200);assert.equal(timedOut,false);assert.equal(reads,expected);assert.deepEqual(result.body.removedAttendance,[]);
+ }
+});
