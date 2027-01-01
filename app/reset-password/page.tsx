@@ -41,17 +41,17 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center bg-[#f4f8fb] px-5 py-10">
-      <section className="w-full max-w-md rounded-[2rem] bg-white p-7 shadow-[0_24px_80px_rgba(15,47,73,.12)] sm:p-10">
-        <div className="mb-8 flex items-center justify-center gap-3 text-[#0e3a5a]">
-          <div className="grid size-12 place-items-center rounded-2xl bg-[#0e3a5a] text-white"><GraduationCap /></div>
+    <main className="auth-canvas grid min-h-screen place-items-center px-5 py-10">
+      <section className="w-full max-w-md auth-card p-7 sm:p-10">
+        <div className="mb-8 flex items-center justify-center gap-3 text-primary">
+          <div className="grid size-12 place-items-center rounded-2xl brand-mark text-white"><GraduationCap /></div>
           <span className="text-xl font-semibold">BrightPath</span>
         </div>
         {done ? (
           <div className="text-center">
             <CheckCircle2 className="mx-auto size-12 text-emerald-600" />
             <h1 className="mt-4 text-2xl font-semibold">Password reset complete</h1>
-            <Button className="mt-6 h-11 bg-[#0e3a5a]" onClick={() => { window.location.href = "/"; }}>Back to Sign In</Button>
+            <Button className="mt-6 h-11 bg-primary" onClick={() => { window.location.href = "/"; }}>Back to Sign In</Button>
           </div>
         ) : (
           <>
@@ -60,7 +60,7 @@ export default function ResetPasswordPage() {
               <label className="block text-sm font-medium text-slate-700">New Password<PasswordInput name="password" autoComplete="new-password" minLength={6} wrapperClassName="mt-2" className="h-12 rounded-xl" required /></label>
               <label className="block text-sm font-medium text-slate-700">Confirm Password<PasswordInput name="confirmation" autoComplete="new-password" minLength={6} wrapperClassName="mt-2" className="h-12 rounded-xl" required /></label>
               {error && <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
-              <Button type="submit" className="h-12 w-full rounded-xl bg-[#0e3a5a] hover:bg-[#0a304b]" disabled={busy}>{busy ? "Resetting…" : "Reset Password"}</Button>
+              <Button type="submit" className="h-12 w-full rounded-xl bg-primary hover:bg-primary/90" disabled={busy}>{busy ? "Resetting…" : "Reset Password"}</Button>
             </form>
           </>
         )}

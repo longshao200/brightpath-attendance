@@ -1,0 +1,189 @@
+/* BrightPath visual system: type, app shell, navigation, motion and sign-in pages.
+   Everything here is in @layer components so Tailwind utilities can still override it. */
+
+/* Apple devices use their built-in SF Pro. Apple's licence does not allow serving SF Pro as
+   a web font, so other devices load Inter (SIL OFL), the closest free match. */
+@font-face {
+  font-family: "BrightPath Fallback";
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@layer base {
+  *, ::before, ::after { border-color: var(--border); }
+  html { -webkit-text-size-adjust: 100%; scroll-padding-top: 5rem; }
+  body { font-feature-settings: "kern"; text-rendering: optimizeLegibility; }
+  h1, h2, h3 { letter-spacing: -.015em; text-wrap: pretty; }
+  button, [role="button"], summary { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  ::selection { background: color-mix(in srgb, var(--brand-bright) 24%, transparent); }
+}
+
+@layer components {
+  /* ---------- App shell ---------- */
+  .app-shell {
+    --nav-full: 16.5rem;
+    --nav-rail: 5.25rem;
+    --nav-space: 0rem;
+    min-height: 100dvh;
+    background: var(--canvas);
+  }
+  .app-main { min-width: 0; padding-left: var(--nav-space); padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  /* isolate: no z-index inside a page (e.g. the timetable toolbar) can cover the navigation. */
+  .app-page { isolation: isolate; max-width: 96rem; animation: page-in .38s var(--ease-glide) backwards; }
+  .app-header {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+    min-height: 4.25rem; padding: .625rem 1rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+    background: color-mix(in srgb, var(--card) 78%, transparent);
+    backdrop-filter: blur(18px) saturate(1.5);
+  }
+  .app-header:has(> h1) { justify-content: flex-start; }
+  .app-header[data-below-banner] { top: 3rem; }
+  .app-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.1875rem; font-weight: 650; letter-spacing: -.02em; animation: title-in .4s var(--ease-glide) backwards; }
+
+  /* ---------- Navigation ---------- */
+  .app-nav {
+    position: fixed; inset: 0 auto 0 0; z-index: 50;
+    display: flex; flex-direction: column; gap: .5rem;
+    width: min(19rem, 86vw); padding: 1rem .875rem calc(.875rem + env(safe-area-inset-bottom));
+    color: #fff;
+    background: radial-gradient(120% 45% at 0% 0%, #1f6fae 0%, transparent 70%), linear-gradient(180deg, #0f4674 0%, #0b3152 55%, #09263f 100%);
+    transform: translateX(-103%); visibility: hidden;
+    transition: transform .42s var(--ease-glide), width .38s var(--ease-glide), visibility 0s linear .42s;
+  }
+  .app-nav[data-open] { transform: none; visibility: visible; transition-delay: 0s; box-shadow: 0 24px 80px rgb(4 22 38 / .45); }
+  .app-nav-backdrop { position: fixed; inset: 0; z-index: 45; background: rgb(8 26 43 / .5); backdrop-filter: blur(3px); opacity: 0; pointer-events: none; transition: opacity .3s ease; }
+  .app-nav-backdrop[data-open] { opacity: 1; pointer-events: auto; }
+  .app-nav-brand { display: flex; align-items: center; gap: .75rem; padding: .25rem .375rem 1rem; }
+  .app-nav-logo { display: grid; flex: none; width: 2.75rem; height: 2.75rem; place-items: center; border-radius: .95rem; background: linear-gradient(145deg, #57b5f5, #1e78c8); box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 8px 20px rgb(6 30 52 / .4); }
+  .app-nav-icon-button { display: grid; width: 2.75rem; height: 2.75rem; place-items: center; border-radius: .875rem; color: #cfe6fa; transition: background-color .2s; }
+  .app-nav-icon-button:hover { background: rgb(255 255 255 / .1); }
+  .app-nav-list { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
+  .app-nav-list > .app-nav-item + .app-nav-item { margin-top: .25rem; }
+  .app-nav-item { position: relative; display: flex; width: 100%; height: 2.75rem; align-items: center; gap: .875rem; padding: 0 .875rem; border-radius: .875rem; text-align: left; font-size: .9063rem; font-weight: 500; white-space: nowrap; color: #c9dff2; transition: color .2s, background-color .2s; }
+  .app-nav-item svg { transition: transform .3s var(--ease-spring); }
+  .app-nav-item:hover { color: #fff; }
+  .app-nav-item:not([aria-current]):hover { background: rgb(255 255 255 / .08); }
+  .app-nav-item:hover svg { transform: scale(1.12); }
+  .app-nav-item[aria-current] { color: #0b3152; font-weight: 600; }
+  .app-nav-marker { position: absolute; inset: 0 0 auto; height: 2.75rem; border-radius: .875rem; background: linear-gradient(180deg, #fff, #eaf4fd); box-shadow: 0 8px 22px rgb(4 22 38 / .3); transform: translateY(calc(var(--nav-index) * 3rem)); transition: transform .42s var(--ease-spring); }
+  .app-nav :is(button):focus-visible { outline: 2px solid #8fd0ff; outline-offset: -2px; }
+  .app-nav-text { transition: opacity .2s ease; }
+  .app-nav-user { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .75rem; border: 1px solid rgb(255 255 255 / .1); border-radius: 1rem; background: rgb(255 255 255 / .07); }
+  .app-nav-signout { display: flex; flex: none; min-height: 2.5rem; align-items: center; gap: .5rem; padding: 0 .625rem; border-radius: .75rem; font-size: .75rem; color: #cfe6fa; transition: background-color .2s, color .2s; }
+  .app-nav-signout:hover { background: rgb(255 255 255 / .12); color: #fff; }
+
+  @media (min-width: 768px) {
+    .app-shell { --nav-space: var(--nav-rail); }
+    .app-shell:has(.app-nav[data-width="full"]) { --nav-space: var(--nav-full); }
+    .app-nav { z-index: 40; width: var(--nav-space); transform: none; visibility: visible; transition-delay: 0s; box-shadow: none; }
+    /* Only here: rotating down to phone width must not animate the page out from under the sidebar. */
+    .app-main { padding-bottom: 0; transition: padding-left .38s var(--ease-glide); }
+    .app-header { padding-inline: 2rem; }
+  }
+  @media (min-width: 1024px) {
+    .app-shell:has(.app-nav[data-width="auto"]) { --nav-space: var(--nav-full); }
+  }
+  /* Icon rail: names stay available to screen readers and as tooltips. */
+  @media (min-width: 768px) and (max-width: 1023.98px) {
+    .app-nav[data-width="auto"] .app-nav-text { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+    .app-nav[data-width="auto"] :is(.app-nav-item, .app-nav-brand, .app-nav-user) { justify-content: center; padding-inline: 0; }
+  }
+  @media (min-width: 768px) {
+    .app-nav[data-width="rail"] .app-nav-text { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+    .app-nav[data-width="rail"] :is(.app-nav-item, .app-nav-brand, .app-nav-user) { justify-content: center; padding-inline: 0; }
+  }
+  .app-tabs {
+    position: fixed; inset: auto 0 0; z-index: 30; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    padding: .375rem .375rem calc(.375rem + env(safe-area-inset-bottom));
+    border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+    background: color-mix(in srgb, var(--card) 86%, transparent); backdrop-filter: blur(20px) saturate(1.6);
+  }
+  .app-tabs > button { display: flex; min-height: 3.25rem; flex-direction: column; align-items: center; justify-content: center; gap: .125rem; font-size: .6875rem; font-weight: 500; color: var(--muted-foreground); }
+  .app-tabs > button > span { display: grid; width: 3.25rem; height: 1.75rem; place-items: center; border-radius: 999px; transition: background-color .25s, transform .35s var(--ease-spring); }
+  .app-tabs > button:active > span { transform: scale(.88); }
+  .app-tabs > button:is([aria-current], [data-active]) { color: var(--primary); font-weight: 650; }
+  .app-tabs > button:is([aria-current], [data-active]) > span { background: color-mix(in srgb, var(--brand-bright) 18%, transparent); }
+
+  /* ---------- Cards, tables and motion ---------- */
+  .lift { transition: transform .28s var(--ease-glide), box-shadow .28s var(--ease-glide), border-color .2s; }
+  @media (hover: hover) { .lift:hover { transform: translateY(-3px); box-shadow: 0 14px 34px rgb(15 52 86 / .13); } }
+  .stagger > * { animation: rise .5s var(--ease-glide) backwards; }
+  .stagger > :nth-child(2) { animation-delay: .05s; }
+  .stagger > :nth-child(3) { animation-delay: .1s; }
+  .stagger > :nth-child(4) { animation-delay: .15s; }
+  .stagger > :nth-child(5) { animation-delay: .19s; }
+  .stagger > :nth-child(n + 6) { animation-delay: .23s; }
+  .stat-card { position: relative; overflow: hidden; transition: transform .28s var(--ease-glide), box-shadow .28s var(--ease-glide); --tone: #1b7fd0; }
+  .stat-card:nth-child(2) { --tone: #6b5bd6; }
+  .stat-card:nth-child(3) { --tone: #0d9488; }
+  .stat-card:nth-child(4) { --tone: #d9780a; }
+  .stat-card::after { content: ""; position: absolute; inset: -40% -25% auto auto; width: 9rem; height: 9rem; border-radius: 999px; background: radial-gradient(circle, color-mix(in srgb, var(--tone) 22%, transparent), transparent 70%); transition: transform .6s var(--ease-glide); pointer-events: none; }
+  @media (hover: hover) {
+    .stat-card:hover { transform: translateY(-3px); box-shadow: 0 14px 34px rgb(15 52 86 / .13); }
+    .stat-card:hover::after { transform: scale(1.5); }
+  }
+  .stat-icon { color: var(--tone); background: color-mix(in srgb, var(--tone) 13%, var(--card)); }
+  /* Dialog content never grows wider than the dialog; the title leaves room for Close. */
+  [data-slot="dialog-content"], [data-slot="alert-dialog-content"] { grid-template-columns: minmax(0, 1fr); }
+  [data-slot="dialog-content"] > [data-slot="dialog-header"] { padding-right: 1.75rem; text-align: left; }
+  [data-slot="dialog-title"] { overflow-wrap: anywhere; }
+  .notice-in { animation: notice-in .4s var(--ease-spring) backwards; }
+  [data-slot="button"]:not(:disabled):active { transform: scale(.97); }
+  [data-slot="table-row"] { transition: background-color .18s; }
+  [data-slot="table-head"] { font-size: .75rem; font-weight: 600; color: var(--muted-foreground); background: color-mix(in srgb, var(--muted) 65%, transparent); }
+  /* ---------- Sign-in, recovery, activation and student QR ---------- */
+  .auth-canvas { position: relative; isolation: isolate; overflow: hidden; min-height: 100dvh; background: linear-gradient(150deg, #0b2f4f, #0f4c7d 55%, #0a2a47); }
+  .auth-canvas::before, .auth-canvas::after { content: ""; position: absolute; z-index: -1; width: 46rem; height: 46rem; border-radius: 999px; filter: blur(70px); opacity: .6; }
+  .auth-canvas::before { inset: -18rem auto auto -14rem; background: radial-gradient(circle, #3aa5f0, transparent 65%); animation: drift 22s ease-in-out infinite alternate; }
+  .auth-canvas::after { inset: auto -16rem -20rem auto; background: radial-gradient(circle, #26c0b0, transparent 65%); animation: drift 27s ease-in-out infinite alternate-reverse; }
+  .auth-card { border: 1px solid rgb(255 255 255 / .6); border-radius: 1.75rem; background: #fff; box-shadow: 0 40px 100px rgb(3 20 36 / .4); animation: card-in .65s var(--ease-glide) backwards; }
+  .brand-mark { background: linear-gradient(145deg, #3f9fe6, #0d4f86); box-shadow: 0 12px 28px rgb(13 79 134 / .35); animation: pop .7s var(--ease-spring) .12s backwards; }
+}
+
+/* Outside the layer on purpose: these must win over per-cell padding and grid utilities. */
+/* Wide tables scroll inside their card while the action column stays in view. */
+[data-sticky-actions] tr > :last-child { position: sticky; right: 0; background: var(--card); box-shadow: -10px 0 14px -12px rgb(15 52 86 / .35); }
+[data-sticky-actions] thead tr > :last-child { background: var(--muted); }
+/* Phones: each row becomes a card, with its column name beside every value. */
+@media (max-width: 639.98px) {
+  [data-sticky-actions] table { display: block; min-width: 0; }
+  [data-sticky-actions] thead { display: none; }
+  [data-sticky-actions] tbody { display: block; }
+  [data-sticky-actions] tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: .375rem; padding: .875rem 1rem; }
+  [data-sticky-actions] tbody tr:has([data-row-select]) { position: relative; padding-left: 3rem; }
+  [data-sticky-actions] tbody tr > * { display: flex; max-width: none; align-items: center; justify-content: space-between; gap: 1rem; padding: 0; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+  [data-sticky-actions] tbody tr > [data-label]::before { content: attr(data-label); flex: none; font-size: .75rem; font-weight: 500; color: var(--muted-foreground); }
+  [data-sticky-actions] tbody tr > [data-row-title] { justify-content: flex-start; text-align: left; font-size: .9375rem; font-weight: 600; }
+  [data-sticky-actions] tbody tr > [data-row-select] { position: absolute; top: 1rem; left: 1rem; }
+  [data-sticky-actions] tbody tr > :last-child { position: static; margin-top: .375rem; padding-top: .5rem; border-top: 1px solid var(--border); background: none; box-shadow: none; justify-content: flex-start; }
+  [data-sticky-actions] tbody tr > :last-child > div { min-width: 0; flex-wrap: wrap; justify-content: flex-start; }
+}
+/* Seven day columns keep a readable width and scroll together on tablets. */
+[data-week-layout="desktop-grid"] { overflow-x: auto; grid-template-columns: repeat(7, minmax(8.25rem, 1fr)); padding-bottom: .5rem; scrollbar-width: thin; }
+
+
+/* Dialogs and menus: same Radix enter/exit states, with the shared easing. */
+[data-slot="dialog-content"], [data-slot="alert-dialog-content"] { animation-timing-function: var(--ease-glide); border-radius: var(--radius-2xl); box-shadow: 0 32px 90px rgb(9 34 58 / .28); }
+[data-slot="dialog-content"][data-state="open"], [data-slot="alert-dialog-content"][data-state="open"] { animation-duration: .3s; }
+[data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"] { background-color: rgb(8 26 43 / .45); backdrop-filter: blur(4px); }
+[data-slot="dropdown-menu-content"], [data-slot="select-content"] { box-shadow: 0 18px 50px rgb(9 34 58 / .18); }
+
+@keyframes page-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes title-in { from { opacity: 0; transform: translateX(-8px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes notice-in { from { opacity: 0; transform: translateY(-10px) scale(.98); } }
+@keyframes card-in { from { opacity: 0; transform: translateY(26px) scale(.975); } }
+@keyframes pop { from { opacity: 0; transform: scale(.6) rotate(-10deg); } }
+@keyframes drift { to { transform: translate(7rem, 5rem) scale(1.18); } }
+
+/* People who ask their device for less motion get the same design without movement. */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
+  .animate-spin { animation-duration: 1.4s !important; animation-iteration-count: infinite !important; }
+}
+@media print { .app-nav, .app-tabs, .app-nav-backdrop { display: none; } .app-main { padding: 0; } }

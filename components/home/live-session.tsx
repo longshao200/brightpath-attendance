@@ -205,7 +205,7 @@ export function LiveSession({ session, close, post, onProjection, viewHistory }:
           <DialogDescription>{formatLessonDate(session.lesson_date)} · {String(session.start_time ?? "Time unavailable")}–{String(session.end_time ?? "Time unavailable")} · {String(session.type ?? "Lesson")}</DialogDescription>
         </DialogHeader>
         {!isOpen && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{status === "CLOSED" ? "This Attendance was finalized. The old QR is no longer valid." : "Attendance access or state changed. The roster is no longer editable."} {draft.current.state().dirty && "Your unsaved Note was kept locally; copy it before leaving."}</p>}
-        <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[300px_minmax(0,1fr)] [&>*]:min-w-0">
           <div className="rounded-2xl bg-[#f2f8fb] p-5 text-center">
             {qrAvailable ? (
               <>

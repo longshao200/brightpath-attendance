@@ -24,7 +24,7 @@ export function QrExpirySettings(){
         <p className="text-xs text-slate-500">No Limit follows the lesson start through end +15 minutes. Active countdowns keep their existing expiry.</p>
         <div role="status" aria-live="polite" className="text-sm text-slate-600">{loading?'Loading…':dirty?'Unsaved changes':null}{message&&<p>{message}</p>}</div>
       </div>
-      <footer className="mt-3 border-t border-slate-100 pt-3"><Button disabled={loading||busy||!dirty} onClick={()=>void save()}>{busy?'Saving…':'Save QR Expiry'}</Button></footer>
+      <footer className="mt-auto border-t border-slate-100 pt-4"><Button disabled={loading||busy||!dirty} onClick={()=>void save()}>{busy?'Saving…':'Save QR Expiry'}</Button></footer>
     </section>
   );
 }

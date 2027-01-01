@@ -44,10 +44,10 @@ export function Login({ onLogin, initialError = "" }: { onLogin: (user: User) =>
     }
   }
   return (
-    <main className="grid min-h-screen place-items-center bg-[#f4f8fb] px-5 py-10">
-      <section className="w-full max-w-md rounded-[2rem] bg-white p-7 shadow-[0_24px_80px_rgba(15,47,73,.12)] sm:p-10">
-        <div className="mb-8 flex items-center justify-center gap-3 text-[#0e3a5a]">
-          <div className="grid size-12 place-items-center rounded-2xl bg-[#0e3a5a] text-white"><GraduationCap /></div>
+    <main className="auth-canvas grid min-h-screen place-items-center px-5 py-10">
+      <section className="w-full max-w-md auth-card p-7 sm:p-10">
+        <div className="mb-8 flex items-center justify-center gap-3 text-primary">
+          <div className="grid size-12 place-items-center rounded-2xl brand-mark text-white"><GraduationCap /></div>
           <span className="text-xl font-semibold">BrightPath</span>
         </div>
         <h1 className="text-center text-3xl font-semibold tracking-tight">Sign in to BrightPath</h1>
@@ -65,7 +65,7 @@ export function Login({ onLogin, initialError = "" }: { onLogin: (user: User) =>
                   {error}
                 </p>
               )}
-              <Button type="submit" className="h-12 w-full rounded-xl bg-[#0e3a5a] hover:bg-[#0a304b]" disabled={busy}>
+              <Button type="submit" className="h-12 w-full rounded-xl bg-primary hover:bg-primary/90" disabled={busy}>
                 {busy ? "Signing in…" : "Sign In"}
               </Button>
         </form>

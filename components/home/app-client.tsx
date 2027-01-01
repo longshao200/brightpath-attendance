@@ -41,7 +41,7 @@ export function StatusPill({ value }: { value: unknown }) {
   const text = attendanceStatus(value ?? "—");
   const label = text === "DISABLED" ? "REMOVED" : text;
   const tone = text === "ACTIVE" || text === "PRESENT" || text === "OPEN" || text === "COMPLETED" ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : text === "AVAILABLE" ? "bg-sky-50 text-sky-700 ring-sky-200" : text === "PENDING" || text === "NOT_STARTED" || text === "UPCOMING" ? "bg-amber-50 text-amber-700 ring-amber-200" : text === "ABSENT" || text === "DISABLED" || text === "ARCHIVED" || text === "NOT_RECORDED" || text === "Attendance Not Recorded" ? "bg-rose-50 text-rose-700 ring-rose-200" : "bg-slate-50 text-slate-600 ring-slate-200";
-  return <span className={`inline-flex min-h-7 items-center rounded-lg border px-3 py-1 text-xs font-bold tracking-wide shadow-sm ring-1 ring-inset ${tone}`}>{label.replaceAll("_", " ")}</span>;
+  return <span className={`inline-flex min-h-6 shrink-0 items-center self-start whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ring-1 ring-inset ${tone}`}>{label.replaceAll("_", " ")}</span>;
 }
 
 // Owner rule 2026-12-25: a failed Google Calendar sync is not shown here; Class details keep "Retry Calendar sync".

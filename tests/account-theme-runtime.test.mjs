@@ -81,3 +81,11 @@ test('Dark Mode is light gray: saved "dark" maps to the soft class and never tur
  for(const text of ['foreground','muted-foreground','color-amber-600','color-amber-700','color-orange-700','color-rose-600','color-rose-700','color-red-600','color-red-700'])for(const surface of ['background','card','muted'])assert.ok(contrast(token(text),token(surface))>=4.5,`${text} on ${surface}`);
  const settings=readFileSync(new URL('../components/account-theme.tsx',import.meta.url),'utf8');assert.match(settings,/"Dark Mode"/);
 });
+test('timetable grid lines follow the Dark Mode border and keep their Light Mode colour',()=>{
+ const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
+ assert.match(read('../app/globals.css'),/html\.soft \{[^}]*--timetable-line: var\(--border\);/);
+ for(const [path,light] of [['../components/teacher-timetable.tsx','rgb(226 232 240 / .8)'],['../components/centre-calendar.tsx','rgb(232 239 247)']]){
+  const gradient=read(path).match(/repeating-linear-gradient\([^`"]*/)[0];
+  assert.equal(gradient.split(`var(--timetable-line, ${light})`).length-1,2,path);
+ }
+});

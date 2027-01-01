@@ -3,7 +3,7 @@
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
 import { OnlineUsers, StaffActivityTracker } from "@/components/online-users";
 import { ForegroundActivityTracker, TeacherLastAccess } from "@/components/account-activity";
-import { ApplicationSidebar } from "@/components/application-sidebar";
+import { ApplicationSidebar, MobileTabBar } from "@/components/application-sidebar";
 import { ReportsV2 } from "@/components/reports-v2";
 import { zoomBookingReviewTarget } from "@/lib/zoom-booking-review.mjs";
 import { AccountThemeSession, AppearanceSettings } from "@/components/account-theme";
@@ -11,6 +11,7 @@ import { QrExpirySettings } from "@/components/qr-expiry-settings";
 import { AdminZoomLogins, TeacherZoomLogins } from "@/components/zoom-account-logins";
 import { qrWindow } from "@/lib/lesson-qr-window";
 import { useSessionPresence } from "@/lib/session-presence";
+import { useViewHistory } from "@/lib/view-history";
 import { StudentBulkList, type StudentBulkExecutor } from "@/components/student-bulk-list";
 import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertStudentRemovalUnreserved, savedPermanentRemovalRuns, studentBulkVerificationBlocked } from "@/lib/student-bulk-client.mjs";
 import { attendanceReportType, effectiveAttendanceLesson } from "@/lib/monthly-attendance.mjs";
@@ -97,6 +98,12 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     return () => window.clearTimeout(timer);
   }, [user?.role]);
   const [mobileNav, setMobileNav] = useState(false);
+  // Back, Forward and refresh follow the same screens the sidebar offers this account.
+  useViewHistory<View>({
+    view, home: "dashboard", ready: Boolean(user && data?.user),
+    allowed: (Object.keys(labels) as View[]).filter((id) => (!["teachers", "recovery"].includes(id) || user?.role === "MAIN_ADMIN") && (id !== "zoom" || user?.role === "MAIN_ADMIN" || Boolean(user?.zoomSchedulingEnabled))),
+    onRestore: (id) => { setMobileNav(false); setReturnClassId(null); setHistoryContextClassId(null); if (id === "history") clearHistoryFilters(); setView(id); },
+  });
   const [dialog, setDialog] = useState<"student" | "teacher" | "class" | "enrol" | "session" | null>(null);
   const [importClassQueue, setImportClassQueue] = useState<ImportClassDraft[]>([]);
   const [importClassIndex, setImportClassIndex] = useState(0);
@@ -858,11 +865,11 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     await api("/api/auth/teacher-view", { method: "DELETE", body: "{}" });
     setView("dashboard"); setData(null); setUser(null); setLoading(true); await load(++dataVersion.current);
   }
-  const pendingAccess = <div className="min-h-screen bg-background"><ApplicationSidebar items={[]} active="" mobileNav={mobileNav} onNavigate={()=>{}} onLogout={()=>{}}/><main className="md:pl-64"><header className="flex min-h-18 items-center gap-3 border-b bg-white px-5 py-3"><Button size="icon" variant="ghost" className="md:hidden" aria-label="Open navigation" onClick={()=>setMobileNav(!mobileNav)}><Menu/></Button><h1 className="font-semibold">{reportPage?'Reports':'BrightPath'}</h1></header><div role="status" className="flex items-center gap-2 p-5 text-sm text-slate-500"><LoaderCircle className="size-4 animate-spin"/>Checking your session…</div></main></div>;
+  const pendingAccess = <div className="app-shell"><ApplicationSidebar items={[]} active="" mobileNav={mobileNav} onNavigate={()=>{}} onLogout={()=>{}} onClose={()=>setMobileNav(false)}/><main className="app-main"><header className="app-header"><Button size="icon" variant="ghost" className="md:hidden" aria-label="Open navigation" onClick={()=>setMobileNav(!mobileNav)}><Menu/></Button><h1 className="app-title">{reportPage?'Reports':'BrightPath'}</h1></header><div role="status" className="flex items-center gap-2 p-5 text-sm text-slate-500"><LoaderCircle className="size-4 animate-spin"/>Checking your session…</div></main></div>;
   if (loading && (!user || !data)) return pendingAccess;
   if (bootstrapUnavailable && !data)
     return (
-      <main className="grid min-h-screen place-items-center bg-[#f4f8fb] p-6">
+      <main className="auth-canvas grid min-h-screen place-items-center p-6">
         <section className="max-w-md rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm" role="alert">
           <AlertCircle className="mx-auto size-8 text-amber-600" />
           <h1 className="mt-3 text-lg font-semibold">BrightPath is temporarily unavailable</h1>
@@ -908,7 +915,17 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const matchesStudentSearch = (s:Record<string,unknown>) => [s.english_full_name,s.preferred_name,s.school].some(value=>String(value??"").toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   const filteredStudents = activeStudents.filter(matchesStudentSearch);
   const actions = (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex shrink-0 items-center gap-2">
+      {/* Narrow screens: one Add menu, so the header stays a single line. */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild><Button variant="outline" aria-label="Add" className="xl:hidden"><Plus /> <span className={view === "attendance" ? "hidden sm:inline" : undefined}>Add</span></Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuItem onSelect={() => setDialog("student")}><UserRoundPlus /> Add Student</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setDialog("class")}><BookPlus /> Add Class</DropdownMenuItem>
+          {user.role === "MAIN_ADMIN" && <><DropdownMenuItem onSelect={() => setDialog("teacher")}><UserRoundPlus /> Add Teacher</DropdownMenuItem><DropdownMenuItem onSelect={() => setDialog("enrol")}><Users /> Enrol Student</DropdownMenuItem></>}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <div className="hidden gap-2 xl:flex">
       <Button variant="outline" onClick={() => setDialog("student")}>
         <UserRoundPlus /> Add Student
       </Button>
@@ -918,7 +935,8 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
       {user.role === "MAIN_ADMIN" && (
         <><Button variant="outline" onClick={() => setDialog("teacher")}><UserRoundPlus /> Add Teacher</Button><Button variant="outline" onClick={() => setDialog("enrol")}><Users /> Enrol Student</Button></>
       )}
-      {view === "attendance" && <Button onClick={() => setDialog("session")} className="bg-[#0e3a5a] hover:bg-[#0a304b]"><QrCode /> Start QR</Button>}
+      </div>
+      {view === "attendance" && <Button onClick={() => setDialog("session")} className="bg-primary hover:bg-primary/90"><QrCode /> Start QR</Button>}
     </div>
   );
   const liveSessions = data.sessions.filter((row) => row.display_status === "OPEN");
@@ -1013,48 +1031,51 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   // A Teacher who left every Class since it was picked falls back to all Classes.
   const activeClassTeacherFilter = classTeacherOptions.some((option) => option.id === classTeacherFilter) ? classTeacherFilter : "all";
   const shownClasses = activeClassTeacherFilter === "all" ? data.classes : filterClassesByTeacher(data.classes, activeClassTeacherFilter, teacherDisplay.members);
-  return (
-    <div className="min-h-screen bg-background">
-      <AccountThemeSession accountId={user.id} />
-      {!user.viewingAsTeacher && <StaffActivityTracker accountId={user.id} />}
-      <ForegroundActivityTracker enabled={user.actorRole === "TEACHER" && user.role === "TEACHER"}/>
-      <ApplicationSidebar items={visible.map(({id,icon})=>({id,icon,label:user.role === 'TEACHER' && id === 'classes'?'My Classes':user.role === 'TEACHER' && id === 'attendance'?'My Attendance':labels[id]}))} active={view} mobileNav={mobileNav} user={user} onLogout={()=>void logout()} onNavigate={target=>{
+  const navItems = visible.map(({id,icon})=>({id,icon,label:user.role === 'TEACHER' && id === 'classes'?'My Classes':user.role === 'TEACHER' && id === 'attendance'?'My Attendance':labels[id]}));
+  function navigate(target: string) {
         const id=target as View;
-        if(reportPage||view==='reports'){setReportResults(false);window.history.replaceState({},'',id==='reports'?'/reports':'/');}
+        if(reportPage||view==='reports'){setReportResults(false);if(id==='reports')window.history.replaceState({},'','/reports');}
         if (id !== view && typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "instant" });
         if(id==='history')clearHistoryFilters();
         setHistoryContextClassId(null);setReturnClassId(null);setView(id);setMobileNav(false);
-      }}/>
-      <main className="md:pl-64">
-        {user.viewingAsTeacher && <div role="status" className="sticky top-0 z-40 flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-5 py-2 text-sm text-amber-950 md:px-8"><strong>Viewing as {user.viewingAsTeacher.name}</strong><Button size="sm" variant="outline" onClick={()=>void returnToMainAdmin()}>Return to Main Admin</Button></div>}
-        <header className="sticky top-0 z-30 flex min-h-18 items-center justify-between gap-3 border-b border-slate-200/70 bg-white/85 px-5 py-3 backdrop-blur md:px-8">
-          <div className="flex items-center gap-3">
-            <Button size="icon" variant="ghost" className="md:hidden" onClick={() => setMobileNav(!mobileNav)}>
+  }
+  return (
+    <div className="app-shell">
+      <AccountThemeSession accountId={user.id} />
+      {!user.viewingAsTeacher && <StaffActivityTracker accountId={user.id} />}
+      <ForegroundActivityTracker enabled={user.actorRole === "TEACHER" && user.role === "TEACHER"}/>
+      <ApplicationSidebar items={navItems} active={view} mobileNav={mobileNav} user={user} onLogout={()=>{setMobileNav(false);void logout();}} onClose={()=>setMobileNav(false)} onNavigate={navigate}/>
+      <MobileTabBar items={navItems} active={view} onNavigate={navigate} onMore={()=>setMobileNav(true)}/>
+      <main className="app-main">
+        {user.viewingAsTeacher && <div role="status" className="sticky top-0 z-40 flex h-12 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-5 py-2 text-sm text-amber-950 md:px-8"><strong className="min-w-0 truncate">Viewing as {user.viewingAsTeacher.name}</strong><Button size="sm" variant="outline" className="shrink-0" onClick={()=>void returnToMainAdmin()}>Return to Main Admin</Button></div>}
+        <header className="app-header" data-below-banner={user.viewingAsTeacher?true:undefined}>
+          <div className="flex min-w-0 items-center gap-3">
+            <Button size="icon" variant="ghost" className="md:hidden" aria-label="Open navigation" aria-expanded={mobileNav} onClick={() => setMobileNav(!mobileNav)}>
               <Menu />
             </Button>
             <div>
-              <h1 className="font-semibold">{user.role === "TEACHER" && view === "timetable" ? "My Timetable" : user.role === "MAIN_ADMIN" && view === "timetable" ? "Centre Timetable" : user.role === "TEACHER" && view === "classes" ? "My Classes" : user.role === "TEACHER" && view === "attendance" ? "My Attendance" : labels[view]}</h1>
+              <h1 key={view} className="app-title">{user.role === "TEACHER" && view === "timetable" ? "My Timetable" : user.role === "MAIN_ADMIN" && view === "timetable" ? "Centre Timetable" : user.role === "TEACHER" && view === "classes" ? "My Classes" : user.role === "TEACHER" && view === "attendance" ? "My Attendance" : labels[view]}</h1>
             </div>
           </div>
           {loading&&<span role="status" className="flex items-center gap-2 text-sm text-slate-500"><LoaderCircle className="size-4 animate-spin"/>Updating…</span>}
           {(view === "dashboard" || (view === "attendance" && user.role === "MAIN_ADMIN")) && actions}
         </header>
-        <div className={`mx-auto ${view === "reports" ? "w-full p-3 lg:p-4" : `p-5 md:p-8 ${view === "dashboard" && user.role === "TEACHER" ? "max-w-[1440px]" : "max-w-7xl"}`}`}>
+        <div key={view} className={`app-page mx-auto ${view === "reports" ? "w-full p-5 md:p-8" : `p-5 md:p-8 ${view === "dashboard" && user.role === "TEACHER" ? "max-w-[1440px]" : "max-w-7xl"}`}`}>
           {(bootstrapUnavailable||sharedSessionsUnavailable)&&data&&<div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">Unable to refresh. Showing the last loaded page.<Button variant="outline" onClick={()=>void load()}>Retry refresh</Button></div>}
           {classCleanupWarning && <div role="status" className="mb-3 flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span><strong>Calendar warning:</strong> {classCleanupWarning}</span><Button variant="ghost" size="icon" aria-label="Dismiss Calendar warning" onClick={() => setClassCleanupWarning("")}><XCircle /></Button></div>}
           {notice && (
-            <div className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${noticeKind==="success"?"border-emerald-200 bg-emerald-50 text-emerald-800":"border-rose-200 bg-rose-50 text-rose-800"}`}>
+            <div className={`notice-in mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${noticeKind==="success"?"border-emerald-200 bg-emerald-50 text-emerald-800":"border-rose-200 bg-rose-50 text-rose-800"}`}>
               <span className="flex items-center gap-2">
                 {noticeKind==="success"?<CheckCircle2 className="size-4"/>:<AlertCircle className="size-4"/>}
                 {notice}
               </span>
-              <button onClick={() => setNotice("")}>
+              <button type="button" aria-label="Dismiss message" onClick={() => setNotice("")}>
                 <XCircle className="size-4" />
               </button>
             </div>
           )}
           {view === "settings" && (
-            <div className="grid items-stretch gap-6 lg:grid-cols-2">
+            <div className="stagger grid items-stretch gap-4 sm:gap-6 lg:grid-cols-2">
               <AppearanceSettings />
               {user.role === "TEACHER" && user.teacherId && <QrExpirySettings key={user.teacherId}/>}
               {user.role === "TEACHER" && <section aria-labelledby="google-calendar-heading" className="flex h-full min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -1094,15 +1115,15 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
           {view === "dashboard" && user.role === "TEACHER" && <TeacherWeeklyBoard teacherId={user.teacherId} lessonSurface={(row) => classToneStyle(teacherDisplay.lesson(row)[0].color)} teachers={data.teachers} classes={data.classes} classStudents={data.classStudents} upcoming={data.upcoming} attendanceLessons={data.attendanceLessons} weekStart={dashboardWeekStart} setWeekStart={setDashboardWeekStart} openClass={openDashboardClass} openLesson={openDashboardAttendance} attendanceBusy={dashboardBusy} />}
           {view === "dashboard" && user.role === "MAIN_ADMIN" && (
             <>
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="stagger grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
                 {dashboardSummary.map(({ label, value, icon: Icon }) => (
-                  <article key={label} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+                  <article key={label} className="stat-card rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
                     <div className="flex items-center justify-between">
-                      <div className="rounded-xl bg-sky-50 p-2.5 text-sky-700">
+                      <div className="stat-icon rounded-xl p-2.5">
                         <Icon className="size-5" />
                       </div>
                     </div>
-                    <div className="mt-5 text-3xl font-semibold">{value}</div>
+                    <div className="mt-4 text-3xl font-semibold tracking-tight tabular-nums sm:mt-5 sm:text-4xl">{value}</div>
                     <div className="mt-1 text-sm text-slate-500">{label}</div>
                   </article>
                 ))}
@@ -1130,7 +1151,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                         <button key={String(h.id)} onClick={()=>setHistorySession(h)} className="block w-full border-b border-slate-100 p-3 text-left last:border-0 hover:bg-slate-50">
                           <div className="flex justify-between gap-3">
                             <span className="text-sm font-medium">{String(h.class_name)}</span>
-                            <span className="text-xs text-slate-400">{String(h.lesson_date)}</span>
+                            <span className="shrink-0 whitespace-nowrap text-xs text-slate-500">{String(h.lesson_date)}</span>
                           </div>
                           <div className="mt-1 text-xs text-slate-500">
                             {String(h.present_count)} of {String(h.total_count)} present
@@ -1156,10 +1177,10 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
             <section>
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex rounded-xl border border-slate-200 bg-white p-1">
-                  <button onClick={() => setTeacherFilter("active")} className={`rounded-lg px-3 py-2 text-sm font-medium ${teacherFilter === "active" ? "bg-[#0e3a5a] text-white" : "text-slate-600"}`}>
+                  <button onClick={() => setTeacherFilter("active")} className={`rounded-lg px-3 py-2 text-sm font-medium ${teacherFilter === "active" ? "bg-primary text-white" : "text-slate-600"}`}>
                     Active / Pending
                   </button>
-                  <button onClick={() => setTeacherFilter("inactive")} className={`rounded-lg px-3 py-2 text-sm font-medium ${teacherFilter === "inactive" ? "bg-[#0e3a5a] text-white" : "text-slate-600"}`}>
+                  <button onClick={() => setTeacherFilter("inactive")} className={`rounded-lg px-3 py-2 text-sm font-medium ${teacherFilter === "inactive" ? "bg-primary text-white" : "text-slate-600"}`}>
                     Removed
                   </button>
                 </div>
@@ -1168,7 +1189,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                 </Button>
               </div>
               {data.teachers.filter((t) => (teacherFilter === "inactive" ? t.status === "DISABLED" : t.status !== "DISABLED")).length ? (
-                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div data-sticky-actions className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -1186,20 +1207,20 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                         .filter((t) => (teacherFilter === "inactive" ? t.status === "DISABLED" : t.status !== "DISABLED"))
                         .map((t) => (
                           <TableRow key={String(t.id)}>
-                            <TableCell>
+                            <TableCell data-row-title>
                               <button className="max-w-full font-medium hover:underline" onClick={() => setSelectedTeacher(t)}>
                                 <TeacherColorLabel color={teacherColorFor(t.id)}>{String(t.english_name)}</TeacherColorLabel>
                               </button>
                             </TableCell>
-                            <TableCell>{String(t.email)}</TableCell>
-                            <TableCell>{String(t.phone ?? "—")}</TableCell>
-                            <TableCell>{String(t.class_count ?? 0)}</TableCell>
-                            <TableCell>
+                            <TableCell data-label="Email">{String(t.email)}</TableCell>
+                            <TableCell data-label="Phone">{String(t.phone ?? "—")}</TableCell>
+                            <TableCell data-label="Classes">{String(t.class_count ?? 0)}</TableCell>
+                            <TableCell data-label="Status">
                               <StatusPill value={t.status} />
                             </TableCell>
-                            <TableCell><TeacherLastAccess teacherId={t.id} accountId={user.id}/></TableCell>
+                            <TableCell data-label="Last Access (MYT)"><TeacherLastAccess teacherId={t.id} accountId={user.id}/></TableCell>
                             <TableCell>
-                              <div className="flex justify-end gap-1">
+                              <div className="flex min-w-64 flex-wrap justify-end gap-1">
                                 <Button size="sm" variant="ghost" onClick={() => setSelectedTeacher(t)}>
                                   <Eye /> View
                                 </Button>
@@ -1252,7 +1273,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
 
               {classTeacherOptions.length > 0 && <ClassTeacherAvatarFilter options={classTeacherOptions} total={data.classes.length} selected={activeClassTeacherFilter} onSelect={setClassTeacherFilter} />}
               {shownClasses.length ? (
-                <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                <div className="stagger grid gap-4 sm:gap-5 md:grid-cols-2 xl:grid-cols-3">
                   {shownClasses.map((c) => {
                     const removed = c.status === "REMOVED" || c.status === "ARCHIVED";
                     const team = teacherDisplay.members(c.id);
@@ -1261,7 +1282,7 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                     const teacherName = lead?.name ?? String(c.teacher_name ?? "Unassigned");
                     const schedule = classWeeklySchedule(c, data.weeklySlots);
                     const students = Number(c.student_count ?? 0);
-                    return <article key={String(c.id)} data-class-card="true" className="class-calm-card flex h-full min-w-0 flex-col rounded-2xl border p-5" style={classToneStyle(teacherColor)}>
+                    return <article key={String(c.id)} data-class-card="true" className="class-calm-card lift flex h-full min-w-0 flex-col rounded-2xl border p-5" style={classToneStyle(teacherColor)}>
                       <div className="flex min-h-10 items-center gap-3">
                         <TeacherAvatar color={teacherColor} name={teacherName} />
                         <span data-class-teacher="true" className="min-w-0 flex-1 truncate text-sm font-semibold">{teacherName}</span>
@@ -1298,11 +1319,11 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
           {view === "attendance" && (
             <section>
               {attendanceCards.length ? (
-                <div className="grid gap-4 lg:grid-cols-2">
+                <div className="stagger grid gap-4 lg:grid-cols-2">
                   {attendanceCards.map((s) => {
                     const status = String(s.display_status ?? s.status);
                     return (
-                      <article key={`${status}:${String(s.id)}`} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                      <article key={`${status}:${String(s.id)}`} className="lift rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                         <div className="flex justify-between gap-3">
                           <div>
                             <div className="font-semibold">{String(s.class_name)}</div>
