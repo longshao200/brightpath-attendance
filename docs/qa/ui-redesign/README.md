@@ -1,7 +1,7 @@
 # UI redesign
 
 Look, motion, layout and navigation only. No API, database, permission, Zoom, Calendar or QR logic changed.
-Builds on `claude/latency-and-structure`. Impact: DASH, TIM, CLS, QR, HIS, RPT, RF, INF.
+Builds on PR 469 (merged); `main` at `ed5f530` is merged in. Impact: DASH, TIM, CLS, QR, HIS, RPT, RF, INF.
 
 ## Where things live
 - `app/globals.css`: colour, radius, shadow and font tokens. Light grey "Dark Mode" and Teacher colour formulas are unchanged.
