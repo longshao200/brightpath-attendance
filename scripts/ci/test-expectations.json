@@ -2322,8 +2322,8 @@
       "todo": 0
     },
     "tests/zoom-slot-lines.test.mjs": {
-      "tests": 5,
-      "passed": 5,
+      "tests": 9,
+      "passed": 9,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

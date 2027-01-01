@@ -3,19 +3,25 @@
 import { useState } from "react";
 import { Copy, KeyRound, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { firstAvailableMeeting } from "@/lib/zoom-slot-lines.mjs";
 
-async function verifiedJoinUrl(classId: string, classSlotId?: string) {
-  const response = await fetch("/api/zoom-schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "meeting_link", type: "CLASS", classId, classSlotId }) });
-  const result = await response.json().catch(() => ({})) as { meetingUrl?: unknown; error?: unknown };
-  if (!response.ok || typeof result.meetingUrl !== "string") throw new Error(typeof result.error === "string" ? result.error : "No verified Zoom link is available for this meeting.");
+async function readMeeting(classId: string, classSlotId?: string, options: { includePasscode?: true } = {}) {
+  const response = await fetch("/api/zoom-schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "meeting_link", type: "CLASS", classId, classSlotId, ...options }) });
+  const result = await response.json().catch(() => ({})) as { meetingUrl?: unknown; passcode?: unknown; error?: unknown };
+  if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "No verified Zoom meeting is available.");
+  return result;
+}
+
+async function verifiedJoinUrl(classId: string, classSlotIds: string[]) {
+  const result = await firstAvailableMeeting(classSlotIds, (slotId) => readMeeting(classId, slotId));
+  if (!result) throw new Error("No verified Zoom link is available for this meeting.");
   return result.meetingUrl;
 }
 
 // The passcode is read live from Zoom on request and kept only in this view.
-async function verifiedPasscode(classId: string, classSlotId?: string) {
-  const response = await fetch("/api/zoom-schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "meeting_link", type: "CLASS", classId, classSlotId, includePasscode: true }) });
-  const result = await response.json().catch(() => ({})) as { meetingUrl?: unknown; passcode?: unknown; error?: unknown };
-  if (!response.ok || typeof result.meetingUrl !== "string") throw new Error(typeof result.error === "string" ? result.error : "No verified Zoom meeting is available.");
+async function verifiedPasscode(classId: string, classSlotIds: string[]) {
+  const result = await firstAvailableMeeting(classSlotIds, (slotId) => readMeeting(classId, slotId, { includePasscode: true }));
+  if (!result) throw new Error("No verified Zoom meeting is available.");
   return typeof result.passcode === "string" && result.passcode ? result.passcode : "";
 }
 
@@ -31,14 +37,14 @@ async function copyPendingText(pending: Promise<string>) {
   await navigator.clipboard.writeText(await pending);
 }
 
-export function ZoomMeetingCopy({ classId, classSlotId, meetingId, canCopyUrl }: { classId: string; classSlotId?: string; meetingId: string; canCopyUrl: boolean }) {
+export function ZoomMeetingCopy({ classId, classSlotIds = [], meetingId, canCopyUrl }: { classId: string; classSlotIds?: string[]; meetingId: string; canCopyUrl: boolean }) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; failed: boolean } | null>(null);
   // null: not asked yet; "": Zoom has no passcode on this meeting.
   const [passcode, setPasscode] = useState<string | null>(null);
   async function showPasscode() {
     setBusy(true); setFeedback(null);
-    try { setPasscode(await verifiedPasscode(classId, classSlotId)); }
+    try { setPasscode(await verifiedPasscode(classId, classSlotIds)); }
     catch (error) { setFeedback({ message: error instanceof Error ? error.message : "Unable to read the passcode.", failed: true }); }
     finally { setBusy(false); }
   }
@@ -53,7 +59,7 @@ export function ZoomMeetingCopy({ classId, classSlotId, meetingId, canCopyUrl }:
   return <span className="inline-flex flex-wrap items-center gap-2">
     <span>Meeting ID <span className="select-all font-medium tabular-nums">{meetingText}</span></span>
     <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} aria-label={`Copy Meeting ID ${meetingText}`} onClick={() => void copy(Promise.resolve(meetingText), passcode ? "Meeting ID and passcode copied." : "Meeting ID copied.")}><Copy /> Copy</Button>
-    {canCopyUrl && <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => void copy(verifiedJoinUrl(classId, classSlotId), "Zoom URL copied.")}><Link2 /> {busy ? "Copying…" : "Copy Zoom URL"}</Button>}
+    {canCopyUrl && <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => void copy(verifiedJoinUrl(classId, classSlotIds), "Zoom URL copied.")}><Link2 /> {busy ? "Copying…" : "Copy Zoom URL"}</Button>}
     {canCopyUrl && passcode === null && <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => void showPasscode()}><KeyRound /> Show Passcode</Button>}
     {canCopyUrl && passcode === "" && <span>No passcode</span>}
     {feedback && <span role={feedback.failed ? "alert" : "status"} className={feedback.failed ? "text-rose-700" : "text-sky-800"}>{feedback.message}</span>}
