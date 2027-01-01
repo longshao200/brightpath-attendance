@@ -3,6 +3,7 @@
 // R2  a PENDING Replacement whose approval stopped part way can be Soft Cancelled (BrightPath only, Zoom untouched),
 //     but only while the original Zoom lesson is still untouched.
 // E1  cancelling a Zoom lesson (or withdrawing a pending Zoom request) emails the Class Teachers and the Main Admins.
+import { sourceOf } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -174,7 +175,7 @@ test('E1 a withdrawn pending Zoom request emails both sides; an approved booking
 });
 
 test('E1 cancel email is wired to every cancel path',async()=>{
-  const [app,schedule]=await Promise.all(['app/api/app/route.ts','app/api/zoom-schedule/route.ts'].map(p=>readFile(new URL(`../${p}`,import.meta.url),'utf8')));
+  const [app,schedule]=await Promise.all(['app/api/app/route.ts','app/api/zoom-schedule/route.ts'].map(sourceOf));
   const post=app.slice(app.indexOf('export async function POST'),app.indexOf('async function handleAppPost'));
   assert.match(post,/handleAppPost\(request, seen\)/);assert.match(post,/cancel_lesson[\s\S]*deferCancelledLessonEmail/);
   assert.doesNotMatch(post,/request\.clone\(\)\.json/,'the body is parsed once');

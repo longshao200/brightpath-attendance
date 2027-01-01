@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -114,7 +115,7 @@ test('recovery UI keeps countdown through another option, form re-entry, refresh
 });
 
 test('ordinary Replacement dialog preserves valid independent choices and exact source; repeated submission sends once',async()=>{
-  const raw=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+  const raw=homePageSource();
   const source=raw.slice(raw.indexOf('function ScheduleLessonDialog('),raw.indexOf('function ManageEnrolmentDialog('));
   const state=hooks(),payloads=[];let closed=0,resolve;
   const pending=new Promise(r=>{resolve=r;});

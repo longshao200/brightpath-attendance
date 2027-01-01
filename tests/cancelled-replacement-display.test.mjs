@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from 'node:test';
 import {qrWindow} from './support/qr-window-runtime.mjs';
 import assert from 'node:assert/strict';
@@ -31,7 +32,7 @@ function initial(platform, multi) {
   return { user: { id: 'qa', role: 'TEACHER', zoomSchedulingEnabled: true }, classes: [{ id: 'class', name: 'Original Class', teaching_team_ids: ['alice', 'bob'] }], removedClasses: [], teachers: [], students: [], upcoming: structuredClone(rows), attendanceLessons: structuredClone(rows), history: [], historyRecords: [], sessions: [] };
 }
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
-const page = read('app/page.tsx');
+const page = homePageSource();
 const postSource = page.slice(page.indexOf('  async function post(payload:'), page.indexOf('  async function openReportLesson('));
 const loadStart = page.indexOf('  const load = useCallback(async (version');
 const loadSource = page.slice(loadStart, page.indexOf('  useEffect(', loadStart));

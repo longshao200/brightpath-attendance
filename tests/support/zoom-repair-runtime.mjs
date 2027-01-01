@@ -1,3 +1,4 @@
+import { sourceOf } from './app-source.mjs';
 import {seedLegacyDeletedRegular} from './legacy-zoom-cancel.mjs';
 import * as classFeedback from '../../lib/class-lifecycle-feedback.mjs';
 import assert from 'node:assert/strict';
@@ -20,7 +21,7 @@ import { mapWithConcurrency } from '../../lib/bounded-concurrency.mjs';
 const read = name => readFile(new URL(`../../${name}`, import.meta.url), 'utf8');
 const [authSource, zoomSource, syncSource, oneOffSource, appSource, scheduleSource, importSource] = await Promise.all([
   'lib/server-auth.ts', 'lib/zoom-api.ts', 'lib/zoom-class-sync.ts', 'lib/zoom-one-off-booking.ts', 'app/api/app/route.ts', 'app/api/zoom-schedule/route.ts', 'app/api/zoom-import/route.ts',
-].map(read));
+].map(sourceOf));
 
 export async function zoomRepairFixture(t, postgres = false, v3 = false, notifications = {}) {
   const h = await crossAccountFixture(t, postgres);

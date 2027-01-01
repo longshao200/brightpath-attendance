@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -51,7 +52,7 @@ test("centre scope includes multiple teachers, lesson types, and every supported
 test("teacher scope cannot materialize another teacher's timetable", () => {
   const lessons = buildTimetableDataset(occurrences, classes, "teacher-a", "2026-09-28", "2026-10-04");
   assert.deepEqual(lessons.map((lesson) => lesson.key), ["zoom"]);
-  const route = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+  const route = appRouteSource();
   assert.match(route, /lessonTeacherFilter = user\.role === "TEACHER"/);
   assert.doesNotMatch(route, /li\.substitute_teacher_id=\?/);
   assert.match(route, /class_teachers ct_access/);
@@ -95,8 +96,8 @@ test("creating, editing, and removing one slot preserves its sibling platform ma
 });
 
 test("API occurrence projections take platform data from the matching slot", () => {
-  const route = readFileSync(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
-  const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const route = appRouteSource();
+  const page = homePageSource();
   // Lesson-level override first, then the matching slot, then the Class (shared resolver).
   assert.match(route, /\$\{lessonPlatformTypeSql\(\)\} AS platform_type, \$\{lessonPlatformOtherNameSql\(\)\} AS platform_other_name/);
   assert.match(readFileSync(new URL("../lib/lesson-platform.mjs", import.meta.url), "utf8"), /COALESCE\(\$\{li\}\.platform_type,\$\{ws\}\.platform_type,\$\{c\}\.platform_type\)/);
@@ -117,7 +118,7 @@ test("simultaneous centre lessons receive deterministic visible lanes", () => {
 });
 
 test("Main Admin dashboard excludes cancellations from the list and count until restore", () => {
-  const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const page = homePageSource();
   const source = page.slice(page.indexOf("const visibleDashboardRows ="), page.indexOf("const dashboardSummary ="));
   const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const project = new Function("dashboardOccurrenceMap", "dashboardLessonAccess", "dashboardWeek", "dashboardTeacherId", "data", "malaysiaWeek", js + "\nreturn [dashboardLessons.map(row => row.id), currentWeekLessonCount];");

@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -98,7 +99,7 @@ test("failed previews and successful empty previews have distinct states per acc
 });
 
 test("normal Class save atomically guards and persists exact imported provider identity", async () => {
-  const [route, migration] = await Promise.all([read("app/api/app/route.ts"), read("drizzle-postgres/0012_zoom_provider_account_identity.sql")]);
+  const [route, migration] = await Promise.all([appRouteSource(), read("drizzle-postgres/0012_zoom_provider_account_identity.sql")]);
   assert.match(migration, /PRIMARY KEY \("provider_account_key","zoom_meeting_id"\)/);
   assert.match(route, /zoomImportOwnershipSelect\} WHERE m\.provider_account_key=\? AND m\.zoom_meeting_id=\?/);
   assert.match(route, /ZOOM_MEETING_ALREADY_USED/);
@@ -107,7 +108,7 @@ test("normal Class save atomically guards and persists exact imported provider i
 });
 
 test("Import has no separate Link endpoint or schedule mutation path", async () => {
-  const [route, page] = await Promise.all([read("app/api/zoom-import/route.ts"), read("app/page.tsx")]);
+  const [route, page] = await Promise.all([read("app/api/zoom-import/route.ts"), homePageSource()]);
   assert.match(route, /export async function POST\(request: Request\)/);
   assert.match(route, /action === "ignore"/);
   assert.doesNotMatch(route, /action === "link"|INSERT INTO class_weekly_slots/);
@@ -116,7 +117,7 @@ test("Import has no separate Link endpoint or schedule mutation path", async () 
 });
 
 test("reviewed imports reuse the normal Class Model V2 editor and add_class save", async () => {
-  const [ui, page, appRoute, prefill] = await Promise.all([read("components/zoom-import.tsx"), read("app/page.tsx"), read("app/api/app/route.ts"), read("lib/zoom-import-prefill.mjs")]);
+  const [ui, page, appRoute, prefill] = await Promise.all([read("components/zoom-import.tsx"), homePageSource(), appRouteSource(), read("lib/zoom-import-prefill.mjs")]);
   assert.match(prefill, /weeklySlots = \(Array\.isArray\(meeting\.weeklySchedules\)/);
   assert.match(ui, /providerAccountKey,/);
   assert.match(page, /<RecordDialog[\s\S]*classPrefill=/);
@@ -126,7 +127,7 @@ test("reviewed imports reuse the normal Class Model V2 editor and add_class save
 });
 
 test("raw Zoom meetings remain outside the authoritative Class Schedule", async () => {
-  const [appRoute, timetable] = await Promise.all([read("app/api/app/route.ts"), read("lib/timetable.ts")]);
+  const [appRoute, timetable] = await Promise.all([appRouteSource(), read("lib/timetable.ts")]);
   const get = appRoute.slice(appRoute.indexOf("export async function GET"), appRoute.indexOf("export async function POST"));
   assert.doesNotMatch(get, /zoom-import|listZoomMeetings/);
   assert.match(get, /buildEffectiveOccurrences\(classes\.results/);
@@ -134,7 +135,7 @@ test("raw Zoom meetings remain outside the authoritative Class Schedule", async 
 });
 
 test("distinct imported Zoom Meeting IDs do not hit the ordinary same-name Class duplicate guard", async () => {
-  const route = await read("app/api/app/route.ts");
+  const route = await appRouteSource();
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
   assert.match(add, /m\.provider_account_key=\? AND m\.zoom_meeting_id=\?/);
   assert.match(add, /ZOOM_MEETING_ALREADY_USED/);

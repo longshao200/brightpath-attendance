@@ -1,3 +1,4 @@
+import { appRouteSource } from './app-source.mjs';
 import {readFile,readdir} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {PGlite} from '@electric-sql/pglite';
@@ -49,7 +50,7 @@ export async function qrHarness(t,{pg=false,seed=true,legacy=false,legacyRecords
  const finalizeDueQrAttendance=compile(await read('lib/attendance-auto-finalize.ts'),deps,'return finalizeDueQrAttendance;');
  Object.assign(deps,compile(await read('lib/qr-reset.ts'),deps,'return {resetLessonQr,deactivateLessonQr,activateLessonQr};'));
  Object.assign(deps,compile(await read('lib/attendance-removal.ts'),deps,'return {cleanIds,listRemovedAttendance,removeFinalizedAttendance,restoreRemovedAttendance};'));
- const app=compile(await read('app/api/app/route.ts'),deps,'return POST;');
+ const app=compile(await appRouteSource(),deps,'return POST;');
  const qr=compile(await read('app/api/qr/route.ts'),deps,'return {GET,POST};');
  Object.assign(deps,compile(await read('lib/regular-lesson-dates.mjs'),deps,'return {currentMalaysiaDate,deterministicRegularLessonId,futureRegularDates};'));
  Object.assign(deps,compile(await read('lib/qr-upcoming-lessons.ts'),deps,'return {upcomingQrLessons,resolveDownloadQrLessons};'));

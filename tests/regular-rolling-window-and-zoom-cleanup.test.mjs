@@ -1,3 +1,4 @@
+import { appRouteSource } from './support/app-source.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -6,7 +7,7 @@ import { futureRegularDates } from "../lib/regular-lesson-dates.mjs";
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const [datesSource, materializer, zoomSync, appRoute] = await Promise.all([
   read("lib/regular-lesson-dates.mjs"), read("lib/regular-lesson-materialization.ts"),
-  read("lib/zoom-class-sync.ts"), read("app/api/app/route.ts"),
+  read("lib/zoom-class-sync.ts"), appRouteSource(),
 ]);
 const lifecycle = await read("lib/zoom-class-lifecycle.mjs");
 

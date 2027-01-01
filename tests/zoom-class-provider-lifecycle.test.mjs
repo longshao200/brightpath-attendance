@@ -1,3 +1,4 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -7,7 +8,7 @@ import { validateZoomWeeklyMeeting, zoomWeeklyRecurrence } from "../lib/zoom-rec
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("non-Zoom creation skips the provider while a Zoom Class requests one recurring meeting", async () => {
-  const [route, sync, api] = await Promise.all([read("app/api/app/route.ts"), read("lib/zoom-class-sync.ts"), read("lib/zoom-api.ts")]);
+  const [route, sync, api] = await Promise.all([appRouteSource(), read("lib/zoom-class-sync.ts"), read("lib/zoom-api.ts")]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
   // An Import is scheduled through the same slot sync as Add Class (QA 2026-12-24).
   assert.match(add, /const zoomSync = hasV2ZoomSlots\s*\?\s*await reconcileZoomClassSlots/);
@@ -51,7 +52,7 @@ test("provider verification rejects a 2xx response that only exposes one occurre
 });
 
 test("explicit exact-ID reconciliation records provider deletion without deleting the Class", async () => {
-  const [sync, route] = await Promise.all([read("lib/zoom-class-sync.ts"), read("app/api/app/route.ts")]);
+  const [sync, route] = await Promise.all([read("lib/zoom-class-sync.ts"), appRouteSource()]);
   assert.match(sync, /verifiedMeeting\(providerAccountKey, token, Number\(existing\.zoom_meeting_id\), classRow\)/);
   assert.match(sync, /reconciliation_state='PROVIDER_MISSING'/);
   assert.doesNotMatch(sync.slice(sync.indexOf("export async function inspectZoomClassMeeting"), sync.indexOf("export async function reconcileZoomClassMeeting")), /DELETE FROM classes|DELETE FROM attendance/);
@@ -75,7 +76,7 @@ test("provider mapping is written after creation and existing identity prevents 
 });
 
 test("provider failures preserve BrightPath writes and expose retry status", async () => {
-  const [route, page] = await Promise.all([read("app/api/app/route.ts"), read("app/page.tsx")]);
+  const [route, page] = await Promise.all([appRouteSource(), homePageSource()]);
   const add = route.slice(route.indexOf('case "add_class"'), route.indexOf('case "edit_class"'));
   assert.ok(add.indexOf("INSERT INTO classes") < add.indexOf("const zoomSync = hasV2ZoomSlots"));
   assert.match(route, /case "retry_zoom_class_setup"/);
@@ -86,7 +87,7 @@ test("provider failures preserve BrightPath writes and expose retry status", asy
 });
 
 test("edit updates one mapped meeting and failure does not revert the Class", async () => {
-  const route = await read("app/api/app/route.ts");
+  const route = await appRouteSource();
   const edit = route.slice(route.indexOf('case "edit_class"'), route.indexOf('case "retry_zoom_class_setup"'));
   assert.ok(edit.indexOf("UPDATE classes SET") < edit.indexOf("safeReconcileZoomClassMeeting"));
   assert.doesNotMatch(edit, /createZoomMeeting/);
@@ -94,7 +95,7 @@ test("edit updates one mapped meeting and failure does not revert the Class", as
 });
 
 test("archive and permanent remove preserve providers while restore verifies original series", async () => {
-  const route = await read("app/api/app/route.ts");
+  const route = await appRouteSource();
   const archive = route.slice(route.indexOf('case "remove_class"'), route.indexOf('case "restore_class"'));
   const restore = route.slice(route.indexOf('case "restore_class"'), route.indexOf('case "permanent_delete_class"'));
   const remove = route.slice(route.indexOf('case "permanent_delete_class"'), route.indexOf('case "enrol_student"'));
@@ -118,7 +119,7 @@ test("Zoom Schedule uses database subject for regular, extra, replacement and pe
 });
 
 test("normal application and Zoom Schedule reads never reconcile every provider meeting", async () => {
-  const [schedule, appRoute] = await Promise.all([read("app/api/zoom-schedule/route.ts"), read("app/api/app/route.ts")]);
+  const [schedule, appRoute] = await Promise.all([read("app/api/zoom-schedule/route.ts"), appRouteSource()]);
   const scheduleRead = schedule.slice(schedule.indexOf("export async function GET"), schedule.indexOf("export async function POST"));
   assert.doesNotMatch(scheduleRead, /getZoomMeeting|inspectZoomClassMeeting/);
   assert.match(schedule, /body\.action === "meeting_link"[\s\S]*getZoomMeeting\(account, token, Number\(resource\.zoom_meeting_id\)\)/);
@@ -143,7 +144,7 @@ test("Extra and Replacement approval remains lesson-level and does not create re
 });
 
 test("Create Class from Zoom links the imported meeting without creating a duplicate provider meeting", async () => {
-  const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), read("app/api/app/route.ts")]);
+  const [ui, route] = await Promise.all([read("components/zoom-import.tsx"), appRouteSource()]);
   assert.match(ui, /importSource:/);
   assert.match(route, /const importingExistingZoomMeeting = usesImportedMeeting/);
   assert.match(route, /const importWrites = importingExistingZoomMeeting/);

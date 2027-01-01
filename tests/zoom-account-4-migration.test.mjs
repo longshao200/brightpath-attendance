@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
@@ -42,7 +43,7 @@ test('registry: Account 4 is "Zoom Account 2" and the legacy Account 2 stays a s
 });
 
 test('Class Detail Zoom line shows the account label, never the internal key', async () => {
-  const page = await read('app/page.tsx');
+  const page = await homePageSource();
   const expression = page.match(/>Zoom · \{WEEKDAYS\[Number\(slot\.weekday\)\]\} · \{([^{}]+)\}/)?.[1];
   assert.ok(expression);
   const show = mapping => new Function('mapping', 'zoomProviderAccountLabel', `return ${expression}`)(mapping, zoomProviderAccountLabel);

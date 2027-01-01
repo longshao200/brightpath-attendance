@@ -1,3 +1,4 @@
+import { appRouteSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -45,7 +46,7 @@ test("schema and normal Class save scope imported provider mappings by account",
   const [sqlite, postgres, route] = await Promise.all([
     read("drizzle/0008_zoom_provider_account_identity.sql"),
     read("drizzle-postgres/0012_zoom_provider_account_identity.sql"),
-    read("app/api/app/route.ts"),
+    appRouteSource(),
   ]);
   for (const migration of [sqlite, postgres]) {
     assert.match(migration, /provider_account_key/);

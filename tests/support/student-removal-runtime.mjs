@@ -1,10 +1,11 @@
+import { appRouteSource } from './app-source.mjs';
 import { readFile } from 'node:fs/promises';
 import { removalFixture } from './teacher-removal-runtime.mjs';
 import { compile } from './route-runtime.mjs';
 const strip = source => source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 const source = await readFile(new URL('../../lib/student-bulk-removal.ts', import.meta.url), 'utf8');
 const operationSource = await readFile(new URL('../../lib/student-bulk-operations.ts', import.meta.url), 'utf8');
-const route = await readFile(new URL('../../app/api/app/route.ts', import.meta.url), 'utf8');
+const route = await appRouteSource();
 export const operation = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 export async function studentFixture(t, postgres=false) {
   const h=await removalFixture(t,postgres);

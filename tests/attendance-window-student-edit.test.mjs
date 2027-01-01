@@ -1,10 +1,11 @@
+import { appRouteSource, homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const appApi = await readFile(new URL("../app/api/app/route.ts", import.meta.url), "utf8");
+const appApi = await appRouteSource();
 const qrApi = await readFile(new URL("../app/api/qr/route.ts", import.meta.url), "utf8");
-const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const page = await homePageSource();
 
 test("QR uses the full effective lesson window", () => {
   assert.doesNotMatch(appApi, /timeMinutes\(startTime\) - 60/);

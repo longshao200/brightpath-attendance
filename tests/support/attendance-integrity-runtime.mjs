@@ -1,3 +1,4 @@
+import { appRouteSource } from './app-source.mjs';
 import {zoomMeetingJoinUrl} from '../../lib/zoom-schedule-projection.mjs';
 import * as classFeedback from '../../lib/class-lifecycle-feedback.mjs';
 import { DatabaseSync } from 'node:sqlite';
@@ -6,7 +7,7 @@ import { compile, required, teacher } from './route-runtime.mjs';
 import { normalizePlatform } from '../../lib/platform.mjs';
 
 const qrMigration = await readFile(new URL('../../drizzle/0019_lesson_qr_credentials.sql', import.meta.url), 'utf8') + '\n' + await readFile(new URL('../../drizzle/0022_qr_effective_lesson.sql', import.meta.url), 'utf8') + '\n' + await readFile(new URL('../../drizzle/0025_qr_manual_activation.sql', import.meta.url), 'utf8') + '\n' + await readFile(new URL('../../drizzle/0026_attendance_all_marked_grace.sql', import.meta.url), 'utf8') + '\n' + await readFile(new URL('../../drizzle/0037_lesson_recordings.sql', import.meta.url), 'utf8');
-export const route = await readFile(new URL('../../app/api/app/route.ts', import.meta.url), 'utf8');
+export const route = await appRouteSource();
 const restoredSource=(await readFile(new URL('../../lib/zoom-restore-provider.ts',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const recoverySource = await readFile(new URL('../../lib/recovery.ts', import.meta.url), 'utf8');
 export const between = (source, first, last) => source.slice(source.indexOf(first), source.indexOf(last, source.indexOf(first)));

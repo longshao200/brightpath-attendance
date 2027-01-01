@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -7,7 +8,7 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const [component, route, page, regularSync] = await Promise.all([
   read("components/zoom-schedule.tsx"),
   read("app/api/zoom-schedule/route.ts"),
-  read("app/page.tsx"),
+  homePageSource(),
   read("lib/zoom-class-sync.ts"),
 ]);
 

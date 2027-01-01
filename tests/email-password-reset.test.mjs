@@ -1,3 +1,4 @@
+import { homePageSource } from './support/app-source.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -5,7 +6,7 @@ import test from "node:test";
 const requestApi = await readFile(new URL("../app/api/auth/forgot-password/route.ts", import.meta.url), "utf8");
 const resetApi = await readFile(new URL("../app/api/auth/reset-password/route.ts", import.meta.url), "utf8");
 const mailer = await readFile(new URL("../lib/password-reset-email.ts", import.meta.url), "utf8");
-const loginPage = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+const loginPage = await homePageSource();
 const resetPage = await readFile(new URL("../app/reset-password/page.tsx", import.meta.url), "utf8");
 const migration = await readFile(new URL("../drizzle-postgres/0002_low_the_enforcers.sql", import.meta.url), "utf8");
 

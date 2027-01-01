@@ -1,6 +1,6 @@
+import { sourceOf } from './support/app-source.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
 import { component, hooks, elements, primitives, text } from './support/component-runtime.mjs';
 import { compile } from './support/route-runtime.mjs';
 import { zoomRepairFixture } from './support/zoom-repair-runtime.mjs';
@@ -15,7 +15,7 @@ import * as zoomAccounts from '../lib/zoom-provider-accounts.mjs';
 import { malaysiaLessonTiming } from '../lib/lesson-time.ts';
 import { lessonIdentity } from '../lib/lesson-identity.mjs';
 import { classTeacherStyle, TEACHER_LABEL_FALLBACK } from '../lib/teacher-label-colors.ts';
-const [raw,page] = await Promise.all(['components/zoom-schedule.tsx','app/page.tsx'].map(name=>readFile(new URL(`../${name}`,import.meta.url),'utf8')));
+const [raw,page] = await Promise.all(['components/zoom-schedule.tsx','app/page.tsx'].map(sourceOf));
 const source=raw.replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 
 function ui(h, initialContext, enabled=true) {
