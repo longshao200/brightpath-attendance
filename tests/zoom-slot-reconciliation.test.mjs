@@ -1333,7 +1333,7 @@ test("two Extras borrow the last two lessons, and follow an earlier End Date tog
 
 // Owner decision 2026-12-26: Permanent Remove puts Zoom back to the Weekly Schedule, so Import reads a plain class.
 const recoverySource = await readFile(new URL("../lib/recovery.ts", import.meta.url), "utf8");
-const removal = async h => {
+const removal = async (h, classId = "qa-fixed") => {
   for (const column of ["deleted_by_role TEXT","expires_at TEXT","calendar_cleanup_status TEXT","restored_at TEXT"])
     await h.exec(`ALTER TABLE recovery_snapshots ADD COLUMN ${column}`).catch(() => undefined);
   const recovery = compile(strip(recoverySource),h.routeDeps,"return {createClassRecoverySnapshot,restoreSnapshot,markDeleteFailed};");
@@ -1345,7 +1345,7 @@ const removal = async h => {
     const response = await route.POST(new Request("https://qa.local/api",{method:"POST",headers:{cookie:h.cookies["qa-admin"],"content-type":"application/json",origin:"https://qa.local"},body:JSON.stringify(body)}));
     return {status:response.status,body:await response.json()};
   };
-  return {remove:() => post(app,{action:"permanent_delete_class",classId:"qa-fixed"}),add:draft => post(app,draft),recover:snapshotId => post(center,{action:"restore",snapshotId})};
+  return {remove:() => post(app,{action:"permanent_delete_class",classId}),add:draft => post(app,draft),recover:snapshotId => post(center,{action:"restore",snapshotId})};
 };
 const classStatus = async h => (await h.exec("SELECT status FROM classes WHERE id='qa-fixed'")).results[0].status;
 const markers = async h => (await h.exec("SELECT id FROM audit_logs WHERE action='ZOOM_WEEKLY_RESET'")).results.length;
@@ -1461,4 +1461,76 @@ test("Recovery after Permanent Remove puts the Extra back and takes the cancelle
   await saveRows(k,{"qa-wed":{endDate:later}});
   assert.equal(k.at(later,"14:00").length,1);
   assert.equal(k.at(k.targetDate,"17:00").length,1);
+});
+
+// A Start Date moved earlier with the same End Date: the last lesson does not
+// change, so the series must also be updated for a lesson that is new.
+test("an earlier Start Date needs a series PATCH; a lesson taken off Zoom does not", () => {
+  const later = {...tue,start_date:"2026-12-29"}, rows = tuesdays.slice(1).map(date => [date,"16:30"]);
+  const first = planSharedMeeting(zoom(rows,"3"),owner,[later],mon), state = saved(first,{whole:true});
+  assert.equal(planSharedMeeting(zoom(rows,"3"),owner,[later],mon,state).needsPatch,false);
+  const earlier = planSharedMeeting(zoom(rows,"3"),owner,[tue],mon,state);
+  assert.equal(earlier.needsPatch,true);
+  assert.deepEqual([earlier.through,earlier.input.startTime,earlier.input.recurrence.endTimes],[first.through,"2026-12-22T16:30:00",10]);
+  assert.equal(planSharedMeeting(zoom(rows.filter((_,i) => i !== 2),"3"),owner,[later],mon,state).needsPatch,false,"a cancelled day is not new");
+  assert.equal(planSharedMeeting(zoom(tuesdays.map(date => [date,"16:30"]),"3"),owner,[tue],mon,state).needsPatch,false,"Zoom already holds the earlier day");
+});
+
+async function importedClass(t, postgres) {
+  const h = await zoomRepairFixture(t,postgres), account = "ZOOM_ACCOUNT_1", meetingId = "9494", day = h.deps.addDays;
+  const start = day(h.today,15), endDate = day(start,7*9), weekday = new Date(start+"T00:00:00Z").getUTCDay();
+  h.meetings.set(`${account}:${meetingId}`,{...structuredClone(h.meetings.get("ZOOM_ACCOUNT_1:5151")),id:Number(meetingId),topic:"Old Zoom name",
+    start_time:`${start}T14:00:00+08:00`,duration:120,recurrence:{type:2,repeat_interval:1,weekly_days:String(weekday+1),end_times:10},
+    occurrences:Array.from({length:10},(_,i)=>({occurrence_id:"early-"+i,start_time:day(start,7*i)+"T14:00:00+08:00",duration:120,status:"available"}))});
+  const meeting = h.meetings.get(`${account}:${meetingId}`);
+  const draft = startDate => {
+    const made = constructZoomClassPrefill({providerAccountKey:account,meetingId,hostId:"qa-host",topic:meeting.topic,detectedSubject:"Math",
+      weeklySchedules:[{weekday,startDate:start,startTime:"14:00",endTime:"16:00"}]},() => crypto.randomUUID());
+    return {action:"add_class",...made,mutationId:crypto.randomUUID(),name:"QA Early",teacherIds:["qa-junwei"],startDate,calendarSyncEnabled:false,
+      weeklySlots:[{...made.weeklySlots[0],startDate,endDate,teacherIds:["qa-junwei"]}]};
+  };
+  const onZoom = () => meeting.occurrences.filter(row => row.status !== "deleted").map(row => localDate(row.start_time)).sort();
+  const patches = () => h.calls.filter(call => call.method === "PATCH" && call.path === `/v2/meetings/${meetingId}` && !call.query).length;
+  const first = draft(start), created = await h.call("qa-admin","app",first);
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  h.calls.length = 0;
+  return {h, start, earlier:day(start,-7), endDate, draft, onZoom, patches, classId:created.body.id, slot:first.weeklySlots[0]};
+}
+const weeklyUntil = (from, until) => weekly(from,60).filter(date => date <= until);
+
+for (const postgres of [false,true]) test(`Edit Class: an earlier Start Date puts the new lesson on the same meeting, a cancelled one stays off (${postgres ? "PostgreSQL" : "SQLite"})`, async t => {
+  const k = await importedClass(t,postgres), {h} = k, cancelled = h.deps.addDays(k.start,14);
+  await h.exec("DELETE FROM lesson_instances WHERE class_id=? AND lesson_date=?",[k.classId,cancelled]);
+  await h.exec("INSERT INTO lesson_instances(id,class_id,class_slot_id,teacher_id,type,status,lesson_date,start_time,end_time,calendar_sync_enabled)VALUES('qa-early-cancelled',?,?,'qa-junwei','REGULAR','CANCELLED',?,'14:00','16:00',0)",[k.classId,k.slot.id,cancelled]);
+  const meeting = h.meetings.get("ZOOM_ACCOUNT_1:9494");
+  meeting.occurrences = meeting.occurrences.filter(row => localDate(row.start_time) !== cancelled);
+  const save = async () => {
+    h.calls.length = 0;
+    const edited = await h.call("qa-admin","app",{action:"edit_class",classId:k.classId,name:"QA Early",subject:"Math",teacherIds:["qa-junwei"],startDate:k.earlier,startTime:"14:00",endTime:"16:00",calendarSyncEnabled:false,
+      weeklySlots:[{...k.slot,startDate:k.earlier}]});
+    assert.equal(edited.status,200,JSON.stringify(edited.body));
+    const synced = await h.call("qa-admin","app",{action:"sync_saved_class_zoom",classId:k.classId,changedZoomSlotIds:edited.body.changedZoomSlotIds});
+    assert.equal(synced.status,200,JSON.stringify(synced.body));
+  };
+  await save();
+  assert.equal(k.patches(),1);
+  assert.equal(posts(h).length,0);
+  const expected = weeklyUntil(k.earlier,k.endDate).filter(date => date !== cancelled);
+  assert.deepEqual(k.onZoom(),expected);
+  // Saving the same schedule again sends nothing to Zoom.
+  await save();
+  assert.equal(h.calls.filter(call => call.method !== "GET").length,0);
+  assert.deepEqual(k.onZoom(),expected);
+});
+
+for (const postgres of [false,true]) test(`Permanent Remove, then Import the same meeting with an earlier Start Date: the new lesson is on Zoom (${postgres ? "PostgreSQL" : "SQLite"})`, async t => {
+  const k = await importedClass(t,postgres), {h} = k, {remove} = await removal(h,k.classId);
+  const removed = await remove();
+  assert.equal(removed.status,200,JSON.stringify(removed.body));
+  h.calls.length = 0;
+  const again = await h.call("qa-admin","app",k.draft(k.earlier));
+  assert.equal(again.status,201,JSON.stringify(again.body));
+  assert.equal(k.patches(),1);
+  assert.equal(posts(h).length,0);
+  assert.deepEqual(k.onZoom(),weeklyUntil(k.earlier,k.endDate));
 });

@@ -1,5 +1,5 @@
 // Run from the repository root: node docs/qa/zoom-start-date-earlier/repro.mjs
-// Made-up data, no network. Today it prints needsPatch: false; the fix must make it true.
+// Made-up data, no network. Before the fix the second line said false; now it says true.
 import { planSharedMeeting } from "../../../lib/zoom-shared-meeting.mjs";
 const now = Date.parse("2026-12-21T12:00:00+08:00");
 const mapping = { zoom_meeting_id: "8300", zoom_host_id: "host", class_slot_id: "fri" };

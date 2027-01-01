@@ -1,6 +1,8 @@
 # Moving a Start Date earlier does not add the lesson on Zoom
 
-Status: bug confirmed with a fake Zoom, not fixed. Checked on main `9fd62db` on 2027-01-01. Not tried on real Zoom.
+Status: found on main `9fd62db` on 2027-01-01 and fixed in the same pull request. Tested with a fake Zoom only. Staging and real Zoom: NOT RUN.
+
+The diagram, results and cause below describe the code before the fix.
 
 ![The Start Date moves from 8 Jan to 1 Jan, the check misses it, and Zoom has no 1 Jan lesson](diagram.png)
 
@@ -33,25 +35,35 @@ Moving the Start Date later and then back works, because the deleted day is save
 
 The saved state is the `ZOOM_OCCURRENCE_OVERRIDE` row, keyed by Zoom account and meeting ID. In the re-import test the new Class was still planned as if the meeting had been synced before.
 
-## Reproduce
+The Edit Class page normally sets a new End Date when the Start Date changes, and a new last lesson does update Zoom. The bug appears when the End Date ends up the same as before.
+
+## Fix
+
+`planSharedMeeting` now also asks for a series PATCH when a planned lesson was not in the last saved rows and Zoom does not hold it. It updates the same meeting and never creates one.
+
+- A cancelled lesson was in the saved rows, so it is not treated as new. When the series is updated for another reason, the existing step removes the cancelled day from Zoom again.
+- Saving the same schedule again sends nothing to Zoom.
+
+Example with made-up data:
 
 ```bash
 node docs/qa/zoom-start-date-earlier/repro.mjs
 ```
 
-The second line prints `false`. It should be `true`.
+The second line printed `false` before the fix and prints `true` now.
 
-## For the fix
-
-- With a saved state, a lesson that should run but is not on Zoom needs a series PATCH of the same meeting. Never create a new meeting.
-- Lessons missing on purpose must not trigger it on every save: lessons cancelled in BrightPath, lessons a Replacement took over, and days lent to an Extra. After a PATCH, cancelled days must be removed from Zoom again, as `reconcileSharedMeeting` does now.
-- A save that changes nothing must still send nothing to Zoom.
-- Comparing the first planned date with the first saved date is not enough on its own, because the first saved date falls into the past as weeks go by.
-- Add tests for both failing rows above, in SQLite and PostgreSQL, and for a cancelled lesson that stays off Zoom. Update the Zoom weekly meeting row in `docs/qa/change-impact-map.md`.
+Tests are in `tests/zoom-slot-reconciliation.test.mjs`: the planner, Edit Class with a cancelled lesson, and Permanent Remove followed by Import. The last two run on SQLite and PostgreSQL. All five fail on the old code.
 
 QA families: CLS, LES, TIM, RF, ZM.
 
-## Outside this bug
+## Staging check after deployment
 
-- Classes that already miss lessons on Zoom are not repaired by the fix. They need a separate check.
+1. On a test Class with a weekly Zoom meeting, cancel one later lesson.
+2. Move the Start Date one week earlier and set the End Date back to what it was. Save.
+3. Zoom must show the new first lesson under the same Meeting ID, without the cancelled one.
+4. Cancel the new lesson in BrightPath. It must be accepted.
+
+## Not covered
+
+- Classes that already miss lessons on Zoom are not repaired. They need a separate check.
 - Whether Cancel should work in BrightPath when Zoom has no such lesson is an open owner decision.
