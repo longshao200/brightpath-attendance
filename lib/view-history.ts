@@ -19,13 +19,19 @@ export function viewAddress(view: string, location: { pathname: string; search: 
   return view === "dashboard" ? base : `${base}#${view}`;
 }
 
+const OPEN_DIALOG = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
+export const openDialogCount = () => document.querySelectorAll(OPEN_DIALOG).length;
+/** Closes the top dialog exactly like Escape. */
+export const closeTopDialog = () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); };
+
 /**
  * Keeps browser Back, Forward and refresh on the right screen. `allowed` is the same list the
- * sidebar shows for this account; the server still checks every permission.
+ * sidebar shows for this account; the server still checks every permission. `intercept` lets a page
+ * opened over a screen answer Back and Forward first; it returns true when it has.
  */
-export function useViewHistory<View extends string>({ view, home, allowed, ready, onRestore }: { view: View; home: View; allowed: readonly View[]; ready: boolean; onRestore: (view: View) => void }) {
-  const latest = useRef({ view, home, allowed, onRestore });
-  useEffect(() => { latest.current = { view, home, allowed, onRestore }; });
+export function useViewHistory<View extends string>({ view, home, allowed, ready, onRestore, intercept }: { view: View; home: View; allowed: readonly View[]; ready: boolean; onRestore: (view: View) => void; intercept?: () => boolean }) {
+  const latest = useRef({ view, home, allowed, onRestore, intercept });
+  useEffect(() => { latest.current = { view, home, allowed, onRestore, intercept }; });
   const shown = useRef<View | null>(null);
 
   useEffect(() => {
@@ -48,11 +54,12 @@ export function useViewHistory<View extends string>({ view, home, allowed, ready
     if (!ready) return;
     const restore = () => {
       const current = latest.current;
+      if (current.intercept?.()) return;
       // Back closes an open dialog first, exactly like Escape, and stays on the same screen.
-      if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) {
+      if (openDialogCount()) {
         const here = viewAddress(current.view, window.location);
         if (here) window.history.pushState({}, "", here);
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        closeTopDialog();
         return;
       }
       if (window.location.pathname.startsWith("/reports")) return; // Reports restores its own address.

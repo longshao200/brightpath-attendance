@@ -66,6 +66,9 @@ Then raised by hand: `tests/zoom-lifecycle-v3.test.mjs` from 54/54 to 63/63 and 
 `tests/class-edit-save-sync-runtime.test.mjs` was then raised by hand from 9/9 to 11/11 (Edit Class cleans up old Google events with a date PostgreSQL accepts), measured locally with Linux Node: all pass, no skips; no rebalance or other count/skip changes.
 `tests/zoom-migration-center.test.mjs` (29/29) was then removed from shard 0 with the temporary Zoom Migration Center (owner decision 2026-12-31), and `tests/zoom-cross-account-migration.test.mjs` raised by hand from 19/19 to 24/24 for the shared-engine checks kept from it, measured locally with Linux Node 22: all pass, no skips; no rebalance or other count/skip changes.
 `tests/zoom-slot-lines.test.mjs` (9/9) was then added by hand to shard 0 for one Class Detail line per Zoom Meeting ID, measured locally with Linux Node 22: all pass, no skips; no rebalance or other count/skip changes.
+`tests/qr-live-navigation.test.mjs` was then raised by hand from 2/2 to 6/6 (Download QR opens over Class Detail and returns without reloading the website), measured locally with Linux Node 22: all pass, no skips; no rebalance or other count/skip changes.
+`tests/qr-live-navigation.test.mjs` was raised from 6 to 8 expected tests for abandoned navigation and pending QR writes; full CI validation is required.
+`tests/qr-live-navigation.test.mjs` was then raised by hand from 8/8 to 10/10 (browser Back closes only the confirmation; Forward reopens Download QR inside the app), measured locally with Linux Node 24: all pass, no skips; no rebalance or other count/skip changes.
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
 

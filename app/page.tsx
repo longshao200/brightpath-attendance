@@ -1,6 +1,7 @@
 
 "use client";
 /* eslint-disable @next/next/no-img-element, react-hooks/refs */
+import QrDownloadView from "@/components/qr-download-view";
 import { OnlineUsers, StaffActivityTracker } from "@/components/online-users";
 import { ForegroundActivityTracker, TeacherLastAccess } from "@/components/account-activity";
 import { ApplicationSidebar, MobileTabBar } from "@/components/application-sidebar";
@@ -11,7 +12,7 @@ import { QrExpirySettings } from "@/components/qr-expiry-settings";
 import { AdminZoomLogins, TeacherZoomLogins } from "@/components/zoom-account-logins";
 import { qrWindow } from "@/lib/lesson-qr-window";
 import { useSessionPresence } from "@/lib/session-presence";
-import { useViewHistory } from "@/lib/view-history";
+import { closeTopDialog, openDialogCount, useViewHistory } from "@/lib/view-history";
 import { StudentBulkList, type StudentBulkExecutor } from "@/components/student-bulk-list";
 import { runStudentBulk, applyStudentBatch, studentBulkAuthorityRequest, assertStudentRemovalUnreserved, savedPermanentRemovalRuns, studentBulkVerificationBlocked } from "@/lib/student-bulk-client.mjs";
 import { attendanceReportType, effectiveAttendanceLesson } from "@/lib/monthly-attendance.mjs";
@@ -99,7 +100,9 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   }, [user?.role]);
   const [mobileNav, setMobileNav] = useState(false);
   // Back, Forward and refresh follow the same screens the sidebar offers this account.
+  const qrTraverse = useRef<(() => boolean) | null>(null);
   useViewHistory<View>({
+    intercept: () => qrTraverse.current?.() ?? false,
     view, home: "dashboard", ready: Boolean(user && data?.user),
     allowed: (Object.keys(labels) as View[]).filter((id) => (!["teachers", "recovery"].includes(id) || user?.role === "MAIN_ADMIN") && (id !== "zoom" || user?.role === "MAIN_ADMIN" || Boolean(user?.zoomSchedulingEnabled))),
     onRestore: (id) => { setMobileNav(false); setReturnClassId(null); setHistoryContextClassId(null); if (id === "history") clearHistoryFilters(); setView(id); },
@@ -168,6 +171,14 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
   const [signInError, setSignInError] = useState("");
   const hasAuthenticated = useRef(false);
   const dataVersion = useRef(0);
+  // Download QR opens over Class Detail, so returning never reloads the website.
+  const [qrDownloadClassId, setQrDownloadClassId] = useState<string | null>(null);
+  const qrDownloadOpen = useRef<string | null>(null);
+  const qrDownloadVisit = useRef(0);
+  const qrDownloadSession = useRef<Record<string, unknown> | null>(null);
+  const qrPendingChanges = useRef(new Map<string, number>());
+  const qrRefreshGeneration = useRef(new Map<string, number>());
+  const [classRefresh, setClassRefresh] = useState<Record<string, "loading" | "failed">>({});
   const loadSequence = useRef(0);
   const loadRequests = useRef(new Map<string, Promise<Data | false | undefined>>());
   const updateContext = useRef({ data, activeSession });
@@ -305,6 +316,87 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     },0);
     return () => window.clearTimeout(timer);
   },[data]);
+  // Reads data newer than any QR change. A read replaced by a live update is read again.
+  const loadLatest = useCallback(async () => {
+    let result = await load(++dataVersion.current);
+    for (let attempt = 0; result === undefined && attempt < 4; attempt++) result = await load(dataVersion.current);
+    return result || null;
+  }, [load]);
+  const refreshReturnedClass = useCallback(async (classId: string) => {
+    const generation = (qrRefreshGeneration.current.get(classId) ?? 0) + 1;
+    qrRefreshGeneration.current.set(classId, generation);
+    setClassRefresh(current => ({ ...current, [classId]: "loading" }));
+    // A read before a pending QR write settles cannot unlock the lesson actions.
+    // Its completion will start a fresh read even if the QR view has unmounted.
+    if (qrPendingChanges.current.has(classId)) return;
+    const latest = await loadLatest();
+    if (qrRefreshGeneration.current.get(classId) !== generation || qrPendingChanges.current.has(classId)) return;
+    setClassRefresh(current => {
+      if (!latest) return { ...current, [classId]: "failed" };
+      const next = { ...current };
+      delete next[classId];
+      return next;
+    });
+  }, [loadLatest]);
+  function qrChangeStarted(classId: string) {
+    qrPendingChanges.current.set(classId, (qrPendingChanges.current.get(classId) ?? 0) + 1);
+    qrRefreshGeneration.current.set(classId, (qrRefreshGeneration.current.get(classId) ?? 0) + 1);
+    setClassRefresh(current => ({ ...current, [classId]: "loading" }));
+  }
+  function qrChangeFinished(classId: string) {
+    const remaining = (qrPendingChanges.current.get(classId) ?? 1) - 1;
+    if (remaining > 0) { qrPendingChanges.current.set(classId, remaining); return; }
+    qrPendingChanges.current.delete(classId);
+    if (qrDownloadOpen.current !== classId) void refreshReturnedClass(classId);
+  }
+  // Same page address, so the router keeps the app mounted on Back and Forward.
+  const qrDownloadAddress = (classId: string) => `/?qrDownload=${encodeURIComponent(classId)}${window.location.hash}`;
+  const showQrDownload = useCallback((classId: string) => {
+    ++qrDownloadVisit.current;
+    qrDownloadOpen.current = classId;
+    qrDownloadSession.current = null;
+    setQrDownloadClassId(classId);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, []);
+  useEffect(() => {
+    // Every Back and Forward: one Back leaves one layer, and Forward reopens the page.
+    qrTraverse.current = () => {
+      const open = qrDownloadOpen.current;
+      const target = new URLSearchParams(window.location.search).get("qrDownload");
+      if (open && openDialogCount()) {
+        // Close only the confirmation; the page, its selection and page number stay.
+        qrDownloadSession.current = null;
+        window.history.pushState({ qrDownload: true }, "", qrDownloadAddress(open));
+        closeTopDialog();
+        return true;
+      }
+      if (open && !target) {
+        const session = qrDownloadSession.current;
+        qrDownloadOpen.current = null;
+        qrDownloadSession.current = null;
+        ++qrDownloadVisit.current;
+        setQrDownloadClassId(null);
+        if (session) {
+          setReturnClassId(null);
+          setSelectedClass(null);
+          setActiveSession(session);
+          setView("attendance");
+        } else void refreshReturnedClass(open);
+        return false; // The address may also name another screen.
+      }
+      if (!target) return false;
+      // A form open above Class Detail closes first, by the normal Back rule.
+      if (openDialogCount() > (selectedClass ? 1 : 0)) { window.history.back(); return true; }
+      return reopenQrDownload(target);
+    };
+  });
+  useEffect(() => {
+    // Refresh while Download QR is open.
+    const target = new URLSearchParams(window.location.search).get("qrDownload");
+    if (!data || !target || qrDownloadOpen.current) return;
+    const timer = window.setTimeout(() => reopenQrDownload(target), 0);
+    return () => window.clearTimeout(timer);
+  });
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const result = params.get("calendar");
@@ -352,7 +444,48 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
     setReturnClassId(null);
     if (classRow) setSelectedClass(classRow);
   }
+  function openQrDownload(classId: string) {
+    showQrDownload(classId);
+    window.history.pushState({ qrDownload: true }, "", qrDownloadAddress(classId));
+  }
+  function reopenQrDownload(classId: string) {
+    const row = data?.classes.find((item) => String(item.id) === classId);
+    if (!row) { window.history.replaceState({}, "", `/${window.location.hash}`); return false; }
+    setSelectedClass(row);
+    showQrDownload(classId);
+    return true;
+  }
+  function leaveQrDownload() {
+    if (window.history.state?.qrDownload) return window.history.back();
+    // Opened from a pasted address: there is no earlier screen of this app to go back to.
+    window.history.replaceState({}, "", `/${window.location.hash}`);
+    qrTraverse.current?.();
+  }
+  async function continueFromQrDownload(lessonId: string) {
+    const classId = qrDownloadOpen.current;
+    if (!classId) return;
+    const visit = qrDownloadVisit.current;
+    const generation = qrRefreshGeneration.current.get(classId);
+    const latest = await loadLatest();
+    // Back and even reopening the same class invalidate the original request.
+    if (qrDownloadVisit.current !== visit || qrDownloadOpen.current !== classId) return;
+    if (!latest) throw new Error("Unable to open Live Attendance. Please try again.");
+    const session = latest.sessions.find((row) => String(row.class_id) === classId && String(row.lesson_instance_id) === lessonId && row.status === "OPEN");
+    if (!session) throw new Error("Attendance for this lesson is no longer open.");
+    if (!qrPendingChanges.current.has(classId) && qrRefreshGeneration.current.get(classId) === generation) {
+      // Continue already completed the fresh read; do not leave a hidden loading lock behind.
+      setClassRefresh(current => {
+        if (!current[classId]) return current;
+        const next = { ...current };
+        delete next[classId];
+        return next;
+      });
+    }
+    qrDownloadSession.current = session;
+    leaveQrDownload();
+  }
   function openClassDetail(classRow: Record<string, unknown>) {
+    setQrDownloadClassId(null);
     setHistoryContextClassId(null);
     setReturnClassId(null);
     setSelectedClass(classRow);
@@ -895,6 +1028,14 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         }}
       />
     );
+  if (qrDownloadClassId && String(selectedClass?.id) === qrDownloadClassId)
+    return <QrDownloadView
+      classId={qrDownloadClassId}
+      onBack={leaveQrDownload}
+      onContinue={continueFromQrDownload}
+      onChanging={() => qrChangeStarted(qrDownloadClassId)}
+      onChanged={() => qrChangeFinished(qrDownloadClassId)}
+    />;
   const nav: { id: View; icon: typeof Users; admin?: boolean }[] = [
     { id: "dashboard", icon: LayoutDashboard },
     { id: "timetable", icon: CalendarDays },
@@ -1491,6 +1632,9 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
         <ClassDetail
           onBulk={handleStudentBulk}
           classRow={selectedClass}
+          refreshState={classRefresh[String(selectedClass.id)]}
+          retryRefresh={() => void refreshReturnedClass(String(selectedClass.id))}
+          openQrDownload={() => openQrDownload(String(selectedClass.id))}
           teacherDisplay={teacherDisplay}
           teacherColor={teacherColorFor(selectedClass.teacher_id)}
           data={data}
