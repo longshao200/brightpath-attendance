@@ -707,11 +707,14 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
       case "remove_class": {
         const classId = required(body.classId, "Class");
         const classRow = await ensureClassLifecycleAccess(user, classId);
-        // Class lifecycle is local. Provider mappings and receipts remain truthful.
         const newlyRemoved = classRow.status === "ACTIVE";
         if (newlyRemoved) {
+          // Like Permanent Remove: a borrowed or replaced lesson goes back to its weekly time on Zoom first
+          // (same meeting ID). Restore puts the Extras and Replacements on Zoom again.
+          if (!(await resetZoomToWeeklySchedule(classId, user.id)).ok) return Response.json({ error: "Zoom could not be updated. The Class was not archived. Try again.", code: "ZOOM_RESET_INCOMPLETE", classMutationCommitted: false }, { status: 502 });
           try { await db.prepare("UPDATE classes SET status='ARCHIVED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(classId).run(); }
-          catch { return Response.json({error:"The local Archive could not be confirmed. Check the Class state before retrying; Zoom was not changed.",code:"CLASS_ARCHIVE_COMMIT_UNCONFIRMED"},{status:503}); }
+          // Only a Class that is still active gets its Extras and Replacements back on Zoom.
+          catch { await resumeZoomAfterReset(classId, user.id); return Response.json({error:"The local Archive could not be confirmed. Check the Class state before retrying.",code:"CLASS_ARCHIVE_COMMIT_UNCONFIRMED"},{status:503}); }
         }
         const mappedLessons = await db.prepare(`SELECT li.id FROM lesson_instances li
           JOIN lesson_calendar_links l ON l.lesson_instance_id=li.id AND l.provider='GOOGLE'
@@ -743,7 +746,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
             return Response.json({error:"The local Restore could not be confirmed. No Zoom resource was changed. Check the Class state before retrying.",code:rolledBack?'ZOOM_RESTORE_SAVE_FAILED':'ZOOM_RESTORE_SAVE_UNCONFIRMED',...(rolledBack?{classMutationCommitted:false}:{})},{status:503});
           }
         } else if (!alreadyActive) await db.batch([db.prepare("UPDATE classes SET status='ACTIVE', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('REMOVED','ARCHIVED')").bind(classId), retireAutoArchiveStatement(db,classId)]);
-        // Only a Class recovered from Permanent Remove has Zoom changes to put back.
+        // Archive and Permanent Remove put Zoom back to the Weekly Schedule: undo that for coming lessons.
         await resumeZoomAfterReset(classId, user.id);
         try {
           // Archived Classes are excluded from the rolling materializer. Rebuild

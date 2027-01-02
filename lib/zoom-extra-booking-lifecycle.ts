@@ -656,11 +656,12 @@ export async function verifyRecurringExtraProvider(db: ApplicationDatabase, iden
 export async function processApprovedZoomExtras(
   db: ApplicationDatabase,
   published: (result: NonNullable<Awaited<ReturnType<typeof processExtraZoomBooking>>>) => Promise<void>,
-  notifyReview?: (bookingId: string, regular: string) => Promise<void>,
+  notifyReview?: (bookingId: string, regular: string, className: string) => Promise<void>,
 ) {
-  // Drain existing loans first. Read only active receipts.
+  // Drain existing loans first. Read only active receipts. An archived Class waits: Archive already put its
+  // lessons back on Zoom, and a Restore continues from what Zoom shows.
   const loans = await db.prepare(`SELECT a.account_id,a.metadata FROM zoom_booking_requests b
-    JOIN audit_logs a ON a.id='zoom-extra-move:'||b.id
+    JOIN audit_logs a ON a.id='zoom-extra-move:'||b.id JOIN classes c ON c.id=b.class_id AND c.status='ACTIVE'
     WHERE b.lesson_type='EXTRA' AND b.provider_meeting_kind='RECURRING' AND a.action='ZOOM_EXTRA_LOAN'`).all<Row>();
   for (const row of loans.results) {
     try {
@@ -670,10 +671,11 @@ export async function processApprovedZoomExtras(
     }
   }
   if (notifyReview) {
-    const reviews = await db.prepare("SELECT a.metadata FROM zoom_booking_requests b JOIN audit_logs a ON a.id='zoom-extra-move:'||b.id WHERE b.lesson_type='EXTRA' AND a.action='ZOOM_EXTRA_REVIEW'").all<Row>();
+    const reviews = await db.prepare("SELECT a.metadata,c.name FROM zoom_booking_requests b JOIN audit_logs a ON a.id='zoom-extra-move:'||b.id JOIN classes c ON c.id=b.class_id AND c.status='ACTIVE' WHERE b.lesson_type='EXTRA' AND a.action='ZOOM_EXTRA_REVIEW'").all<Row>();
     for (const row of reviews.results) {
       const state: Receipt = JSON.parse(String(row.metadata));
-      await notifyReview(state.bookingId, localStamp(state.before)).catch(() => console.warn('zoom_extra_review_notice_failed'));
+      if (regularOver(state)) continue;
+      await notifyReview(state.bookingId, readableStamp(state.before), String(row.name)).catch(() => console.warn('zoom_extra_review_notice_failed'));
     }
   }
   // The earliest Extra gets the first eligible source. A request whose date is long past and that never
@@ -711,6 +713,14 @@ function assertDestinationFree(data: Awaited<ReturnType<typeof meeting>>, target
     && Date.parse(row.start_time) === Date.parse(target.startTime))) {
     return blocked('Another occurrence occupies the destination. Check the Zoom series.');
   }
+}
+
+/** Archive puts a borrowed lesson back itself. After a Restore the loan may still be open although Zoom shows the
+ * Regular at its own time: then there is nothing to move. Returns that occurrence's ID, or null. */
+function returnedOccurrence(data: ProviderMeeting, move: ReturnMove, now: number) {
+  if (move.resource.meetingType === 2 || activeAt(data, move.resource, move.after) !== 1) return null;
+  if (endOf(move.before) > now && activeAt(data, move.resource, move.before)) return null;
+  return captureZoomOccurrence(data, move.resource, move.after, '').occurrenceId;
 }
 
 // A losing CAS must roll back the whole batch, including claims and the V3 pointer.
@@ -861,10 +871,18 @@ async function processReturn(db: ApplicationDatabase, initial: Receipt, actor: s
         move = retry;
       }
     }
+    let first = move.phase === 'PREPARED' ? await meeting(move.resource) : null;
+    const home = first && returnedOccurrence(first, move, now);
+    if (home && await returnEligible(db, state)) {
+      state = await save(db, state, { ...state, loan: { ...state.loan!, retryBaseline: undefined,
+        restore: { ...move, phase: 'VERIFIED', verifiedOccurrenceId: home } } });
+      return await publishReturn(db, state, actor);
+    }
     let beforePatch = move.phase === 'PREPARED', moved = false;
     await runZoomOccurrenceV3(move, {
       get: async (resource: Resource) => {
-        const data = moved ? await settledMeeting(resource, move.before, move.after) : await meeting(resource);
+        const data = moved ? await settledMeeting(resource, move.before, move.after) : first ?? await meeting(resource);
+        first = null;
         if (beforePatch) {
           if (!same({topic:data.topic,timezone:data.timezone,recurrence:data.recurrence}, state.parent)) {
             return blocked('Zoom parent changed while the occurrence was on loan.');
@@ -927,22 +945,12 @@ export async function returnCancelledExtraLoan(db: ApplicationDatabase, lessonId
   await processReturn(db, state, String(row.account_id));
 }
 
-const localStamp = (value: Schedule) => value.startTime.slice(0, 16).replace('T', ' ');
+/** The Malaysia time as people read it: 2 Jan 2027, 12:30 pm. */
+const readableStamp = (value: Schedule) => {
+  const [year, month, day] = value.startTime.slice(0, 10).split('-').map(Number), hour = Number(value.startTime.slice(11, 13));
+  const name = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month - 1];
+  return `${day} ${name} ${year}, ${hour % 12 || 12}:${value.startTime.slice(14, 16)} ${hour < 12 ? 'am' : 'pm'}`;
+};
 
-// The route only exposes these fields to Main Admin. Never return a provider receipt or join URL.
-export async function extraLoanNotices(db: ApplicationDatabase) {
-  const rows = await db.prepare(`SELECT a.metadata,c.name FROM audit_logs a
-    JOIN zoom_booking_requests b ON a.id='zoom-extra-move:'||b.id JOIN classes c ON c.id=b.class_id
-    WHERE b.lesson_type='EXTRA' AND a.action IN ('ZOOM_EXTRA_LOAN','ZOOM_EXTRA_REVIEW') ORDER BY a.action DESC,b.lesson_date,b.start_time`).all<Row>();
-  // Routine lending and a return that Zoom has not confirmed yet are handled automatically and stay off the
-  // screen. Only a loan that needs a person is listed: one under review, or a return that had to be sent again.
-  const needsPerson = (loan: Loan) => loan.status === 'NEEDS_REVIEW' || (Boolean(loan.warning) && (loan.attempt ?? 1) >= 2);
-  return rows.results.filter(row => needsPerson((JSON.parse(String(row.metadata)) as Receipt).loan!)).map(row => {
-    const state: Receipt = JSON.parse(String(row.metadata));
-    const loan = state.loan!;
-    const message = loan.status === 'NEEDS_REVIEW' ? 'Check the original Zoom meeting before class. ' + loan.warning
-      : loan.warning ?? (loan.status === 'BORROWING' ? 'Waiting for Zoom verification.' : 'Zoom occurrence lent to Extra. Automatic return pending.');
-    return { bookingId: state.bookingId, className: row.name, regular: localStamp(state.before),
-      extra: localStamp(state.after), message, warning: Boolean(loan.warning) };
-  });
-}
+/** Once the Regular is over, nobody can correct its Zoom time any more. */
+const regularOver = (state: Receipt) => endOf(state.before) <= Date.now();

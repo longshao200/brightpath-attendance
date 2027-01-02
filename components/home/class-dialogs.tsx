@@ -116,7 +116,7 @@ export function RemoveClassDialog({ classRow, submit, close }: { classRow: Recor
         <AlertDialogHeader>
           <div className="mb-2 grid size-12 place-items-center rounded-xl bg-amber-50 text-amber-700"><Archive className="size-6" /></div>
           <AlertDialogTitle>Archive Class?</AlertDialogTitle>
-          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />Future lessons will be archived; Attendance History is kept. Zoom meetings and schedules stay unchanged.</AlertDialogDescription>
+          <AlertDialogDescription className="leading-6"><strong>{String(classRow.name)}</strong><br />Future lessons will be archived; Attendance History is kept. The Zoom meeting is kept, and any Extra or Replacement on it goes back to the weekly time.</AlertDialogDescription>
         </AlertDialogHeader>
         {openSessions > 0 && <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-900">OPEN Attendance is kept.</div>}
         {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}

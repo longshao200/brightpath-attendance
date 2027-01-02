@@ -643,18 +643,18 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
   }
 }
 
-/** Saved before Permanent Remove changes Zoom; the next reconcile of the same
+/** Saved before Archive or Permanent Remove changes Zoom; the next reconcile of the same
  * Class puts its Extras, Replacements and cancelled days back and removes it. */
 const RESET_ACTION = "ZOOM_WEEKLY_RESET";
 const resetKey = (classId: unknown, account: string, meetingId: string) => `zoom-weekly-reset:${String(classId)}:${account}:${meetingId}`;
 const RESET_READS = 4, RESET_WAIT_MS = 1500;
 
-/** Permanent Remove, before anything is deleted: puts each weekly Zoom meeting
+/** Archive and Permanent Remove, before anything is saved or deleted: puts each weekly Zoom meeting
  * of the Class back to its Weekly Schedule, so Import from Zoom reads it as a
  * plain class. The same meeting ID; never a new or a deleted meeting. BrightPath's
  * own lessons are not changed. A meeting that is gone, belongs to another host or
  * is not weekly has nothing to put back. When Zoom fails, what was changed is
- * undone as far as possible and `ok` is false: the Class must not be deleted. */
+ * undone as far as possible and `ok` is false: the Class must not be archived or deleted. */
 export async function resetZoomToWeeklySchedule(classId: string, actorId: string): Promise<{ ok: boolean }> {
   const db = getDb();
   try {
@@ -734,7 +734,7 @@ async function resetWeeklyMeeting(classId: string, mapping: Row, members: Row[],
   }
 }
 
-/** The Class stays after all (Permanent Remove did not go through) or is back
+/** The Class stays after all (Archive or Permanent Remove did not go through) or is back
  * (Recovery, Restore): puts its Extras, Replacements and cancelled days on Zoom
  * again. Nothing happens for a Class whose Zoom meeting was not reset. */
 export async function resumeZoomAfterReset(classId: string, actorId: string): Promise<{ ok: boolean }> {
