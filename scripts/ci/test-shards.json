@@ -2,8 +2,8 @@
   "sourceSha": "e10d617721ff4ca16cdc4e4d77ce2b8bcfcff8bc",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    975273.24752,
-    978686.7582959997
+    1001725.7420559999,
+    1000479.4835859997
   ],
   "timingsMs": {
     "tests/zoom-restore-native-time.test.mjs": 109398.78901,
@@ -301,7 +301,10 @@
     "tests/view-history-navigation.test.mjs": 120,
     "tests/zoom-slot-lines.test.mjs": 7156.356025,
     "tests/extra-approval-background.test.mjs": 6009.106283,
-    "tests/teacher-row-icon-actions.test.mjs": 45.418791
+    "tests/teacher-row-icon-actions.test.mjs": 45.418791,
+    "tests/zoom-replacement-link-host.test.mjs": 26452.494536,
+    "tests/zoom-restore-class-meeting.test.mjs": 21707.547711,
+    "tests/zoom-slot-reference.test.mjs": 85.177579
   },
   "shards": [
     [
@@ -437,6 +440,7 @@
       "tests/zoom-regular-soft-cancel.test.mjs",
       "tests/zoom-repair-reconciliation.test.mjs",
       "tests/zoom-replacement-components-runtime.test.mjs",
+      "tests/zoom-replacement-link-host.test.mjs",
       "tests/zoom-reschedule-draft.test.mjs",
       "tests/zoom-restore-native-time.test.mjs",
       "tests/zoom-schedule-formatters.test.mjs",
@@ -445,12 +449,12 @@
       "tests/zoom-schedule-read-performance.test.mjs",
       "tests/zoom-schedule-read-races-runtime.test.mjs",
       "tests/zoom-scheduling-board.test.mjs",
+      "tests/zoom-slot-lines.test.mjs",
       "tests/zoom-slot-series-expiry.test.mjs",
       "tests/zoom-soft-restore-qr.test.mjs",
       "tests/zoom-two-account-identity.test.mjs",
       "tests/zoom-two-account-phase2-phase3.test.mjs",
-      "tests/zoom-ux-cleanup.test.mjs",
-      "tests/zoom-slot-lines.test.mjs"
+      "tests/zoom-ux-cleanup.test.mjs"
     ],
     [
       "tests/account-theme-runtime.test.mjs",
@@ -459,11 +463,14 @@
       "tests/attendance-auto-finalize.test.mjs",
       "tests/attendance-correction-provenance.test.mjs",
       "tests/attendance-integrity-recovery.test.mjs",
+      "tests/attendance-removal-workflow.test.mjs",
+      "tests/attendance-removal.test.mjs",
       "tests/attendance-window-student-edit.test.mjs",
       "tests/booking-schema-diagnostic-runtime.test.mjs",
       "tests/calendar-lifecycle-restore.test.mjs",
       "tests/calendar-remaining-blockers-runtime.test.mjs",
       "tests/cancelled-lesson-display.test.mjs",
+      "tests/centre-calendar.test.mjs",
       "tests/centre-timetable-behavior.test.mjs",
       "tests/class-card-weekly-schedule.test.mjs",
       "tests/class-detail-layout.test.mjs",
@@ -475,11 +482,13 @@
       "tests/class-remove-permanent-delete.test.mjs",
       "tests/class-student-list-month-runtime.test.mjs",
       "tests/class-teacher-filter.test.mjs",
+      "tests/class-teacher-order.test.mjs",
       "tests/cross-midnight-lesson-time.test.mjs",
       "tests/dashboard-attendance-occurrence.test.mjs",
       "tests/dashboard-qr-window.test.mjs",
       "tests/email-password-reset.test.mjs",
       "tests/export-file-button-runtime.test.mjs",
+      "tests/extra-approval-background.test.mjs",
       "tests/final-product-polish.test.mjs",
       "tests/google-calendar-oauth.test.mjs",
       "tests/google-calendar-restore-runtime.test.mjs",
@@ -487,6 +496,7 @@
       "tests/historical-removal-notice.test.mjs",
       "tests/legacy-permanent-remove-verification.test.mjs",
       "tests/lesson-card-meta-runtime.test.mjs",
+      "tests/lesson-recordings.test.mjs",
       "tests/lesson-restore-display-freshness.test.mjs",
       "tests/lifecycle-calendar-recovery.test.mjs",
       "tests/live-attendance-timezone-sync.test.mjs",
@@ -564,8 +574,10 @@
       "tests/weekly-slot-end-date.test.mjs",
       "tests/zoom-access-name-replacement-runtime.test.mjs",
       "tests/zoom-account-2-old-hidden.test.mjs",
+      "tests/zoom-account-logins.test.mjs",
       "tests/zoom-approval-email.test.mjs",
       "tests/zoom-booking-email.test.mjs",
+      "tests/zoom-class-leaves-and-returns.test.mjs",
       "tests/zoom-class-provider-lifecycle.test.mjs",
       "tests/zoom-class-restore-postgres.test.mjs",
       "tests/zoom-connectivity-runner.test.mjs",
@@ -574,6 +586,7 @@
       "tests/zoom-host-routing.test.mjs",
       "tests/zoom-import-duplicate-provider.test.mjs",
       "tests/zoom-import-interaction-performance.test.mjs",
+      "tests/zoom-import-mixed-schedules.test.mjs",
       "tests/zoom-import-series-redesign.test.mjs",
       "tests/zoom-import-with-edit-code.test.mjs",
       "tests/zoom-lesson-detail-merge.test.mjs",
@@ -591,21 +604,14 @@
       "tests/zoom-replacement-original-cleanup.test.mjs",
       "tests/zoom-replacement-source-selection.test.mjs",
       "tests/zoom-request-role-regression.test.mjs",
+      "tests/zoom-restore-class-meeting.test.mjs",
       "tests/zoom-restore-ledger-postgres.test.mjs",
       "tests/zoom-retest-mapping-runtime.test.mjs",
       "tests/zoom-schedule-lesson-actions.test.mjs",
       "tests/zoom-schedule-performance-regression.test.mjs",
-      "tests/zoom-slot-reconciliation.test.mjs",
-      "tests/class-teacher-order.test.mjs",
       "tests/zoom-schedule-smooth-cancel.test.mjs",
-      "tests/centre-calendar.test.mjs",
-      "tests/zoom-account-logins.test.mjs",
-      "tests/lesson-recordings.test.mjs",
-      "tests/attendance-removal.test.mjs",
-      "tests/attendance-removal-workflow.test.mjs",
-      "tests/zoom-import-mixed-schedules.test.mjs",
-      "tests/zoom-class-leaves-and-returns.test.mjs",
-      "tests/extra-approval-background.test.mjs"
+      "tests/zoom-slot-reconciliation.test.mjs",
+      "tests/zoom-slot-reference.test.mjs"
     ]
   ]
 }
