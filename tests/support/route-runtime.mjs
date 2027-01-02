@@ -71,7 +71,7 @@ export function compile(source, dependencies = {}, result = '') {
   }
 
   if(source!==v3HelperSource&&(dependencies.getDb||dependencies.db)&&/zoomV3LessonAction|bookSameAccountZoomV3|zoomLifecycleStatus|createZoomSoftReplacement|removeZoomSoftReplacement|zoomSoftReplacementFor/.test(source)&&!dependencies.zoomV3LessonAction){
-    const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence, locateZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,zoomRegularSoftAction,bookSameAccountZoomV3,withCrossAccountZoomV3,zoomLifecycleStatus,createZoomSoftReplacement,removeZoomSoftReplacement,zoomSoftReplacementFor,zoomOccurrenceTimeBusy};');
+    const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence, locateZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,zoomRegularSoftAction,restoreRegularFromClassMeeting,bookSameAccountZoomV3,withCrossAccountZoomV3,zoomLifecycleStatus,createZoomSoftReplacement,removeZoomSoftReplacement,zoomSoftReplacementFor,zoomOccurrenceTimeBusy};');
     dependencies={...helpers,...dependencies};
   }
 

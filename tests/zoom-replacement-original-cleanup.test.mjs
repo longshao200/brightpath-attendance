@@ -88,8 +88,7 @@ for(const change of ['mapping','Attendance','slot','source'])test(`${change} cha
 for(const account of ['ZOOM_ACCOUNT_1','ZOOM_ACCOUNT_4'])for(const approval of [false,true])test(`${account} ${approval?'approval':'direct'} replaces an owned restored one-off without touching the series`,async t=>{
  const f=await setup(t,{account,source:'imported'}),{h}=f;
  assert.equal((await h.legacyCancel(f.originalId)).status,200);
- const restored=await h.call('qa-admin','app',{action:'restore_lesson',classId:f.classId,occurrenceId:f.originalId});assert.equal(restored.status,200,JSON.stringify(restored));
- const oneOffId=restored.body.reactivatedOccurrence.zoom_meeting_id,parent=structuredClone(h.meetings.get(`${account}:${f.meetingId}`));
+ const oneOffId=(await h.legacyRestore(f.originalId)).zoomMeetingId,parent=structuredClone(h.meetings.get(`${account}:${f.meetingId}`));
  h.calls.length=0;const booked=await book(f,approval);assert.equal(booked.body.status,'BOOKED',JSON.stringify(booked));assert.equal(posts(h).length,1);
  assert.deepEqual(deletes(h).map(c=>[c.account,c.path,c.query]),[[account,`/v2/meetings/${oneOffId}`,'']]);assert.equal(h.meetings.has(`${account}:${oneOffId}`),false);assert.deepEqual(h.meetings.get(`${account}:${f.meetingId}`),parent);
  const cancelled=await h.call('qa-admin','app',{action:'cancel_lesson',classId:f.classId,occurrenceId:booked.body.lessonId,lessonDate:f.body.lessonDate});assert.equal(cancelled.body.originalRestoreStatus,'RESTORED',JSON.stringify(cancelled));assert.equal(posts(h).length,2);assert.notEqual(cancelled.body.reactivatedOccurrence.zoom_meeting_id,oneOffId);assert.deepEqual(h.meetings.get(`${account}:${f.meetingId}`),parent);

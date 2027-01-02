@@ -53,10 +53,9 @@ for(const status of ['OPEN','CLOSED'])test(`Attendance ${status} blocks Soft Can
  await h.exec('INSERT INTO attendance_sessions(id,class_id,teacher_id,lesson_instance_id,status,qr_token_hash,qr_access_code,expires_at,lesson_note)VALUES(?,?,?,?,?,?,?,?,?)',[crypto.randomUUID(),f.source.class_id,f.source.teacher_id,f.id,status,crypto.randomUUID(),crypto.randomUUID(),'2099-01-01T00:00:00Z','Preserve Note']);
  const before=await h.exec('SELECT * FROM attendance_sessions');assert.equal((await f.cancel()).status,409);assert.equal((await row(h,f.id)).status,'ACTIVE');assert.deepEqual(await h.exec('SELECT * FROM attendance_sessions'),before);assert.deepEqual(writes(h),[]);
 });
-for(const v3 of [false,true])test(`historically deleted Regular retains verified fresh recovery (V3=${v3})`,async t=>{
+for(const v3 of [false,true])test(`historically deleted Regular stays cancelled and no new meeting is created (V3=${v3})`,async t=>{
  const f=await setup(t,false,'ZOOM_ACCOUNT_1',v3),{h}=f;await h.exec("UPDATE lesson_instances SET status='CANCELLED' WHERE id=?",[f.id]);await h.exec('UPDATE class_weekly_slots SET weekday=? WHERE id=?',[new Date(h.date+'T00:00:00Z').getUTCDay(),f.source.class_slot_id]);f.meeting.occurrences.shift();
- const restored=await f.restore();assert.equal(restored.status,200,JSON.stringify(restored));assert.notEqual(restored.body.reactivatedOccurrence.zoom_meeting_id,'5151');assert.equal(writes(h).filter(c=>c.method==='POST').length,1);assert.ok(f.meeting.occurrences.every(o=>o.occurrence_id==='sibling'));
- const fresh=restored.body.reactivatedOccurrence.zoom_meeting_id;assert.equal((await f.cancel()).status,200);const reused=await f.restore();assert.equal(reused.status,200,JSON.stringify(reused));assert.equal(reused.body.providerMeetingId,fresh);assert.deepEqual(writes(h).map(c=>c.method),['POST']);
+ const restored=await f.restore();assert.equal(restored.status,409,JSON.stringify(restored));assert.match(restored.body.error,/no lesson on .* no new Zoom meeting was created/);assert.equal((await row(h,f.id)).status,'CANCELLED');assert.deepEqual(writes(h),[]);
 });
 for(const action of ['cancel_lesson','restore_lesson'])test(`${action} publishes team refresh scopes without reload`,async t=>{
  const f=await setup(t),{h}=f;if(action==='restore_lesson')assert.equal((await f.cancel()).status,200);

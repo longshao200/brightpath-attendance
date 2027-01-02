@@ -1,6 +1,6 @@
 import { orderUpdate } from "@/lib/class-teacher-order";
 import { retireAutoArchiveStatement } from "@/lib/class-auto-archive";
-import { createZoomSoftReplacement, removeZoomSoftReplacement, zoomSoftReplacementFor, zoomV3LessonAction, zoomRegularSoftAction } from "@/lib/zoom-lifecycle-v3";
+import { createZoomSoftReplacement, removeZoomSoftReplacement, zoomSoftReplacementFor, zoomV3LessonAction, zoomRegularSoftAction, restoreRegularFromClassMeeting } from "@/lib/zoom-lifecycle-v3";
 import { activateLessonQr, deactivateLessonQr, resetLessonQr } from "@/lib/qr-reset";
 import { zoomImportOwnershipSelect, zoomImportDisposition } from "@/lib/zoom-import.mjs";
 import { zoomWeeklyRuleError } from "@/lib/zoom-weekly-rule.mjs";
@@ -1516,6 +1516,18 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           if (occurrence.type==='REGULAR'&&(!schedule || String(occurrence.lesson_date) < String(schedule.start_date) || (schedule.end_date && String(occurrence.lesson_date) > String(schedule.end_date).slice(0,10)) || weekdayFromCalendarDate(String(occurrence.lesson_date)) !== Number(schedule.weekday)
             || String(schedule.start_time).slice(0,5) !== String(occurrence.start_time).slice(0,5) || String(schedule.end_time).slice(0,5) !== String(occurrence.end_time).slice(0,5)
             || malaysiaLessonTiming(String(occurrence.lesson_date),String(occurrence.start_time),String(occurrence.end_time)).ended)) return Response.json({error:"This cancelled occurrence no longer matches an eligible future Zoom schedule.",code:"ZOOM_RESTORE_SCHEDULE_MISMATCH"},{status:409});
+          if (occurrence.type==='REGULAR'&&!replacementRecovery&&occurrence.status!=='REPLACED') {
+            // No saved Zoom record: use the Class's own meeting, never a new one.
+            try {
+              const reuse=restoreRegularFromClassMeeting(occurrence,body,user.id,()=>lessonActionAuthorized(user,classId,[occurrenceId]));
+              if(typeof waitUntil==='function')waitUntil(reuse.then(()=>undefined,()=>undefined));
+              const restored=await reuse;
+              if(restored){deferLifecycleCalendarSync([occurrenceId],"restore_lesson");return Response.json(restored);}
+            } catch(error) {
+              const blocked=error instanceof Error&&"code" in error&&(error as {code:unknown}).code==="ZOOM_V3_BLOCKED";
+              return Response.json({error:blocked?(error as Error).message:"Zoom could not be checked. The lesson stays cancelled and no new Zoom meeting was created; retry Restore.",code:blocked?"ZOOM_SOFT_RESTORE_BLOCKED":"ZOOM_OCCURRENCE_RESTORE_FAILED"},{status:blocked?409:502});
+            }
+          }
           const work=restoreZoomClassOccurrence(classId,String(occurrence.lesson_date),String(occurrence.start_time),text(occurrence.class_slot_id)||undefined,String(occurrence.end_time),occurrenceId,user.id,replacementRecovery);
           if(typeof waitUntil==='function')waitUntil(work.then(()=>undefined,()=>undefined));
           const zoomRestore=await work;
