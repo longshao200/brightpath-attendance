@@ -7,7 +7,7 @@ import { shouldReconcileZoomSlot } from "../lib/zoom-slot-reconciliation.mjs";
 import { planSharedMeeting, verifySharedSeries, planOccurrenceWork, workWindow, deletedDates, partOver } from "../lib/zoom-shared-meeting.mjs";
 import { zoomRepairFixture } from "./support/zoom-repair-runtime.mjs";
 import { compile } from "./support/route-runtime.mjs";
-import { changedZoomRows, changeStartDate, fillZoomEndDates, zoomWeeklyRuleError } from "../lib/zoom-weekly-rule.mjs";
+import { weeklyDefaultEnd, changeWeeklyPlatform, changedZoomRows, changeStartDate, fillZoomEndDates, zoomWeeklyRuleError } from "../lib/zoom-weekly-rule.mjs";
 import { strip } from "./support/cross-account-runtime.mjs";
 import * as sharedMeeting from "../lib/zoom-shared-meeting.mjs";
 import { weeklySlotDuplicateError } from "../lib/weekly-slot-duplicates.mjs";
@@ -948,6 +948,37 @@ const ruleRow = (id, startDate, endDate = "", change = {}) => ({id,weekday:new D
   platformType:"ZOOM",providerAccountKey:"ZOOM_ACCOUNT_3",status:"ACTIVE",...change});
 const ruleToday = "2026-12-25";
 const endDates = rows => rows.map(row => row.endDate);
+
+test("weekly defaults count the first lesson on every platform", () => {
+  for (const platformType of ["OTHER", "MICROSOFT_TEAMS", "GOOGLE_MEET", "ZOOM"]) {
+    const row = ruleRow("sun", "2026-12-20", "", { platformType });
+    const [filled] = changeStartDate([row], row.id, row.startDate, "2026-12-20");
+    assert.equal(filled.endDate, "2027-11-28");
+    assert.equal(changeStartDate([filled], row.id, "2026-12-27", ruleToday)[0].endDate, "2027-12-05");
+  }
+  assert.equal(weeklyDefaultEnd(""), "");
+  assert.equal(weeklyDefaultEnd("2024-02-29"), "2025-02-06");
+});
+
+test("a shortened date survives platform switches, account selection and a subsequent save", () => {
+  for (const flags of [{ endDateAuto: false }, {}]) {
+    let rows = [ruleRow("sun", "2026-12-20", "2027-10-31", flags)];
+    for (const platform of ["MICROSOFT_TEAMS", "GOOGLE_MEET", "OTHER", "ZOOM"]) {
+      rows = changeWeeklyPlatform(rows, "sun", platform, ruleToday);
+      assert.equal(rows[0].endDate, "2027-10-31");
+    }
+    rows[0].providerAccountKey = "ZOOM_ACCOUNT_3";
+    assert.equal(fillZoomEndDates(rows, ["sun"], ruleToday)[0].endDate, "2027-10-31");
+    assert.equal(zoomWeeklyRuleError(rows, [], ruleToday), null);
+  }
+});
+
+test("a switched manual date over shared capacity is reported instead of silently truncated", () => {
+  const rows = changeWeeklyPlatform([ruleRow("sun", "2026-12-20", "2027-10-31", { platformType: "OTHER" }),
+    ruleRow("fri", ruleToday, "2027-05-28")], "sun", "ZOOM", ruleToday);
+  assert.equal(rows[0].endDate, "2027-10-31");
+  assert.match(zoomWeeklyRuleError(rows, [], ruleToday), /50 lessons/);
+});
 
 test("weekly rule: rows on one Zoom account may have different times, new or saved; the fifty lessons still count together", () => {
   const fri = ruleRow("fri","2026-12-25","2027-03-26"), sat = change => ruleRow("sat","2027-01-02","2027-03-27",change);

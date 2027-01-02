@@ -1,7 +1,7 @@
 "use client";
 
 import { weeklySlotDuplicateError } from "@/lib/weekly-slot-duplicates.mjs";
-import { fillZoomEndDates, zoomWeeklyRuleError } from "@/lib/zoom-weekly-rule.mjs";
+import { weeklyDefaultEnd, fillZoomEndDates, zoomWeeklyRuleError } from "@/lib/zoom-weekly-rule.mjs";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -18,7 +18,7 @@ export function RecordDialog({ kind, open, onClose, data, submit, initialClassId
   const defaults = getMalaysiaDefaults();
   const defaultTeacherIds = data.user.role === "TEACHER" && data.user.teacherId ? [data.user.teacherId] : [];
   const [classTeacherIds, setClassTeacherIds] = useState<string[]>(classPrefill?.teacherIds.length ? classPrefill.teacherIds : defaultTeacherIds);
-  const [classSlots, setClassSlots] = useState<WeeklySlotDraft[]>(classPrefill?.weeklySlots.length ? classPrefill.weeklySlots.map((slot) => ({ ...slot, assignmentMode: slot.assignmentMode ?? "FIXED", teacherIds: slot.assignmentMode === "TEAM" ? [] : slot.teacherIds.length ? slot.teacherIds : defaultTeacherIds })) : [{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(defaults.date), startDate: defaults.date, startTime: defaults.start, endTime: defaults.end, platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", assignmentMode: "FIXED", teacherIds: defaultTeacherIds }]);
+  const [classSlots, setClassSlots] = useState<WeeklySlotDraft[]>(classPrefill?.weeklySlots.length ? classPrefill.weeklySlots.map((slot) => ({ ...slot, assignmentMode: slot.assignmentMode ?? "FIXED", teacherIds: slot.assignmentMode === "TEAM" ? [] : slot.teacherIds.length ? slot.teacherIds : defaultTeacherIds })) : [{ id: crypto.randomUUID(), weekday: weekdayFromCalendarDate(defaults.date), startDate: defaults.date, endDate: weeklyDefaultEnd(defaults.date), endDateAuto: true, startTime: defaults.start, endTime: defaults.end, platformType: "OTHER", platformOtherName: "", providerAccountKey: "", status: "ACTIVE", assignmentMode: "FIXED", teacherIds: defaultTeacherIds }]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saveStage, setSaveStage] = useState("");
