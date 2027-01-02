@@ -133,6 +133,29 @@ test('legacy placeholder is display-only and a conflicting account cannot inheri
   assert.throws(()=>slotMeetingMatchSql('ws.id','unknown'));
 });
 
+test('Class Detail rejects a sibling direct ID but accepts an explicit shared reference', t => {
+  const {db,select} = mappingFixture(t);
+  const detail = () => select(slotMeetingJoinSql('ws.id','detail'),'zcm').find(row=>row.slot==='B');
+  assert.equal(detail().meeting,'5151');
+  db.exec("UPDATE class_slot_provider_mappings SET external_resource_id='slot:A' WHERE slot_id='A'");
+  db.exec("UPDATE class_slot_provider_mappings SET external_resource_id='5151' WHERE slot_id='B'");
+  assert.equal(detail().meeting,null);
+  assert.equal(select(slotMeetingJoinSql('ws.id','schedule')).find(row=>row.slot==='B').meeting,null);
+});
+
+test('Schedule distinguishes a disabled Zoom row from a missing legacy row for slots and saved lessons', t => {
+  const {db,select} = mappingFixture(t);
+  const schedule = () => select(slotMeetingJoinSql('ws.id','schedule')).find(row=>row.slot==='A').meeting;
+  const lesson = () => db.prepare(`SELECT m.zoom_meeting_id AS meeting FROM classes c
+    JOIN (SELECT 'A' AS class_slot_id) li ON 1=1
+    LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=li.class_slot_id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
+    ${slotMeetingJoinSql('li.class_slot_id','schedule')} WHERE c.id='c'`).get().meeting;
+  db.exec("UPDATE class_slot_provider_mappings SET status='DISABLED',provider_account_key='other' WHERE slot_id='A'");
+  assert.deepEqual([schedule(),lesson()],[null,null]);
+  db.exec("DELETE FROM class_slot_provider_mappings WHERE slot_id='A'");
+  assert.deepEqual([schedule(),lesson()],['5151','5151']);
+});
+
 test('Replacement source and Restore checks resolve the same shared slot on the requested account', t => {
   const {db} = mappingFixture(t);
   const sources = db.prepare(`SELECT source_m.provider_account_key AS account
