@@ -495,12 +495,17 @@ async function handlePost(request: Request) {
           ? await savedZoomReplacementHost(resource.id, account, meetingId)
           : resource.zoom_host_id;
         if (String(meeting.id) !== meetingId || (hostId && meeting.host_id !== hostId) || (zoomAccountRequiresHostIdentity(account) && !hostId)) {
+          console.warn("zoom_meeting_link_refused", { type, classId, occurrenceId, providerAccountKey: account, reason: hostId ? "meeting_or_host_changed" : "saved_host_missing" });
           return Response.json({ meetingUrl: null, status: "UNAVAILABLE" });
         }
         const meetingUrl = zoomMeetingJoinUrl(meeting.join_url);
         return Response.json({ meetingUrl, status: meetingUrl ? "AVAILABLE" : "UNAVAILABLE", ...(includePasscode && meetingUrl ? { passcode: "passcode" in provider ? provider.passcode : null } : {}) }, { headers: { "Cache-Control": "private, no-store" } });
       } catch (error) {
         if (error instanceof ZoomApiError && (error.status === 404 || error.zoomCode === 3001)) return Response.json({ meetingUrl: null, status: "UNAVAILABLE" });
+        // The reason goes to the log only; never the Join Link, passcode or host.
+        console.error("zoom_meeting_link_failed", { type, classId, occurrenceId, providerAccountKey: String(resource.provider_account_key),
+          reason: error instanceof ZoomApiError ? "zoom_api" : error instanceof Error && error.message === "zoom_booking_provider_identity_mismatch" ? "saved_host_missing" : error instanceof Error ? error.name : "unknown",
+          ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : {}) });
         return Response.json({ error: "Zoom could not verify a meeting link.", status: "FAILED" }, { status: 502 });
       }
     }
