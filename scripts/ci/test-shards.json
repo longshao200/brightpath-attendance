@@ -2,7 +2,7 @@
   "sourceSha": "e10d617721ff4ca16cdc4e4d77ce2b8bcfcff8bc",
   "measurement": "Node test:summary duration_ms, complete local control run",
   "estimatedMs": [
-    975227.828729,
+    975273.24752,
     978686.7582959997
   ],
   "timingsMs": {
@@ -300,7 +300,8 @@
     "tests/class-teacher-filter.test.mjs": 149.121924,
     "tests/view-history-navigation.test.mjs": 120,
     "tests/zoom-slot-lines.test.mjs": 7156.356025,
-    "tests/extra-approval-background.test.mjs": 6009.106283
+    "tests/extra-approval-background.test.mjs": 6009.106283,
+    "tests/teacher-row-icon-actions.test.mjs": 45.418791
   },
   "shards": [
     [
@@ -384,6 +385,7 @@
       "tests/teacher-password-reset.test.mjs",
       "tests/teacher-permanent-removal-runtime.test.mjs",
       "tests/teacher-resend-components-runtime.test.mjs",
+      "tests/teacher-row-icon-actions.test.mjs",
       "tests/teacher-scheduling-update.test.mjs",
       "tests/teacher-timetable.test.mjs",
       "tests/teacher-update-components-runtime.test.mjs",

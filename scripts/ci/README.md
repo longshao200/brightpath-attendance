@@ -15,7 +15,7 @@ Only the exact existing Windows-only helper skip is approved on Ubuntu.
 
 ## Inventory updates, including PR307
 
-The manifest covers all 298 files, including lesson Platform overrides, Student QR page revalidation,
+The manifest covers all 299 files, including lesson Platform overrides, Student QR page revalidation,
 `tests/qr-restart-download.test.mjs` for restarted-lesson downloads and
 `tests/zoom-cross-account-migration.test.mjs` (added by hand from a measured local run: 13/13, no skips; raised by hand to 18/18 for the migrated-Class recovery cases; raised by hand to 19/19 for the Issue #373 Teacher authorization cases),
 `tests/zoom-account-4-migration.test.mjs` (added by hand to shard 1 from a measured local run: 15/15, no skips),
@@ -69,6 +69,7 @@ Then raised by hand: `tests/zoom-lifecycle-v3.test.mjs` from 54/54 to 63/63 and 
 `tests/qr-live-navigation.test.mjs` was then raised by hand from 2/2 to 6/6 (Download QR opens over Class Detail and returns without reloading the website), measured locally with Linux Node 22: all pass, no skips; no rebalance or other count/skip changes.
 `tests/qr-live-navigation.test.mjs` was raised from 6 to 8 expected tests for abandoned navigation and pending QR writes; full CI validation is required.
 `tests/qr-live-navigation.test.mjs` was then raised by hand from 8/8 to 10/10 (browser Back closes only the confirmation; Forward reopens Download QR inside the app), measured locally with Linux Node 24: all pass, no skips; no rebalance or other count/skip changes.
+`tests/teacher-row-icon-actions.test.mjs` (3/3, 45 ms) was then added by hand to shard 0 for the icon-only Teacher row actions, measured locally: all pass, no skips; no rebalance or other count changed.
 fail inventory validation with regeneration guidance; no file can be silently
 omitted. Per-file expected counts also detect changes inside an existing file.
 

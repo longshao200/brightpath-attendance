@@ -21,7 +21,8 @@ import { zoomReplacementContext } from "@/lib/zoom-replacement-context.mjs";
 import { calendarLifecycleNotice } from "@/lib/calendar-lifecycle-feedback.mjs";
 import { completeSavedClassZoomSync, classSaveNotice, reconcileSavedClassRefresh } from "@/lib/class-save-feedback.mjs";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LoaderCircle, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
+import { AlertCircle, Archive, BarChart3, BookOpen, BookPlus, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleUserRound, ClipboardCheck, Copy, Eye, GraduationCap, History, KeyRound, LayoutDashboard, LoaderCircle, Mail, Menu, MoreVertical, Pencil, Plus, QrCode, RotateCcw, Search, Settings, Trash2, UserRoundPlus, Users, Video, XCircle } from "lucide-react";
+import { IconAction } from "@/components/icon-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -1361,34 +1362,22 @@ export default function Home({reportPage}:{reportPage?:'home'|'results'} = {}) {
                             </TableCell>
                             <TableCell data-label="Last Access (MYT)"><TeacherLastAccess teacherId={t.id} accountId={user.id}/></TableCell>
                             <TableCell>
-                              <div className="flex min-w-64 flex-wrap justify-end gap-1">
-                                <Button size="sm" variant="ghost" onClick={() => setSelectedTeacher(t)}>
-                                  <Eye /> View
-                                </Button>
-                                {t.status === "ACTIVE" && <Button size="sm" variant="ghost" aria-label={`Enter Teacher View for ${String(t.english_name)}`} onClick={() => void enterTeacherView(t)}><Eye /> Enter Teacher View</Button>}
-                                <Button size="sm" variant="ghost" aria-label="Edit teacher" onClick={() => setEditTeacher(t)}>
-                                  <Pencil /> Edit
-                                </Button>
+                              <div className="flex justify-end gap-1 max-sm:w-full max-sm:justify-between!">
+                                <IconAction label="View" target={String(t.english_name)} icon={<Eye />} onClick={() => setSelectedTeacher(t)} />
+                                {t.status === "ACTIVE" && <IconAction label="Enter Teacher View" target={String(t.english_name)} icon={<CircleUserRound />} onClick={() => void enterTeacherView(t)} />}
+                                <IconAction label="Edit" target={String(t.english_name)} icon={<Pencil />} onClick={() => setEditTeacher(t)} />
                                 {(t.status === "PENDING" || t.status === "PENDING_ACTIVATION") && (
-                                  <><Button size="sm" variant="ghost" className="text-sky-700" aria-label="Copy Activation Link" disabled={activationLinkBusy === String(t.id)} onClick={() => void copyActivationLink(t)}><Copy /> {activationLinkBusy === String(t.id) ? "Working…" : "Copy / Regenerate Link"}</Button></>
+                                  <IconAction label="Regenerate & Copy Activation Link" target={String(t.english_name)} icon={<Copy />} className="text-sky-700" busy={activationLinkBusy === String(t.id)} disabled={activationLinkBusy === String(t.id)} onClick={() => void copyActivationLink(t)} />
                                 )}
-                                {t.status !== "DISABLED" && <Button size="sm" variant="ghost" className="text-sky-700" disabled={Boolean(activationLinkBusy)} onClick={() => void resendActivationEmail(t)}>{activationLinkBusy === String(t.id) ? "Sending…" : "Resend Email"}</Button>}
-                                {t.status === "ACTIVE" && (
-                                  <Button size="sm" variant="ghost" className="text-sky-700" aria-label="Reset Password" disabled={passwordResetBusy === String(t.id)} onClick={() => void resetTeacherPassword(t)}>
-                                    <KeyRound /> {passwordResetBusy === String(t.id) ? "Creating…" : "Reset Password"}
-                                  </Button>
-                                )}
+                                {t.status !== "DISABLED" && <IconAction label="Resend Email" target={String(t.english_name)} icon={<Mail />} className="text-sky-700" busy={activationLinkBusy === String(t.id)} disabled={Boolean(activationLinkBusy)} onClick={() => void resendActivationEmail(t)} />}
+                                {t.status === "ACTIVE" && <IconAction label="Reset Password" target={String(t.english_name)} icon={<KeyRound />} className="text-sky-700" busy={passwordResetBusy === String(t.id)} disabled={passwordResetBusy === String(t.id)} onClick={() => void resetTeacherPassword(t)} />}
                                 {t.status === "DISABLED" ? (
                                   <>
-                                    <Button size="sm" variant="ghost" className="text-emerald-700" onClick={() => setTeacherActionTarget({ teacher: t, action: "restore" })}>
-                                      <RotateCcw /> Restore
-                                    </Button>
+                                    <IconAction label="Restore" target={String(t.english_name)} icon={<RotateCcw />} className="text-emerald-700" onClick={() => setTeacherActionTarget({ teacher: t, action: "restore" })} />
                                     <TeacherPermanentRemovalMenu teacher={t} role={user.role} onRemove={setDeleteTeacherTarget} />
                                   </>
                                 ) : (
-                                  <Button size="sm" variant="ghost" className="text-amber-700" aria-label="Remove Teacher" onClick={() => setTeacherActionTarget({ teacher: t, action: "remove" })}>
-                                    <Archive /> Remove
-                                  </Button>
+                                  <IconAction label="Remove" target={String(t.english_name)} icon={<Archive />} className="text-amber-700" onClick={() => setTeacherActionTarget({ teacher: t, action: "remove" })} />
                                 )}
                               </div>
                             </TableCell>
