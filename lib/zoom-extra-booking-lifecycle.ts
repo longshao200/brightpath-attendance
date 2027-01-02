@@ -7,7 +7,7 @@ import { loanRules, loanSources, matchingSlot, noReplacement, saveSource } from 
 import { getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, updateZoomMeeting, type ZoomProviderAccountKey } from '@/lib/zoom-api';
 import { lock as lockZoomV3Series, lockKey as zoomV3SeriesLockKey, zoomV3ExtraTimeBusy, zoomV3Schedule } from '@/lib/zoom-lifecycle-v3';
 import { validateZoomBookingInput } from '@/lib/zoom-scheduling.mjs';
-import { zoomSeriesReferenceSql } from "@/lib/zoom-slot-reference.mjs";
+import { classSlotMeetingsSql, indexSlotMeetings } from "@/lib/zoom-meeting-resolver.mjs";
 
 type Row = Record<string, unknown>;
 type Series = { slotId: string | null; account: ZoomProviderAccountKey; meetingId: string; hostId: string };
@@ -67,15 +67,6 @@ async function read<T>(db: ApplicationDatabase, id: string): Promise<T | null> {
   return row ? JSON.parse(String(row.metadata)) as T : null;
 }
 
-function slotMeetingRows(db: ApplicationDatabase, classId: string, slotId: string) {
-  return db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id
-    FROM class_slot_provider_mappings pm JOIN zoom_class_mappings m ON m.class_id=? AND m.provider_account_key=pm.provider_account_key
-    AND ((m.class_slot_id=pm.slot_id AND m.zoom_meeting_id=pm.external_resource_id)
-      OR ${zoomSeriesReferenceSql('pm.external_resource_id', 'm.zoom_meeting_id', 'pm.slot_id')})
-    WHERE pm.slot_id=? AND pm.provider='ZOOM' AND pm.status='ACTIVE' AND m.disposition='LINKED'`).bind(classId, slotId);
-}
-const slotMeeting = async (db: ApplicationDatabase, classId: string, slotId: string) => (await slotMeetingRows(db, classId, slotId).all<Row>()).results;
-
 // Several Zoom slots on one meeting: the Extra belongs to the slot of the lesson it borrows.
 async function lastLoanSlot(db: ApplicationDatabase, classId: string, account: string, slotIds: string[], target?: Row) {
   let after = -Infinity;
@@ -87,19 +78,20 @@ async function lastLoanSlot(db: ApplicationDatabase, classId: string, account: s
 }
 
 export async function resolveExtraZoomSeries(db: ApplicationDatabase, classId: string, selectedSlotId?: string, target?: Row): Promise<Series> {
-  // A named slot needs only these two reads, so they share one transaction.
-  const [{ results: slots }, selected] = await db.batch([
+  // Fetch the slot list and its meeting candidates in one batch regardless of slot count.
+  const [{ results: slots }, candidates] = await db.batch([
     db.prepare("SELECT id,platform_type FROM class_weekly_slots WHERE class_id=? AND status='ACTIVE' ORDER BY id").bind(classId),
-    ...(selectedSlotId ? [slotMeetingRows(db, classId, selectedSlotId)] : []),
+    db.prepare(classSlotMeetingsSql(Boolean(selectedSlotId))).bind(classId, ...(selectedSlotId ? [selectedSlotId] : [])),
   ]);
   const zoomSlots = slots.filter(slot => slot.platform_type === 'ZOOM' && (!selectedSlotId || slot.id === selectedSlotId));
   if (selectedSlotId ? zoomSlots.length !== 1 : slots.length > 0 && !zoomSlots.length) {
     return blocked('Select one active Zoom Weekly Slot for the Extra lesson.');
   }
+  const bySlot = indexSlotMeetings(candidates.results);
   let slotId = zoomSlots.length ? String(zoomSlots[0].id) : null;
   if (zoomSlots.length > 1) {
     const all = zoomSlots.map(slot => String(slot.id));
-    const meetings = await Promise.all(all.map(id => slotMeeting(db, classId, id)));
+    const meetings = all.map(id => bySlot.get(id) ?? []);
     // A Zoom slot with no linked meeting has nothing to lend, so it is left out; any two different meetings block.
     const ids = all.filter((_, index) => meetings[index].length > 0);
     const linked = meetings.filter(rows => rows.length > 0);
@@ -110,8 +102,8 @@ export async function resolveExtraZoomSeries(db: ApplicationDatabase, classId: s
     }
     slotId = ids.length === 1 ? ids[0] : await lastLoanSlot(db, classId, String(linked[0][0].provider_account_key), ids, target);
   }
-  const mappings = selected ? selected.results : slotId
-    ? await slotMeeting(db, classId, slotId)
+  const mappings = slotId
+    ? bySlot.get(slotId) ?? []
     : (await db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id FROM zoom_class_mappings m
         JOIN classes c ON c.id=m.class_id AND c.platform_type='ZOOM'
         WHERE m.class_id=? AND m.class_slot_id IS NULL AND m.disposition='LINKED'`).bind(classId).all<Row>()).results;

@@ -1,6 +1,6 @@
 import { lessonPlatformTypeSql } from "./lesson-platform.mjs";
 import { isZoomProviderAccountKey } from "./zoom-provider-accounts.mjs";
-import { zoomSeriesReferenceSql } from "./zoom-slot-reference.mjs";
+import { slotMeetingJoinSql } from "./zoom-meeting-resolver.mjs";
 
 // Recording links for finalized lessons.
 // Zoom lessons: after Finalize, BrightPath looks for the cloud recording of the
@@ -155,7 +155,7 @@ export async function findLessonZoomMeeting(db: RecordingDb, lesson: Row, projec
     const slot = await db.prepare(`SELECT pm.provider_account_key, m.zoom_meeting_id
       FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
       JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
-      JOIN zoom_class_mappings m ON m.class_id=c.id AND ((m.class_slot_id=ws.id AND pm.external_resource_id=m.zoom_meeting_id) OR ${zoomSeriesReferenceSql('pm.external_resource_id', 'm.zoom_meeting_id', 'ws.id')}) AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED'
+      ${slotMeetingJoinSql('ws.id')}
       WHERE ws.id=? AND ws.class_id=? AND ws.platform_type='ZOOM' LIMIT 1`).bind(lesson.class_slot_id, lesson.class_id).first<Row>();
     found = slot ? validMeeting(slot.provider_account_key, slot.zoom_meeting_id) : null;
   } else if (!found && lesson.type === "REGULAR") {

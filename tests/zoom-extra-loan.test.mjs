@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { currentMalaysiaDate, deterministicRegularLessonId } from '../lib/regular-lesson-dates.mjs';
 import * as sharedMeeting from '../lib/zoom-shared-meeting.mjs';
 import * as occurrence from '../lib/zoom-occurrence-v3.mjs';
-import { zoomSeriesReferenceSql } from '../lib/zoom-slot-reference.mjs';
+import * as zoomMeetingResolver from '../lib/zoom-meeting-resolver.mjs';
 
 // Compile the same server functions as the routes, with a deterministic clock and no network.
 function load(path, deps, exports) {
@@ -72,10 +72,10 @@ function fixture(t, {oneOff = false} = {}) {
   let now = Date.parse('2026-12-14T16:01Z'); // Already Dec 15 MYT.
   // lag: how many reads right after a PATCH still return the pre-PATCH meeting (Zoom shows a move a moment late).
   const controls = { failRead:false, reject:false, lose:false, busy:false, lag:0, staleReads:0, stale:null, pauses:0 };
-  const deps = {...occurrence, getDb:()=>db, Date:class extends Date {static now(){return now;}}};
+  const deps = {...zoomMeetingResolver, ...occurrence, getDb:()=>db, Date:class extends Date {static now(){return now;}}};
   const life = load('zoom-lifecycle-v3.ts', deps,'zoomV3Schedule,lockZoomV3Series:lock,zoomV3SeriesLockKey:lockKey');
   const source = load('zoom-extra-source.ts',{...deps,...sharedMeeting,deterministicRegularLessonId},'matchingSlot,noReplacement,loanRules,loanSources,saveSource');
-  const service = load('zoom-extra-booking-lifecycle.ts', {zoomSeriesReferenceSql,
+  const service = load('zoom-extra-booking-lifecycle.ts', {
     ...deps,...life,...source,currentMalaysiaDate,workWindow:sharedMeeting.workWindow,
     isZoomProviderAccountKey:k=>k==='ZOOM_ACCOUNT_1', validateZoomBookingInput:()=>{}, zoomV3ExtraTimeBusy:()=>controls.busy,
     getZoomAccessToken:async ()=>'token',
