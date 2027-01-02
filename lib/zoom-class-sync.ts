@@ -13,6 +13,7 @@ import { lessonsAfter, newMeetingPeriod, ownerOn, partOver, planSharedMeeting, s
 import { followLastLesson, KeptLessonError, keptLessonIssue, loadKeptLessons, putBackKeptLessons, retimeOfflineOriginals, withoutKeptLessons } from "@/lib/zoom-kept-lessons";
 import { alignOccurrenceOverrides, OVERRIDE_ACTION, overrideKey, type OverrideSpec, type OverrideState } from "@/lib/zoom-occurrence-overrides";
 import { ZOOM_ACCOUNT_MIGRATION_ACTION, isOpenZoomAccountMigration, zoomAccountMigrationAgenda, zoomMigrationIssueSummary, zoomMigrationMeetingIssues, zoomScheduleIssues, TARRAN_OLD_ZOOM_MEETING } from "@/lib/zoom-account-migration.mjs";
+import { isZoomMeetingReference, slotReferencesMeeting, zoomSeriesReference, zoomSeriesReferenceSql } from "@/lib/zoom-slot-reference.mjs";
 
 type Row = Record<string, unknown>;
 const MALAYSIA_TIMEZONE = "Asia/Kuala_Lumpur";
@@ -101,10 +102,6 @@ export async function syncZoomClassMeetingNames(classId: string, actedByAccountI
     catch (error) { safeLog("meeting_name", `${classId}:${String(row.class_slot_id ?? "legacy")}`, error); return false; }
   }));
   return { status: results.some((ok) => !ok) ? "FAILED" as const : "MATCHED" as const, meetingId: rows.results[0]?.zoom_meeting_id as string | undefined };
-}
-
-function slotReferencesMeeting(reference: unknown, meetingId: unknown, slotId: unknown) {
-  return String(reference) === String(meetingId) || reference === `zoom-series:${String(meetingId)}:slot:${String(slotId)}`;
 }
 
 /** The review's source identity is authoritative; schedules alone never identify a meeting. */
@@ -239,7 +236,7 @@ async function completeAppliedZoomMigration(id: string, raw: string, state: Row,
       .bind(actorId, classId, to, meetingId),
     // Only pointers that already name this account are re-enabled; any other pointer is left for review.
     ...slots.map(slot => db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?")
-      .bind(String(slot.class_slot_id) === anchor ? meetingId : `zoom-series:${meetingId}:slot:${String(slot.class_slot_id)}`, slot.class_slot_id, to)),
+      .bind(String(slot.class_slot_id) === anchor ? meetingId : zoomSeriesReference(meetingId, slot.class_slot_id), slot.class_slot_id, to)),
   ]);
   console.info("zoom_class_account_migration_reconciled", { classId: String(classId), fromAccount: String(state.fromAccount), fromMeetingId: String(state.fromMeetingId), toAccount: to, zoomMeetingId: meetingId, reconciledFromPhase: String(state.phase), slotCount: slots.length, scheduleWarnings: issues.schedule });
   return { meetingId, scheduleWarning: issues.schedule.length ? zoomMigrationIssueSummary(issues) : undefined };
@@ -396,7 +393,7 @@ async function migrateZoomClassAccount(receipt: { id: string; raw: string; state
       db.prepare("UPDATE zoom_class_mappings SET provider_account_key=?,zoom_meeting_id=?,zoom_host_id=?,class_slot_id=?,zoom_topic_snapshot=?,reconciliation_state='MATCHED',acted_by_account_id=?,last_seen_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE class_id=? AND provider_account_key=? AND zoom_meeting_id=? AND disposition='LINKED'")
         .bind(to, String(state.meetingId), String(state.hostId), anchor, input.topic, actorId, owner.class_id, from, String(owner.zoom_meeting_id)),
       ...slots.map(slot => db.prepare("UPDATE class_slot_provider_mappings SET provider_account_key=?,external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM'")
-        .bind(to, String(slot.class_slot_id) === anchor ? String(state.meetingId) : `zoom-series:${String(state.meetingId)}:slot:${String(slot.class_slot_id)}`, slot.class_slot_id)),
+        .bind(to, String(slot.class_slot_id) === anchor ? String(state.meetingId) : zoomSeriesReference(state.meetingId, slot.class_slot_id), slot.class_slot_id)),
     ]);
     console.info("zoom_class_account_migrated", { classId: String(owner.class_id), fromAccount: from, fromMeetingId: String(owner.zoom_meeting_id), toAccount: to, zoomMeetingId: String(state.meetingId), slotCount: slots.length, oldMeetingRetained: true, scheduleWarnings: issues.schedule, ...(issues.schedule.includes("duration") ? { durationDiagnostics } : {}) });
     return { ...base, status: "COMMITTED", meetingId: String(state.meetingId), ...(scheduleWarning ? { scheduleWarning } : {}) };
@@ -622,7 +619,7 @@ async function reconcileSharedMeeting(mapping: Row, members: Row[], additions: R
         .bind(crypto.randomUUID(),actorId,lockKey,owner,mapping.class_id,account,meetingId,mapping.zoom_host_id,...predicates.flatMap(p=>p.values),meetingId,JSON.stringify({slotIds:ids,anchorId:plan.anchorId})),
       ...additions.flatMap(slot => [
         db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=? AND external_resource_id=? AND status='DISABLED'")
-          .bind(`zoom-series:${meetingId}:slot:${String(slot.class_slot_id)}`,slot.class_slot_id,account,slot.external_resource_id),
+          .bind(zoomSeriesReference(meetingId, slot.class_slot_id),slot.class_slot_id,account,slot.external_resource_id),
         db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,'ZOOM_SHARE_MEMBER','WEEKLY_SLOT',?,?) ON CONFLICT(id) DO NOTHING")
           .bind(`zoom-share-member:${account}:${meetingId}:${String(slot.class_slot_id)}`,actorId,slot.class_slot_id,JSON.stringify({meetingId,account})),
       ]),
@@ -946,7 +943,7 @@ async function reconcileZoomClassSlotsOnce(classId: string, actedByAccountId: st
     // Older imports have no receipt: their deterministic mutation identity is
     // only a reason to stop for missing linkage, never to guess sibling identity.
     const legacyImport = !imported && existing.results.some(row => classId === zoomImportMutationId(row.provider_account_key, row.zoom_meeting_id));
-    if ((!current && (/^(?:\d+$|zoom-series:)/.test(String(slot.external_resource_id)) || legacyImport))
+    if ((!current && (isZoomMeetingReference(slot.external_resource_id) || legacyImport))
       || (legacyImport && current?.reconciliation_state === "PROVIDER_MISSING")
       || (imported?.slotIds.includes(slotId) && (!current || current.provider_account_key !== account))) {
       return {ok: false, providerAccountKey: account, classSlotId: slotId, failureReason: "The original meeting mapping is incomplete. Review its account and slot linkage; no replacement meeting was created."};
@@ -1446,7 +1443,7 @@ export async function removeZoomClassMeeting(classId: string, operation: "archiv
 
 async function occurrenceMapping(classId: string, classSlotId?: string) {
   const rows = classSlotId
-    ? await getDb().prepare("SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id,pm.slot_id AS class_slot_id FROM zoom_class_mappings m JOIN class_slot_provider_mappings pm ON pm.provider='ZOOM' AND pm.status='ACTIVE' AND pm.provider_account_key=m.provider_account_key AND (pm.external_resource_id=m.zoom_meeting_id OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||pm.slot_id OR (pm.slot_id=m.class_slot_id AND pm.external_resource_id IS NULL)) JOIN class_weekly_slots ws ON ws.id=pm.slot_id AND ws.class_id=m.class_id WHERE m.class_id=? AND pm.slot_id=? AND m.disposition='LINKED' LIMIT 2").bind(classId,classSlotId).all<Row>()
+    ? await getDb().prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id,pm.slot_id AS class_slot_id FROM zoom_class_mappings m JOIN class_slot_provider_mappings pm ON pm.provider='ZOOM' AND pm.status='ACTIVE' AND pm.provider_account_key=m.provider_account_key AND (pm.external_resource_id=m.zoom_meeting_id OR ${zoomSeriesReferenceSql('pm.external_resource_id', 'm.zoom_meeting_id', 'pm.slot_id')} OR (pm.slot_id=m.class_slot_id AND pm.external_resource_id IS NULL)) JOIN class_weekly_slots ws ON ws.id=pm.slot_id AND ws.class_id=m.class_id WHERE m.class_id=? AND pm.slot_id=? AND m.disposition='LINKED' LIMIT 2`).bind(classId,classSlotId).all<Row>()
     : await getDb().prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id FROM zoom_class_mappings WHERE class_id=? AND class_slot_id IS NULL AND disposition='LINKED' LIMIT 2").bind(classId).all<Row>();
   // Multiple linked resources are ambiguous; never choose an arbitrary series.
   const mapping = rows.results.length === 1 ? rows.results[0] : null;

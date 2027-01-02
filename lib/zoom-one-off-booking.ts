@@ -115,11 +115,13 @@ export async function createOrVerifyZoomBookingMeeting(booking: Row) {
 }
 
 /** Host-verified accounts (3 and the new Account 2): one-off bookings carry a verified host in the Replacement receipt. */
+/** The host of a Replacement's own one-off meeting. The creation receipt is the one place that records it for every
+ * booking; the booking receipt (`zoom-replacement-booking:`) only tracks how far the booking itself got. */
 export async function savedZoomReplacementHost(bookingId: unknown, account: string, meetingId: string) {
-  const row = await getDb().prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_REPLACEMENT_BOOKING'")
-    .bind(`zoom-replacement-booking:${String(bookingId)}`).first<Row>();
+  const row = await getDb().prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER' AND entity_type='ZOOM_BOOKING' AND entity_id=?")
+    .bind(`zoom-replacement-provider:${String(bookingId)}`, String(bookingId)).first<Row>();
   const receipt = row ? JSON.parse(String(row.metadata)) as Row : null;
-  if (receipt?.account !== account || receipt.meetingId !== meetingId || typeof receipt.hostId !== "string" || !receipt.hostId.trim()) {
+  if (receipt?.phase !== "VERIFIED" || receipt.providerAccountKey !== account || String(receipt.meetingId) !== meetingId || typeof receipt.hostId !== "string" || !receipt.hostId.trim()) {
     throw new Error("zoom_booking_provider_identity_mismatch");
   }
   return receipt.hostId;

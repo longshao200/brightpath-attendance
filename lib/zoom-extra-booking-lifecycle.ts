@@ -7,6 +7,7 @@ import { loanRules, loanSources, matchingSlot, noReplacement, saveSource } from 
 import { getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, updateZoomMeeting, type ZoomProviderAccountKey } from '@/lib/zoom-api';
 import { lock as lockZoomV3Series, lockKey as zoomV3SeriesLockKey, zoomV3ExtraTimeBusy, zoomV3Schedule } from '@/lib/zoom-lifecycle-v3';
 import { validateZoomBookingInput } from '@/lib/zoom-scheduling.mjs';
+import { zoomSeriesReferenceSql } from "@/lib/zoom-slot-reference.mjs";
 
 type Row = Record<string, unknown>;
 type Series = { slotId: string | null; account: ZoomProviderAccountKey; meetingId: string; hostId: string };
@@ -70,7 +71,7 @@ function slotMeetingRows(db: ApplicationDatabase, classId: string, slotId: strin
   return db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id
     FROM class_slot_provider_mappings pm JOIN zoom_class_mappings m ON m.class_id=? AND m.provider_account_key=pm.provider_account_key
     AND ((m.class_slot_id=pm.slot_id AND m.zoom_meeting_id=pm.external_resource_id)
-      OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||pm.slot_id)
+      OR ${zoomSeriesReferenceSql('pm.external_resource_id', 'm.zoom_meeting_id', 'pm.slot_id')})
     WHERE pm.slot_id=? AND pm.provider='ZOOM' AND pm.status='ACTIVE' AND m.disposition='LINKED'`).bind(classId, slotId);
 }
 const slotMeeting = async (db: ApplicationDatabase, classId: string, slotId: string) => (await slotMeetingRows(db, classId, slotId).all<Row>()).results;

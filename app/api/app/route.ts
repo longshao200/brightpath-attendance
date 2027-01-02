@@ -1,6 +1,6 @@
 import { orderUpdate } from "@/lib/class-teacher-order";
 import { retireAutoArchiveStatement } from "@/lib/class-auto-archive";
-import { createZoomSoftReplacement, removeZoomSoftReplacement, zoomSoftReplacementFor, zoomV3LessonAction, zoomRegularSoftAction } from "@/lib/zoom-lifecycle-v3";
+import { createZoomSoftReplacement, removeZoomSoftReplacement, zoomSoftReplacementFor, zoomV3LessonAction, zoomRegularSoftAction, restoreRegularFromClassMeeting } from "@/lib/zoom-lifecycle-v3";
 import { activateLessonQr, deactivateLessonQr, resetLessonQr } from "@/lib/qr-reset";
 import { zoomImportOwnershipSelect, zoomImportDisposition } from "@/lib/zoom-import.mjs";
 import { zoomWeeklyRuleError } from "@/lib/zoom-weekly-rule.mjs";
@@ -38,6 +38,7 @@ import { cancelUnpublishedExtra, recurringExtraIdentity, verifyRecurringExtraPro
 import { weekdayFromCalendarDate } from "@/lib/calendar-date.mjs";
 import { ZOOM_PROVIDER_ACCOUNTS, zoomAccountRequiresHostIdentity } from "@/lib/zoom-provider-accounts.mjs";
 import { planZoomAccountMigrations, ZOOM_ACCOUNT_MIGRATION_ACTION } from "@/lib/zoom-account-migration.mjs";
+import { zoomSeriesReference } from "@/lib/zoom-slot-reference.mjs";
 import { type Payload, text, required, id } from "@/lib/app-api/request-values";
 import { stringIds, weeklySlotInputs, v2RelationshipStatements, validateTeachingTeam } from "@/lib/app-api/class-relationships";
 import { zoomSyncDetail, calendarSyncFeedback, calendarCleanupFeedback, runBoundedCalendarCleanup, deferClassCalendarSync, deferLifecycleCalendarSync, lifecycleCalendarFeedback } from "@/lib/app-api/calendar-feedback";
@@ -381,7 +382,7 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
                 AND r.entity_type='CLASS' AND r.snapshot_version=3 AND r.restore_status='AVAILABLE')`)
             .bind(importPlan.account, importPlan.meetingId, classId, importPlan.slots[0].id, importPlan.meeting.host_id, importPlan.meeting.topic, user.id),
           ...importPlan.slots.map((slot, index) => db.prepare("UPDATE class_slot_provider_mappings SET external_resource_id=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE slot_id=? AND provider='ZOOM' AND provider_account_key=?")
-            .bind(index === 0 && !reimportingRemovedZoomMeeting ? importPlan.meetingId : `zoom-series:${importPlan.meetingId}:slot:${String(slot.id)}`, slot.id, importPlan.account)),
+            .bind(index === 0 && !reimportingRemovedZoomMeeting ? importPlan.meetingId : zoomSeriesReference(importPlan.meetingId, slot.id), slot.id, importPlan.account)),
           // The removed Class cannot come back to this meeting: its Extras no longer hold lessons on it.
           ...(reimportingRemovedZoomMeeting ? [db.prepare("DELETE FROM audit_logs WHERE action='ZOOM_EXTRA_SOURCE' AND id LIKE ?").bind(`zoom-extra-occurrence:${importPlan.account}:${importPlan.meetingId}:%`)] : []),
           db.prepare("INSERT INTO audit_logs(id,account_id,action,entity_type,entity_id,metadata) VALUES (?,?,CASE WHEN EXISTS (SELECT 1 FROM zoom_class_mappings WHERE provider_account_key=? AND zoom_meeting_id=? AND class_id=? AND class_slot_id=? AND disposition='LINKED') THEN 'ZOOM_CLASS_IMPORT' ELSE NULL END,'CLASS',?,?)")
@@ -1515,6 +1516,18 @@ async function handleAppPost(request: Request, seen: {body?: Payload}) {
           if (occurrence.type==='REGULAR'&&(!schedule || String(occurrence.lesson_date) < String(schedule.start_date) || (schedule.end_date && String(occurrence.lesson_date) > String(schedule.end_date).slice(0,10)) || weekdayFromCalendarDate(String(occurrence.lesson_date)) !== Number(schedule.weekday)
             || String(schedule.start_time).slice(0,5) !== String(occurrence.start_time).slice(0,5) || String(schedule.end_time).slice(0,5) !== String(occurrence.end_time).slice(0,5)
             || malaysiaLessonTiming(String(occurrence.lesson_date),String(occurrence.start_time),String(occurrence.end_time)).ended)) return Response.json({error:"This cancelled occurrence no longer matches an eligible future Zoom schedule.",code:"ZOOM_RESTORE_SCHEDULE_MISMATCH"},{status:409});
+          if (occurrence.type==='REGULAR'&&!replacementRecovery&&occurrence.status!=='REPLACED') {
+            // No saved Zoom record: use the Class's own meeting, never a new one.
+            try {
+              const reuse=restoreRegularFromClassMeeting(occurrence,body,user.id,()=>lessonActionAuthorized(user,classId,[occurrenceId]));
+              if(typeof waitUntil==='function')waitUntil(reuse.then(()=>undefined,()=>undefined));
+              const restored=await reuse;
+              if(restored){deferLifecycleCalendarSync([occurrenceId],"restore_lesson");return Response.json(restored);}
+            } catch(error) {
+              const blocked=error instanceof Error&&"code" in error&&(error as {code:unknown}).code==="ZOOM_V3_BLOCKED";
+              return Response.json({error:blocked?(error as Error).message:"Zoom could not be checked. The lesson stays cancelled and no new Zoom meeting was created; retry Restore.",code:blocked?"ZOOM_SOFT_RESTORE_BLOCKED":"ZOOM_OCCURRENCE_RESTORE_FAILED"},{status:blocked?409:502});
+            }
+          }
           const work=restoreZoomClassOccurrence(classId,String(occurrence.lesson_date),String(occurrence.start_time),text(occurrence.class_slot_id)||undefined,String(occurrence.end_time),occurrenceId,user.id,replacementRecovery);
           if(typeof waitUntil==='function')waitUntil(work.then(()=>undefined,()=>undefined));
           const zoomRestore=await work;

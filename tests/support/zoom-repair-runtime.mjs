@@ -1,5 +1,5 @@
 import { sourceOf } from './app-source.mjs';
-import {seedLegacyDeletedRegular} from './legacy-zoom-cancel.mjs';
+import {seedLegacyDeletedRegular,seedLegacyRestoredOneOff} from './legacy-zoom-cancel.mjs';
 import * as classFeedback from '../../lib/class-lifecycle-feedback.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -112,5 +112,6 @@ export async function zoomRepairFixture(t, postgres = false, v3 = false, notific
   };
   const legacyProvider=compile(strip(await read('lib/zoom-restore-provider.ts')),deps,'return {cancelRestoredZoomProvider};');
   const legacyCancel=id=>seedLegacyDeletedRegular(h.db,{...legacyProvider,...sync},id);
-  return {...h,routeDeps:deps,extra:schedule,legacyCancel,auth,app,schedule,imports,sync,zoom,bookReplacement,calls,meetings,usersByAccount,date,teacherView,call, updateTeacher:enabled=>h.call('qa-admin',{action:'edit_teacher',teacherId:'qa-ngck',englishName:'NG CHUN KIAT',email:'qa-ngck@example.test',zoomSchedulingEnabled:enabled}),fail:fn=>{failure=fn;},losePatchResponse:()=>{losePatchResponse=true;},loseResponse:method=>{lost=method;},hook:fn=>{hook=fn;},keepMoved:value=>{keepMoved=value;},identity:()=>h.exec('SELECT provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id FROM zoom_class_mappings ORDER BY provider_account_key,zoom_meeting_id')};
+  const legacyRestore=id=>seedLegacyRestoredOneOff(h.db,sync,id,'qa-admin');
+  return {...h,routeDeps:deps,extra:schedule,legacyCancel,legacyRestore,auth,app,schedule,imports,sync,zoom,bookReplacement,calls,meetings,usersByAccount,date,teacherView,call, updateTeacher:enabled=>h.call('qa-admin',{action:'edit_teacher',teacherId:'qa-ngck',englishName:'NG CHUN KIAT',email:'qa-ngck@example.test',zoomSchedulingEnabled:enabled}),fail:fn=>{failure=fn;},losePatchResponse:()=>{losePatchResponse=true;},loseResponse:method=>{lost=method;},hook:fn=>{hook=fn;},keepMoved:value=>{keepMoved=value;},identity:()=>h.exec('SELECT provider_account_key,zoom_meeting_id,class_id,class_slot_id,zoom_host_id FROM zoom_class_mappings ORDER BY provider_account_key,zoom_meeting_id')};
 }

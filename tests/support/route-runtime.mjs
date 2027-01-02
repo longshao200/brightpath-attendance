@@ -17,6 +17,7 @@ import * as googleMeet from '../../lib/google-meet.mjs';
 import * as sharedMeeting from '../../lib/zoom-shared-meeting.mjs';
 import { weeklySlotDuplicateError } from '../../lib/weekly-slot-duplicates.mjs';
 import { zoomWeeklyRuleError } from '../../lib/zoom-weekly-rule.mjs';
+import * as zoomSlotReference from '../../lib/zoom-slot-reference.mjs';
 const keptHelperSource=readFileSync(new URL('../../lib/zoom-kept-lessons.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const extraSourceHelper=readFileSync(new URL('../../lib/zoom-extra-source.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const overrideHelperSource=readFileSync(new URL('../../lib/zoom-occurrence-overrides.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
@@ -35,7 +36,7 @@ const extraHelperSource=readFileSync(new URL('../../lib/zoom-extra-booking-lifec
 const extraHelperNames=['approveExtraZoomBooking','extraZoomMeetingResource','processApprovedZoomExtras','processExtraZoomBooking','resolveExtraZoomSeries','recurringExtraIdentity','verifyRecurringExtraProvider','withRecurringExtraLock','recurringExtraTimeBusy','recurringExtraCommitGuard','cancelUnpublishedExtra','returnCancelledExtraLoan'];
 const archiveLessonsSource=readFileSync(new URL('../../lib/class-archive-lessons.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 export function compile(source, dependencies = {}, result = '') {
-  dependencies = { retireAutoArchiveStatement, ...lessonPlatform, ...zoomAccountMigration, isZoomProviderAccountSelectable, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
+  dependencies = { retireAutoArchiveStatement, ...lessonPlatform, ...zoomAccountMigration, ...zoomSlotReference, isZoomProviderAccountSelectable, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if(/weeklySlotDuplicateError/.test(source))dependencies={weeklySlotDuplicateError,...dependencies};
   if(/zoomWeeklyRuleError/.test(source))dependencies={zoomWeeklyRuleError,...dependencies};
@@ -70,7 +71,7 @@ export function compile(source, dependencies = {}, result = '') {
   }
 
   if(source!==v3HelperSource&&(dependencies.getDb||dependencies.db)&&/zoomV3LessonAction|bookSameAccountZoomV3|zoomLifecycleStatus|createZoomSoftReplacement|removeZoomSoftReplacement|zoomSoftReplacementFor/.test(source)&&!dependencies.zoomV3LessonAction){
-    const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence, locateZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,zoomRegularSoftAction,bookSameAccountZoomV3,withCrossAccountZoomV3,zoomLifecycleStatus,createZoomSoftReplacement,removeZoomSoftReplacement,zoomSoftReplacementFor,zoomOccurrenceTimeBusy};');
+    const helpers=compile(v3HelperSource,{...dependencies,getDb:dependencies.getDb??(()=>dependencies.db),captureZoomOccurrence, locateZoomOccurrence,runZoomOccurrenceV3,ZoomV3Blocked,zoomLifecycleV3Enabled:dependencies.zoomLifecycleV3Enabled??(()=>false)},'return {executeZoomLifecycleV3,zoomV3LessonAction,zoomRegularSoftAction,restoreRegularFromClassMeeting,bookSameAccountZoomV3,withCrossAccountZoomV3,zoomLifecycleStatus,createZoomSoftReplacement,removeZoomSoftReplacement,zoomSoftReplacementFor,zoomOccurrenceTimeBusy};');
     dependencies={...helpers,...dependencies};
   }
 

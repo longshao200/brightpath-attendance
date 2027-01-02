@@ -2058,8 +2058,8 @@
       "todo": 0
     },
     "tests/zoom-lifecycle-repair.test.mjs": {
-      "tests": 46,
-      "passed": 46,
+      "tests": 45,
+      "passed": 45,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2388,6 +2388,30 @@
     "tests/teacher-row-icon-actions.test.mjs": {
       "tests": 3,
       "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-replacement-link-host.test.mjs": {
+      "tests": 13,
+      "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-restore-class-meeting.test.mjs": {
+      "tests": 12,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
+    },
+    "tests/zoom-slot-reference.test.mjs": {
+      "tests": 4,
+      "passed": 4,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

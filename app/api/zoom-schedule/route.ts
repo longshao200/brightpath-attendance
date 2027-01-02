@@ -22,6 +22,7 @@ import { getZoomAccessToken, getZoomMeeting, ZoomApiError, type ZoomProviderAcco
 import { attendanceSessionForOccurrence } from "@/lib/attendance-occurrence.mjs";
 import { zoomAttendanceState, zoomMeetingJoinUrl } from "@/lib/zoom-schedule-projection.mjs";
 import { zoomBookingTeacherScope, zoomBookableClassScope } from "@/lib/zoom-schedule-permissions.mjs";
+import { ZOOM_SERIES_PREFIX, zoomSeriesReferenceSql } from "@/lib/zoom-slot-reference.mjs";
 
 type Row = Record<string, unknown>;
 type User = Awaited<ReturnType<typeof requireUser>>;
@@ -52,8 +53,8 @@ function weekBounds(request: Request) {
 
 /** LINKED Zoom meeting of one Weekly Slot: the meeting its zoom-series alias shares, otherwise its own direct mapping. Never both. */
 const slotMeetingJoin = (slotId: string, direct: string) => `LEFT JOIN zoom_class_mappings m ON m.class_id=c.id AND m.disposition='LINKED' AND (
-        (pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||${slotId} AND m.provider_account_key=pm.provider_account_key)
-        OR (${direct} AND COALESCE(pm.external_resource_id,'') NOT LIKE 'zoom-series:%'))`;
+        (${zoomSeriesReferenceSql('pm.external_resource_id', 'm.zoom_meeting_id', slotId)} AND m.provider_account_key=pm.provider_account_key)
+        OR (${direct} AND COALESCE(pm.external_resource_id,'') NOT LIKE '${ZOOM_SERIES_PREFIX}%'))`;
 
 async function scheduleRows(start: string, end: string, user: User, calendarMetadata = true) {
   const db = getDb();
@@ -213,14 +214,14 @@ async function eligibleOriginalLessons(lessonIds: string[], classId = "", ignore
   return getDb().prepare(`SELECT li.id,li.class_id,li.class_slot_id,li.lesson_date,li.start_time,li.end_time,li.status,
       source_m.provider_account_key AS original_provider_account_key,source_m.zoom_meeting_id AS original_zoom_meeting_id
     FROM lesson_instances li JOIN classes c ON c.id=li.class_id
-    JOIN zoom_class_mappings source_m ON source_m.class_id=c.id AND (source_m.class_slot_id=li.class_slot_id OR (source_m.class_slot_id IS NULL AND li.class_slot_id IS NULL) OR EXISTS(SELECT 1 FROM class_slot_provider_mappings source_pm WHERE source_pm.slot_id=li.class_slot_id AND source_pm.provider='ZOOM' AND source_pm.provider_account_key=source_m.provider_account_key AND source_pm.external_resource_id='zoom-series:'||source_m.zoom_meeting_id||':slot:'||li.class_slot_id)) AND source_m.disposition='LINKED' AND source_m.reconciliation_state!='PROVIDER_MISSING'
+    JOIN zoom_class_mappings source_m ON source_m.class_id=c.id AND (source_m.class_slot_id=li.class_slot_id OR (source_m.class_slot_id IS NULL AND li.class_slot_id IS NULL) OR EXISTS(SELECT 1 FROM class_slot_provider_mappings source_pm WHERE source_pm.slot_id=li.class_slot_id AND source_pm.provider='ZOOM' AND source_pm.provider_account_key=source_m.provider_account_key AND ${zoomSeriesReferenceSql('source_pm.external_resource_id', 'source_m.zoom_meeting_id', 'li.class_slot_id')})) AND source_m.disposition='LINKED' AND source_m.reconciliation_state!='PROVIDER_MISSING'
     WHERE li.id IN (${lessonIds.map(()=>'?').join(',')}) AND (?='' OR li.class_id=?) AND li.type='REGULAR' AND li.status='ACTIVE'
       AND c.status='ACTIVE' AND ${zoomBookableClassScope} AND li.lesson_date>=?
       AND ((li.class_slot_id IS NULL AND NOT EXISTS (SELECT 1 FROM class_weekly_slots active_ws WHERE active_ws.class_id=c.id AND active_ws.status='ACTIVE')
         AND EXISTS (SELECT 1 FROM zoom_class_mappings m WHERE m.class_id=c.id AND m.class_slot_id IS NULL AND m.disposition='LINKED' AND m.reconciliation_state!='PROVIDER_MISSING'))
         OR EXISTS (SELECT 1 FROM class_weekly_slots ws JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
-          JOIN zoom_class_mappings m ON m.class_id=c.id AND (m.class_slot_id=ws.id OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||ws.id) AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED' AND m.reconciliation_state!='PROVIDER_MISSING' AND m.provider_account_key=source_m.provider_account_key AND m.zoom_meeting_id=source_m.zoom_meeting_id
-          WHERE (pm.external_resource_id IS NULL OR pm.external_resource_id=m.zoom_meeting_id OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||ws.id) AND ws.id=li.class_slot_id AND ws.class_id=c.id AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'))
+          JOIN zoom_class_mappings m ON m.class_id=c.id AND (m.class_slot_id=ws.id OR ${zoomSeriesReferenceSql('pm.external_resource_id', 'm.zoom_meeting_id', 'ws.id')}) AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED' AND m.reconciliation_state!='PROVIDER_MISSING' AND m.provider_account_key=source_m.provider_account_key AND m.zoom_meeting_id=source_m.zoom_meeting_id
+          WHERE (pm.external_resource_id IS NULL OR pm.external_resource_id=m.zoom_meeting_id OR ${zoomSeriesReferenceSql('pm.external_resource_id', 'm.zoom_meeting_id', 'ws.id')}) AND ws.id=li.class_slot_id AND ws.class_id=c.id AND ws.status='ACTIVE' AND ws.platform_type='ZOOM'))
       AND NOT EXISTS (SELECT 1 FROM attendance_sessions ats WHERE ats.lesson_instance_id=li.id AND ats.status IN ('OPEN','CLOSED'))
       AND NOT EXISTS (SELECT 1 FROM lesson_instances replacement WHERE replacement.class_id=li.class_id AND replacement.type='REPLACEMENT' AND replacement.status!='CANCELLED' AND (replacement.replaces_lesson_id=li.id OR (replacement.replaces_lesson_id IS NULL AND li.class_slot_id IS NULL AND replacement.class_slot_id IS NULL AND replacement.original_occurrence_date=li.lesson_date)))
       AND NOT EXISTS (SELECT 1 FROM zoom_booking_requests booking WHERE booking.class_id=li.class_id AND booking.lesson_type='REPLACEMENT' AND booking.status IN ('PENDING','BOOKED') AND (booking.original_lesson_id=li.id OR (booking.original_lesson_id IS NULL AND booking.original_occurrence_date=li.lesson_date)) AND booking.id!=?)
@@ -439,7 +440,7 @@ async function handlePost(request: Request) {
           resource = await db.prepare(`SELECT pm.provider_account_key,m.zoom_meeting_id,m.zoom_host_id,ws.start_date,ws.weekday
             FROM class_weekly_slots ws JOIN classes c ON c.id=ws.class_id
             JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM' AND pm.status='ACTIVE'
-            JOIN zoom_class_mappings m ON m.class_id=c.id AND ((m.class_slot_id=ws.id AND pm.external_resource_id=m.zoom_meeting_id) OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||ws.id) AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED'
+            JOIN zoom_class_mappings m ON m.class_id=c.id AND ((m.class_slot_id=ws.id AND pm.external_resource_id=m.zoom_meeting_id) OR ${zoomSeriesReferenceSql('pm.external_resource_id', 'm.zoom_meeting_id', 'ws.id')}) AND m.provider_account_key=pm.provider_account_key AND m.disposition='LINKED'
             WHERE ws.id=? AND ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' AND c.status='ACTIVE' LIMIT 1`).bind(classSlotId,classId).first<Row>();
         } else {
           resource = await db.prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id,c.start_date,c.weekly_day AS weekday
@@ -494,12 +495,17 @@ async function handlePost(request: Request) {
           ? await savedZoomReplacementHost(resource.id, account, meetingId)
           : resource.zoom_host_id;
         if (String(meeting.id) !== meetingId || (hostId && meeting.host_id !== hostId) || (zoomAccountRequiresHostIdentity(account) && !hostId)) {
+          console.warn("zoom_meeting_link_refused", { type, classId, occurrenceId, providerAccountKey: account, reason: hostId ? "meeting_or_host_changed" : "saved_host_missing" });
           return Response.json({ meetingUrl: null, status: "UNAVAILABLE" });
         }
         const meetingUrl = zoomMeetingJoinUrl(meeting.join_url);
         return Response.json({ meetingUrl, status: meetingUrl ? "AVAILABLE" : "UNAVAILABLE", ...(includePasscode && meetingUrl ? { passcode: "passcode" in provider ? provider.passcode : null } : {}) }, { headers: { "Cache-Control": "private, no-store" } });
       } catch (error) {
         if (error instanceof ZoomApiError && (error.status === 404 || error.zoomCode === 3001)) return Response.json({ meetingUrl: null, status: "UNAVAILABLE" });
+        // The reason goes to the log only; never the Join Link, passcode or host.
+        console.error("zoom_meeting_link_failed", { type, classId, occurrenceId, providerAccountKey: String(resource.provider_account_key),
+          reason: error instanceof ZoomApiError ? "zoom_api" : error instanceof Error && error.message === "zoom_booking_provider_identity_mismatch" ? "saved_host_missing" : error instanceof Error ? error.name : "unknown",
+          ...(error instanceof ZoomApiError ? { providerStatus: error.status, providerCode: error.zoomCode } : {}) });
         return Response.json({ error: "Zoom could not verify a meeting link.", status: "FAILED" }, { status: 502 });
       }
     }

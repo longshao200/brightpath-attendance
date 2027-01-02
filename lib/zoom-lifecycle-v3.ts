@@ -4,6 +4,7 @@ import { getDb } from '@/lib/server-auth';
 import type { DatabasePreparedStatement } from '@/lib/database';
 import { createFreshZoomRestoreMeeting } from '@/lib/zoom-restore-provider';
 import { captureZoomOccurrence, locateZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
+import { zoomSeriesReferenceSql } from "@/lib/zoom-slot-reference.mjs";
 import { zoomLifecycleV3Enabled, getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, deleteZoomMeetingOccurrence, updateZoomMeeting, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey } from '@/lib/zoom-api';
 
 type Row = Record<string, unknown>;
@@ -88,7 +89,7 @@ async function framesFor(lesson: Row, actorId: string, booking?: Row, original?:
 function mappingPredicate(resource: Resource,lesson: Row) {
   // Restored overrides still belong to the stable slot's original series.
   resource={...resource,...resource.origin};
-  return {sql:"(SELECT COUNT(*) FROM zoom_class_mappings m WHERE m.class_id=? AND m.provider_account_key=? AND m.zoom_meeting_id=? AND m.zoom_host_id=? AND m.disposition='LINKED' AND ((? IS NULL AND m.class_slot_id IS NULL) OR EXISTS(SELECT 1 FROM class_slot_provider_mappings pm WHERE pm.slot_id=? AND pm.provider='ZOOM' AND pm.status='ACTIVE' AND pm.provider_account_key=m.provider_account_key AND (pm.external_resource_id=m.zoom_meeting_id OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||pm.slot_id))))=1",values:[lesson.class_id,resource.account,resource.meetingId,resource.hostId,lesson.class_slot_id??null,lesson.class_slot_id??null]};
+  return {sql:`(SELECT COUNT(*) FROM zoom_class_mappings m WHERE m.class_id=? AND m.provider_account_key=? AND m.zoom_meeting_id=? AND m.zoom_host_id=? AND m.disposition='LINKED' AND ((? IS NULL AND m.class_slot_id IS NULL) OR EXISTS(SELECT 1 FROM class_slot_provider_mappings pm WHERE pm.slot_id=? AND pm.provider='ZOOM' AND pm.status='ACTIVE' AND pm.provider_account_key=m.provider_account_key AND (pm.external_resource_id=m.zoom_meeting_id OR ${zoomSeriesReferenceSql('pm.external_resource_id', 'm.zoom_meeting_id', 'pm.slot_id')}))))=1`,values:[lesson.class_id,resource.account,resource.meetingId,resource.hostId,lesson.class_slot_id??null,lesson.class_slot_id??null]};
 }
 async function currentMapping(resource: Resource,lesson: Row) {
   const predicate=mappingPredicate(resource,lesson);
@@ -107,7 +108,7 @@ async function savedIdentity(lesson: Row) {
   ]);
   return {pointer:pointer.results[0]??null,restored:restored.results[0]??null,slot:slot?.results[0]??null};
 }
-async function resolve(lesson: Row, allowRestored: boolean, saved: Awaited<ReturnType<typeof savedIdentity>>): Promise<Pointer> {
+async function resolve(lesson: Row, allowRestored: boolean, saved: {pointer: Row|null; restored: Row|null; slot: Row|null}, fromClassMeeting=false): Promise<Pointer> {
   const pointer=decode<Pointer>(saved.pointer);
   if(pointer){if(!await currentMapping(pointer.resource,lesson))return blocked('The current Class mapping no longer owns this original occurrence.');
     return !pointer.cancelled&&followsWeekly(lesson,pointer.resource)?{...pointer,schedule:zoomV3Schedule(lesson)}:pointer;}
@@ -118,7 +119,7 @@ async function resolve(lesson: Row, allowRestored: boolean, saved: Awaited<Retur
   if(lesson.class_slot_id){
     const slot=saved.slot;
     if(!slot)return blocked('Exact slot mapping is missing.');
-    const rows=await getDb().prepare("SELECT * FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND (zoom_meeting_id=? OR ?='zoom-series:'||zoom_meeting_id||':slot:'||?) AND disposition='LINKED'").bind(lesson.class_id,slot.provider_account_key,slot.external_resource_id,slot.external_resource_id,lesson.class_slot_id).all<Row>();
+    const rows=await getDb().prepare(`SELECT * FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND (zoom_meeting_id=? OR ${zoomSeriesReferenceSql('?', 'zoom_meeting_id', '?')}) AND disposition='LINKED'`).bind(lesson.class_id,slot.provider_account_key,slot.external_resource_id,slot.external_resource_id,lesson.class_slot_id).all<Row>();
     mappings=rows.results;
   }else mappings=(await getDb().prepare("SELECT * FROM zoom_class_mappings WHERE class_id=? AND class_slot_id IS NULL AND disposition='LINKED'").bind(lesson.class_id).all<Row>()).results;
   if(mappings.length!==1)return blocked('The original recurring meeting mapping is missing or ambiguous.');
@@ -137,6 +138,14 @@ async function resolve(lesson: Row, allowRestored: boolean, saved: Awaited<Retur
   // A one-time Zoom meeting (type 2) has no occurrence selector; label it so identity() does not expect a recurring series.
   if(!restoredRow&&meeting.type===2)resource.meetingType=2;
   const schedule=zoomV3Schedule(lesson);
+  // Cancelled with no saved Zoom record (often before the Class used Zoom): the lesson is the Class meeting's own
+  // occurrence at its exact date, time and length, or it is not restored.
+  if(fromClassMeeting){
+    const listed=resource.meetingType===2?[meeting]:meeting.occurrences??[];
+    if(!listed.some(row=>Date.parse(String(row.start_time))===Date.parse(schedule.startTime)&&Number(row.duration)===schedule.duration&&!['deleted','cancelled'].includes(String(row.status??'available').toLowerCase())))
+      return blocked(`The Zoom meeting of this Class has no lesson on ${String(lesson.lesson_date)} at ${String(lesson.start_time).slice(0,5)}–${String(lesson.end_time).slice(0,5)}. The lesson stays cancelled and no new Zoom meeting was created.`);
+    return {resource:captureZoomOccurrence(meeting,resource,schedule,undefined),schedule,cancelled:true,softCancelled:true,generation:'initial'};
+  }
   // Legacy deleted occurrences lack a trustworthy original link/host receipt.
   if(lesson.status==='CANCELLED')return blocked('Original V3 cancellation identity/link receipt is missing. Exact recovery is unsupported.');
   return {resource:captureZoomOccurrence(meeting,resource,schedule,undefined),schedule,cancelled:false,generation:'initial'};
@@ -329,7 +338,7 @@ async function publish(state: Receipt,actorId: string,authorized: ()=>Promise<bo
 }
 
 /** Caller must establish current server-side Class + exact Lesson access first. */
-export async function executeZoomLifecycleV3(options: {kind: string; operationId: string; lesson: Row; target?: Row; booking?: Row; original?: Row; actorId: string; authorized: ()=>Promise<boolean>; replacementReschedule?: boolean}) {
+export async function executeZoomLifecycleV3(options: {kind: string; operationId: string; lesson: Row; target?: Row; booking?: Row; original?: Row; actorId: string; authorized: ()=>Promise<boolean>; replacementReschedule?: boolean; fromClassMeeting?: boolean}) {
   if(!zoomLifecycleV3Enabled()&&!['REPLACE','SOFT_CANCEL','SOFT_RESTORE'].includes(options.kind)&&!((options.kind==='CANCEL_REPLACEMENT'||options.replacementReschedule)&&await read(pointerKey(options.lesson.id))))return blocked('Zoom lifecycle V3 is disabled.');
   const startedAt=performance.now();
   const {kind,lesson,actorId,authorized}=options;
@@ -362,7 +371,7 @@ export async function executeZoomLifecycleV3(options: {kind: string; operationId
   if(!state){
     const [allowed,identity]=await Promise.all([authorized(),savedIdentity(lesson)]);
     if(!allowed)return blocked('Current lesson permission denied.');
-    const pointer=await resolve(lesson,kind==='SOFT_CANCEL',identity),before=pointer.schedule,after=zoomV3Schedule(target);
+    const pointer=options.fromClassMeeting?await resolve(lesson,false,{...identity,pointer:null,restored:null},true):await resolve(lesson,kind==='SOFT_CANCEL',identity),before=pointer.schedule,after=zoomV3Schedule(target);
     if(['EDIT','REPLACE','CANCEL','SOFT_CANCEL'].includes(kind)&&lesson.status!=='ACTIVE')return blocked('The exact lesson is no longer ACTIVE.');
     if(!['REGULAR','REPLACEMENT'].includes(String(lesson.type)))return blocked('Extra lessons retain their existing workflow.');
     if(kind==='REPLACE'&&(lesson.type!=='REGULAR'||!options.booking||options.booking.provider_account_key!==pointer.resource.account))return blocked('Same-account Replacement requires an eligible Regular source.');
@@ -492,7 +501,7 @@ export async function bookSameAccountZoomV3(booking: Row,actorId: string,getOrig
   return executeZoomLifecycleV3({kind:'REPLACE',operationId,lesson:original,target:booking,booking:saved?.booking??booking,actorId,authorized});
 }
 
-export async function zoomV3LessonAction(kind: string,lesson: Row,body: Row,actorId: string,authorized: ()=>Promise<boolean>,options: {replacementReschedule?: boolean}={}) {
+export async function zoomV3LessonAction(kind: string,lesson: Row,body: Row,actorId: string,authorized: ()=>Promise<boolean>,options: {replacementReschedule?: boolean; fromClassMeeting?: boolean}={}) {
   const [saved,originals]=await getDb().batch([
     receiptRow(pointerKey(lesson.id)),
     ...(kind==='CANCEL_REPLACEMENT'?[getDb().prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=? AND type='REGULAR'").bind(lesson.replaces_lesson_id,lesson.class_id)]:[]),
@@ -514,7 +523,7 @@ export async function zoomV3LessonAction(kind: string,lesson: Row,body: Row,acto
     if(!expected||String(expected.lesson_date).slice(0,10)!==String(lesson.lesson_date).slice(0,10)||!['start_time','end_time'].every(field=>String(expected[field]).slice(0,5)===String(lesson[field]).slice(0,5))||expected.status!==lesson.status||(!same(expected.updated_at??null,lesson.updated_at??null)&&Date.parse(String(expected.updated_at))!==Date.parse(String(lesson.updated_at))))return blocked('This lesson changed. Refresh before editing.');
   }
   const target=kind==='SOFT_CANCEL'?{...lesson,reason:body.reason}:kind==='EDIT'?{lesson_date:body.lessonDate,start_time:body.startTime,end_time:body.endTime}:kind==='CANCEL_REPLACEMENT'?original:lesson;
-  return executeZoomLifecycleV3({kind,operationId,lesson,target,original,actorId,authorized,...(options.replacementReschedule?{replacementReschedule:true}:{})});
+  return executeZoomLifecycleV3({kind,operationId,lesson,target,original,actorId,authorized,...(options.replacementReschedule?{replacementReschedule:true}:{}),...(options.fromClassMeeting?{fromClassMeeting:true}:{})});
 }
 
 
@@ -545,6 +554,25 @@ export async function zoomRegularSoftAction(action: 'CANCEL'|'RESTORE',lesson: R
   if(action==='RESTORE'&&pointer?.softCancelled===undefined)return null;
   if(action==='CANCEL'&&lesson.status==='CANCELLED'&&!pointer?.softCancelled)return {ok:true,unchanged:true,softCancelled:false,cancelledOccurrence:lesson,zoomCancellationWarning:'Cancellation only changes BrightPath. This action does not cancel an actual Zoom meeting.'};
   return zoomV3LessonAction(action==='CANCEL'?'SOFT_CANCEL':'SOFT_RESTORE',lesson,body,actorId,authorized);
+}
+
+/**
+ * Restore a Regular that was cancelled with no Soft Cancel record: reuse the Class's own meeting (read-only on Zoom),
+ * never a new one. Returns null only when an earlier Restore already started creating a meeting; the caller then
+ * finishes that recorded operation instead of leaving its meeting behind.
+ */
+export async function restoreRegularFromClassMeeting(lesson: Row,body: Row,actorId: string,authorized: ()=>Promise<boolean>){
+  const db=getDb();
+  const [lessons,receipts]=await db.batch([
+    db.prepare("SELECT * FROM lesson_instances WHERE id=? AND class_id=? AND type='REGULAR'").bind(lesson.id,lesson.class_id),
+    db.prepare("SELECT metadata FROM audit_logs WHERE id=? AND action='ZOOM_RESTORE_PROVIDER'").bind(`zoom-restored-provider:${String(lesson.id)}`),
+  ]);
+  const receipt=decode<Row>(receipts.results[0]??null);
+  if(receipt&&['CREATING','CREATED','VERIFIED'].includes(String(receipt.phase)))return null;
+  const full=lessons.results[0];
+  if(!full||['class_slot_id','teacher_id','status','lesson_date','start_time','end_time'].some(field=>String(full[field]??'')!==String(lesson[field]??'')))return blocked('The exact Regular changed before verification.');
+  if(full.status==='ACTIVE')return {ok:true,restored:true,unchanged:true,reactivatedOccurrence:{...full,occurrence_id:full.id}};
+  return zoomV3LessonAction('SOFT_RESTORE',full,body,actorId,authorized,{fromClassMeeting:true});
 }
 
 /** Read-only reconciliation. Caller must recheck current Class/lesson permission. */
