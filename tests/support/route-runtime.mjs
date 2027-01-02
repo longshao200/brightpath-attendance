@@ -32,7 +32,8 @@ const recoveryHelperSource=readFileSync(new URL('../../lib/zoom-replacement-sour
 const bookingLifecycleSource=readFileSync(new URL('../../lib/zoom-replacement-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const v3HelperSource=readFileSync(new URL('../../lib/zoom-lifecycle-v3.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 const extraHelperSource=readFileSync(new URL('../../lib/zoom-extra-booking-lifecycle.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
-const extraHelperNames=['extraLoanNotices','approveExtraZoomBooking','extraZoomMeetingResource','processApprovedZoomExtras','processExtraZoomBooking','resolveExtraZoomSeries','recurringExtraIdentity','verifyRecurringExtraProvider','withRecurringExtraLock','recurringExtraTimeBusy','recurringExtraCommitGuard','cancelUnpublishedExtra','returnCancelledExtraLoan'];
+const extraHelperNames=['approveExtraZoomBooking','extraZoomMeetingResource','processApprovedZoomExtras','processExtraZoomBooking','resolveExtraZoomSeries','recurringExtraIdentity','verifyRecurringExtraProvider','withRecurringExtraLock','recurringExtraTimeBusy','recurringExtraCommitGuard','cancelUnpublishedExtra','returnCancelledExtraLoan'];
+const archiveLessonsSource=readFileSync(new URL('../../lib/class-archive-lessons.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 export function compile(source, dependencies = {}, result = '') {
   dependencies = { retireAutoArchiveStatement, ...lessonPlatform, ...zoomAccountMigration, isZoomProviderAccountSelectable, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
@@ -45,6 +46,8 @@ export function compile(source, dependencies = {}, result = '') {
   if(source!==keptHelperSource&&/keptLessonSaveError|loadKeptLessons/.test(source)&&!dependencies.loadKeptLessons){
     dependencies={...compile(keptHelperSource,{...sharedMeeting,...dependencies},'return {KeptLessonError,followLastLesson,keptLessonIssue,keptLessonSaveError,loadKeptLessons,putBackKeptLessons,retimeOfflineOriginals,withoutKeptLessons};'),...dependencies};
   }
+  // Archive cancels coming Extras and Replacements: link the real module and its SQL.
+  if(source!==archiveLessonsSource&&/comingMovedLessons/.test(source)&&!dependencies.comingMovedLessons)dependencies={...compile(archiveLessonsSource,{},'return {comingMovedLessons,cancelMovedLessons};'),...dependencies};
   if(/withTeacherLabelColor/.test(source))dependencies={withTeacherLabelColor,...dependencies};
   if(/normalizeGoogleMeetCode|googleMeetUrl/.test(source))dependencies={...googleMeet,...dependencies};
   if(/removeFinalizedAttendance|restoreRemovedAttendance|listRemovedAttendance/.test(source))dependencies={...attendanceRemoval,...dependencies};

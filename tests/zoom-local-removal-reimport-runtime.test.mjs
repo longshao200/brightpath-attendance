@@ -22,7 +22,7 @@ for(const postgres of [false,true])for(const account of ['ZOOM_ACCOUNT_1','ZOOM_
  const oldPointers=(await h.exec('SELECT pm.* FROM class_slot_provider_mappings pm JOIN class_weekly_slots ws ON ws.id=pm.slot_id WHERE ws.class_id=? ORDER BY pm.id',[id])).results;
  await h.exec("INSERT INTO zoom_booking_requests(id,class_id,teacher_id,lesson_type,lesson_date,start_time,end_time,status,provider_status) VALUES('pending-retained',?,'qa-ngck','EXTRA','2099-10-01','16:00','17:00','PENDING','DISABLED')",[id]);
  const before=structuredClone(h.meetings);h.calls.length=0;
- assert.equal((await call({action:'remove_class',classId:id})).status,200);assert.deepEqual(h.calls,[]);assert.deepEqual(h.meetings,before);
+ assert.equal((await call({action:'remove_class',classId:id})).status,200);assert.ok(h.calls.every(row=>row.method==='GET'),'Archive only reads a plain weekly meeting');assert.deepEqual(h.meetings,before);
  assert.equal((await preview()).disposition,'LINKED');const duplicate=draft({...await preview(),importMutationId:crypto.randomUUID()});assert.equal((await call(duplicate)).body.code,'ZOOM_MEETING_ALREADY_USED');
  h.calls.length=0;let removed=await call({action:'permanent_delete_class',classId:id});assert.equal(removed.status,200,JSON.stringify(removed.body));assert.ok(h.calls.every(row=>row.method==='GET'),'a plain weekly meeting is only read');assert.deepEqual(h.meetings,before);
  assert.equal((await call({action:'restore_class',classId:id})).status,403);

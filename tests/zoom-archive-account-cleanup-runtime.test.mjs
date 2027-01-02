@@ -28,8 +28,9 @@ test('Archive remains local with malformed/missing Zoom identity and enforces pe
 });
 
 test('lost local Archive commit response resolves from Class status without repeating the mutation',async t=>{
- const h=fixture(t),prepare=h.db.prepare;let lost=true;
- h.db.prepare=sql=>{const statement=prepare(sql);if(sql.startsWith("UPDATE classes SET status='ARCHIVED'")){const run=statement.run;statement.run=async()=>{const result=await run();if(lost){lost=false;throw new Error('synthetic lost commit response');}return result;};}return statement;};
+ const h=fixture(t),batch=h.db.batch;let lost=true;
+ // The Archive commits with its cancelled lessons in one batch; only the answer is lost.
+ h.db.batch=async statements=>{const result=await batch(statements);if(lost){lost=false;throw new Error('synthetic lost commit response');}return result;};
  const deps={...h.deps,malaysiaNow:()=>({date:'2026-10-09'})};
  const handlers=Object.fromEntries(['remove_class','class_lifecycle_status'].map(name=>[name,compile(`async function run(user,body){${action(name)}}`,deps,'return run;')]));
  const calls=[];const request=async(_,options)=>{const body=JSON.parse(options.body);calls.push(body.action);const response=await handlers[body.action](h.admin,body),data=await response.json();if(response.status>=400)throw Object.assign(new Error(data.error),{status:response.status,data});return data;};

@@ -208,14 +208,15 @@ const worker = {
         captureUpdateRecipients(db, "/api/zoom-schedule", body, env.BRIGHTPATH_DATABASE === "postgres")
           .then(capture => publishCommittedUpdate(db, env, capture, body, { ok: true, lessonId: result.lessonId }, Date.now())),
       ]);
-    }, async (bookingId, regular) => {
+    }, async (bookingId, regular, className) => {
       const admins = await db.prepare("SELECT id,recovery_email FROM accounts WHERE role='MAIN_ADMIN' AND status='ACTIVE'").all<Record<string, unknown>>();
       for (const admin of admins.results) {
         const email = usableNotificationEmail(admin.recovery_email);
         if (!email) continue;
-        const text = `Zoom could not confirm the Regular occurrence for ${regular} MYT. Check Zoom Schedule and the original meeting before class.`;
+        const text = `The Zoom time for ${className} may be wrong. Please open Zoom and check that the lesson is set to ${regular}.`;
+        const html = `<p>${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</p>`;
         await deliverZoomNotification(db, env as unknown as Record<string, unknown>, 'approved', bookingId, String(admin.id), email,
-          { subject: 'Zoom Extra return needs review', text, html: `<p>${text}</p>` }, 'extra-loan-review');
+          { subject: 'Please check a Zoom class time', text, html }, 'extra-loan-review');
       }
     }).catch(() => console.error("scheduled_task_failed", { task: "zoom_extra_booking" })));
     // Shared meetings with slots at another time: keep the next five of those
