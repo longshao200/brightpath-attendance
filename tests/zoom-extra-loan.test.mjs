@@ -101,7 +101,7 @@ function fixture(t, {oneOff = false} = {}) {
       Object.assign(provider,{start_time:input.startTime,duration:input.duration});
       if (controls.lose) { controls.failRead=true; throw new Error('response lost'); }
     },
-  }, 'approveExtraZoomBooking,resolveExtraZoomSeries,processExtraZoomBooking,processApprovedZoomExtras,recurringExtraIdentity,recurringExtraCommitGuard,verifyRecurringExtraProvider,returnCancelledExtraLoan,extraLoanNotices');
+  }, 'approveExtraZoomBooking,resolveExtraZoomSeries,processExtraZoomBooking,processApprovedZoomExtras,recurringExtraIdentity,recurringExtraCommitGuard,verifyRecurringExtraProvider,returnCancelledExtraLoan');
   const get = (query,...args)=>sql.prepare(query).get(...args);
   const receipt = (id='b') => JSON.parse(get("SELECT metadata FROM audit_logs WHERE id=?", 'zoom-extra-move:'+id)?.metadata ?? 'null');
   const regular = (day, time='09', key=day+'-'+time) => {
@@ -435,21 +435,35 @@ test('a second Extra, while the first is still on loan and not cancelled, borrow
   assert.deepEqual(h.writes.map(w=>w.occurrenceId),['18-09','17-09']);
 });
 
-test('the Zoom screen lists only loans that need a person, not routine lending or returning',async t=>{
+test('the review email names the class and time in plain words, only for an active Class and until the Regular is over',async t=>{
   const h=fixture(t);h.sql.exec("ALTER TABLE classes ADD COLUMN name; UPDATE classes SET name='Math'");
-  h.regular('16');h.regular('17');
-  await h.approve('b','15','13:00','14:30');await h.process('b');
-  assert.deepEqual(await h.service.extraLoanNotices(h.db),[]);
-  await h.approve('b2','15','16:00','17:00');await h.process('b2');
-  assert.deepEqual(await h.service.extraLoanNotices(h.db),[]);
-  // A first return that Zoom has not confirmed yet stays off the screen; the cron confirms it.
-  h.controls.reject=true;h.at('15T17:30');await h.tick();
-  assert.deepEqual(await h.service.extraLoanNotices(h.db),[]);
-  // A return that had to be sent again is shown, so a person can check Zoom.
-  h.at('15T17:33');await h.tick();
-  const notices=await h.service.extraLoanNotices(h.db);
-  assert.ok(notices.length>=1);
-  assert.ok(notices.every(n=>n.warning));
+  h.regular('16');await h.approve();await h.process();
+  const sent=[],tick=()=>h.service.processApprovedZoomExtras(h.db,async()=>{},async(...args)=>{sent.push(args);});
+  h.controls.failRead=true;h.at('16T09:00');
+  h.sql.exec("UPDATE classes SET status='ARCHIVED'");await tick();
+  assert.equal(h.receipt().loan.status,'ON_LOAN');assert.deepEqual(sent,[]);
+  h.sql.exec("UPDATE classes SET status='ACTIVE'");await tick();
+  assert.equal(h.receipt().loan.status,'NEEDS_REVIEW');
+  assert.deepEqual(sent,[['b','16 Dec 2026, 9:00 am','Math']]);
+  h.sql.exec("UPDATE classes SET status='ARCHIVED'");await tick();
+  h.sql.exec("UPDATE classes SET status='ACTIVE'");h.at('16T10:00');await tick();
+  assert.equal(sent.length,1);
+});
+
+test('an archived Class keeps its loan untouched; after Restore a lesson that Zoom already shows at home ends the loan without a PATCH',async t=>{
+  const h=fixture(t);h.sql.exec("ALTER TABLE classes ADD COLUMN name");
+  h.regular('17');await h.approve();await h.process();
+  const writes=h.writes.length,receipt=h.receipt();
+  // What Archive does on Zoom, and the cron while the Class is archived.
+  Object.assign(h.provider.occurrences[0],{start_time:'2026-12-17T09:00:00+08:00',duration:60,occurrence_id:'home'});
+  h.sql.exec("UPDATE classes SET status='ARCHIVED'");
+  h.at('15T17:30');await h.tick();
+  assert.deepEqual(h.receipt(),receipt);
+  h.sql.exec("UPDATE classes SET status='ACTIVE'");await h.tick();
+  assert.equal(h.receipt().loan.status,'RESTORED',JSON.stringify(h.receipt().loan));
+  assert.equal(h.receipt().loan.restore.verifiedOccurrenceId,'home');
+  assert.equal(h.writes.length,writes);
+  assert.equal(h.get("SELECT COUNT(*) n FROM audit_logs WHERE action='ZOOM_EXTRA_SOURCE'").n,0);
 });
 
 test('a Teaching Team Extra request is approved into a Teaching Team Extra with no single Teacher',async t=>{

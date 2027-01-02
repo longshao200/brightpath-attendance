@@ -689,8 +689,8 @@ for (const postgres of [false, true]) test(`an Extra borrows the next Regular an
   assert.equal(writes(h).length, 1);
   const board = await h.call('qa-admin', 'zoom-schedule');
   // A routine loan is handled automatically and is not listed on the Main Admin screen.
-  assert.deepEqual(board.body.extraLoans, []);
-  assert.equal((await h.call('ngck', 'zoom-schedule')).body.extraLoans, undefined);
+  // Owner decision 2027-01-02: no notice about Extra loans on the page.
+  assert.equal('extraLoans' in board.body, false);
   const extraId = approved.body.lessonId;
   assert.ok(extraId);
   const appSource = strip(await appRouteSource());

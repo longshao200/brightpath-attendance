@@ -6,6 +6,6 @@ export function sample(role='MAIN_ADMIN',count=3,kind='class'){
  const records=lessons.flatMap((l,i)=>students.flatMap((s,j)=>i===3&&j===1?[]:[{session_id:l.session_id,class_id:cls.id,student_id:s.id,student_name:s.name,status:['PRESENT','ABSENT','LATE','LEAVE'][ (i+j)%4]}]));
  const classes=kind==='student'?[cls,{id:'science',name:'Science 科学'}]:[cls];
  if(kind==='student'){lessons.push({...lessons[0],id:'science-lesson',class_id:'science',class_name:'Science 科学',lesson_date:'2026-10-15',session_id:'science-session'});records.push(...students.map(s=>({session_id:'science-session',class_id:'science',student_id:s.id,student_name:s.name,status:'PRESENT'})));}
- const report=model.buildReportsV2({user:{id:'actor',role},classes,students,teachers:[]},{type:kind,month:'2026-10',classId:'all',studentId:'all',teacherId:'all',q:''},lessons,records,classes.map(c=>({...c,students})),new Date('2026-11-01T00:00:00Z'));
+ const report=model.buildReportsV2({user:{id:'actor',role},classes,students},{type:kind,month:'2026-10',classId:'all',studentId:'all',q:''},lessons,records,classes.map(c=>({...c,students})),new Date('2026-11-01T00:00:00Z'));
  return {report,sections:model.reportsV2PdfSections(report)};
 }

@@ -698,8 +698,8 @@
       "todo": 0
     },
     "tests/pilot-ux-consolidation.test.mjs": {
-      "tests": 4,
-      "passed": 4,
+      "tests": 3,
+      "passed": 3,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -986,8 +986,8 @@
       "todo": 0
     },
     "tests/reports-readability.test.mjs": {
-      "tests": 5,
-      "passed": 5,
+      "tests": 4,
+      "passed": 4,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -1922,8 +1922,8 @@
       "todo": 0
     },
     "tests/zoom-extra-loan.test.mjs": {
-      "tests": 32,
-      "passed": 32,
+      "tests": 33,
+      "passed": 33,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,
@@ -2330,8 +2330,8 @@
       "todo": 0
     },
     "tests/zoom-slot-reconciliation.test.mjs": {
-      "tests": 97,
-      "passed": 97,
+      "tests": 106,
+      "passed": 106,
       "failed": 0,
       "skipped": 0,
       "cancelled": 0,

@@ -1497,6 +1497,59 @@ test("Recovery after Permanent Remove puts the Extra back and takes the cancelle
   assert.equal(k.at(k.targetDate,"17:00").length,1);
 });
 
+// Owner decisions 2027-01-02: Archive gives the borrowed lesson back like Permanent Remove does, and Restore
+// brings back the Weekly Schedule only. `old` is a Class archived before that, still with its lesson on Zoom.
+for (const type of ["EXTRA","REPLACEMENT"]) for (const postgres of [false,true]) for (const old of [false,true]) test(`Archive moves the ${type} back to the weekly lesson on the same meeting, and it does not return with Restore (${postgres ? "PostgreSQL" : "SQLite"}${old ? ", archived earlier" : ""})`, async t => {
+  const k = await withKept(t,type,{postgres}), {h} = k;
+  const lesson = async () => (await h.exec("SELECT * FROM lesson_instances WHERE id=?",[k.lesson.id])).results[0];
+  // Class Restore accepts only rows at the series time (an older rule): keep the 09:00 row.
+  const saved = await editClass(h,(await fixtureSlots(h)).filter(slot => slot.id !== "qa-wed"));
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal((await syncClass(h,saved.body.changedZoomSlotIds)).status,200);
+  assert.equal(k.at(k.targetDate,"17:00").length,1);
+  const qr = (await lesson()).qr_revision;
+  if (old) await h.exec("UPDATE classes SET status='ARCHIVED' WHERE id='qa-fixed'");
+  else {
+    const archived = await h.call("qa-admin","app",{action:"remove_class",classId:"qa-fixed"});
+    assert.equal(archived.status,200,JSON.stringify(archived.body));
+    assert.equal(await classStatus(h),"ARCHIVED");
+    assert.equal(k.at(k.targetDate,"17:00").length,0);
+    assert.equal(k.at(k.sourceDate,"09:00").length,1);
+    assert.equal((await lesson()).status,"CANCELLED");
+    assert.equal((await k.source()).status,"ACTIVE");
+  }
+  await h.extra.processApprovedZoomExtras(h.db, async () => {});
+  const restored = await h.call("qa-admin","app",{action:"restore_class",classId:"qa-fixed"});
+  assert.equal(restored.status,200,JSON.stringify(restored.body));
+  await h.drain();
+  await h.extra.processApprovedZoomExtras(h.db, async () => {});
+  assert.equal(await classStatus(h),"ACTIVE");
+  assert.equal(k.at(k.targetDate,"17:00").length,0);
+  assert.equal(k.at(k.sourceDate,"09:00").length,1);
+  assert.equal((await lesson()).status,"CANCELLED");
+  assert.deepEqual([(await k.source()).status,(await k.source()).reason],["ACTIVE",null]);
+  if (type === "EXTRA") {
+    assert.equal(Number((await lesson()).qr_revision),Number(qr));
+    assert.equal((await k.receipt()).loan.status,"RETURNED_EARLY",JSON.stringify((await k.receipt()).loan));
+    assert.equal((await h.exec("SELECT id FROM audit_logs WHERE action='ZOOM_EXTRA_SOURCE'")).results.length,0);
+  } else assert.equal((await h.exec("SELECT status FROM zoom_booking_requests WHERE id=?",[k.bookingId])).results[0].status,"CANCELLED");
+  assert.equal(await markers(h),0);
+  assert.equal(posts(h).length + meetingDeletes(h).length,0);
+});
+
+test("Zoom fails: the Class is not archived and the Extra is back in its place", async t => {
+  const k = await withKept(t,"EXTRA"), {h} = k;
+  let reads = 0;
+  h.fail(call => call.account === "ZOOM_ACCOUNT_1" && call.method === "GET" && call.path === "/v2/meetings/5151" && ++reads === 2 ? {status:503} : null);
+  const failed = await h.call("qa-admin","app",{action:"remove_class",classId:"qa-fixed"});
+  assert.equal(failed.status,502);
+  assert.equal(failed.body.error,"Zoom could not be updated. The Class was not archived. Try again.");
+  assert.equal(failed.body.classMutationCommitted,false);
+  assert.equal(await classStatus(h),"ACTIVE");
+  assert.equal(k.at(k.targetDate,"17:00").length,1);
+  assert.equal(await markers(h),0);
+});
+
 // A Start Date moved earlier with the same End Date: the last lesson does not
 // change, so the series must also be updated for a lesson that is new.
 test("an earlier Start Date needs a series PATCH; a lesson taken off Zoom does not", () => {

@@ -76,7 +76,7 @@ export async function loadKeptLessons(db: ApplicationDatabase, classId: string, 
       continue;
     }
     if (over && endOf(state.before) <= now) continue;
-    if (row.action === "ZOOM_EXTRA_REVIEW") hold(`The ${name} needs a check in Zoom Schedule before the weekly schedule can change.`);
+    if (row.action === "ZOOM_EXTRA_REVIEW") hold(`The ${name} needs its time checked in Zoom before the weekly schedule can change.`);
     else if (loan?.status !== "ON_LOAN" || state.phase !== "PUBLISHED") hold(`The ${name} is being updated on Zoom. Try again in a few minutes.`);
     else if (over || row.status !== "ACTIVE") hold(`The Zoom time of the ${name} is being returned to the weekly lesson. Try again later; it takes at most one hour after the Extra ends.`);
     else if (ms(target) <= now) hold(`The ${name} is in progress. Save after it has ended.`);
