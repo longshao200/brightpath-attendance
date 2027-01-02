@@ -7,7 +7,6 @@ import {reportDeps} from './report-runtime.mjs';
 import {reportMonthWindow} from '../../lib/report-month.mjs';
 import {makeReportPdf,reportSlug} from '../../lib/report-pdf-renderer.mjs';
 import {buildStudentAttendanceSummary,formatAttendanceRate} from '../../lib/attendance-report-summary.ts';
-import {buildTeacherReport} from '../../lib/teacher-report-model.ts';
 import {classRosterXlsx} from '../../lib/class-roster-xlsx.ts';
 import * as zoomLifecycle from '../../lib/zoom-class-lifecycle.mjs';
 import * as feedback from '../../lib/class-lifecycle-feedback.mjs';
@@ -47,7 +46,7 @@ export async function systemPerformanceFixture(t,{appSource,pdfSource,restoreSou
  const restore=compile(strip(restoreSource??await read('lib/zoom-restore-provider.ts')),{...h.deps,zoomMeetingJoinUrl},'return {restoredZoomLessonProjection};');
  const app=compile(strip(appSource??await appRouteSource()),{...h.deps,...restore},'return {GET,POST};');
  Object.assign(h.api,app);
- const pdfDeps={...h.deps,...reportDeps,reportMonthWindow,reportSlug,makeReportPdf,buildTeacherReport,buildStudentAttendanceSummary,formatAttendanceRate};
+ const pdfDeps={...h.deps,...reportDeps,reportMonthWindow,reportSlug,makeReportPdf,buildStudentAttendanceSummary,formatAttendanceRate};
  const pdf=compile(strip(pdfSource??await read('app/api/reports/pdf/route.ts')),pdfDeps,'return GET;');
  const excel=compile(strip(await read('app/api/reports/excel/route.ts')),{...pdfDeps,classRosterXlsx},'return GET;');
  return {...h,pdf,excel};

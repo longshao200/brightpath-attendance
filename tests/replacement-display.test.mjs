@@ -5,7 +5,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {qrHarness,read,compile} from './support/qr-workflow-runtime.mjs';
 import {attendanceReportType,attendanceReportLabel,effectiveAttendanceLesson,effectiveAttendance,attendanceDateGrid,monthlyPdfSections} from '../lib/monthly-attendance.mjs';
-import {buildTeacherReport} from '../lib/teacher-report-model.ts';
 import {pdfRoute,reportDeps} from './support/report-runtime.mjs';
 import {makeReportPdf,reportSlug} from '../lib/report-pdf-renderer.mjs';
 import {component,hooks,primitives,elements,text} from './support/component-runtime.mjs';
@@ -53,8 +52,6 @@ for(const pg of [false,true])test(`${pg?'PostgreSQL':'SQLite'} Replacement repor
   const groups=attendanceDateGrid(records,kind,'2026-10-01','2026-10-31','2026-10-31');const sections=monthlyPdfSections(groups,kind);const serialized=JSON.stringify(sections);
   assert.match(serialized,/19:00.*20:00.*Regular/);assert.doesNotMatch(serialized,/2026-10-19|Source note retained/);if(kind==='class')assert.match(serialized,/Replacement note remains here/);
  }
- const teacher=buildTeacherReport([{id:'class',name:'Math',teacherId:'alice',teacherName:'Alice',startDate:'2026-10-19',weeklyDay:1,startTime:'18:00',endTime:'18:30'}],before[2].map(r=>({id:r.id,classId:r.class_id,type:r.type,date:r.lesson_date,status:r.status,originalDate:r.original_occurrence_date})),before[1].map(r=>({id:r.id,classId:r.class_id,lessonInstanceId:r.lesson_instance_id,type:r.lesson_instance_id==='replacement'?'REPLACEMENT':'REGULAR',date:r.lesson_instance_id==='replacement'?'2026-10-18':'2026-10-19',status:r.status})),'2026-10-18','2026-10-19','2026-10-31','23:59');
- assert.equal(teacher[0].lessons,1);assert.equal(teacher[0].completed,1);
  const captured=[];const pdf=pdfRoute(h,{role:'MAIN_ADMIN',teacherId:null},(...args)=>{captured.push(args);return makeReportPdf(...args);});
  let generated;
  for(const type of ['class','student'])for(const layout of ['monthly','weekly','custom']){

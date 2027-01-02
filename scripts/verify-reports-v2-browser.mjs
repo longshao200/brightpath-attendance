@@ -63,10 +63,10 @@ try{
   const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));
   const sidebar=async()=>{assert.equal(await page.locator('aside').count(),1);await page.locator('aside').waitFor({state:'visible'});assert.equal(await page.locator('aside button').filter({hasText:/^Reports$/}).getAttribute('aria-current'),'page');};
   const save=async(label,name)=>{const pending=page.waitForEvent('download');await page.getByRole('button',{name:label,exact:true}).click();await(await pending).saveAs(`${out}/${actor}-${name}`);};
-  await page.goto(`${origin}/reports`);await page.getByRole('button',{name:/Student List/}).waitFor();await sidebar();assert.equal(await page.getByText('Attendance Health').count(),0);
+  await page.goto(`${origin}/reports`);await page.getByRole('button',{name:/Student List/}).waitFor();await sidebar();assert.equal(await page.getByText(/Attendance Health|Teacher Attendance/).count(),0);
   await page.getByRole('button',{name:/Student List/}).click();assert.equal(await page.getByLabel('Search Student (optional)').count(),0);assert.equal(await page.getByRole('dialog').locator('input,select').count(),2);await page.getByLabel('Report Month / Year').fill(month);
   await page.getByRole('button',{name:'Cancel',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});
-  for(const title of ['Student List','Class Attendance','Student Attendance',...(actor==='qa-admin'?['Teacher Attendance']:[])]){
+  for(const title of ['Student List','Class Attendance','Student Attendance']){
    await page.getByRole('button',{name:new RegExp(`^${title}`)}).click();await page.getByLabel('Report Month / Year').fill(month);if(title==='Student Attendance'){assert.equal(await page.getByLabel('Class',{exact:true}).count(),0);assert.equal(await page.getByRole('dialog').locator('input,select').count(),2);await page.getByLabel('Student',{exact:true}).selectOption('qa-student-1');}
    const sidebarNode=await page.locator('aside').elementHandle();await page.getByRole('button',{name:'Run',exact:true}).click();await page.getByRole('heading',{name:title,exact:true}).waitFor();assert.ok(await sidebarNode.evaluate(el=>el.isConnected),'Run keeps the existing Sidebar mounted');await sidebar();assert.ok(page.url().includes('/reports/results?'));
    if(title==='Student List'){assert.equal(await page.locator('ol').count(),0);assert.equal(await page.locator('section table').count(),2);assert.deepEqual(await page.locator('section table').first().locator('thead th').allTextContents(),['No.','Student Name']);assert.equal(await page.getByText(/historical enrolment snapshot|Current roster/).count(),0);}
@@ -81,13 +81,6 @@ try{
     assert.ok(await page.locator('table tbody th').filter({hasText:'小明'}).count()>0);
    }
    if(title==='Student Attendance'){assert.equal(await page.locator('section table').first().locator('tbody tr').count(),2);assert.equal(await page.locator('section table').first().locator('thead th').last().textContent(),String(new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate()));}
-   if(title==='Teacher Attendance'){
-    const tables=page.locator('[aria-label$="teaching records"] table');assert.deepEqual(await tables.first().locator('thead th').allTextContents(),['Date','Class','Time','Type','Status','Duration']);
-    assert.equal(await page.getByRole('button',{name:'Completed',exact:true}).getAttribute('aria-pressed'),'true');
-    await page.getByRole('button',{name:'Needs Review',exact:true}).click();await page.getByText('Cancelled',{exact:true}).first().waitFor();await page.getByText('Open',{exact:true}).first().waitFor();await page.getByText('Unrecorded',{exact:true}).first().waitFor();
-    await page.getByRole('button',{name:'All Records',exact:true}).click();assert.ok(await page.getByText(/Replacement · Original/).count()>0);assert.doesNotMatch(await tables.first().innerText(),/qa-fixed-report|T00:00:00|session-/);
-    await save('Export complete Teacher Attendance PDF','Teacher-Attendance-All.pdf');await page.getByRole('button',{name:'Completed',exact:true}).click();
-   }
    await save(`Export complete ${title} PDF`,`${title.replaceAll(' ','-')}.pdf`);const group=page.getByRole('button',{name:new RegExp(`^Export ${title} PDF — `)}).first();const pending=page.waitForEvent('download');await group.click();assert.equal(await(await pending).failure(),null);
    await page.screenshot({animations:'disabled',path:`${out}/${actor}-${title.replaceAll(' ','-')}-desktop.png`});
    await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.locator('main > header button').first().click();await page.waitForFunction(()=>document.querySelector('aside').getBoundingClientRect().x>=0);await page.getByRole('button',{name:'Reports',exact:true}).click();await page.getByRole('button',{name:/Student List/}).waitFor();await page.setViewportSize({width:1440,height:1000});

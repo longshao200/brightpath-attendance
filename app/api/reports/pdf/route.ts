@@ -4,7 +4,6 @@ import { classRosterReport } from "@/lib/class-roster-report";
 import { effectiveAttendance, monthlyPdfSections, attendanceDateGrid, reportNameMatches, reportRangeLabel, attendanceReportLabel } from "@/lib/monthly-attendance.mjs";
 import { attendanceStatus } from "@/lib/attendance-status.mjs";
 import { getDb, requireUser } from "@/lib/server-auth";
-import { buildTeacherReport, type TeacherReportClass, type TeacherReportInstance, type TeacherReportSession } from "@/lib/teacher-report-model";
 import { buildStudentAttendanceSummary, formatAttendanceRate } from "@/lib/attendance-report-summary";
 import { makeReportPdf, reportSlug } from "@/lib/report-pdf-renderer.mjs";
 import { reportMonthWindow } from "@/lib/report-month.mjs";
@@ -26,7 +25,7 @@ export async function GET(request:Request) {
       const subject=groupId?report.groups[0].name:report.filterSummary;
       return new Response(pdf,{headers:{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="brightpath-${config.type==='class_students'?'class-student-list':config.type}-${reportSlug(subject)}-${config.month}.pdf"`,'Cache-Control':'private, no-store'}});
     }
-    if(!["teacher","class","student","class_students"].includes(type))return Response.json({error:"Invalid report request."},{status:400});
+    if(!["class","student","class_students"].includes(type))return Response.json({error:"Invalid report request."},{status:400});
 
     if(type==="class_students"){
       const monthWindow=reportMonthWindow(month);if(!monthWindow)return Response.json({error:"Invalid report month."},{status:400});
@@ -38,23 +37,6 @@ export async function GET(request:Request) {
       return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="brightpath-class-student-list-${reportSlug(subject)}-${month}.pdf"`,"Cache-Control":"private, no-store"}});
     }
     if(!start||!end||!/^\d{4}-\d{2}-\d{2}$/.test(start)||start>end)return Response.json({error:"Invalid report request."},{status:400});
-    if(type==="teacher"){
-      if(user.role!=="MAIN_ADMIN")return Response.json({error:"Teacher reports are available to Main Admin only."},{status:403});
-      const where=id==="all"?"":" AND c.teacher_id=?",bind=id==="all"?[]:[id];
-      const [cr,ir,sr]=await Promise.all([
-        db.prepare(`SELECT c.id,c.name,c.teacher_id,t.english_name teacher_name,c.start_date,c.weekly_day,c.start_time,c.end_time FROM classes c JOIN teachers t ON t.id=c.teacher_id WHERE c.status='ACTIVE'${where} ORDER BY t.english_name,c.name`).bind(...bind).all<Record<string,unknown>>(),
-        db.prepare(`SELECT li.id,li.class_id,li.type,li.lesson_date,li.status,li.original_occurrence_date FROM lesson_instances li JOIN classes c ON c.id=li.class_id WHERE li.lesson_date>=? AND li.lesson_date<=?${where}`).bind(start,end,...bind).all<Record<string,unknown>>(),
-        db.prepare(`SELECT s.id,s.class_id,s.lesson_instance_id,s.status,li.type,li.lesson_date FROM attendance_sessions s JOIN lesson_instances li ON li.id=s.lesson_instance_id JOIN classes c ON c.id=s.class_id WHERE li.lesson_date>=? AND li.lesson_date<=?${where}`).bind(start,end,...bind).all<Record<string,unknown>>(),
-      ]);
-      const classes=cr.results.map((r):TeacherReportClass=>({id:String(r.id),name:String(r.name),teacherId:String(r.teacher_id),teacherName:String(r.teacher_name),startDate:String(r.start_date),weeklyDay:Number(r.weekly_day),startTime:String(r.start_time),endTime:String(r.end_time)}));
-      const instances=ir.results.map((r):TeacherReportInstance=>({id:String(r.id),classId:String(r.class_id),type:String(r.type),date:String(r.lesson_date),status:String(r.status),originalDate:r.original_occurrence_date?String(r.original_occurrence_date):null}));
-      const sessions=sr.results.map((r):TeacherReportSession=>({id:String(r.id),classId:String(r.class_id),lessonInstanceId:String(r.lesson_instance_id),type:String(r.type),date:String(r.lesson_date),status:String(r.status)}));
-      const now=malaysiaNow(),report=buildTeacherReport(classes,instances,sessions,start,end,now.date,now.time);
-      const groups=Array.from(report.reduce((map,row)=>{const value=map.get(row.teacherId)??{name:row.teacherName,rows:[] as typeof report};value.rows.push(row);map.set(row.teacherId,value);return map},new Map<string,{name:string;rows:typeof report}>()).values());
-      const sections=groups.map((group,index):Section=>({heading:group.name,headers:["Class","Lessons","Completed","Not Completed"],rows:group.rows.map(row=>[row.className,String(row.lessons),String(row.completed),String(row.notCompleted)]),widths:[270,80,85,76],newPage:id==="all"&&index>0}));
-      const subject=id==="all"?"All Teachers":groups[0]?.name??"Teacher"; const pdf=makeReportPdf("Teacher Attendance Report",[`Teacher: ${subject}`,`Period: ${start} - ${end}`],sections.length?sections:[{heading:"No lessons",headers:["Class","Lessons","Completed","Not Completed"],rows:[],widths:[270,80,85,76]}]);
-      return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":`attachment; filename="brightpath-teacher-${reportSlug(subject)}-${start.slice(0,7)}.pdf"`,"Cache-Control":"private, no-store"}});
-    }
     if(type==="class" && id!=="all") {
       const allowed=await db.prepare("SELECT c.id FROM classes c WHERE c.id=? AND c.status='ACTIVE' AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS(SELECT 1 FROM class_teachers ct WHERE ct.class_id=c.id AND ct.teacher_id=?))").bind(id,user.role,user.teacherId,user.teacherId).first();
       if(!allowed)return Response.json({error:"Class not found or access denied."},{status:403});
