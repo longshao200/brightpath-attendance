@@ -1,5 +1,6 @@
 import { qrWindow } from "@/lib/lesson-qr";
 import { restoredZoomLessonProjection } from "@/lib/zoom-restore-provider";
+import { zoomSeriesReferenceSql } from "@/lib/zoom-slot-reference.mjs";
 import { lessonCalendarState, classCalendarStatus } from "@/lib/lesson-calendar-state.mjs";
 import { getDb, requireUser } from "@/lib/server-auth";
 import { addIsoDays as addDays } from "@/lib/lesson-time";
@@ -268,7 +269,7 @@ export async function GET(request: Request) {
       FROM class_weekly_slots s JOIN classes c ON c.id=s.class_id
       LEFT JOIN class_slot_provider_mappings pm ON pm.slot_id=s.id AND pm.provider='ZOOM'
       LEFT JOIN zoom_class_mappings zcm ON zcm.class_id=s.class_id AND zcm.disposition='LINKED'
-        AND ((zcm.provider_account_key=pm.provider_account_key AND (zcm.zoom_meeting_id=pm.external_resource_id OR pm.external_resource_id='zoom-series:'||zcm.zoom_meeting_id||':slot:'||s.id)) OR (zcm.class_slot_id=s.id AND (pm.external_resource_id IS NULL OR pm.external_resource_id='slot:'||s.id)))
+        AND ((zcm.provider_account_key=pm.provider_account_key AND (zcm.zoom_meeting_id=pm.external_resource_id OR ${zoomSeriesReferenceSql('pm.external_resource_id', 'zcm.zoom_meeting_id', 's.id')})) OR (zcm.class_slot_id=s.id AND (pm.external_resource_id IS NULL OR pm.external_resource_id='slot:'||s.id)))
       WHERE (pm.slot_id IS NOT NULL OR zcm.zoom_meeting_id IS NOT NULL)
         AND (?='MAIN_ADMIN' OR c.teacher_id=? OR EXISTS (SELECT 1 FROM class_teachers x WHERE x.class_id=c.id AND x.teacher_id=?))
       ORDER BY s.id`).bind(user.role,user.teacherId,user.teacherId).all<Record<string, unknown>>(),

@@ -4,6 +4,7 @@ import { getDb } from '@/lib/server-auth';
 import type { DatabasePreparedStatement } from '@/lib/database';
 import { createFreshZoomRestoreMeeting } from '@/lib/zoom-restore-provider';
 import { captureZoomOccurrence, locateZoomOccurrence, runZoomOccurrenceV3, ZoomV3Blocked } from '@/lib/zoom-occurrence-v3.mjs';
+import { zoomSeriesReferenceSql } from "@/lib/zoom-slot-reference.mjs";
 import { zoomLifecycleV3Enabled, getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, deleteZoomMeetingOccurrence, updateZoomMeeting, deleteZoomMeeting, ZoomApiError, type ZoomProviderAccountKey } from '@/lib/zoom-api';
 
 type Row = Record<string, unknown>;
@@ -88,7 +89,7 @@ async function framesFor(lesson: Row, actorId: string, booking?: Row, original?:
 function mappingPredicate(resource: Resource,lesson: Row) {
   // Restored overrides still belong to the stable slot's original series.
   resource={...resource,...resource.origin};
-  return {sql:"(SELECT COUNT(*) FROM zoom_class_mappings m WHERE m.class_id=? AND m.provider_account_key=? AND m.zoom_meeting_id=? AND m.zoom_host_id=? AND m.disposition='LINKED' AND ((? IS NULL AND m.class_slot_id IS NULL) OR EXISTS(SELECT 1 FROM class_slot_provider_mappings pm WHERE pm.slot_id=? AND pm.provider='ZOOM' AND pm.status='ACTIVE' AND pm.provider_account_key=m.provider_account_key AND (pm.external_resource_id=m.zoom_meeting_id OR pm.external_resource_id='zoom-series:'||m.zoom_meeting_id||':slot:'||pm.slot_id))))=1",values:[lesson.class_id,resource.account,resource.meetingId,resource.hostId,lesson.class_slot_id??null,lesson.class_slot_id??null]};
+  return {sql:`(SELECT COUNT(*) FROM zoom_class_mappings m WHERE m.class_id=? AND m.provider_account_key=? AND m.zoom_meeting_id=? AND m.zoom_host_id=? AND m.disposition='LINKED' AND ((? IS NULL AND m.class_slot_id IS NULL) OR EXISTS(SELECT 1 FROM class_slot_provider_mappings pm WHERE pm.slot_id=? AND pm.provider='ZOOM' AND pm.status='ACTIVE' AND pm.provider_account_key=m.provider_account_key AND (pm.external_resource_id=m.zoom_meeting_id OR ${zoomSeriesReferenceSql('pm.external_resource_id', 'm.zoom_meeting_id', 'pm.slot_id')}))))=1`,values:[lesson.class_id,resource.account,resource.meetingId,resource.hostId,lesson.class_slot_id??null,lesson.class_slot_id??null]};
 }
 async function currentMapping(resource: Resource,lesson: Row) {
   const predicate=mappingPredicate(resource,lesson);
@@ -118,7 +119,7 @@ async function resolve(lesson: Row, allowRestored: boolean, saved: Awaited<Retur
   if(lesson.class_slot_id){
     const slot=saved.slot;
     if(!slot)return blocked('Exact slot mapping is missing.');
-    const rows=await getDb().prepare("SELECT * FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND (zoom_meeting_id=? OR ?='zoom-series:'||zoom_meeting_id||':slot:'||?) AND disposition='LINKED'").bind(lesson.class_id,slot.provider_account_key,slot.external_resource_id,slot.external_resource_id,lesson.class_slot_id).all<Row>();
+    const rows=await getDb().prepare(`SELECT * FROM zoom_class_mappings WHERE class_id=? AND provider_account_key=? AND (zoom_meeting_id=? OR ${zoomSeriesReferenceSql('?', 'zoom_meeting_id', '?')}) AND disposition='LINKED'`).bind(lesson.class_id,slot.provider_account_key,slot.external_resource_id,slot.external_resource_id,lesson.class_slot_id).all<Row>();
     mappings=rows.results;
   }else mappings=(await getDb().prepare("SELECT * FROM zoom_class_mappings WHERE class_id=? AND class_slot_id IS NULL AND disposition='LINKED'").bind(lesson.class_id).all<Row>()).results;
   if(mappings.length!==1)return blocked('The original recurring meeting mapping is missing or ambiguous.');

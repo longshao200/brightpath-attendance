@@ -2,6 +2,7 @@ import type { ApplicationDatabase } from "@/lib/database";
 import { deleteZoomMeetingOccurrence, getZoomAccessToken, getZoomMeeting, patchZoomMeetingOccurrence, type ZoomProviderAccountKey } from "@/lib/zoom-api";
 import { isZoomProviderAccountKey } from "@/lib/zoom-provider-accounts.mjs";
 import { deletedDates, planOccurrenceWork, workWindow } from "@/lib/zoom-shared-meeting.mjs";
+import { zoomSeriesReferenceSql } from "@/lib/zoom-slot-reference.mjs";
 
 type Row = Record<string, unknown>;
 export type SharedSlotSpec = { slotId?: string; weekday: number; time: string; duration: number; startDate: string; endDate: string | null; was?: Array<[string, number]> };
@@ -79,7 +80,7 @@ async function stillCurrent(db: ApplicationDatabase, state: OverrideState) {
   const members = (await db.prepare(`SELECT ws.id,ws.weekday,ws.start_time,ws.end_time,ws.start_date,ws.end_date,pm.external_resource_id,pm.status FROM class_weekly_slots ws
     JOIN class_slot_provider_mappings pm ON pm.slot_id=ws.id AND pm.provider='ZOOM'
     WHERE ws.class_id=? AND ws.status='ACTIVE' AND ws.platform_type='ZOOM' AND pm.provider_account_key=?
-      AND (pm.external_resource_id=? OR pm.external_resource_id='zoom-series:'||?||':slot:'||ws.id)`)
+      AND (pm.external_resource_id=? OR ${zoomSeriesReferenceSql('pm.external_resource_id', '?', 'ws.id')})`)
     .bind(state.classId, state.account, state.meetingId, state.meetingId).all<Row>()).results;
   if (members.length !== state.slots.length) return false;
   return state.slots.every(own => {
