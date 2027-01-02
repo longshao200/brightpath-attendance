@@ -2384,6 +2384,14 @@
       "skipped": 0,
       "cancelled": 0,
       "todo": 0
+    },
+    "tests/teacher-row-icon-actions.test.mjs": {
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "todo": 0
     }
   },
   "skips": [
