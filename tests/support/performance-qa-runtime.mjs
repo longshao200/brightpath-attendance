@@ -9,7 +9,6 @@ import { normalizePlatform } from '../../lib/platform.mjs';
 import { reportMonthWindow, slotOccursInReportMonth } from '../../lib/report-month.mjs';
 import { makeReportPdf, reportSlug } from '../../lib/report-pdf-renderer.mjs';
 import { buildStudentAttendanceSummary, formatAttendanceRate } from '../../lib/attendance-report-summary.ts';
-import { buildTeacherReport } from '../../lib/teacher-report-model.ts';
 import { ZOOM_PROVIDER_ACCOUNTS } from '../../lib/zoom-provider-accounts.mjs';
 import { withZoomAccountLabel } from '../../lib/zoom-account-occupancy.mjs';
 import { eligibleZoomReplacementLessons } from '../../lib/zoom-replacement-booking.mjs';
@@ -51,7 +50,7 @@ export function performanceQa({source=routeSource}={}) {
   const frozen=strip(source).replace(/function malaysiaNow\(\) \{[\s\S]*?\n\}/,'function malaysiaNow(){return {date:"2026-10-09",minutes:480};}');
   const get=compile(frozen,deps,'return GET;');
   const pdfSource=readFileSync(new URL('../../app/api/reports/pdf/route.ts',import.meta.url),'utf8');
-  const pdf=compile(strip(pdfSource),{...deps,reportMonthWindow,slotOccursInReportMonth,makeReportPdf,reportSlug,buildStudentAttendanceSummary,formatAttendanceRate,buildTeacherReport},'return GET;');
+  const pdf=compile(strip(pdfSource),{...deps,reportMonthWindow,slotOccursInReportMonth,makeReportPdf,reportSlug,buildStudentAttendanceSummary,formatAttendanceRate},'return GET;');
   const zoomDeps={...deps,ZOOM_PROVIDER_ACCOUNTS,withZoomAccountLabel,eligibleZoomReplacementLessons,zoomAttendanceState,zoomBookingTeacherScope,zoomBookableClassScope,env:{}};delete zoomDeps.addDays;
   const zoom=compile(strip(readFileSync(new URL('../../app/api/zoom-schedule/route.ts',import.meta.url),'utf8')),zoomDeps,'return GET;');
   class QaDate extends Date {constructor(value){super(value??'2026-10-09T00:00:00Z');}static now(){return Date.parse('2026-10-09T00:00:00Z');}}
