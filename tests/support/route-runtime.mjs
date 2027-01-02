@@ -1,3 +1,4 @@
+import * as zoomMeetingResolver from '../../lib/zoom-meeting-resolver.mjs';
 import {currentMalaysiaDate,deterministicRegularLessonId} from '../../lib/regular-lesson-dates.mjs';
 import { retireAutoArchiveStatement } from '../../lib/class-auto-archive.ts';
 import * as lessonPlatform from '../../lib/lesson-platform.mjs';
@@ -36,7 +37,7 @@ const extraHelperSource=readFileSync(new URL('../../lib/zoom-extra-booking-lifec
 const extraHelperNames=['approveExtraZoomBooking','extraZoomMeetingResource','processApprovedZoomExtras','processExtraZoomBooking','resolveExtraZoomSeries','recurringExtraIdentity','verifyRecurringExtraProvider','withRecurringExtraLock','recurringExtraTimeBusy','recurringExtraCommitGuard','cancelUnpublishedExtra','returnCancelledExtraLoan'];
 const archiveLessonsSource=readFileSync(new URL('../../lib/class-archive-lessons.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
 export function compile(source, dependencies = {}, result = '') {
-  dependencies = { retireAutoArchiveStatement, ...lessonPlatform, ...zoomAccountMigration, ...zoomSlotReference, isZoomProviderAccountSelectable, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
+  dependencies = { retireAutoArchiveStatement, ...lessonPlatform, ...zoomAccountMigration, ...zoomSlotReference, ...zoomMeetingResolver, isZoomProviderAccountSelectable, ZOOM_SELECTABLE_PROVIDER_ACCOUNTS, isZoomProviderAccountKey, zoomAccountRequiresHostIdentity, ZOOM_PROVIDER_ACCOUNTS, zoomProviderAccountLabel, ...dependencies };
   if(/timeDatabaseOperation|withDatabaseTimings/.test(source))dependencies={timeDatabaseOperation,withDatabaseTimings,withoutDatabaseTimings,...dependencies};
   if(/weeklySlotDuplicateError/.test(source))dependencies={weeklySlotDuplicateError,...dependencies};
   if(/zoomWeeklyRuleError/.test(source))dependencies={zoomWeeklyRuleError,...dependencies};

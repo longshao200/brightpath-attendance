@@ -1,4 +1,5 @@
 import { appRouteSource, homePageSource } from './support/app-source.mjs';
+import { slotMeetingJoinSql } from '../lib/zoom-meeting-resolver.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -76,7 +77,8 @@ test("Class Edit restores exact V2 and imported Zoom accounts without sibling or
   assert.equal(persistedClassZoomAccount({ classId: "class-1", slotId: "legacy", platformType: "ZOOM", hasWeeklySlots: false, mappings: [], legacyMappings: [{ class_id: "class-1", provider_account_key: "ZOOM_ACCOUNT_2", mapping_count: 1 }], allowLegacyFallback: true }), "ZOOM_ACCOUNT_2");
   assert.equal(persistedClassZoomAccount({ classId: "class-1", slotId: "legacy", platformType: "ZOOM", hasWeeklySlots: true, mappings, legacyMappings: [{ class_id: "class-1", provider_account_key: "ZOOM_ACCOUNT_2", mapping_count: 1 }], allowLegacyFallback: true }), "");
   assert.equal(persistedClassZoomAccount({ classId: "class-1", slotId: "legacy", platformType: "ZOOM", hasWeeklySlots: false, mappings: [], legacyMappings: [{ class_id: "class-1", provider_account_key: "ZOOM_ACCOUNT_2", mapping_count: 2 }], allowLegacyFallback: true }), "");
-  assert.match(appRoute, /zcm\.class_slot_id=s\.id/);
+  assert.ok(appRoute.includes("slotMeetingJoinSql('s.id', 'detail')"));
+  assert.ok(slotMeetingJoinSql('s.id', 'detail').includes("zcm.class_slot_id=s.id"));
   assert.match(appRoute, /unique_mapping\.disposition='LINKED'\)=1/);
   assert.match(appRoute, /NOT EXISTS \(SELECT 1 FROM class_weekly_slots s WHERE s\.class_id=c\.id\)/);
   assert.match(page, /persistedClassZoomAccount\(/);
@@ -118,7 +120,9 @@ test("slot edits retire only stale mappings and failures remain truthful and ret
 });
 
 test("Zoom Schedule joins provider identity by slot and routes to one account board", () => {
-  assert.match(schedule, /m\.class_slot_id=ws\.id/);
-  assert.match(schedule, /m\.class_slot_id=li\.class_slot_id/);
+  assert.ok(schedule.includes("slotMeetingJoinSql('ws.id', 'schedule')"));
+  assert.ok(slotMeetingJoinSql('ws.id', 'schedule').includes("m.class_slot_id=ws.id"));
+  assert.ok(schedule.includes("slotMeetingJoinSql('li.class_slot_id', 'schedule')"));
+  assert.ok(slotMeetingJoinSql('li.class_slot_id', 'schedule').includes("m.class_slot_id=li.class_slot_id"));
   assert.match(schedule, /pm\.provider_account_key/);
 });

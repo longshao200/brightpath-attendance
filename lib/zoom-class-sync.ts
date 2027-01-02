@@ -13,7 +13,8 @@ import { lessonsAfter, newMeetingPeriod, ownerOn, partOver, planSharedMeeting, s
 import { followLastLesson, KeptLessonError, keptLessonIssue, loadKeptLessons, putBackKeptLessons, retimeOfflineOriginals, withoutKeptLessons } from "@/lib/zoom-kept-lessons";
 import { alignOccurrenceOverrides, OVERRIDE_ACTION, overrideKey, type OverrideSpec, type OverrideState } from "@/lib/zoom-occurrence-overrides";
 import { ZOOM_ACCOUNT_MIGRATION_ACTION, isOpenZoomAccountMigration, zoomAccountMigrationAgenda, zoomMigrationIssueSummary, zoomMigrationMeetingIssues, zoomScheduleIssues, TARRAN_OLD_ZOOM_MEETING } from "@/lib/zoom-account-migration.mjs";
-import { isZoomMeetingReference, slotReferencesMeeting, zoomSeriesReference, zoomSeriesReferenceSql } from "@/lib/zoom-slot-reference.mjs";
+import { isZoomMeetingReference, slotReferencesMeeting, zoomSeriesReference } from "@/lib/zoom-slot-reference.mjs";
+import { slotMeetingMatchSql } from "@/lib/zoom-meeting-resolver.mjs";
 
 type Row = Record<string, unknown>;
 const MALAYSIA_TIMEZONE = "Asia/Kuala_Lumpur";
@@ -1443,7 +1444,9 @@ export async function removeZoomClassMeeting(classId: string, operation: "archiv
 
 async function occurrenceMapping(classId: string, classSlotId?: string) {
   const rows = classSlotId
-    ? await getDb().prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id,pm.slot_id AS class_slot_id FROM zoom_class_mappings m JOIN class_slot_provider_mappings pm ON pm.provider='ZOOM' AND pm.status='ACTIVE' AND pm.provider_account_key=m.provider_account_key AND (pm.external_resource_id=m.zoom_meeting_id OR ${zoomSeriesReferenceSql('pm.external_resource_id', 'm.zoom_meeting_id', 'pm.slot_id')} OR (pm.slot_id=m.class_slot_id AND pm.external_resource_id IS NULL)) JOIN class_weekly_slots ws ON ws.id=pm.slot_id AND ws.class_id=m.class_id WHERE m.class_id=? AND pm.slot_id=? AND m.disposition='LINKED' LIMIT 2`).bind(classId,classSlotId).all<Row>()
+    ? await getDb().prepare(`SELECT m.provider_account_key,m.zoom_meeting_id,m.zoom_host_id,pm.slot_id AS class_slot_id FROM zoom_class_mappings m JOIN class_slot_provider_mappings pm ON pm.provider='ZOOM' AND pm.status='ACTIVE'
+        AND ${slotMeetingMatchSql('pm.slot_id', 'sync')}
+        JOIN class_weekly_slots ws ON ws.id=pm.slot_id AND ws.class_id=m.class_id WHERE m.class_id=? AND pm.slot_id=? AND m.disposition='LINKED' LIMIT 2`).bind(classId,classSlotId).all<Row>()
     : await getDb().prepare("SELECT provider_account_key,zoom_meeting_id,zoom_host_id,class_slot_id FROM zoom_class_mappings WHERE class_id=? AND class_slot_id IS NULL AND disposition='LINKED' LIMIT 2").bind(classId).all<Row>();
   // Multiple linked resources are ambiguous; never choose an arbitrary series.
   const mapping = rows.results.length === 1 ? rows.results[0] : null;
